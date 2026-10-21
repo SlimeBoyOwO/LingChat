@@ -96,12 +96,6 @@ jobs:
           touch data/third_party/.gitkeep
           export LINGCHAT_DATA_SKIP=1
           node scripts/prepare-game-data.mjs
-          # tauri-build 会读 tauri.conf.json 的 bundle.icon，其中 32x32.png /
-          # 128x128.png / 128x128@2x.png 是 `tauri icon` 的产物、被 .gitignore 排除。
-          # 本流程不跑 `pnpm run init`（那会连 emotion/embedding 模型一起下），所以
-          # 单独补一次图标生成，否则 macOS / Linux 在编译期就报
-          # "failed to open icon .../32x32.png"。
-          pnpm exec tauri icon src-tauri/icons/icon.png
           node scripts/prepare-desktop-resources.mjs
           pip install Pillow
           rm -rf ./src-tauri/icons/icon.png
@@ -110,12 +104,13 @@ jobs:
 
       - name: 构建应用
         env:
+          # Windows 加 +crt-static：sherpa-onnx 的 Windows 预编译包只有
+          # `-static-MT-`（/MT 静态 CRT），而 Rust / cc 默认 /MD，链接时报
+          # `/failifmismatch: RuntimeLibrary`；统一成静态 CRT 后 esaxx 也跟着走 /MT。
+          # 发行版走 sherpa-shared（DLL）不受影响，见 release.yml 的 tauri:build:win。
+          # 注意：RUSTFLAGS 是 block scalar，里面不能写 # 注释（会被当成 rustc 参数）。
           RUSTFLAGS: |
             ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=mold' || '' }}
-            # sherpa-onnx 的 Windows 预编译包只有 `-static-MT-`（/MT 静态 CRT），
-            # 而 Rust 默认 /MD，链接时报 `/failifmismatch: RuntimeLibrary`。这里统一
-            # 静态 CRT（esaxx 也会跟着 cc 的 crt-static 走 /MT）。发行版走
-            # sherpa-shared（DLL）不受影响，见 release.yml 的 tauri:build:win。
             ${{ runner.os == 'Windows' && '-C linker=rust-lld -C target-feature=+crt-static' || '' }}
             ${{ runner.os == 'macOS' && '' || '' }}
         run: |
