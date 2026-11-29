@@ -10,6 +10,21 @@ export default {
   baseModal: {
     confirmCreate: "確認建立",
   },
+  clockSettings: {
+    title: "時鐘設定",
+    timeSenseLabel: "開啟時間感知",
+    timeSenseHelp: "給 AI 加入時間提醒，讓它隨時掌握目前（或設定的）時間。",
+    useRealLabel: "使用真實時間",
+    useRealHelp: "遊戲內時間與裝置真實時間同步；關閉後可自訂時間。",
+    baseLabel: "時鐘設定",
+    baseHelp:
+      "關閉「使用真實時間」後可自訂遊戲內時間的基準；這裡填寫的日期與時刻將作為時間感知的來源。",
+    dateLabel: "日期",
+    timeLabel: "時間",
+    fixedLabel: "時間是否固定",
+    fixedHelp:
+      "開啟後時間固定在基準值不流逝；關閉則從基準起隨真實時間流逝。僅在關閉「使用真實時間」後可用。",
+  },
   appDialog: {
     cancel: "取消",
     ok: "確定",

@@ -1,7 +1,7 @@
 <template>
   <!--
     顶部状态栏：时间 / 天气。仅自由对话模式显示，与左上角 FreeModeTools、
-    右上角菜单按钮同高同风格（icon + 文字），纯展示不接收点击。
+    右上角菜单按钮同高同风格（icon + 文字）。时间可点击打开时钟设置弹窗。
   -->
   <div v-if="visible" class="pointer-events-none hidden items-center lg:flex">
     <!-- 两侧装饰：与文字同色的渐隐横线 -->
@@ -11,12 +11,20 @@
       v-for="item in items"
       :key="item.key"
       class="mx-[5px] flex items-center gap-2 px-[15px] py-[10px] text-lg font-bold text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.2)]"
+      :class="
+        item.key === 'time'
+          ? 'pointer-events-auto cursor-pointer transition-opacity hover:opacity-80'
+          : ''
+      "
+      @click="item.key === 'time' && (showClockSettings = true)"
     >
       <component :is="item.icon" :size="20" :stroke-width="2.5" class="shrink-0" />
       <span>{{ item.text }}</span>
     </div>
 
     <div class="h-px w-10 bg-linear-to-l from-transparent to-white/80 xl:w-16"></div>
+
+    <ClockSettingsModal :show="showClockSettings" @close="showClockSettings = false" />
   </div>
 </template>
 
@@ -36,10 +44,12 @@ import {
 } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref, type Component } from "vue";
 import { useI18n } from "vue-i18n";
+import ClockSettingsModal from "./ClockSettingsModal.vue";
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const { t } = useI18n();
+const showClockSettings = ref(false);
 
 // 仅在自由对话模式显示（与 FreeModeTools 同一判据：跑剧本时不出现）
 const visible = computed(

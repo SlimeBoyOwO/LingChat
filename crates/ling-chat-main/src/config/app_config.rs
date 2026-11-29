@@ -30,6 +30,9 @@ fn default_enable_translate() -> bool {
 fn default_enable_time_sense() -> bool {
     true
 }
+fn default_clock_use_real_time() -> bool {
+    true
+}
 fn default_enable_emotion_classifier() -> bool {
     true
 }
@@ -115,6 +118,18 @@ pub struct AppConfig {
     // ---- 对话增强 ----
     #[serde(default = "default_enable_time_sense")]
     pub enable_time_sense: bool,
+    /// 游戏虚拟时钟：是否跟随设备真实时间。
+    #[serde(default = "default_clock_use_real_time")]
+    pub clock_use_real_time: bool,
+    /// 真实时间关闭时，时间是否钉死在基准值。
+    #[serde(default)]
+    pub clock_fixed: bool,
+    /// 自定义基准时刻（epoch 毫秒；0 = 未设）。
+    #[serde(default)]
+    pub clock_base_ms: i64,
+    /// 基准生效的真实时刻（epoch 毫秒）。
+    #[serde(default)]
+    pub clock_anchor_ms: i64,
     #[serde(default = "default_enable_emotion_classifier")]
     pub enable_emotion_classifier: bool,
     /// 天气工具的手动城市（最高优先级；空 = 未配置）
@@ -184,6 +199,10 @@ impl Default for AppConfig {
             session_header: default_session_header(),
             enable_translate: default_enable_translate(),
             enable_time_sense: default_enable_time_sense(),
+            clock_use_real_time: default_clock_use_real_time(),
+            clock_fixed: false,
+            clock_base_ms: 0,
+            clock_anchor_ms: 0,
             enable_emotion_classifier: default_enable_emotion_classifier(),
             weather_city: String::new(),
             weather_first_talk: false,
@@ -231,6 +250,10 @@ fn get_u32(store: &Store<Wry>, key: &str, default: u32) -> u32 {
         .and_then(|v| v.as_u64())
         .map(|n| n as u32)
         .unwrap_or(default)
+}
+
+fn get_i64(store: &Store<Wry>, key: &str, default: i64) -> i64 {
+    store.get(key).and_then(|v| v.as_i64()).unwrap_or(default)
 }
 
 fn get_u32_in_range(store: &Store<Wry>, key: &str, default: u32, min: u32, max: u32) -> u32 {
@@ -320,6 +343,14 @@ impl AppConfig {
             session_header: get_bool(&store, keys::LLM_SESSION_HEADER, default.session_header),
             enable_translate: get_bool(&store, keys::TRANSLATE_ENABLE, default.enable_translate),
             enable_time_sense: get_bool(&store, keys::ENABLE_TIME_SENSE, default.enable_time_sense),
+            clock_use_real_time: get_bool(
+                &store,
+                keys::CLOCK_USE_REAL_TIME,
+                default.clock_use_real_time,
+            ),
+            clock_fixed: get_bool(&store, keys::CLOCK_FIXED, default.clock_fixed),
+            clock_base_ms: get_i64(&store, keys::CLOCK_BASE_MS, default.clock_base_ms),
+            clock_anchor_ms: get_i64(&store, keys::CLOCK_ANCHOR_MS, default.clock_anchor_ms),
             enable_emotion_classifier: get_bool(
                 &store,
                 keys::ENABLE_EMOTION_CLASSIFIER,

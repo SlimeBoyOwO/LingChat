@@ -46,6 +46,14 @@ pub const TRANSLATE_ENABLE: &str = "translate.enable";
 // ========== 对话增强 ==========
 pub const ENABLE_TIME_SENSE: &str = "features.enable_time_sense";
 pub const ENABLE_EMOTION_CLASSIFIER: &str = "features.enable_emotion_classifier";
+/// 游戏虚拟时钟：是否跟随设备真实时间（关闭后才允许自定义基准/固定）。
+pub const CLOCK_USE_REAL_TIME: &str = "clock.use_real_time";
+/// 真实时间关闭时：时间是否钉死在基准值不流逝。
+pub const CLOCK_FIXED: &str = "clock.fixed";
+/// 自定义基准时刻（epoch 毫秒；0 = 未设，按当前时间）。
+pub const CLOCK_BASE_MS: &str = "clock.base_ms";
+/// 基准生效那一刻的真实时间（epoch 毫秒），用于不固定模式的流逝叠加。
+pub const CLOCK_ANCHOR_MS: &str = "clock.anchor_ms";
 /// 天气工具的手动城市（最高优先级；填写后 AI 即可感知该城市天气）
 pub const WEATHER_CITY: &str = "features.weather_city";
 /// 今日首次对话时是否注入天气提醒（剧本模式/编辑器试玩从不注入）。

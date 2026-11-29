@@ -319,7 +319,6 @@ export default {
         enable: "Enable AI translation (translates Chinese dialogue into the second language)",
       },
       features: {
-        enable_time_sense: "Enable time awareness (adds system reminders based on contextual time)",
         enable_emotion_classifier:
           "Enable the emotion classifier (ONNX model, auto-tags dialogue emotions)",
         use_persistent_memory: "Auto-compress memory; restart after saving to apply",

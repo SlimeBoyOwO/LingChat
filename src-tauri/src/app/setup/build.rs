@@ -30,6 +30,7 @@ use ling_chat_main::ai_service::llm::LlmSlot;
 use ling_chat_main::ai_service::llm::provider_config::{
     build_llm_client_from_provider, resolve_chat_provider, resolve_translate_provider,
 };
+use ling_chat_main::ai_service::message_system::game_clock::{ClockState, GameClock};
 use ling_chat_main::ai_service::message_system::processor::{MessageProcessor, ProcessorOptions};
 use ling_chat_main::ai_service::screen_analyzer::{ScreenAnalyzer, ScreenAnalyzerConfig};
 use ling_chat_main::ai_service::service::{AIService, SharedAIService};
@@ -158,11 +159,27 @@ pub(super) fn build_service_graph(
     ));
 
     let classifier = load_emotion_classifier(app_config.enable_emotion_classifier, &data_dir);
+    let now_ms = chrono::Local::now().timestamp_millis();
+    let game_clock = GameClock::new(ClockState {
+        time_sense_enabled: app_config.enable_time_sense,
+        use_real_time: app_config.clock_use_real_time,
+        fixed: app_config.clock_fixed,
+        base_ms: if app_config.clock_base_ms != 0 {
+            app_config.clock_base_ms
+        } else {
+            now_ms
+        },
+        anchor_ms: if app_config.clock_anchor_ms != 0 {
+            app_config.clock_anchor_ms
+        } else {
+            now_ms
+        },
+    });
     let processor = Arc::new(MessageProcessor::new(
         ProcessorOptions {
-            time_sense_enabled: app_config.enable_time_sense,
             enable_translate: app_config.enable_translate,
         },
+        game_clock.clone(),
         classifier,
     ));
 
@@ -302,6 +319,7 @@ pub(super) fn build_service_graph(
         db,
         ai_service,
         chat,
+        game_clock,
         script_channels,
         generation_lock,
         tool_registry,

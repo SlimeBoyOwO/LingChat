@@ -500,7 +500,6 @@ export default {
         enable: "启用 AI 翻译（将中文对话翻译为第二语言）",
       },
       features: {
-        enable_time_sense: "启用时间感知（根据上下文时间添加系统提醒）",
         enable_emotion_classifier: "启用情感分类器（ONNX 模型，用于自动标注对话 emotion）",
         use_persistent_memory: "开启后记忆会自动压缩，保存后需重启生效",
         memory_update_interval: "触发摘要的可见台词数（1–10000，默认 250）",

@@ -439,3 +439,74 @@ pub fn set_hdr_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
     store.save().map_err(|e| e.to_string())?;
     Ok(())
 }
+
+// ========== 游戏虚拟时钟 ==========
+
+/// 前端下发的时钟更新；缺省字段表示不改。
+#[derive(serde::Deserialize)]
+pub struct GameClockPatch {
+    pub time_sense_enabled: Option<bool>,
+    pub use_real_time: Option<bool>,
+    pub fixed: Option<bool>,
+    /// 新基准时刻（epoch 毫秒），后端收到时同步刷新流逝锚点。
+    pub base_ms: Option<i64>,
+}
+
+fn clock_to_json(s: &crate::ai_service::message_system::game_clock::ClockState) -> JsonValue {
+    serde_json::json!({
+        "time_sense_enabled": s.time_sense_enabled,
+        "use_real_time": s.use_real_time,
+        "fixed": s.fixed,
+        "base_ms": s.base_ms,
+        "anchor_ms": s.anchor_ms,
+    })
+}
+
+#[tauri::command]
+pub fn get_game_clock(state: tauri::State<'_, AppState>) -> JsonValue {
+    clock_to_json(&state.game_clock.state())
+}
+
+#[tauri::command]
+pub fn set_game_clock(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    patch: GameClockPatch,
+) -> Result<JsonValue, String> {
+    use crate::ai_service::message_system::game_clock::ClockPatch;
+    let before = state.game_clock.state();
+    let next = state.game_clock.update(ClockPatch {
+        time_sense_enabled: patch.time_sense_enabled,
+        use_real_time: patch.use_real_time,
+        fixed: patch.fixed,
+        base_ms: patch.base_ms,
+    });
+    // 只有实际改动才触发下一条消息的强制提醒；重复开关窗口不会累加。
+    let changed = before.time_sense_enabled != next.time_sense_enabled
+        || before.use_real_time != next.use_real_time
+        || before.fixed != next.fixed
+        || before.base_ms != next.base_ms;
+    if changed {
+        state.game_clock.force_next_reminder();
+    }
+    let store = crate::config::settings_store(&app).map_err(|e| e.to_string())?;
+    store.set(
+        keys::ENABLE_TIME_SENSE.to_string(),
+        JsonValue::Bool(next.time_sense_enabled),
+    );
+    store.set(
+        keys::CLOCK_USE_REAL_TIME.to_string(),
+        JsonValue::Bool(next.use_real_time),
+    );
+    store.set(keys::CLOCK_FIXED.to_string(), JsonValue::Bool(next.fixed));
+    store.set(
+        keys::CLOCK_BASE_MS.to_string(),
+        JsonValue::Number(next.base_ms.into()),
+    );
+    store.set(
+        keys::CLOCK_ANCHOR_MS.to_string(),
+        JsonValue::Number(next.anchor_ms.into()),
+    );
+    store.save().map_err(|e| e.to_string())?;
+    Ok(clock_to_json(&next))
+}

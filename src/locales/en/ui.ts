@@ -10,6 +10,21 @@ export default {
   baseModal: {
     confirmCreate: "Confirm Creation",
   },
+  clockSettings: {
+    title: "Clock Settings",
+    timeSenseLabel: "Enable time awareness",
+    timeSenseHelp: "Add a time reminder so the AI always knows the current (or configured) time.",
+    useRealLabel: "Use real time",
+    useRealHelp: "Game time syncs with your device's real time. Turn off to customize the time.",
+    baseLabel: "Clock",
+    baseHelp:
+      'After turning off "Use real time", set the base date and time for in-game time; these values feed time awareness.',
+    dateLabel: "Date",
+    timeLabel: "Time",
+    fixedLabel: "Freeze time",
+    fixedHelp:
+      'When on, time stays fixed at the base value; when off, it flows with real time from the base. Only available after turning off "Use real time".',
+  },
   appDialog: {
     cancel: "Cancel",
     ok: "OK",

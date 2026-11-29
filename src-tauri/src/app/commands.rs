@@ -38,6 +38,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::settings::switch_llm,
         api::settings::test_llm_provider,
         api::settings::list_llm_models,
+        api::settings::get_game_clock,
+        api::settings::set_game_clock,
         api::codex::codex_auth_status,
         api::codex::codex_start_login,
         api::codex::codex_poll_login,

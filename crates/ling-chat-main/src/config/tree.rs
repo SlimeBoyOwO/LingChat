@@ -176,20 +176,8 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
         feat_subs.insert(
             "对话增强".to_string(),
             Subcategory {
-                description: "这里可以设置是否启用时间感知和情绪分类器功能".to_string(),
+                description: "这里可以设置情感分类器、天气与自动切换相关功能".to_string(),
                 settings: vec![
-                    ConfigSetting {
-                        key: keys::ENABLE_TIME_SENSE.to_string(),
-                        value: read_setting(
-                            app,
-                            keys::ENABLE_TIME_SENSE,
-                            &app_defaults.enable_time_sense.to_string(),
-                        ),
-                        description:
-                            "启用时间感知（根据上下文时间添加系统提醒）"
-                                .to_string(),
-                        setting_type: "bool".to_string(),
-                    },
                     ConfigSetting {
                         key: keys::ENABLE_EMOTION_CLASSIFIER.to_string(),
                         value: read_setting(

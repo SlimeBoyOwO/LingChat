@@ -305,7 +305,6 @@ export default {
         enable: "AI 翻訳を有効化（中国語会話を第二言語に翻訳）",
       },
       features: {
-        enable_time_sense: "時間認識を有効化（コンテキストの時刻に応じてシステムリマインドを追加）",
         enable_emotion_classifier: "感情分類器を有効化（ONNX モデル、会話 emotion の自動タグ付け）",
         use_persistent_memory: "記憶を自動圧縮します。保存後の再起動で反映されます",
         memory_update_interval: "要約を開始する可視台詞数（1–10000、既定 250）",

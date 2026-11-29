@@ -9,6 +9,22 @@ export default {
   baseModal: {
     confirmCreate: "作成を確認",
   },
+  clockSettings: {
+    title: "時計設定",
+    timeSenseLabel: "時間認識を有効化",
+    timeSenseHelp:
+      "AI が常に現在（または設定した）時刻を把握できるよう、時刻リマインドを追加します。",
+    useRealLabel: "実際の時間を使う",
+    useRealHelp: "ゲーム内の時間を端末の実時間と同期します。オフにすると時刻を自由に設定できます。",
+    baseLabel: "時計設定",
+    baseHelp:
+      "「実際の時間を使う」をオフにすると、ゲーム内時間の基準となる日付と時刻を設定できます。ここで設定した値が時間認識の元になります。",
+    dateLabel: "日付",
+    timeLabel: "時刻",
+    fixedLabel: "時間を固定",
+    fixedHelp:
+      "オンにすると時間は基準値で止まり、オフにすると基準から実時間で進みます。「実際の時間を使う」をオフにした場合のみ有効です。",
+  },
   appDialog: {
     cancel: "キャンセル",
     ok: "OK",
