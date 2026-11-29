@@ -39,6 +39,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20261116_000001_create_save_note::Migration),
             // 存档信纸（正文在 data/letters，表里只记归属与页序）。
             Box::new(m20261126_000001_create_save_letter::Migration),
+            // 性能热点补索引：记忆银行按档+角色、台词按音频文件（部分索引）。
+            Box::new(m20261130_000001_add_perf_indexes::Migration),
+            // 存档列表按更新时间倒序分页的索引。
+            Box::new(m20261130_000002_index_save_update_date::Migration),
         ]
     }
 }
@@ -63,3 +67,5 @@ pub mod m20261115_000001_index_line_save_id;
 pub mod m20261116_000001_create_hotword;
 pub mod m20261116_000001_create_save_note;
 pub mod m20261126_000001_create_save_letter;
+pub mod m20261130_000001_add_perf_indexes;
+pub mod m20261130_000002_index_save_update_date;
