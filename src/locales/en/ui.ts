@@ -578,7 +578,6 @@ export default {
     save: "Save",
     success: "Saved successfully",
     error: "Error: {message}",
-    todoReminderStyle: "To-Do reminder style",
     todoReminderStyleRole: "Character speaks",
     todoReminderStyleToast: "System notification",
     growthRangeHint: "≈ interest grows {min} ~ {max} per cycle (derived from the interval above)",

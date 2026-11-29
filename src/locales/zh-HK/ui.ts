@@ -548,7 +548,6 @@ export default {
     save: "儲存",
     success: "已儲存成功",
     error: "錯誤: {message}",
-    todoReminderStyle: "待辦提醒方式",
     todoReminderStyleRole: "角色提醒",
     todoReminderStyleToast: "彈窗訊息提醒",
     growthRangeHint: "≈ 每輪興趣增長 {min} ~ {max}（由上面嘅間隔反推）",

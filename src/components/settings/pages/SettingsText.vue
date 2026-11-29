@@ -179,7 +179,6 @@
 
       <MenuItem :title="$t('settings.text.memory.title')" size="small">
         <div v-for="setting in envSettings" :key="setting.key" class="">
-          <!-- 使用 SettingItem 组件渲染不同类型的输入控件 -->
           <Toggle
             :checked="setting.value.toLowerCase() === 'true'"
             @change="handleMemorySettingChange($event, setting)"
