@@ -176,4 +176,52 @@ mod tests {
         let b = conversation_of(&db, 22).await.unwrap();
         assert!(b.is_none(), "另一个存档不该看到甲档的导演线");
     }
+
+    /// A8 端到端：两份存档各聊一句，切过去再切回来，各自的导演线完整且互不串。
+    #[tokio::test]
+    async fn 切档后端到端不串档() {
+        use crate::ai_service::god_agent::director::core::DirectorAgent;
+
+        let (db, _dir) = test_db().await;
+        let agent = DirectorAgent::new(std::sync::Arc::new(tokio::sync::RwLock::new(None)));
+
+        agent.sync_save(&db, Some(21)).await.unwrap();
+        let a = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 21)
+            .await
+            .unwrap();
+        append_script_record(&db, Some(a), "甲档剧本", &[], &[]).await.unwrap();
+        agent.sync_save(&db, Some(21)).await.unwrap();
+
+        agent.sync_save(&db, Some(22)).await.unwrap();
+        let b = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 22)
+            .await
+            .unwrap();
+        append_script_record(&db, Some(b), "乙档剧本", &[], &[]).await.unwrap();
+        agent.sync_save(&db, Some(22)).await.unwrap();
+
+        // 切回甲档：读到的仍是甲档那条
+        agent.sync_save(&db, Some(21)).await.unwrap();
+        let (save_id, _, messages, _, _, _) = agent.state_snapshot().await;
+        assert_eq!(save_id, Some(21));
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].content, "甲档剧本");
+    }
+
+    /// A9 端到端：生成中切档被拒，且拒绝后状态没被改坏。
+    #[tokio::test]
+    async fn 生成中切档被拒且状态不变() {
+        use crate::ai_service::god_agent::director::core::DirectorAgent;
+
+        let (db, _dir) = test_db().await;
+        let agent = DirectorAgent::new(std::sync::Arc::new(tokio::sync::RwLock::new(None)));
+        agent.sync_save(&db, Some(31)).await.unwrap_or(());
+
+        let _token = agent.begin_generate().await.expect("空闲应能开始生成");
+        assert!(agent.assert_can_switch_save().await.is_err(), "生成中必须拒绝切档");
+        assert_eq!(agent.draft_snapshot().await.state, "generating");
+
+        // 生成结束后又能切了
+        let _ = agent.discard_draft().await;
+        assert!(agent.assert_can_switch_save().await.is_ok());
+    }
 }
