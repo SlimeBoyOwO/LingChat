@@ -37,27 +37,17 @@
 
 ## 验收证据
 
-截图与脚本都在 `docs/god_agent/evidence/`。模型侧用例跑 `node director_probe.mjs [a1|a2|a37|a6]`。
+截图与脚本在 `docs/god_agent/evidence/`；模型侧跑 `node director_probe.mjs [a1|a2|a37|a6]`。
 
-**R5/R6**（CDP 驱动真实页面）：f5-chat 主对话、f2-draft 小剧本（开关/间隔/8 条事件/确认/丢弃）、
-f3-tools 工具调用（名、参数、结果、成功标记）、f4-context 查看记忆。
-
-**A1** 真实 DeepSeek 四轮循环：先 `scene_lookup`+`list_events`，再 `background`+`music`，
-再两条 `narration`。模型不凭空编参数。
-
-**A2** 闸门关闭不下发工具 → 模型回「没有可用舞台控制接口」，不假装成功。
-
-**A3/A7** 两份草案 12/12 条、标题与序列完全不同、参数键全合规；带【上文剧本】后主动承接。
-**此处修掉一个真 bug**：首轮实测模型把参数写成 `content`/`name`，因草案请求没发字段说明；
-补 `event_field_reference()` 后非法键降为 0。
-
-**A6** 对照实验：带上文剧本段时准确复述标题与原设计；不带时**编造**了不存在的标题。
-
-**A4** 八类事件按序投递全成功，收尾后 `currentStatus === "input"`。
-
-**A5** 投放后读 Pinia：`{ status: "input" }`。
-
-**A10** 停止后半截正文（2→3 条）转为 assistant 消息保留，`running:false`。
+- **R5/R6** CDP 驱动真实页面：f5-chat 主对话、f2-draft 小剧本（开关/间隔/8 条事件/确认/丢弃）、
+  f3-tools 工具调用（名、参数、结果、成功标记）、f4-context 查看记忆。
+- **A1** 真实 DeepSeek 四轮循环：先查现场与事件清单，再切背景+音乐，再两条旁白，不凭空编参数。
+- **A2** 闸门关闭不下发工具 → 模型回「没有可用舞台控制接口」，不假装成功。
+- **A3/A7** 两份草案各 12 条、标题与序列完全不同、参数键全合规；带【上文剧本】后主动承接。
+- **A6** 对照实验：带上文剧本段时准确复述标题与原设计；不带时编造了不存在的标题。
+- **A4** 八类事件按序投递全成功，收尾后 `currentStatus === "input"`。
+- **A5** 投放后读 Pinia：`{ status: "input" }`。
+- **A10** 停止后半截正文（2→3 条）转为 assistant 消息保留，`running:false`。
 
 ## 代码审查补记
 
