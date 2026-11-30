@@ -38,7 +38,7 @@
 
 ## 验收证据
 
-截图见 `docs/god_agent/evidence/`，脚本同名可复跑。
+截图与脚本都在 `docs/god_agent/evidence/`。模型侧用例统一跑 \`node director_probe.mjs [a1|a2|a37|a6]\`。
 
 **R5 四页签 + R6 工具可视化**（CDP 驱动真实 Vite 页面）：
 f5-chat 主对话、f2-draft 小剧本（开关/间隔/8 条事件/确认/丢弃）、
