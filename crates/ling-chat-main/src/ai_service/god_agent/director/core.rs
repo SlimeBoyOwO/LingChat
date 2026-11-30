@@ -684,6 +684,21 @@ mod tests {
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
     }
 
+    /// 6.1-①：主对话在跑时令牌仍有效，但不能立刻落草案。
+    #[tokio::test]
+    async fn 生成期间主对话未空闲则等待() {
+        let agent = agent();
+        let mut session = agent.session.lock().await;
+        session.running = true;
+        let token = {
+            let slot = slot_of(&mut session);
+            slot.transition(DraftState::Generating).unwrap();
+            slot.next_token()
+        };
+        assert!(token_is_current(&session, token));
+        assert!(session.running);
+    }
+
     /// 5.5 迟到结果：停止后自增编号，旧请求回包对不上就不该改界面。
     #[tokio::test]
     async fn 迟到结果不会覆盖新界面() {
