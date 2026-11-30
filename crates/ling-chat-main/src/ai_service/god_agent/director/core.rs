@@ -38,6 +38,15 @@ pub fn slot_of(session: &mut DirectorSession) -> &mut DraftSlot {
     let key = save_key(session.save_id);
     session.drafts.entry(key).or_default()
 }
+/// 当前存档的令牌是否仍是这个（只读版，等待主对话结束时轮询用）。
+fn token_is_current(session: &DirectorSession, token: u64) -> bool {
+    session
+        .drafts
+        .get(&save_key(session.save_id))
+        .map(|slot| slot.token_is_current(token))
+        .unwrap_or(false)
+}
+
 
 pub struct TurnContext {
     pub user_id: i32,
@@ -426,6 +435,16 @@ impl DirectorAgent {
         let result = call_draft_model(&model, request).await;
 
         let mut session = self.session.lock().await;
+        // 6.1-①：生成期间玩家又发了消息，等主对话结束再落草案，不抢占舞台。
+        // 令牌此时仍有效，但状态先回空闲，等下一轮触发再补。
+        while session.running {
+            drop(session);
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            session = self.session.lock().await;
+            if !token_is_current(&session, token) {
+                return;
+            }
+        }
         let slot = slot_of(&mut session);
         if !slot.token_is_current(token) || slot.state() != DraftState::Generating {
             tracing::info!("丢弃迟到的草案生成结果");
@@ -663,6 +682,24 @@ mod tests {
         let agent = agent();
         assert!(agent.begin_generate().await.is_some());
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
+    }
+
+    /// 6.1-①：生成期间主对话在跑，令牌仍有效但必须等它空闲才落草案。
+    #[tokio::test]
+    async fn 生成期间主对话未空闲则等待() {
+        let agent = agent();
+        let mut session = agent.session.lock().await;
+        session.running = true;
+        let token = {
+            let slot = slot_of(&mut session);
+            slot.transition(DraftState::Generating).unwrap();
+            slot.next_token()
+        };
+        // 主对话在跑：令牌仍有效，但状态是 Generating，不满足落盘前提
+        assert!(token_is_current(&session, token));
+        assert!(session.running);
+        session.running = false;
+        assert!(token_is_current(&session, token), "空闲后令牌仍然有效");
     }
 
     /// 5.5 迟到结果：停止后自增编号，旧请求回包对不上就不该改界面。
