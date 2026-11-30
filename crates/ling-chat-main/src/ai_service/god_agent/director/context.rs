@@ -287,7 +287,7 @@ fn present_value(value: &str) -> String {
     }
 }
 
-pub fn truncate_chars(s: &str, limit: usize) -> String {
+fn truncate_chars(s: &str, limit: usize) -> String {
     if s.chars().count() <= limit {
         return s.to_string();
     }

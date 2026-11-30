@@ -11,7 +11,7 @@ use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{
-    DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
+    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
     DraftSnapshot,
 };
 use crate::ai_service::llm::slot_snapshot;
@@ -304,5 +304,3 @@ pub struct ModeState {
     pub interval: usize,
     pub draft: DraftSnapshot,
 }
-
-pub async fn _unused(_: &DirectorAgent) {}
