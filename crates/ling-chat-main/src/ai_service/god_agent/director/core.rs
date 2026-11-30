@@ -559,7 +559,12 @@ fn prior_scripts(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
 }
 
 fn build_draft_request(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
-    let mut request = vec![LlmMessage::system(DRAFT_INSTRUCTION)];
+    let mut request = vec![
+        LlmMessage::system(DRAFT_INSTRUCTION),
+        // 必须把字段说明一起给模型：只给指令时它会把参数写成 content / name 这类
+        // 不存在的键，确认阶段统统校验失败，草案等于白生成
+        LlmMessage::system(event_field_reference()),
+    ];
     let tail: Vec<&DirectorMessage> = messages.iter().rev().take(6).collect();
     for message in tail.into_iter().rev() {
         if message.role == "user" || message.role == "assistant" {
@@ -567,6 +572,35 @@ fn build_draft_request(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
         }
     }
     request
+}
+
+/// 从事件字典生成草案用的字段说明，与工具参数同源，不手抄第二份。
+fn event_field_reference() -> String {
+    use super::event_tools::DIRECTOR_EVENT_TOOLS;
+    let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
+    let mut out = String::from("可用的 events 类型与字段（arguments 只能写下列键，键名大小写照抄）：");
+    for event in schema.events.iter().filter(|e| DIRECTOR_EVENT_TOOLS.contains(&e.type_key)) {
+        out.push_str(&format!("
+- {}", event.type_key));
+        let fields: Vec<String> = event
+            .fields
+            .iter()
+            .map(|f| {
+                let mut text = format!("{}（{}）", f.key, f.label);
+                if f.required {
+                    text.push_str(" 必填");
+                }
+                if !f.options.is_empty() {
+                    text.push_str(&format!(" 可选值：{}", f.options.join("/")));
+                }
+                text
+            })
+            .collect();
+        out.push_str(&format!("：{}", fields.join("，")));
+    }
+    out.push_str("
+另有公共字段 duration（秒）：负数或省略表示等玩家点击，0 立即继续。");
+    out
 }
 
 async fn call_draft_model(
