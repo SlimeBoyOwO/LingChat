@@ -161,7 +161,8 @@ export const useDirectorStore = defineStore("director", {
     },
 
     async loadState() {
-      const gen = ++opSeq;
+      // 拉状态是只读刷新：不抢会话代号，否则被 confirmDraft 等调用时会把对方作废
+      const gen = opSeq;
       try {
         const state = await api.getDirectorState();
         if (gen !== opSeq) return;
@@ -346,7 +347,8 @@ export const useDirectorStore = defineStore("director", {
 
     /** 「查看记忆」：默认展示上次实际请求的快照，rebuild 时按当前世界状态重算。 */
     async loadContext(rebuild = false) {
-      const gen = ++opSeq;
+      // 只读刷新不参与会话代号：与其它刷新并发时不该互相作废
+      const gen = opSeq;
       this.loadingContext = true;
       try {
         const context = await api.getDirectorContext(rebuild);
@@ -363,7 +365,7 @@ export const useDirectorStore = defineStore("director", {
     },
 
     async loadToolHistory() {
-      const gen = ++opSeq;
+      const gen = opSeq;
       this.loadingTools = true;
       try {
         const history = await api.getDirectorToolHistory();
@@ -381,7 +383,7 @@ export const useDirectorStore = defineStore("director", {
     // ==================== 小剧本 ====================
 
     async loadDraft() {
-      const gen = ++opSeq;
+      const gen = opSeq;
       this.loadingDraft = true;
       try {
         const [mode, snapshot] = await Promise.all([
