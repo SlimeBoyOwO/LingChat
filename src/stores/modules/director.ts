@@ -348,57 +348,48 @@ export const useDirectorStore = defineStore("director", {
     /** 「查看记忆」：默认展示上次实际请求的快照，rebuild 时按当前世界状态重算。 */
     async loadContext(rebuild = false) {
       // 只读刷新不参与会话代号：与其它刷新并发时不该互相作废
-      const gen = opSeq;
       this.loadingContext = true;
       try {
         const context = await api.getDirectorContext(rebuild);
-        if (gen !== opSeq) return;
         this.context = context;
         this.error = "";
       } catch (err) {
-        if (gen !== opSeq) return;
         this.context = null;
         this.error = String(err);
       } finally {
-        if (gen === opSeq) this.loadingContext = false;
+        this.loadingContext = false;
       }
     },
 
     async loadToolHistory() {
-      const gen = opSeq;
       this.loadingTools = true;
       try {
         const history = await api.getDirectorToolHistory();
-        if (gen !== opSeq) return;
         this.toolHistory = history;
       } catch (err) {
-        if (gen !== opSeq) return;
         this.toolHistory = [];
         this.error = String(err);
       } finally {
-        if (gen === opSeq) this.loadingTools = false;
+        this.loadingTools = false;
       }
     },
 
     // ==================== 小剧本 ====================
 
     async loadDraft() {
-      const gen = opSeq;
       this.loadingDraft = true;
       try {
         const [mode, snapshot] = await Promise.all([
           api.getDirectorMode() as Promise<DirectorModeState>,
           api.getDirectorDraft(),
         ]);
-        if (gen !== opSeq) return;
         this.draftEnabled = mode.enabled;
         this.draftInterval = mode.interval;
         this.draft = snapshot;
       } catch (err) {
-        if (gen !== opSeq) return;
         this.error = String(err);
       } finally {
-        if (gen === opSeq) this.loadingDraft = false;
+        this.loadingDraft = false;
       }
     },
 
