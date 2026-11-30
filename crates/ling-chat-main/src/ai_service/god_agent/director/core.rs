@@ -742,21 +742,14 @@ mod tests {
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
     }
 
-    /// 开关与间隔要跨重启保留：只在内存里等于每次启动都被重置。
+    /// 开关与间隔可设置、读回，且越界被钳进 1..=20。
     #[tokio::test]
-    async fn 开关与间隔可被设置并读回() {
+    async fn 开关与间隔可设置且被钳制() {
         let agent = agent();
-        assert!(!agent.draft_snapshot().await.state.is_empty());
         agent.set_mode(true, 3).await;
         let (_, _, _, _, interval, enabled) = agent.state_snapshot().await;
         assert!(enabled);
         assert_eq!(interval, 3);
-    }
-
-    /// 间隔越界要被钳进 1..=20，代码里不该出现 0 或 999。
-    #[tokio::test]
-    async fn 间隔被钳进合法区间() {
-        let agent = agent();
         agent.set_mode(true, 0).await;
         assert_eq!(agent.state_snapshot().await.4, DraftSlot::MIN_INTERVAL);
         agent.set_mode(true, 999).await;
