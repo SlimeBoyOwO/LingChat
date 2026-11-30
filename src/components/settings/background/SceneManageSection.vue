@@ -103,6 +103,16 @@
 
     <ScenePagination v-model="currentPage" :total-pages="totalPages" />
 
+    <!-- 场景感知：开关 AI 切场景时是否自动触发旁白，同步到后端 GameStatus（存档级生效） -->
+    <div class="mt-4 border-t border-white/10 pt-4">
+      <Toggle
+        :checked="settingsStore.sceneAwarenessEnabled"
+        @change="settingsStore.setSceneAwarenessEnabled($event)"
+      >
+        {{ $t("settings.background.animation.sceneAwareness") }}
+      </Toggle>
+    </div>
+
     <!-- 隐藏的文件上传 input -->
     <input
       type="file"
@@ -139,6 +149,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useI18n } from "vue-i18n";
 import { PictureInPicture } from "@lucide/vue";
 import { MenuItem } from "@/components/ui";
+import { Toggle } from "@/components/base";
+import { useSettingsStore } from "@/stores/modules/settings";
 import SceneEditModal from "@/components/settings/scene/SceneEditModal.vue";
 import { isAndroid } from "@/utils/platform";
 import {
@@ -185,6 +197,7 @@ onUnmounted(() => {
 const { t } = useI18n();
 const gameStore = useGameStore();
 const uiStore = useUIStore();
+const settingsStore = useSettingsStore();
 const dialogStore = useDialogStore();
 
 const {

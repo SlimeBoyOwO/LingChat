@@ -229,7 +229,6 @@ export default {
     },
   },
   advanceOther: {
-    restartHint: "💡 ここの設定はアプリ再起動後に有効になります！",
     backToList: "設定リストへ戻る",
     subcategoryDesc: "{name} の関連設定を変更",
     ttsControl: {
@@ -243,6 +242,31 @@ export default {
       desc: "好感度ハートの鼓動と赤い液体の波アニメーションの切替（即時反映）。鼓動オフ時はトップバーのハートのみ静止し、好感度パネル内は鼓動を継続します",
       heartbeat: "鼓動アニメーションを有効化",
       wave: "波アニメーションを有効化",
+    },
+    uiAppearance: {
+      title: "インターフェースと外観",
+      interfaceLabel: "インターフェース",
+      interfaceDesc: "各種ページの設定",
+      animationLabel: "アニメーション",
+      animationDesc: "アニメーションの設定",
+      navAuto: "自動（PC は上、スマホは下）",
+      navTop: "上部",
+      navBottom: "下部",
+      clickEffectBa: "スターグロー",
+      clickEffectLegacy: "クラシック",
+      fields: {
+        settingsNavPosition: "設定パネルのナビ位置",
+        vueDevToolsEnabled: "Vue DevTools デバッグパネル（開発モードのみ有効）",
+        globalMouseTrailEnabled: "マウス移動の軌跡アニメーション",
+        clickAnimationEnabled: "クリック時のエフェクト",
+        cursorEffectEngine: "クリックエフェクトのスタイル",
+        mainMenuStarsEnabled: "メインメニューの星の瞬き",
+        mainMenuMeteorsEnabled: "メインメニューの流れ星",
+        meteorFps: "流れ星のフレームレート",
+        starsFps: "星のフレームレート",
+        affectionHeartbeatEnabled: "好意度ハートの鼓動",
+        affectionWaveEnabled: "好意度ハートの波",
+      },
     },
     saveButton: "保存",
     loadFailed: "読み込み失敗",
@@ -920,19 +944,7 @@ export default {
       autoSync: "天気同期",
     },
     animation: {
-      switchTitle: "アニメーション切替",
-      settingsTitle: "アニメーション設定",
-      mainMenuStars: "メイン画面の星パーティクルを有効化",
-      mainMenuMeteors: "メイン画面の流星アニメーションを有効化",
-      mouseTrail: "マウス軌跡アニメーションを有効化（グローバル）",
-      clickAnimation: "クリックアニメーションを有効化",
-      cursorEngine: {
-        ba: "星の輝きエフェクト（新）",
-        legacy: "クラシックエフェクト",
-      },
       sceneAwareness: "シーン感知を有効化（シーン切替時にナレーションを発生）",
-      meteorFps: "流星フレームレート (FPS)",
-      starsFps: "星フレームレート (FPS)",
     },
     hdr: {
       title: "HDR 表示",
@@ -977,10 +989,6 @@ export default {
       importTitle: "フォントファイルをインポート (.ttf / .woff2)",
       demo: "フォントデモ Font Sample 123",
     },
-    navPosition: {
-      title: "設定ナビの位置",
-      desc: "オンにすると設定のナビバーが画面下部に移動します（既定：PC は上部、モバイルは下部）",
-    },
     speed: {
       title: "テキスト表示速度",
       label: "遅/速",
@@ -1007,10 +1015,6 @@ export default {
     sedentary: {
       title: "座りっぱなし・水分リマインダー",
       desc: "有効にすると40分ごとにリマインドします。健康のための小さなアシスタントです",
-    },
-    vueDevTools: {
-      title: "Vue DevTools 表示",
-      desc: "開発モードのみ有効。メインウィンドウの Vue DevTools フローティングパネル表示を制御します（ログ/投屏/ペット等の独立ウィンドウでは常に非表示）",
     },
     memory: {
       title: "永続メモリを有効化",

@@ -39,16 +39,6 @@
         </div>
       </MenuItem>
 
-      <!-- 设置面板导航栏位置：桌面端默认顶部、移动端默认底部，开关即时生效 -->
-      <MenuItem :title="$t('settings.text.navPosition.title')">
-        <template #header>
-          <PanelBottom :size="20" />
-        </template>
-        <Toggle :checked="settingsStore.settingsNavAtBottom" @change="setSettingsNavAtBottom">
-          {{ $t("settings.text.navPosition.desc") }}
-        </Toggle>
-      </MenuItem>
-
       <MenuItem :title="$t('settings.text.speed.title')">
         <template #header>
           <Zap :size="20" />
@@ -152,17 +142,6 @@
         </template>
         <Toggle :checked="settingsStore.text.sedentaryReminder" @change="toggleSedentaryReminder">
           {{ $t("settings.text.sedentary.desc") }}
-        </Toggle>
-      </MenuItem>
-
-      <!-- Vue DevTools 显示开关：仅开发模式（vite-plugin-vue-devtools 只在 serve 注入），
-           全局所有窗口（主窗 / 投屏 / 日志 / 桌宠）都生效 -->
-      <MenuItem v-if="isDevMode" :title="$t('settings.text.vueDevTools.title')" size="small">
-        <template #header>
-          <Bug :size="20" />
-        </template>
-        <Toggle :checked="settingsStore.text.vueDevToolsEnabled" @change="toggleVueDevTools">
-          {{ $t("settings.text.vueDevTools.desc") }}
         </Toggle>
       </MenuItem>
 
@@ -476,7 +455,6 @@ import {
   AlignJustify,
   ArrowBigLeft,
   BookOpen,
-  Bug,
   ClipboardList,
   Combine,
   Gauge,
@@ -484,7 +462,6 @@ import {
   HardDrive,
   Import,
   MessageSquareText,
-  PanelBottom,
   RefreshCw,
   Star,
   Timer,
@@ -922,11 +899,6 @@ const loadConfig = async () => {
   void loadReplyLengthMode();
 };
 
-// 设置面板导航栏位置：开关落到具体 top/bottom，默认的 auto（按设备）只在从未切换时生效
-const setSettingsNavAtBottom = (bottom: boolean) => {
-  settingsStore.setSettingsNavPosition(bottom ? "bottom" : "top");
-};
-
 // 使用 settings store 的文字速度
 const textSpeed = computed({
   get: () => settingsStore.textSpeed,
@@ -1107,10 +1079,6 @@ const textSpeedChange = (data: number) => {
 
 const toggleSedentaryReminder = (data: boolean) => {
   settingsStore.update("text.sedentaryReminder", data);
-};
-
-const toggleVueDevTools = (data: boolean) => {
-  settingsStore.update("text.vueDevToolsEnabled", data);
 };
 
 const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {

@@ -14,11 +14,24 @@
         class="bg-brand absolute left-2 z-0 w-[calc(100%-40px)] rounded-lg transition-all duration-300 ease-[cubic-bezier(0.18,0.89,0.32,1.00)]"
       ></div>
 
-      <div
-        class="mt-2 flex items-center gap-1 px-5 text-sm"
-        style="color: white; -webkit-text-stroke: 1px black; paint-order: stroke fill"
-      >
-        {{ $t("settings.advanceOther.restartHint") }}
+      <!-- 界面与外观：纯界面偏好，硬编码、即时生效，不走后端配置树 -->
+      <div class="flex w-full flex-col gap-1">
+        <span
+          class="text-brand mb-1 block rounded-lg border border-white/10 bg-white/10 px-3.75 py-2.5 text-base font-bold shadow-[0_8px_32px_rgba(0,0,0,0.1),inset_0_1px_1px_rgba(255,255,255,0.1)]"
+          >{{ $t("settings.advanceOther.uiAppearance.title") }}</span
+        >
+        <a
+          v-for="subName in Object.keys(UI_APPEARANCE)"
+          :key="subName"
+          href="#"
+          class="adv-nav-link relative z-10 block rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
+          :class="{
+            active: isActive(UI_APPEARANCE_CATEGORY, subName),
+          }"
+          @click.prevent="selectSubcategory(UI_APPEARANCE_CATEGORY, subName)"
+        >
+          {{ uiSubLabel(subName) }}
+        </a>
       </div>
 
       <div
@@ -67,7 +80,25 @@
         </svg>
         {{ $t("settings.advanceOther.backToList") }}
       </button>
-      <div v-if="selectedSubcategory" class="active w-full">
+      <!-- 界面与外观：即时生效的前端偏好 -->
+      <div v-if="activeSelection.category === UI_APPEARANCE_CATEGORY" class="active w-full">
+        <div class="overflow-auto pt-2.5">
+          <header class="border-brand mb-6 border-b pb-4">
+            <h2 class="text-brand m-0 text-2xl font-semibold">
+              {{ uiSubLabel(activeSelection.subcategory ?? "") }}
+            </h2>
+            <p class="mt-2 text-base">{{ uiSubDesc(activeSelection.subcategory ?? "") }}</p>
+          </header>
+          <div v-for="setting in uiAppearanceSettings" :key="setting.key" class="mb-6">
+            <SettingItem
+              :setting="setting"
+              :options="setting.options"
+              @update:value="(value) => setting.write(value)"
+            />
+          </div>
+        </div>
+      </div>
+      <div v-else-if="selectedSubcategory" class="active w-full">
         <div class="overflow-auto pt-2.5">
           <header class="border-brand mb-6 border-b pb-4">
             <h2 class="text-brand m-0 text-2xl font-semibold">
@@ -119,32 +150,6 @@
             </p>
           </section>
 
-          <!-- 好感度动画开关：前端即时生效，不走后端配置树 -->
-          <section
-            v-if="activeSelection.category === '好感度' && activeSelection.subcategory === '通用'"
-            class="mb-6 rounded-xl border border-white/10 bg-black/15 p-4"
-          >
-            <h3 class="mb-1 text-base font-semibold text-white">
-              {{ $t("settings.advanceOther.affectionAnim.title") }}
-            </h3>
-            <p class="mb-3 text-sm leading-6 text-white/65">
-              {{ $t("settings.advanceOther.affectionAnim.desc") }}
-            </p>
-            <Toggle
-              :checked="affectionHeartbeatEnabled"
-              @change="settingsStore.setAffectionHeartbeatEnabled($event)"
-            >
-              {{ $t("settings.advanceOther.affectionAnim.heartbeat") }}
-            </Toggle>
-            <Toggle
-              class="mt-2"
-              :checked="affectionWaveEnabled"
-              @change="settingsStore.setAffectionWaveEnabled($event)"
-            >
-              {{ $t("settings.advanceOther.affectionAnim.wave") }}
-            </Toggle>
-          </section>
-
           <!-- 保存操作区域 -->
           <div
             class="bg-brand inline-flex min-w-30 cursor-pointer flex-col gap-2 rounded-lg border-none px-5 py-2.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-[#0056b3]"
@@ -180,9 +185,13 @@
 import { ref, onMounted, onUnmounted, computed, reactive, watch, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { useSettingsStore } from "@/stores/modules/settings";
+import {
+  useSettingsStore,
+  type SettingsNavPosition,
+  type CursorEffectEngine,
+} from "@/stores/modules/settings";
 import SettingItem from "@/components/base/items/SettingItem.vue";
-import { Button, Toggle } from "@/components/base";
+import { Button } from "@/components/base";
 import { getEnvConfigSettings, saveEnvConfigSettings } from "@/api/services/config";
 import { reactivateTTS } from "@/api/services/game-info";
 import { switchLlm } from "@/api/services/llm-providers";
@@ -192,10 +201,6 @@ import { RefreshCw } from "@lucide/vue";
 const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
 const { t, te } = useI18n();
-
-// 好感度动画开关（前端设置项，即时生效，不入后端配置树）
-const affectionHeartbeatEnabled = computed(() => settingsStore.affectionHeartbeatEnabled);
-const affectionWaveEnabled = computed(() => settingsStore.affectionWaveEnabled);
 
 // 后端配置树的分类/子类/设置项描述均为中文（config/tree.rs），
 // 这里按名称/键查 i18n 词条做界面日文化；查不到时回退后端原文。
@@ -224,6 +229,137 @@ const activeSelection = reactive({
   category: null as string | null,
   subcategory: null as string | null,
 });
+
+// 「界面与外观」：纯界面偏好，硬编码、即时生效写 settingsStore，不进后端配置树
+const UI_APPEARANCE_CATEGORY = "uiAppearance";
+
+interface UiSettingDef {
+  key: string;
+  type: "bool" | "options" | "number";
+  options?: { labelKey: string; value: string }[];
+  read: () => string | boolean | number;
+  write: (value: string) => void;
+}
+const clampFps = (n: number) =>
+  Number.isFinite(n) ? Math.max(10, Math.min(300, Math.round(n))) : 30;
+const UI_APPEARANCE: Record<
+  string,
+  { labelKey: string; descKey: string; settings: UiSettingDef[] }
+> = {
+  interface: {
+    labelKey: "settings.advanceOther.uiAppearance.interfaceLabel",
+    descKey: "settings.advanceOther.uiAppearance.interfaceDesc",
+    settings: [
+      {
+        key: "settingsNavPosition",
+        type: "options",
+        options: [
+          { labelKey: "settings.advanceOther.uiAppearance.navAuto", value: "auto" },
+          { labelKey: "settings.advanceOther.uiAppearance.navTop", value: "top" },
+          { labelKey: "settings.advanceOther.uiAppearance.navBottom", value: "bottom" },
+        ],
+        read: () => settingsStore.display.settingsNavPosition,
+        write: (v) => settingsStore.setSettingsNavPosition(v as SettingsNavPosition),
+      },
+      {
+        key: "vueDevToolsEnabled",
+        type: "bool",
+        read: () => settingsStore.text.vueDevToolsEnabled,
+        write: (v) => settingsStore.update("text.vueDevToolsEnabled", v === "true"),
+      },
+    ],
+  },
+  animation: {
+    labelKey: "settings.advanceOther.uiAppearance.animationLabel",
+    descKey: "settings.advanceOther.uiAppearance.animationDesc",
+    settings: [
+      {
+        key: "globalMouseTrailEnabled",
+        type: "bool",
+        read: () => settingsStore.globalMouseTrailEnabled,
+        write: (v) => settingsStore.setGlobalMouseTrailEnabled(v === "true"),
+      },
+      {
+        key: "clickAnimationEnabled",
+        type: "bool",
+        read: () => settingsStore.clickAnimationEnabled,
+        write: (v) => settingsStore.setClickAnimationEnabled(v === "true"),
+      },
+      {
+        key: "cursorEffectEngine",
+        type: "options",
+        options: [
+          { labelKey: "settings.advanceOther.uiAppearance.clickEffectBa", value: "ba-click-fx" },
+          { labelKey: "settings.advanceOther.uiAppearance.clickEffectLegacy", value: "legacy" },
+        ],
+        read: () => settingsStore.cursorEffectEngine,
+        write: (v) => settingsStore.setCursorEffectEngine(v as CursorEffectEngine),
+      },
+      {
+        key: "mainMenuStarsEnabled",
+        type: "bool",
+        read: () => settingsStore.mainMenuStarsEnabled,
+        write: (v) => settingsStore.setMainMenuStarsEnabled(v === "true"),
+      },
+      {
+        key: "mainMenuMeteorsEnabled",
+        type: "bool",
+        read: () => settingsStore.mainMenuMeteorsEnabled,
+        write: (v) => settingsStore.setMainMenuMeteorsEnabled(v === "true"),
+      },
+      {
+        key: "meteorFps",
+        type: "number",
+        read: () => settingsStore.meteorFps,
+        write: (v) => settingsStore.setMeteorFps(clampFps(Number(v))),
+      },
+      {
+        key: "starsFps",
+        type: "number",
+        read: () => settingsStore.starsFps,
+        write: (v) => settingsStore.setStarsFps(clampFps(Number(v))),
+      },
+      {
+        key: "affectionHeartbeatEnabled",
+        type: "bool",
+        read: () => settingsStore.affectionHeartbeatEnabled,
+        write: (v) => settingsStore.setAffectionHeartbeatEnabled(v === "true"),
+      },
+      {
+        key: "affectionWaveEnabled",
+        type: "bool",
+        read: () => settingsStore.affectionWaveEnabled,
+        write: (v) => settingsStore.setAffectionWaveEnabled(v === "true"),
+      },
+    ],
+  },
+};
+
+const uiSubLabel = (name: string) => t(UI_APPEARANCE[name]?.labelKey ?? name);
+const uiSubDesc = (name: string) => t(UI_APPEARANCE[name]?.descKey ?? "");
+
+interface RenderedUiSetting {
+  key: string;
+  value: string;
+  type: "bool" | "text" | "number";
+  description: string;
+  options?: { label: string; value: string }[];
+  write: (value: string) => void;
+}
+const uiAppearanceSettings = computed<RenderedUiSetting[]>(() => {
+  if (activeSelection.category !== UI_APPEARANCE_CATEGORY) return [];
+  const sub = UI_APPEARANCE[activeSelection.subcategory ?? ""];
+  if (!sub) return [];
+  return sub.settings.map((s) => ({
+    key: s.key,
+    value: String(s.read()),
+    type: s.type === "options" ? "text" : s.type,
+    description: t(`settings.advanceOther.uiAppearance.fields.${s.key}`),
+    options: s.options?.map((o) => ({ label: t(o.labelKey), value: o.value })),
+    write: s.write,
+  }));
+});
+
 const saveStatus = reactive({
   message: "",
   colorClass: "text-green-500",
