@@ -4,14 +4,14 @@
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| 拼接 | `director/context.rs` | 现场采集、历史裁剪、请求组装、可视化快照 |
-| 工具 | `tools.rs` + `event_tools.rs` | 注册表、工具定义、两级校验、执行分发、闸门 |
-| 循环 | `director/run.rs` | 一轮发起、多轮工具循环、收尾落库 |
-| 状态 | `director/draft.rs` | 草案状态机、周期判定、令牌 |
-| 会话 | `director/session.rs` | 会话同步、草案落库、切档限制 |
-| 门面 | `director/core.rs` | DirectorAgent 本体与共享结构 |
+| 拼接 | `context.rs` | 现场采集、历史裁剪、请求组装、快照 |
+| 工具 | `tools.rs`+`event_tools.rs` | 注册表、定义、两级校验、执行、闸门 |
+| 循环 | `run.rs` | 一轮发起、多轮工具循环、收尾落库 |
+| 状态 | `draft.rs` | 草案状态机、周期判定、令牌 |
+| 会话 | `session.rs` | 会话同步、草案落库、切档限制 |
+| 门面 | `core.rs` | DirectorAgent 本体与共享结构 |
 | 接口 | `api/director.rs` | 11 个命令，只做转接 |
-| 界面 | `stores/modules/director.ts` + `components/director/` | 四个页签、组件、文案 |
+| 界面 | `stores/director.ts`+`components/director/` | 四个页签、组件、文案 |
 
 依赖单向：界面 → 接口 → 状态/工具 → 循环 → 拼接。
 
