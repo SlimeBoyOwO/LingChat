@@ -3,9 +3,7 @@ import { invoke, type Channel } from "@tauri-apps/api/core";
 /**
  * 导演 Agent 的后端接口（主聊天页右侧侧栏）。
  *
- * 只做 invoke 封装，不含业务逻辑。命令均为 `director_*`。
- * 注意：运行层尚未接入后端时，这些命令会直接因「命令不存在」而 reject，
- * 调用方（stores/modules/director）会退回「服务未就绪」空态，不弹错。
+ * 只做 invoke 封装，不含业务逻辑。命令均为 director_*。
  */
 
 // ============================================================
@@ -31,15 +29,47 @@ export interface DirectorMessage {
   createdAt: string;
 }
 
+/** 草案里的一条事件。 */
+export interface DirectorDraftEvent {
+  eventType: string;
+  arguments: Record<string, unknown>;
+  problem?: string | null;
+}
+
+/** 一份待确认的小剧本。 */
+export interface DirectorDraftScript {
+  id: string;
+  title: string;
+  summary: string;
+  events: DirectorDraftEvent[];
+  createdAt: string;
+}
+
+export type DirectorDraftState = "idle" | "generating" | "pending" | "applying" | "failed";
+
+/** 草案状态 + 内容。 */
+export interface DirectorDraftSnapshot {
+  state: DirectorDraftState;
+  draft: DirectorDraftScript | null;
+  error: string | null;
+}
+
+/** 开关与草案的组合视图。 */
+export interface DirectorModeState {
+  enabled: boolean;
+  interval: number;
+  draft: DirectorDraftSnapshot;
+}
+
 /** 侧栏打开 / 存档切换后拉取的整体状态。 */
 export interface DirectorState {
-  /** 后端是否具备运行条件（LLM 槽位已解析）。false 时前端只显示空态。 */
   available: boolean;
-  /** 是否绑定存档（false = 自由对话，消息只在内存）。 */
   saveBound: boolean;
   saveId: number | null;
   running: boolean;
   messages: DirectorMessage[];
+  mode: DirectorDraftSnapshot;
+  interval: number;
 }
 
 /** 装配后的上下文统计。 */
@@ -47,21 +77,19 @@ export interface DirectorContextStats {
   systemChars: number;
   historyChars: number;
   messageCount: number;
-  /** 因历史预算被整块裁掉的消息数。 */
   droppedMessages: number;
-  /** 是否发生过截断（含台词段与历史预算）。 */
   truncated: boolean;
 }
 
-/** system 的分段视图，供调试页分区展示。 */
+/** system 的分段视图。 */
 export interface DirectorContextSection {
-  /** persona / scene / roles / recent */
+  /** persona / scene / roles / recent / scripts */
   key: string;
   title: string;
   content: string;
 }
 
-/** 一次请求的上下文快照（只存内存，供「查看记忆」展示）。 */
+/** 一次请求的上下文快照。 */
 export interface DirectorContext {
   source: "last_run" | "rebuilt";
   builtAt: string;
@@ -69,7 +97,6 @@ export interface DirectorContext {
   model: string | null;
   systemPrompt: string;
   sections: DirectorContextSection[];
-  /** 实际发给 LLM 的消息序列（含 system 与历史）。 */
   messages: {
     role: string;
     content: string | null;
@@ -84,12 +111,7 @@ export type DirectorAgentEvent =
   | { type: "status"; content: string }
   | { type: "message_delta"; content: string }
   | { type: "reasoning"; content: string }
-  | {
-      type: "tool_call";
-      call_id: string;
-      tool: string;
-      args: Record<string, unknown>;
-    }
+  | { type: "tool_call"; call_id: string; tool: string; args: Record<string, unknown> }
   | {
       type: "tool_result";
       call_id: string;
@@ -111,15 +133,23 @@ export const getDirectorState = () => invoke<DirectorState>("director_get_state"
 export const startDirectorChat = (message: string, channel: Channel<DirectorAgentEvent>) =>
   invoke<number>("director_start_chat", { message, channel });
 
-/** 请求停止：后端在 chunk 之间中断并把已产出的正文落库。 */
 export const stopDirectorChat = () => invoke<void>("director_stop_chat");
 
-/** 清空当前存档的导演线（DB + 内存）。 */
 export const clearDirector = () => invoke<void>("director_clear");
 
-/** 上下文快照：默认返回上次实际请求的那份，rebuild=true 按当前世界状态重算。 */
 export const getDirectorContext = (rebuild = false) =>
   invoke<DirectorContext>("director_get_context", { rebuild });
 
-/** 工具调用历史（筛 assistant.tool_calls 与 tool 结果消息）。 */
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
+
+export const getDirectorMode = () => invoke<DirectorModeState>("director_get_mode");
+
+export const setDirectorMode = (enabled: boolean, interval?: number) =>
+  invoke<DirectorDraftSnapshot>("director_set_mode", { enabled, interval });
+
+export const getDirectorDraft = () => invoke<DirectorDraftSnapshot>("director_get_draft");
+
+/** 确认投放。返回实际投递成功的事件条数。 */
+export const confirmDirectorDraft = () => invoke<number>("director_confirm_draft");
+
+export const discardDirectorDraft = () => invoke<DirectorDraftSnapshot>("director_discard_draft");

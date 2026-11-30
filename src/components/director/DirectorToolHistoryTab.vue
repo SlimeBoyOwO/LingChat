@@ -14,6 +14,43 @@
       </button>
     </div>
 
+    <!-- 本轮进行中：流式过程里逐条追加，不落库也能看见 -->
+    <section v-if="store.activeCalls.length > 0" class="shrink-0 px-3 pb-2">
+      <p class="mb-1 text-[0.64rem] text-white/35">{{ $t("game.director.tools.currentRound") }}</p>
+      <ul class="space-y-1">
+        <li
+          v-for="call in store.activeCalls"
+          :key="call.callId"
+          class="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[0.68rem]"
+        >
+          <div class="flex items-center gap-1.5">
+            <span class="text-sky-300/85">{{ call.tool }}</span>
+            <span
+              class="ml-auto shrink-0 rounded-full border px-1.5 py-px text-[0.6rem]"
+              :class="
+                call.ok === null
+                  ? 'border-white/15 text-white/40'
+                  : call.ok
+                    ? 'border-brand/40 text-brand'
+                    : 'border-red-400/40 text-red-300'
+              "
+            >
+              {{ call.ok === null ? $t("game.director.tools.running") : call.ok ? $t("game.director.tools.ok") : $t("game.director.tools.failed") }}
+            </span>
+          </div>
+          <pre
+            class="mt-1 max-h-24 overflow-y-auto font-mono text-[0.6rem] break-all whitespace-pre-wrap text-white/45"
+            >{{ prettyJson(JSON.stringify(call.args)) }}</pre
+          >
+          <pre
+            v-if="call.output"
+            class="mt-0.5 max-h-28 overflow-y-auto font-mono text-[0.6rem] break-all whitespace-pre-wrap text-white/50"
+            >{{ call.output }}</pre
+          >
+        </li>
+      </ul>
+    </section>
+
     <div class="min-h-0 flex-1 overflow-y-auto px-3 py-1">
       <p v-if="!store.available" class="px-2 py-8 text-center text-[0.78rem] text-white/35">
         {{ $t("game.director.unavailable.title") }}
@@ -24,7 +61,7 @@
       >
         {{ $t("game.director.context.loading") }}
       </p>
-      <div v-else-if="pairs.length === 0" class="px-4 py-10 text-center">
+      <div v-else-if="pairs.length === 0 && store.activeCalls.length === 0" class="px-4 py-10 text-center">
         <Wrench :size="24" class="mx-auto mb-2 text-white/20" />
         <p class="text-[0.78rem] text-white/45">{{ $t("game.director.empty.tools") }}</p>
         <p class="mt-1 text-[0.68rem] leading-relaxed text-white/30">

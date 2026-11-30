@@ -312,6 +312,11 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
     let state = app.state::<AppState>();
     let db = &state.db;
 
+    // 导演正在生成小剧本时不允许切档：否则草案会落到另一个存档的线上
+    if let Some(god) = state.god_agent.clone() {
+        god.director.assert_can_switch_save().await?;
+    }
+
     crate::api::script::abort_running_script(&app).await;
 
     let mut service = state.ai_service.lock().await;

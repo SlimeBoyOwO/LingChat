@@ -73,6 +73,33 @@
             </div>
           </template>
 
+          <!-- 本轮工具调用摘要：可展开，逐条列出参数与结果 -->
+          <details
+            v-if="store.activeCalls.length > 0"
+            open
+            class="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5"
+          >
+            <summary class="cursor-pointer text-[0.68rem] text-white/40 select-none">
+              {{ $t("game.director.toolsThisRound", { n: store.activeCalls.length }) }}
+            </summary>
+            <ul class="mt-1.5 space-y-1">
+              <li
+                v-for="call in store.activeCalls"
+                :key="call.callId"
+                class="flex items-start gap-1.5 text-[0.7rem] leading-relaxed"
+              >
+                <span
+                  class="mt-px shrink-0"
+                  :class="call.ok === null ? 'text-white/30' : call.ok ? 'text-emerald-300' : 'text-red-300'"
+                >
+                  {{ call.ok === null ? "…" : call.ok ? "✓" : "✕" }}
+                </span>
+                <span class="shrink-0 text-sky-200/75">{{ call.tool }}</span>
+                <span class="min-w-0 flex-1 truncate text-white/40">{{ callSummary(call) }}</span>
+              </li>
+            </ul>
+          </details>
+
           <!-- 本轮流式输出 -->
           <div v-if="store.streaming" class="flex flex-col gap-1.5">
             <details
@@ -165,7 +192,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { Bot, CircleExclamationPoint, Send } from "@lucide/vue";
 import { MarkdownText } from "@/components/base";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
-import { useDirectorStore } from "@/stores/modules/director";
+import { useDirectorStore, type DirectorActiveCall } from "@/stores/modules/director";
 import { i18n } from "@/locales";
 
 const store = useDirectorStore();
@@ -220,6 +247,13 @@ async function send() {
   if (composing.value || store.running || !text.trim()) return;
   draft.value = "";
   await store.send(text);
+}
+
+/** 一笔工具调用的一行摘要：参数优先，其次错误。 */
+function callSummary(call: DirectorActiveCall) {
+  if (call.error) return call.error;
+  const text = JSON.stringify(call.args ?? {});
+  return text.length > 70 ? `${text.slice(0, 70)}…` : text;
 }
 
 async function clearChat() {
