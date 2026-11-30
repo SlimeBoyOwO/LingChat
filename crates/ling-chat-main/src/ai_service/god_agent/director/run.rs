@@ -153,12 +153,17 @@ async fn execute_one(
         failed_result("cancelled", "已取消，未执行")
     } else if index >= MAX_CALLS_PER_ROUND {
         failed_result("call_limit", "本轮调用数超过上限，未执行")
+    } else if !request.tools_enabled {
+        // R2：闸门关闭时不下发任何工具定义，模型凭记忆硬调时给明确拒绝理由，
+        // 而不是让它撞到执行器的「没有权限」——那句话会让模型以为是参数问题、反复重试
+        failed_result(
+            "gate_closed",
+            "当前正在运行固定剧本，导演不能改动舞台；等回到自由对话再试",
+        )
     } else {
-        let raw = executor
+        executor
             .execute(&name, &call.function.arguments, context)
-            .await;
-        // 闸门关闭时执行器仍会跑到工具里，工具内已按闸门返回 gate_closed
-        raw
+            .await
     };
 
     let ok = serde_json::from_str::<serde_json::Value>(&output)
