@@ -540,9 +540,15 @@ impl DirectorAgent {
             };
             results.push((call.id.clone(), output));
         }
+        // 判断交付成败要看结构化字段：字符串包含会被错误消息里的同样文字骗过
         let delivered = results
             .iter()
-            .filter(|(_, output)| output.contains(r#""delivered":true"#))
+            .filter(|(_, output)| {
+                serde_json::from_str::<serde_json::Value>(output)
+                    .ok()
+                    .and_then(|v| v.get("delivered").and_then(|d| d.as_bool()))
+                    .unwrap_or(false)
+            })
             .count();
 
         // 一次生成 = 一条 assistant（正文 + tool_calls）+ 每个结果的 tool 消息
