@@ -70,11 +70,27 @@
 四个页签的 DOM 锚点同时用脚本断言过：页签文案、确认/丢弃按钮、间隔控件、8 类事件标签、
 工具调用名与参数/结果两段。
 
+### A5 收尾链路的实测
+
+投放完事件后界面能否立刻输入，是本任务的分水岭之一。用 CDP 驱动真实页面、经 Tauri 事件桥
+实际投递 `script:narration` / `script:background` / `script:music`，再发收尾信号 `script:end`，
+随后读 Pinia 的 game store：
+
+```
+handlers: 61
+scriptEndRegistered: true
+endFired: true
+status: { "status": "input", "line": "" }
+```
+
+`currentStatus` 回到 `input`，说明舞台层收尾成立。这条链路对应 `emit_script_end` 补的那个带
+`isFinal` 的结束信号——缺它界面会停在等待态。
+
 ## 未取证的项
 
-A1/A2/A4/A5/A6/A7/A10 需要真实 LLM 往返与播放队列时序。本机 Tauri 无法创建 WebView2，
-未能实机跑通。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、
-切档隔离、旁白语义），但这些不能替代真机验证。
+A1/A2/A4/A6/A7/A10 需要真实 LLM 往返。本机 Tauri 无法创建 WebView2，未能实机跑通整条
+对话链路。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、切档隔离、
+旁白语义），但这些不能替代真机验证。
 
 ## 已知限制
 
