@@ -68,6 +68,8 @@ export interface DirectorState {
   saveId: number | null;
   running: boolean;
   messages: DirectorMessage[];
+  /** 导演模式开关 */
+  draftEnabled: boolean;
   mode: DirectorDraftSnapshot;
   interval: number;
 }

@@ -33,6 +33,7 @@ fn unavailable() -> DirectorState {
         save_id: None,
         running: false,
         messages: Vec::new(),
+        draft_enabled: false,
         mode: DraftSnapshot { state: "idle".to_string(), draft: None, error: None },
         interval: 5,
     }
@@ -50,7 +51,8 @@ pub async fn director_get_state(state: State<'_, AppState>, app: tauri::AppHandl
     } else if let Err(e) = core.director.sync_save(&state.db, save_id).await {
         tracing::warn!("导演会话同步存档失败: {e}");
     }
-    let (save_id, running, messages, mode, interval) = core.director.state_snapshot().await;
+    let (save_id, running, messages, mode, interval, draft_enabled) =
+        core.director.state_snapshot().await;
     let _ = gate_allows(&app).await;
     Ok(DirectorState {
         available: slot_snapshot(&core.llm).await.is_some(),
@@ -58,6 +60,7 @@ pub async fn director_get_state(state: State<'_, AppState>, app: tauri::AppHandl
         save_id,
         running,
         messages,
+        draft_enabled,
         mode,
         interval,
     })

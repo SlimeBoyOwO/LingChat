@@ -417,4 +417,18 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].role, "assistant");
     }
+
+    #[test]
+    fn 导演插播的旁白不算真实对话() {
+        // 播完再聊一句时旁白必须留在台词表里（A6），但它不能把周期判定的
+        // 玩家轮数推快（6.1-⑥）：旁白走 PromptLine 信封，is_real_dialogue 认这个前缀。
+        let line = crate::ai_service::game_system::status_ops::PromptLine::new(
+            crate::utils::prompt::PromptRole::Narrator,
+            "雨点砸在遮阳棚上",
+        )
+        .into_base();
+        let game_line = crate::ai_service::types::GameLine::from_base(line, Vec::new());
+        assert!(game_line.base.content.starts_with(crate::utils::prompt::NARRATION_TAG));
+        assert!(!crate::ai_service::game_system::auto_save::is_real_dialogue(&game_line));
+    }
 }

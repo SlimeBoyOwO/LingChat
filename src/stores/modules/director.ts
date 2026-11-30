@@ -169,6 +169,7 @@ export const useDirectorStore = defineStore("director", {
         this.saveId = state.saveId;
         this.running = state.running;
         this.draft = state.mode;
+        this.draftEnabled = state.draftEnabled;
         this.draftInterval = state.interval;
         // 流式中不回灌历史：本地已流出的正文比后端落库状态新
         if (!this.streaming) this.messages = state.messages;

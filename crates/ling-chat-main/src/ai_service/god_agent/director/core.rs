@@ -135,22 +135,21 @@ impl DirectorAgent {
 
     pub async fn state_snapshot(
         &self,
-    ) -> (Option<i32>, bool, Vec<DirectorMessage>, DraftSnapshot, usize) {
+    ) -> (Option<i32>, bool, Vec<DirectorMessage>, DraftSnapshot, usize, bool) {
         let session = self.session.lock().await;
+        let slot = session.drafts.get(&save_key(session.save_id));
+        let snapshot = slot.map(|d| d.snapshot()).unwrap_or(DraftSnapshot {
+            state: "idle".to_string(),
+            draft: None,
+            error: None,
+        });
         (
             session.save_id,
             session.running,
             session.messages.clone(),
-            session.drafts.get(&save_key(session.save_id)).map(|d| d.snapshot()).unwrap_or(DraftSnapshot {
-                state: "idle".to_string(),
-                draft: None,
-                error: None,
-            }),
-            session
-                .drafts
-                .get(&save_key(session.save_id))
-                .map(|d| d.interval)
-                .unwrap_or(DraftSlot::DEFAULT_INTERVAL),
+            snapshot,
+            slot.map(|d| d.interval).unwrap_or(DraftSlot::DEFAULT_INTERVAL),
+            slot.map(|d| d.enabled).unwrap_or(false),
         )
     }
 
@@ -302,7 +301,14 @@ impl DirectorAgent {
         )
         .await;
 
-        let message_id = self.finish_turn(&db, &turn, &outcome, channel.clone()).await;
+        // 先落库、清运行位，再发终态事件：前端收到 done 就允许再次发送，
+        // 若运行位还没清，紧接着的一条消息会被 running 挡住
+        let message_id = self.finish_turn(&db, &turn, &outcome).await;
+        if outcome.cancelled {
+            let _ = channel.send(DirectorAgentEvent::Status {
+                content: "已停止生成".to_string(),
+            });
+        }
         match outcome.error {
             Some(message) => {
                 let _ = channel.send(DirectorAgentEvent::Error { message });
@@ -322,7 +328,6 @@ impl DirectorAgent {
         db: &DatabaseConnection,
         turn: &TurnContext,
         outcome: &RunOutcome,
-        channel: Channel<DirectorAgentEvent>,
     ) -> i32 {
         let mut written: Vec<DirectorMessage> = Vec::new();
         for message in &outcome.tool_messages {
@@ -352,12 +357,6 @@ impl DirectorAgent {
                 Err(e) => tracing::warn!("导演回复落库失败: {e}"),
             }
         }
-        if outcome.cancelled {
-            let _ = channel.send(DirectorAgentEvent::Status {
-                content: "已停止生成".to_string(),
-            });
-        }
-
         let mut session = self.session.lock().await;
         session.running = false;
         session.cancel = None;

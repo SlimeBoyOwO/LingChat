@@ -287,10 +287,6 @@ async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolR
         )
     };
 
-    // 导演插播不是正片：旁白与台词只上屏，不写进台词表，也就不进角色记忆。
-    // 台词表是角色记忆的来源，插播写进去会变成角色眼里的真实历史，与导演的
-    // 旁观者定位冲突。执行前记下长度，执行后把新增的台词剪回去。
-    let before = game_status.lock().await.line_list.len();
     let mut handler = create_event(type_key, data)
         .ok_or_else(|| ToolError::Execution(format!("事件处理器未注册: {type_key}")))?;
     let mut ctx = ScriptContext {
@@ -303,23 +299,15 @@ async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolR
         channels,
         is_preview: false,
     };
-    let executed = handler
+    handler
         .execute(&mut ctx)
         .await
-        .map_err(|e| ToolError::Execution(format!("执行 {type_key} 失败: {e}")));
-    {
-        let mut gs = game_status.lock().await;
-        if gs.line_list.len() > before {
-            gs.line_list.truncate(before);
-        }
-    }
-    executed?;
+        .map_err(|e| ToolError::Execution(format!("执行 {type_key} 失败: {e}")))?;
 
     Ok(json!({
         "ok": true,
         "delivered": true,
         "event": type_key,
-        // 小剧本的旁白不进角色记忆，落库与记忆两侧都靠这个标记判断来源
         "source": "director",
     }))
 }

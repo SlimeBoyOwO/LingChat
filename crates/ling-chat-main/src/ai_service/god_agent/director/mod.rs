@@ -80,6 +80,7 @@ pub struct DirectorState {
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
     /// 导演模式开关与草案状态，与消息一起下发，省一次往返。
+    pub draft_enabled: bool,
     pub mode: DraftSnapshot,
     pub interval: usize,
 }
