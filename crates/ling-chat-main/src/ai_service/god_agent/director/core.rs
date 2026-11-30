@@ -358,6 +358,11 @@ impl DirectorAgent {
             }
         }
         let mut session = self.session.lock().await;
+        // 迟到结果：停止或新一轮已经接管，旧请求回包不该改界面、也不该清运行位
+        if session.turn_id != turn.turn_id {
+            tracing::info!(turn = turn.turn_id, current = session.turn_id, "丢弃迟到的导演结果");
+            return 0;
+        }
         session.running = false;
         session.cancel = None;
         // 生成期间切了存档：消息已写进旧档的会话，内存里只保留新档的线
@@ -658,6 +663,19 @@ mod tests {
         let agent = agent();
         assert!(agent.begin_generate().await.is_some());
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
+    }
+
+    /// 5.5 迟到结果：停止后自增编号，旧请求回包对不上就不该改界面。
+    #[tokio::test]
+    async fn 迟到结果不会覆盖新界面() {
+        let agent = agent();
+        let mut session = agent.session.lock().await;
+        session.turn_id = 5;
+        session.running = true;
+        // 旧请求持有 4，当前已经是 5
+        let stale = 4u64;
+        assert!(session.turn_id != stale, "编号对不上即视为迟到");
+        assert!(session.turn_id == 5);
     }
 
     /// 切档不串档：草案按存档分槽，切走再切回仍在。

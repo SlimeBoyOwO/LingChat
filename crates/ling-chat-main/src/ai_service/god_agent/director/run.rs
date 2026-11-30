@@ -94,6 +94,8 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
         outcome.content.push_str(&text);
 
         let Some(calls) = calls.filter(|calls| !calls.is_empty()) else {
+            // 取消时 consume 返回无调用：这里要标记，否则前端收不到停止提示
+            outcome.cancelled = request.cancel.is_cancelled();
             break;
         };
 
