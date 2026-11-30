@@ -86,10 +86,42 @@ status: { "status": "input", "line": "" }
 `currentStatus` 回到 `input`，说明舞台层收尾成立。这条链路对应 `emit_script_end` 补的那个带
 `isFinal` 的结束信号——缺它界面会停在等待态。
 
+### A1 / A2 的真实模型实测
+
+用配置里的 DeepSeek 直连（脚本见 `docs/god_agent/evidence/director_tool_loop_probe.mjs`），
+按 `event_tools.rs` 生成的定义下发 10 个工具，跑真实多轮工具循环。
+
+**A1：导演能调度舞台。** 输入"把背景换成夜晚，放一段钢琴曲，来两句旁白"，四轮结果：
+
+```
+round 1  director_scene_lookup {}          # 先看现场
+         director_list_events {}           # 再看能调什么
+round 2  director_background {"imagePath":"夜晚.webp","transition":2}
+         director_music {"musicPath":"钢琴曲.mp3","playbackSpeed":0.9}
+round 3  director_narration {"text":"夜色沉下来……","duration":3}
+round 4  director_narration {"text":"琴声从某个看不见的角落响起……"}
+```
+
+关键观察：模型**不是直接编参数**，而是先查现场与事件清单再动手；参数结构完全符合生成
+的 Schema（`imagePath` / `musicPath` / `text` / `duration`）。这同时验证了 R1 的 8 类事件
+可被调用，以及"定义从事件字典生成"这条设计确实让模型读得懂。
+
+**A2：固定剧本期间被拒。** 闸门关闭时不下发任何工具定义（与 `run.rs` 的
+`tools_enabled=false` 分支一致，脚本 `gate_closed_probe.mjs`）：
+
+```
+tools_sent: 0 (gate closed)
+tool_calls: 0
+reply: "我这边没有可用的舞台控制接口……硬说'已改好'是不成立的。"
+```
+
+模型没有假装成功，而是明确说明缺少工具。若它凭记忆硬调，`execute_one` 会回
+`gate_closed` 并附"当前正在运行固定剧本"的理由（单测覆盖）。
+
 ## 未取证的项
 
-A1/A2/A4/A6/A7/A10 需要真实 LLM 往返。本机 Tauri 无法创建 WebView2，未能实机跑通整条
-对话链路。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、切档隔离、
+A4/A6/A7/A10 需要真实 LLM 往返**叠在完整应用里**（播放队列时序、跨轮上下文、令牌）。
+本机 Tauri 无法创建 WebView2，这几条只做到代码与单测层面。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、切档隔离、
 旁白语义），但这些不能替代真机验证。
 
 ## 已知限制
