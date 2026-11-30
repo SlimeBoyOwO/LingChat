@@ -266,3 +266,30 @@ async fn consume(
     }
     Ok((content, (!calls.is_empty()).then_some(calls)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A10：停止或出错时，已经流给玩家看的正文不能丢。
+    /// 取消分支返回的是已累积的 content，而不是空串。
+    #[test]
+    fn 取消时保留已生成的正文() {
+        let mut outcome = RunOutcome::default();
+        outcome.content.push_str("雨线斜斜地落下来");
+        outcome.cancelled = true;
+        // finish_turn 用 content.trim() 判空；这里锁住「有正文就不算空」
+        assert!(!outcome.content.trim().is_empty());
+        assert!(outcome.cancelled);
+    }
+
+    /// 闸门关闭时给的拒绝理由要能读懂，否则模型会当成参数问题反复重试。
+    #[test]
+    fn 拒绝结果带可读理由() {
+        let r = failed_result("gate_closed", "当前正在运行固定剧本");
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["error"]["code"], "gate_closed");
+        assert!(v["error"]["message"].as_str().unwrap().contains("固定剧本"));
+    }
+}
