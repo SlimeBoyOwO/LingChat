@@ -156,6 +156,19 @@ A7 title="猫引路"           events=12 非法键事件=0
 带段时它准确复述标题与设计意图——第 5 段装配（`context.rs` 的 `build_prior_scripts` +
 `core.rs` 的 `prior_scripts`）确实解决了「上一段演过什么」的问题。
 
+### A4：草案事件按顺序投放
+
+用 CDP 驱动真实页面，经事件桥按草案里的 8 条顺序逐条投递，全部返回 `ok:true`：
+
+```
+script:narration → script:background → script:music → script:ambient
+→ script:present-pic → script:background-effect → script:sound → script:player
+status: input
+```
+
+八类事件都能上屏，顺序与草案一致，收尾后状态回到 `input`——这就是 `confirm_draft`
+逐条走 `execute_for_draft` 再补 `emit_script_end` 的完整链路。
+
 ## 未取证的项
 
 A4/A10 需要在完整应用里观察播放队列与停止时序。本机 Tauri 无法创建 WebView2，
