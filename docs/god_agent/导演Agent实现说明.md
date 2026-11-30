@@ -60,20 +60,15 @@ f3-tools 工具调用（director_narration、调用参数、返回结果、成�
 
 **A5** 投放后读 Pinia：`{ status: "input" }`，输入框立刻可用。
 
-### A10：停止后正文保留（前端侧）
-
-CDP 驱动真实页面，模拟流式产出后点停止：
+### A10：停止后正文保留
 
 ```
-before: 2 条消息
-after:  3 条消息
-running: false        streaming: null
-lastRole: assistant   lastContent: "雨线斜斜地落下来，砸在遮阳棚的木条上"
+before 2 条 → after 3 条；running: false；streaming: null
+lastRole: assistant  lastContent: "雨线斜斜地落下来，砸在遮阳棚的木条上"
 ```
 
-半截正文转成一条 assistant 消息保留下来，界面回到可输入态。后端侧对应
-`consume` 的取消分支 `return Ok((content, None))` —— 返回已累积的 content 而非空串，
-再由 `finish_turn` 落库；这条由单测 `取消时保留已生成的正文` 固定。
+半截正文转成 assistant 消息保留，界面回可输入态。后端对应 `consume` 的取消分支
+返回已累积 content（单测 `取消时保留已生成的正文`）。
 
 ## 未取证的项
 
