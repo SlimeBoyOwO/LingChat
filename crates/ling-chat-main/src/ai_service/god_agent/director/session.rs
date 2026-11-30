@@ -99,3 +99,81 @@ pub async fn clear(db: &DatabaseConnection, conversation_id: Option<i32>) -> Res
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::migration::Migrator;
+    use sea_orm::Database;
+    use sea_orm_migration::MigratorTrait;
+
+    async fn test_db() -> (sea_orm::DatabaseConnection, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("director_test.db");
+        let db = Database::connect(format!("sqlite:{}?mode=rwc", path.display()))
+            .await
+            .unwrap();
+        Migrator::up(&db, None).await.unwrap();
+        (db, dir)
+    }
+
+    /// A3/A6/A8 的落库前提：一次生成 = 一条 assistant（正文 + tool_calls）+ 每个结果的 tool 消息，
+    /// 且读回来时工具配对完整——否则下一轮装配看不到「上一段怎么设计的」。
+    #[tokio::test]
+    async fn 草案落库后读回工具配对完整() {
+        let (db, _dir) = test_db().await;
+        let conversation_id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 7)
+            .await
+            .unwrap();
+
+        let calls = vec![
+            crate::ai_service::types::ToolCall {
+                id: "draft-1-0".into(),
+                type_: "function".into(),
+                function: crate::ai_service::types::FunctionCall {
+                    name: "director_narration".into(),
+                    arguments: r#"{"text":"雨点砸在遮阳棚上"}"#.into(),
+                },
+            },
+            crate::ai_service::types::ToolCall {
+                id: "draft-1-1".into(),
+                type_: "function".into(),
+                function: crate::ai_service::types::FunctionCall {
+                    name: "director_background".into(),
+                    arguments: r#"{"imagePath":"夜晚.webp"}"#.into(),
+                },
+            },
+        ];
+        let results = vec![
+            ("draft-1-0".to_string(), r#"{"ok":true,"delivered":true}"#.to_string()),
+            ("draft-1-1".to_string(), r#"{"ok":true,"delivered":true}"#.to_string()),
+        ];
+
+        let written = append_script_record(&db, Some(conversation_id), "雨夜转折", &calls, &results)
+            .await
+            .unwrap();
+        assert_eq!(written.len(), 3);
+
+        let loaded = load_messages(&db, conversation_id).await.unwrap();
+        assert_eq!(loaded.len(), 3);
+        assert_eq!(loaded[0].role, "assistant");
+        assert_eq!(loaded[0].tool_calls.as_ref().map(|c| c.len()), Some(2));
+        assert_eq!(loaded[1].role, "tool");
+        assert_eq!(loaded[1].tool_call_id.as_deref(), Some("draft-1-0"));
+        assert_eq!(loaded[2].tool_call_id.as_deref(), Some("draft-1-1"));
+    }
+
+    /// A8：另一个存档读不到本档的导演线。
+    #[tokio::test]
+    async fn 草案不串档() {
+        let (db, _dir) = test_db().await;
+        let a = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 11)
+            .await
+            .unwrap();
+        append_script_record(&db, Some(a), "甲档的剧本", &[], &[]).await.unwrap();
+
+        assert_eq!(load_messages(&db, a).await.unwrap().len(), 1);
+        let b = conversation_of(&db, 22).await.unwrap();
+        assert!(b.is_none(), "另一个存档不该看到甲档的导演线");
+    }
+}
