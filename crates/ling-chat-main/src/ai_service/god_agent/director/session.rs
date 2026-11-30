@@ -163,21 +163,6 @@ mod tests {
         assert_eq!(loaded[2].tool_call_id.as_deref(), Some("draft-1-1"));
     }
 
-    /// A8：另一个存档读不到本档的导演线。
-    #[tokio::test]
-    async fn 草案不串档() {
-        let (db, _dir) = test_db().await;
-        let a = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 11)
-            .await
-            .unwrap();
-        append_script_record(&db, Some(a), "甲档的剧本", &[], &[]).await.unwrap();
-
-        assert_eq!(load_messages(&db, a).await.unwrap().len(), 1);
-        let b = conversation_of(&db, 22).await.unwrap();
-        assert!(b.is_none(), "另一个存档不该看到甲档的导演线");
-    }
-
-    /// A8 端到端：两份存档各聊一句，切过去再切回来，各自的导演线完整且互不串。
     #[tokio::test]
     async fn 切档后端到端不串档() {
         use crate::ai_service::god_agent::director::core::DirectorAgent;
