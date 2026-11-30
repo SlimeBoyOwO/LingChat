@@ -118,10 +118,32 @@ reply: "我这边没有可用的舞台控制接口……硬说'已改好'是不�
 模型没有假装成功，而是明确说明缺少工具。若它凭记忆硬调，`execute_one` 会回
 `gate_closed` 并附"当前正在运行固定剧本"的理由（单测覆盖）。
 
+### A3 / A7 的真实模型实测
+
+用 `core.rs` 的 `DRAFT_INSTRUCTION` + `event_field_reference()` 拼出草案请求，跑两段不同的对话
+（脚本 `docs/god_agent/evidence/draft_field_probe.mjs`）。
+
+**A3：按节奏产出、内容合规。**
+
+```
+A3 title="晴天里的一场骤雨" events=13(截断为12) 非法键事件=0
+   类型: background,ambient,music,narration,player,...,background_effect,narration
+A7 title="猫引路"           events=12 非法键事件=0
+   类型: narration,player,sound,narration,background,...,narration
+```
+
+两份草案标题、摘要、事件序列完全不同；第二份带【上文剧本】后主动承接"饿了"并往前推进，
+没有重复第一份的转折。参数键 100% 落在白名单内。
+
+**这里修掉一个真 bug。** 首轮实测发现模型把旁白参数写成 `content`、把角色写成 `name`
+（5 个事件参数非法）——因为 `build_draft_request` 只发了写作指令，没发字段说明。
+补上 `event_field_reference()`（从事件字典生成，与工具参数同源）后非法键降为 0。
+若不修，草案在确认阶段会被逐条校验拒绝，等于生成无效。
+
 ## 未取证的项
 
-A4/A6/A7/A10 需要真实 LLM 往返**叠在完整应用里**（播放队列时序、跨轮上下文、令牌）。
-本机 Tauri 无法创建 WebView2，这几条只做到代码与单测层面。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、切档隔离、
+A4/A6/A10 需要真实 LLM 往返**叠在完整应用里**（播放队列时序、跨轮上下文、停止时正文保留）。
+本机 Tauri 无法创建 WebView2，这三条只做到代码与单测层面。代码侧用 10 个单测覆盖对应逻辑（工具配对、状态迁移、基线推进、令牌、切档隔离、
 旁白语义），但这些不能替代真机验证。
 
 ## 已知限制
