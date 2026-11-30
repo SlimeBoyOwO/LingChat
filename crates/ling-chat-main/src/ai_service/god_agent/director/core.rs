@@ -409,14 +409,17 @@ impl DirectorAgent {
         slot_of(&mut session).snapshot()
     }
 
+    /// 把开关与间隔写进当前存档槽。
+    async fn put_mode(&self, enabled: bool, interval: usize) {
+        let mut session = self.session.lock().await;
+        let slot = slot_of(&mut session);
+        slot.enabled = enabled;
+        slot.interval = interval;
+    }
+
     pub async fn set_mode(&self, enabled: bool, interval: usize) -> DraftSnapshot {
         let interval = interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL);
-        {
-            let mut session = self.session.lock().await;
-            let slot = slot_of(&mut session);
-            slot.enabled = enabled;
-            slot.interval = interval;
-        }
+        self.put_mode(enabled, interval).await;
         // 开关与间隔是玩家的设置，要跨重启保留：只放内存等于每次启动都被重置
         persist_mode(self.app.as_ref(), enabled, interval);
         self.draft_snapshot().await
@@ -424,13 +427,9 @@ impl DirectorAgent {
 
     /// 启动时把持久化的开关与间隔灌进当前存档槽。
     pub async fn restore_mode(&self) {
-        let Some((enabled, interval)) = load_mode(self.app.as_ref()) else {
-            return;
-        };
-        let mut session = self.session.lock().await;
-        let slot = slot_of(&mut session);
-        slot.enabled = enabled;
-        slot.interval = interval;
+        if let Some((enabled, interval)) = load_mode(self.app.as_ref()) {
+            self.put_mode(enabled, interval).await;
+        }
     }
 
     /// 周期判定：只在全部条件满足时才该生成。
