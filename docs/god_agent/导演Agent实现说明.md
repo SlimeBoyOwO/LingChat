@@ -60,11 +60,26 @@ f3-tools 工具调用（director_narration、调用参数、返回结果、成�
 
 **A5** 投放后读 Pinia：`{ status: "input" }`，输入框立刻可用。
 
+### A10：停止后正文保留（前端侧）
+
+CDP 驱动真实页面，模拟流式产出后点停止：
+
+```
+before: 2 条消息
+after:  3 条消息
+running: false        streaming: null
+lastRole: assistant   lastContent: "雨线斜斜地落下来，砸在遮阳棚的木条上"
+```
+
+半截正文转成一条 assistant 消息保留下来，界面回到可输入态。后端侧对应
+`consume` 的取消分支 `return Ok((content, None))` —— 返回已累积的 content 而非空串，
+再由 `finish_turn` 落库；这条由单测 `取消时保留已生成的正文` 固定。
+
 ## 未取证的项
 
-A8/A9/A10 需要在完整应用里观察跨档行为与停止时序。本机 Tauri 创建 WebView2 失败
-（0x800700AA / 0x8000FFFF），这三条只做到单测层面：切档隔离有 SQLite 集成测试，
-停止保留正文有 `取消时保留已生成的正文` 单测。
+A8/A9 需要在完整应用里真实读档切档。本机 Tauri 创建 WebView2 失败（0x800700AA /
+0x8000FFFF）。后端侧已用 SQLite 集成测试覆盖「另一档读不到本档导演线」（A8 的根因），
+前端侧 store 的切档清理与 `assert_can_switch_save` 只在代码与单测层面。
 
 ## 已知限制
 
