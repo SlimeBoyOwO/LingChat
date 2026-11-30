@@ -73,7 +73,7 @@ pub struct DraftSnapshot {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct DraftSlot {
     pub state: Option<DraftState>,
     pub draft: Option<DraftScript>,
@@ -85,6 +85,22 @@ pub struct DraftSlot {
     pub interval: usize,
     /// 已投放过的剧本标题，避免重复安排同一个转折。
     pub played: Vec<String>,
+}
+
+impl Default for DraftSlot {
+    fn default() -> Self {
+        Self {
+            state: None,
+            draft: None,
+            error: None,
+            token: 0,
+            baseline: 0,
+            enabled: false,
+            // 这里必须是默认间隔，不能是 0：0 会让新档每一轮都触发生成
+            interval: Self::DEFAULT_INTERVAL,
+            played: Vec::new(),
+        }
+    }
 }
 
 impl DraftSlot {

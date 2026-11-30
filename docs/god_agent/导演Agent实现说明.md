@@ -72,9 +72,10 @@ lastRole: assistant  lastContent: "雨线斜斜地落下来，砸在遮阳棚的
 
 ## 未取证的项
 
-A8/A9 需要在完整应用里真实读档切档。本机 Tauri 创建 WebView2 失败（0x800700AA /
-0x8000FFFF）。后端侧已用 SQLite 集成测试覆盖「另一档读不到本档导演线」（A8 的根因），
-前端侧 store 的切档清理与 `assert_can_switch_save` 只在代码与单测层面。
+A8/A9 的**真实读档 UI 流程**未跑。本机 Tauri 创建 WebView2 失败（0x800700AA / 0x8000FFFF）。
+后端侧已覆盖：A8 的根因（另一档读不到本档导演线）有 SQLite 集成测试，草案按存档分槽、
+切档不串档有单测；A9 的 `assert_can_switch_save` 在生成中拒绝切档有单测。缺的只是
+「在真实界面里点读档按钮」这一段。
 
 ## 已知限制
 
