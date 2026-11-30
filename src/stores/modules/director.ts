@@ -133,6 +133,8 @@ export const useDirectorStore = defineStore("director", {
       "loadingContext",
       "toolHistory",
       "loadingTools",
+      // 开关与间隔由后端持久化（director_set_mode 会落盘），前端只中继，
+      // 自己再存一份会与后端不一致，故一并排除
       "draftEnabled",
       "draftInterval",
       "draft",

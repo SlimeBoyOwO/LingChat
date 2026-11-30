@@ -77,12 +77,21 @@ pub struct DirectorAgent {
     pub llm: LlmSlot,
     pub session: tokio::sync::Mutex<DirectorSession>,
     pub registry: Arc<ToolRegistry>,
+    /// 读写设置用；无宿主环境（测试）时为 None。
+    pub app: Option<tauri::AppHandle>,
 }
 
 impl DirectorAgent {
+    /// 绑定 AppHandle，供设置持久化用。
+    pub fn with_app(mut self, app: tauri::AppHandle) -> Self {
+        self.app = Some(app);
+        self
+    }
+
     pub fn new(llm: LlmSlot) -> Self {
         Self {
             llm,
+            app: None,
             session: tokio::sync::Mutex::new(DirectorSession::default()),
             registry: Arc::new(super::tools::director_registry()),
         }
@@ -401,11 +410,27 @@ impl DirectorAgent {
     }
 
     pub async fn set_mode(&self, enabled: bool, interval: usize) -> DraftSnapshot {
+        let interval = interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL);
+        {
+            let mut session = self.session.lock().await;
+            let slot = slot_of(&mut session);
+            slot.enabled = enabled;
+            slot.interval = interval;
+        }
+        // 开关与间隔是玩家的设置，要跨重启保留：只放内存等于每次启动都被重置
+        persist_mode(self.app.as_ref(), enabled, interval);
+        self.draft_snapshot().await
+    }
+
+    /// 启动时把持久化的开关与间隔灌进当前存档槽。
+    pub async fn restore_mode(&self) {
+        let Some((enabled, interval)) = load_mode(self.app.as_ref()) else {
+            return;
+        };
         let mut session = self.session.lock().await;
         let slot = slot_of(&mut session);
         slot.enabled = enabled;
-        slot.interval = interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL);
-        slot.snapshot()
+        slot.interval = interval;
     }
 
     /// 周期判定：只在全部条件满足时才该生成。
@@ -654,6 +679,39 @@ fn extract_json(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str(text.get(start..=end)?).ok()
 }
 
+
+/// 读持久化的开关与间隔；两项都在才算有效。
+fn load_mode(app: Option<&tauri::AppHandle>) -> Option<(bool, usize)> {
+    use tauri_plugin_store::StoreExt;
+    let store = app?.store(crate::config::STORE_FILE).ok()?;
+    let enabled = store.get(crate::config::keys::DIRECTOR_DRAFT_ENABLED)?;
+    let enabled = match enabled {
+        serde_json::Value::Bool(b) => b,
+        serde_json::Value::String(s) => s == "true",
+        _ => return None,
+    };
+    let interval = match store.get(crate::config::keys::DIRECTOR_DRAFT_INTERVAL)? {
+        serde_json::Value::Number(n) => n.as_u64()? as usize,
+        serde_json::Value::String(s) => s.parse().ok()?,
+        _ => return None,
+    };
+    Some((enabled, interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL)))
+}
+
+/// 落盘；没有宿主环境时静默跳过（测试路径）。
+fn persist_mode(app: Option<&tauri::AppHandle>, enabled: bool, interval: usize) {
+    use tauri_plugin_store::StoreExt;
+    let Some(app) = app else { return };
+    let Ok(store) = app.store(crate::config::STORE_FILE) else {
+        return;
+    };
+    store.set(crate::config::keys::DIRECTOR_DRAFT_ENABLED, serde_json::json!(enabled));
+    store.set(crate::config::keys::DIRECTOR_DRAFT_INTERVAL, serde_json::json!(interval));
+    if let Err(e) = store.save() {
+        tracing::warn!("导演设置落盘失败: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,6 +740,27 @@ mod tests {
         let agent = agent();
         assert!(agent.begin_generate().await.is_some());
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
+    }
+
+    /// 开关与间隔要跨重启保留：只在内存里等于每次启动都被重置。
+    #[tokio::test]
+    async fn 开关与间隔可被设置并读回() {
+        let agent = agent();
+        assert!(!agent.draft_snapshot().await.state.is_empty());
+        agent.set_mode(true, 3).await;
+        let (_, _, _, _, interval, enabled) = agent.state_snapshot().await;
+        assert!(enabled);
+        assert_eq!(interval, 3);
+    }
+
+    /// 间隔越界要被钳进 1..=20，代码里不该出现 0 或 999。
+    #[tokio::test]
+    async fn 间隔被钳进合法区间() {
+        let agent = agent();
+        agent.set_mode(true, 0).await;
+        assert_eq!(agent.state_snapshot().await.4, DraftSlot::MIN_INTERVAL);
+        agent.set_mode(true, 999).await;
+        assert_eq!(agent.state_snapshot().await.4, DraftSlot::MAX_INTERVAL);
     }
 
     /// 6.1-①：主对话在跑时令牌仍有效，但不能立刻落草案。

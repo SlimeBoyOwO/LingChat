@@ -304,7 +304,13 @@ pub(super) fn build_service_graph(
     let god_agent = resolve_god_agent_provider(app.handle()).map(|llm| {
         let config = ai_service::god_agent::config::GodAgentConfig::load(app.handle());
         let slot: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(Some(Arc::new(llm))));
-        Arc::new(GodAgentCore::new(slot, config))
+        let core = Arc::new(GodAgentCore::new(slot, config, app.handle().clone()));
+        // 恢复上次的导演开关与间隔；不恢复等于每次启动都被重置
+        let for_restore = core.clone();
+        tauri::async_runtime::spawn(async move {
+            for_restore.director.restore_mode().await;
+        });
+        core
     });
 
     // Skill Agent：确保技能库目录存在（兜底，不阻断启动）

@@ -66,6 +66,10 @@ f3-tools 工具调用（名、参数、结果、成功标记）、f4-context 查
 - **取消后不发停止提示**：`consume` 取消返回无调用使 `cancelled` 保持 false。已标记。
 - **草案槽默认间隔为 0**：新档会每轮触发。改为显式 `DEFAULT_INTERVAL`。
 
+- **开关与间隔重启即丢**：`set_mode` 只写内存槽，前端也把它排除在持久化外，等于每次启动都被重置。
+  已改为落 `settings.json`（`director.draft_enabled` / `director.draft_interval`），
+  启动时 `restore_mode` 灌回。补两个单测覆盖设置读回与钳制。
+
 ## 未取证的项
 
 A8/A9 的**真实界面操作**未跑（本机 Tauri 创建 WebView2 失败，0x800700AA / 0x8000FFFF）。
