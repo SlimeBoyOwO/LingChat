@@ -551,7 +551,6 @@ impl DirectorAgent {
             })
             .count();
 
-        // 一次生成 = 一条 assistant（正文 + tool_calls）+ 每个结果的 tool 消息
         let record =
             session::append_script_record(db, conversation_id, &script.summary, &calls, &results).await;
 
