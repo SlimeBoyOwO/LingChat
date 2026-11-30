@@ -721,29 +721,16 @@ mod tests {
         DirectorAgent::new(Arc::new(tokio::sync::RwLock::new(None)))
     }
 
-    /// A9：小剧本生成中不允许切档，否则草案会落到另一个存档的线上。
+    /// A9：生成中不允许切档，也不允许重复触发。
     #[tokio::test]
-    async fn 生成中切档被拒绝() {
+    async fn 生成中切档被拒且不可重复触发() {
         let agent = agent();
         assert!(agent.assert_can_switch_save().await.is_ok());
         assert!(agent.begin_generate().await.is_some(), "空闲态应能领到令牌");
         assert_eq!(agent.draft_snapshot().await.state, "generating");
-        assert!(
-            agent.assert_can_switch_save().await.is_err(),
-            "生成中必须拒绝切档"
-        );
-    }
-
-    /// 令牌对不上时结果丢弃：防止迟到的生成覆盖新状态。
-    #[tokio::test]
-    async fn 二次生成拿不到令牌() {
-        let agent = agent();
-        assert!(agent.begin_generate().await.is_some());
+        assert!(agent.assert_can_switch_save().await.is_err(), "生成中必须拒绝切档");
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
     }
-
-    /// 开关与间隔可设置、读回，且越界被钳进 1..=20。
-    #[tokio::test]
     async fn 开关与间隔可设置且被钳制() {
         let agent = agent();
         agent.set_mode(true, 3).await;
