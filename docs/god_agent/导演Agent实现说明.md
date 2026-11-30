@@ -48,19 +48,15 @@
 - **A5** 投放后读 Pinia：`{ status: "input" }`。
 - **A10** 停止后半截正文（2→3 条）转为 assistant 消息保留，`running:false`。
 
-## 前端竞态修复（本周新增）
+## 前端竞态修复
 
 store 只有一套防竞态代号，但**所有**异步动作都去自增它，包括只读刷新。`confirmDraft` 里
-`Promise.all([loadToolHistory(), loadState()])` 会让两者互相作废，结果被丢弃、页面停在旧值。
-
-已改为：只读刷新（`loadState` / `loadContext` / `loadToolHistory` / `loadDraft`）读代号不自增，
-只有写操作（`send` / `stop` / `clear` / `confirmDraft` / 草案设置）才抢代号。CDP 实测：
+`Promise.all([loadToolHistory(), loadState()])` 会让两者互相作废。已改为：只读刷新读代号不自增，
+只有写操作抢代号。CDP 实测并发两者结果都落地：
 
 ```
-并发只读刷新: {"tools":2,"hasContext":true,"loadingTools":false,"loadingContext":false}
+{"tools":2,"hasContext":true,"loadingTools":false,"loadingContext":false}
 ```
-
-两者结果都落地、loading 都复位；修复前必有一个被丢弃。
 
 ## 代码审查补记
 
