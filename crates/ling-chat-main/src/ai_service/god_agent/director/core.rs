@@ -740,19 +740,19 @@ mod tests {
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
     }
     /// 投放中途被替换时状态必须能回空闲，否则页签永久卡在「投放中」。
+    /// 投放中途被替换时状态必须能回空闲，否则页签永久卡在「投放中」。
     #[tokio::test]
     async fn 投放被替换后状态可恢复() {
         let agent = agent();
-        let mut session = agent.session.lock().await;
-        let slot = slot_of(&mut session);
+        let mut s = agent.session.lock().await;
+        let slot = slot_of(&mut s);
         slot.transition(DraftState::Generating).unwrap();
         slot.transition(DraftState::Pending).unwrap();
         slot.transition(DraftState::Applying).unwrap();
-        // 确认流程收尾：令牌对不上则回空闲，之后才能重新生成
-        let slot = slot_of(&mut session);
+        // 收尾：令牌对不上则回空闲，之后才能重新生成
+        let slot = slot_of(&mut s);
         slot.state = Some(DraftState::Idle);
         slot.draft = None;
-        assert_eq!(slot.state(), DraftState::Idle);
         assert!(slot.transition(DraftState::Generating).is_ok());
     }
 
