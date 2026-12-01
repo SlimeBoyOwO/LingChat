@@ -328,7 +328,7 @@ pub fn set_llm_role(
 }
 
 /// 热切换 LLM：无需重启即可生效的模型/提供商切换。
-/// 重建聊天主 LLM、翻译 LLM、上帝 Agent LLM 三个槽位。
+/// 重建聊天主 LLM、翻译 LLM、上帝 Agent LLM、记忆压缩 LLM 四个槽位。
 #[tauri::command]
 pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
     // 1. 重建聊天主 LLM 槽位
@@ -338,7 +338,7 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
 
     {
         let mut guard = state.chat.llm.write().await;
-        *guard = new_chat;
+        *guard = new_chat.clone();
         tracing::info!("[switch_llm] 聊天 LLM 槽位已热切换");
     }
 
@@ -359,8 +359,15 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
 
     if let Some(ref god) = state.god_agent {
         let mut guard = god.llm.write().await;
-        *guard = new_god;
+        *guard = new_god.clone();
         tracing::info!("[switch_llm] 上帝Agent LLM 槽位已热切换");
+    }
+
+    // 4. 重建记忆压缩 LLM 槽位：跟随上帝 Agent，未解析到模型时回退聊天主模型
+    {
+        let mut guard = state.memory_llm.write().await;
+        *guard = new_god.or_else(|| new_chat);
+        tracing::info!("[switch_llm] 记忆压缩 LLM 槽位已热切换");
     }
 
     Ok(())

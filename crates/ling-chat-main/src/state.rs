@@ -49,6 +49,9 @@ pub struct InnerAppState {
     pub ai_service: SharedAIService,
     /// 聊天组件。
     pub chat: ChatComponents,
+    /// 记忆压缩引擎的 LLM 槽位（详见 `GameRoleManager::memory_llm`）。
+    /// 与上帝 Agent 共用同一次选路结果，未配置上帝 Agent 专用模型时与 `chat.llm` 同值。
+    pub memory_llm: LlmSlot,
     /// 游戏虚拟时钟：决定时间感知注入给 LLM 的时刻，与 processor 共享同一份状态。
     pub game_clock: GameClock,
     /// 脚本引擎通道。

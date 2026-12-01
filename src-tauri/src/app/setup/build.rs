@@ -74,17 +74,24 @@ pub(super) fn build_service_graph(
     // ═══ 原 initialize() 后半：构建 AIService 与聊天组件 ═══
     // 构建聊天主 LLM 槽位（支持运行时热切换）。
     // 槽位本身始终存在，未配置模型时内部值为 None。
-    let llm: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(
-        resolve_chat_provider(app.handle())
-            .and_then(|p| build_llm_client_from_provider(app.handle(), &p))
-            .map(Arc::new),
+    let chat_client = resolve_chat_provider(app.handle())
+        .and_then(|p| build_llm_client_from_provider(app.handle(), &p))
+        .map(Arc::new);
+    let llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(chat_client.clone()));
+
+    // 上帝 Agent 与记忆压缩的模型在此一次解析，避免重复选路。记忆压缩绑定上帝 Agent
+    // 的模型（摘要不占主对话额度）；上帝 Agent 未解析到模型时回退聊天主模型，
+    // 保证摘要不会静默停摆。槽位独立于上帝 Agent 自己的槽位，互不牵连降级。
+    let god_client = resolve_god_agent_provider(app.handle()).map(Arc::new);
+    let memory_llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(
+        god_client.clone().or_else(|| chat_client.clone()),
     ));
 
-    // AIService 内部的 GameRoleManager 共享同一个聊天 LLM 槽位
+    // AIService 内部的 GameRoleManager 使用记忆压缩专用 LLM 槽位
     let mut ai_service = rt.block_on(AIService::new(
         db.clone(),
         data_dir.clone(),
-        llm.clone(),
+        memory_llm.clone(),
         app_config.tts.clone(),
         local_tts,
         app_config.use_persistent_memory,
@@ -303,9 +310,9 @@ pub(super) fn build_service_graph(
     ));
 
     // 构建上帝 Agent（多人对话编排器）—— 使用独立槽位以支持热切换
-    let god_agent = resolve_god_agent_provider(app.handle()).map(|llm| {
+    let god_agent = god_client.map(|client| {
         let config = ai_service::god_agent::config::GodAgentConfig::load(app.handle());
-        let slot: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(Some(Arc::new(llm))));
+        let slot: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(Some(client)));
         Arc::new(GodAgentCore::new(slot, config))
     });
 
@@ -321,6 +328,7 @@ pub(super) fn build_service_graph(
         db,
         ai_service,
         chat,
+        memory_llm,
         game_clock,
         script_channels,
         generation_lock,

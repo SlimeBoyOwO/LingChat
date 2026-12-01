@@ -40,7 +40,7 @@ impl AIService {
     pub async fn new(
         db: DatabaseConnection,
         data_dir: PathBuf,
-        llm: LlmSlot,
+        memory_llm: LlmSlot,
         tts_config: TtsConfig,
         local_tts: Option<LocalTtsRuntime>,
         use_persistent_memory: bool,
@@ -55,7 +55,7 @@ impl AIService {
         let role_manager = GameRoleManager::new(
             data_dir.clone(),
             db.clone(),
-            llm,
+            memory_llm,
             tts_config,
             local_tts,
             use_persistent_memory,
