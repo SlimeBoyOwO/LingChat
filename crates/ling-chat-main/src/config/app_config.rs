@@ -287,9 +287,10 @@ fn get_u64_in_range(store: &Store<Wry>, key: &str, default: u64, min: u64, max: 
 /// 配置键改名的一次性搬运：把旧键的值迁到新键并删除旧键，保持老用户已落的状态不丢。
 /// 新键已存在或旧键都不存在时不做任何写入，因此后续启动直接跳过。
 fn migrate_renamed_keys(store: &Arc<Store<Wry>>) {
-    const RENAMED: [(&str, &str); 2] = [
+    const RENAMED: [(&str, &str); 3] = [
         ("features.ai_auto_clothes", keys::CLOTHES_AUTO_SWITCH),
         ("features.ai_auto_effect", keys::EFFECT_AUTO_SWITCH),
+        ("log.llm_request_body", keys::LOG_LLM_CALL_LOG),
     ];
 
     let mut changed = false;

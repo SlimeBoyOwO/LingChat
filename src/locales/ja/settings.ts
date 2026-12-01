@@ -358,8 +358,8 @@ export default {
       log: {
         enable: "実行ログをファイルに書き込む（data/log/app/ ディレクトリ）",
         retention_days: "ログファイルの保持日数。超過分は起動時に自動削除",
-        llm_request_body:
-          "各 LLM リクエストの完全な JSON を data/log/llm/ に記録（デフォルトオフ）",
+        llm_call_log:
+          "各 LLM リクエストのリクエストとレスポンスを data/log/llm/ に記録（ストリーム／非ストリーム両方、1日超は自動削除、保存後すぐ有効、デフォルトオフ）",
         genai_debug:
           "genai SDK のデバッグログを有効化（リクエスト/レスポンス詳細、保存後すぐ有効、デフォルトオフ）",
       },

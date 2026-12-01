@@ -375,8 +375,8 @@ export default {
         enable: "Whether to write runtime logs to files (in the data/log/app/ directory)",
         retention_days:
           "Days to keep log files; older files are cleaned up automatically at startup",
-        llm_request_body:
-          "Log the full request body JSON of every LLM request to the data/log/llm/ directory (off by default)",
+        llm_call_log:
+          "Log each LLM call's request and response to data/log/llm/ (streaming and non-streaming; files older than a day are auto-cleaned; takes effect on save, off by default)",
         genai_debug:
           "Enable genai SDK debug logs (request/response details; takes effect immediately on save, off by default)",
       },

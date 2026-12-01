@@ -557,7 +557,8 @@ export default {
       log: {
         enable: "是否将运行日志写入文件（位于 data/log/app/ 目录）",
         retention_days: "日志文件保留天数，超过的旧文件在启动时自动清理",
-        llm_request_body: "记录每次 LLM 请求的完整请求体 JSON 到 data/log/llm/ 目录（默认关闭）",
+        llm_call_log:
+          "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）",
         genai_debug: "开启 genai SDK 的调试日志（含请求/响应细节，保存后即时生效，默认关闭）",
       },
       display: {

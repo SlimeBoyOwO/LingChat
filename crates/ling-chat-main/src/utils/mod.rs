@@ -6,7 +6,7 @@ pub mod file_logger;
 pub mod fs;
 pub mod gpu_perf;
 pub mod image;
-pub mod llm_request_logger;
+pub mod llm_call_logger;
 pub mod log_bridge;
 pub mod onnx;
 pub mod path;

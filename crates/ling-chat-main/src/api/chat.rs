@@ -378,7 +378,7 @@ async fn handle_debug_command(app: &AppHandle, text: &str) -> Result<(), String>
                 .parse::<usize>()
                 .ok()
                 .filter(|n| *n > 0);
-            let recent = crate::utils::llm_request_logger::recent_request_summaries();
+            let recent = crate::utils::llm_call_logger::recent_request_summaries();
             if recent.is_empty() {
                 tracing::warn!("还没有发出过 LLM 请求（或当前 provider 未走 genai 通道）。");
                 return Ok(());

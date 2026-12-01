@@ -180,8 +180,8 @@ pub const GITHUB_TOKEN: &str = "workshop.github_token";
 pub const LOG_ENABLE: &str = "log.enable";
 /// 日志文件保留天数（超过此天数的旧日志在启动时自动清理）
 pub const LOG_RETENTION_DAYS: &str = "log.retention_days";
-/// 是否记录 LLM 请求体到文件（完整请求 JSON，默认关闭）
-pub const LOG_LLM_REQUEST_BODY: &str = "log.llm_request_body";
+/// 是否把每次 LLM 调用的请求与回复写入文件（一次调用一个 JSON，默认关闭）
+pub const LOG_LLM_CALL_LOG: &str = "log.llm_call_log";
 /// 是否开启 genai SDK 的调试日志（请求/响应细节，默认关闭）
 pub const LOG_GENAI_DEBUG: &str = "log.genai_debug";
 

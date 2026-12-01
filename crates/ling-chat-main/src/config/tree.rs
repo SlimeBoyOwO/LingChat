@@ -598,10 +598,10 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "text".to_string(),
                     },
                     ConfigSetting {
-                        key: keys::LOG_LLM_REQUEST_BODY.to_string(),
-                        value: read_setting(app, keys::LOG_LLM_REQUEST_BODY, "false"),
+                        key: keys::LOG_LLM_CALL_LOG.to_string(),
+                        value: read_setting(app, keys::LOG_LLM_CALL_LOG, "false"),
                         description:
-                            "记录每次 LLM 请求的完整请求体 JSON 到 data/log/llm/ 目录（默认关闭）"
+                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },

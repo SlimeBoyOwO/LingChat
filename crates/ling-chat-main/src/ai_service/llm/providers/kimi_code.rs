@@ -416,10 +416,6 @@ impl LlmProvider for KimiCodeProvider {
         tag: Option<&ConversationTag>,
     ) -> Result<String> {
         let body = self.build_request(messages, false, None, None, tag)?;
-        crate::utils::llm_request_logger::log_request_body(
-            "kimicode",
-            &serde_json::to_value(&body).unwrap_or_default(),
-        );
         let resp = http
             .post(self.endpoint())
             .headers(self.headers(tag)?)
@@ -450,10 +446,6 @@ impl LlmProvider for KimiCodeProvider {
         let tool_choice_value = parse_tool_choice(tool_choice);
 
         let body = self.build_request(messages, false, Some(tools), tool_choice_value, tag)?;
-        crate::utils::llm_request_logger::log_request_body(
-            "kimicode",
-            &serde_json::to_value(&body).unwrap_or_default(),
-        );
         let resp = http
             .post(self.endpoint())
             .headers(self.headers(tag)?)
@@ -533,10 +525,6 @@ impl KimiCodeProvider {
         tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
         let body = self.build_request(messages, true, tools, tool_choice, tag)?;
-        crate::utils::llm_request_logger::log_request_body(
-            "kimicode",
-            &serde_json::to_value(&body).unwrap_or_default(),
-        );
         let resp = http
             .post(self.endpoint())
             .headers(self.headers(tag)?)

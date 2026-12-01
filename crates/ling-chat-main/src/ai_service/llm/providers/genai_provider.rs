@@ -249,18 +249,15 @@ impl GenaiProvider {
 
     // ── 请求记录 ──────────────────────────────────────────────────
 
-    /// 记录一次真实下发的请求：文件日志（受 `log.llm_request_body` 开关控制）+ 内存快照
-    /// （恒开，供调试指令 `/查看原始记忆`）。
+    /// 记录一次真实下发请求的内存快照，供调试指令 `/查看原始记忆`。
     ///
-    /// 记的是 genai `ChatRequest`——所有 system 消息已经合并成一条、worldbook 也注入完毕
+    /// 文件日志不在此处：请求与回复由 `LlmClient` 合并成一次调用一个文件落盘。
+    ///
+    /// 渲染的是 genai `ChatRequest`——所有 system 消息已经合并成一条、worldbook 也注入完毕
     /// 之后的形态。openai / deepseek 系适配器只在此基础上把 `system` 前置成第一条 system
     /// 消息，其余消息的角色与正文原样透传，所以这份摘要与实际发出的消息体一致。
     fn record_request(&self, chat_req: &ChatRequest, opts: &ChatOptions) {
-        if crate::utils::llm_request_logger::file_log_enabled() {
-            let body = serde_json::to_value(chat_req).unwrap_or_default();
-            crate::utils::llm_request_logger::log_request_body(&self.model, &body);
-        }
-        crate::utils::llm_request_logger::push_request_summary(
+        crate::utils::llm_call_logger::push_request_summary(
             self.render_request_summary(chat_req, opts),
         );
     }

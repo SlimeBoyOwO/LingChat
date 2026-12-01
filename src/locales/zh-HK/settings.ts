@@ -354,7 +354,8 @@ export default {
       log: {
         enable: "使唔使將運行日誌寫入文件（喺 data/log/app/ 目錄）",
         retention_days: "日誌文件保留日數，過咗期嘅舊文件會喺啟動嗰陣自動清走",
-        llm_request_body: "記低每次 LLM 請求嘅完整請求體 JSON 落 data/log/llm/ 目錄（預設閂）",
+        llm_call_log:
+          "記低每次 LLM 調用嘅請求同回覆到 data/log/llm/（串流同非串流都記，超過一日自動清理，儲存後即時生效，預設閂）",
         genai_debug: "開啟 genai SDK 嘅調試日誌（包含請求/回應細節，儲存後即時生效，預設閂）",
       },
       ENABLE_PROACTIVE_SYSTEM: "使唔使啟用主動對話系統",
