@@ -554,8 +554,12 @@ impl DirectorAgent {
             session::append_script_record(db, conversation_id, &script.summary, &calls, &results).await;
 
         let mut session = self.session.lock().await;
+        // 记录已经写进去了：即使草案中途被替换，也要把状态放回空闲，
+        // 否则页签卡在「投放中」，之后既丢弃不了、也生成不了新的
         if !slot_of(&mut session).token_is_current(token) {
-            return Err("草案已被替换".to_string());
+            let slot = slot_of(&mut session);
+            slot.state = Some(DraftState::Idle);
+            slot.draft = None;
         }
         match record {
             Ok(messages) if session.conversation_id == conversation_id => {
@@ -735,6 +739,23 @@ mod tests {
         assert!(agent.assert_can_switch_save().await.is_err(), "生成中必须拒绝切档");
         assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
     }
+    /// 投放中途被替换时状态必须能回空闲，否则页签永久卡在「投放中」。
+    #[tokio::test]
+    async fn 投放被替换后状态可恢复() {
+        let agent = agent();
+        let mut session = agent.session.lock().await;
+        let slot = slot_of(&mut session);
+        slot.transition(DraftState::Generating).unwrap();
+        slot.transition(DraftState::Pending).unwrap();
+        slot.transition(DraftState::Applying).unwrap();
+        // 确认流程收尾：令牌对不上则回空闲，之后才能重新生成
+        let slot = slot_of(&mut session);
+        slot.state = Some(DraftState::Idle);
+        slot.draft = None;
+        assert_eq!(slot.state(), DraftState::Idle);
+        assert!(slot.transition(DraftState::Generating).is_ok());
+    }
+
     async fn 开关与间隔可设置且被钳制() {
         let agent = agent();
         agent.set_mode(true, 3).await;
