@@ -140,7 +140,7 @@ pub struct ConversationTag {
 /// 把入参渲染成日志的 `request` 段。
 ///
 /// 图片 data URL 只留体积：单张图就上百 KB，原样进日志会把文件撑爆。
-/// tools 只列名字，参数 schema 与排查回复无关。
+/// tools 完整序列化，与 provider 收到的工具定义一致（`rag_examples` 已被 `#[serde(skip)]` 剔除）。
 fn render_request(messages: &[LlmMessage], tools: Option<&[ToolDefinition]>) -> Value {
     let mut msgs = serde_json::to_value(messages).unwrap_or_else(|_| json!([]));
     if let Some(arr) = msgs.as_array_mut() {
@@ -157,11 +157,7 @@ fn render_request(messages: &[LlmMessage], tools: Option<&[ToolDefinition]>) -> 
     }
     json!({
         "messages": msgs,
-        "tools": tools.map(|defs| {
-            defs.iter()
-                .map(|def| def.function.name.as_str())
-                .collect::<Vec<_>>()
-        }),
+        "tools": tools.map(|defs| serde_json::to_value(defs).unwrap_or_default()),
     })
 }
 
@@ -469,5 +465,29 @@ impl LlmSession<'_> {
         self.client
             .complete_with_tools_inner(messages, tools, tool_choice, self.tag)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tools_log_tests {
+    use super::*;
+
+    #[test]
+    fn render_request_keeps_full_tool_schema() {
+        let defs = [ToolDefinition::new(
+            "get_weather",
+            "查询城市天气",
+            serde_json::json!({
+                "type": "object",
+                "properties": { "city": { "type": "string" } },
+                "required": ["city"],
+            }),
+        )];
+        let req = render_request(&[LlmMessage::user("hi")], Some(&defs));
+        let tool = &req["tools"][0];
+        assert_eq!(tool["function"]["name"], "get_weather");
+        assert_eq!(tool["function"]["description"], "查询城市天气");
+        assert_eq!(tool["function"]["parameters"]["required"][0], "city");
+        assert!(req["tools"][0]["function"]["parameters"].is_object());
     }
 }
