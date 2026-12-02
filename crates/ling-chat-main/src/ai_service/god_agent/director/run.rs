@@ -12,7 +12,7 @@ use tauri::AppHandle;
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
-use crate::ai_service::llm::{ChunkStream, LlmClient, LlmChunk, LlmSlot, slot_snapshot};
+use crate::ai_service::llm::{ChunkStream, LlmChunk, LlmClient, LlmSlot, slot_snapshot};
 use crate::ai_service::tools::executor::{ToolContext, ToolExecutor};
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::types::{LlmMessage, ToolCall, ToolDefinition};
@@ -44,8 +44,8 @@ pub struct RunRequest {
 #[serde(rename_all = "camelCase")]
 pub struct RunOutcome {
     pub content: String,
-    /// 本轮所有 assistant(工具调用) 与 tool 结果，按顺序可直接落库。
-    pub tool_messages: Vec<LlmMessage>,
+    /// 本轮消息按模型轮次保存，正文不会在最终答复里重复落库。
+    pub messages: Vec<(LlmMessage, Option<String>)>,
     pub cancelled: bool,
     pub error: Option<String>,
 }
@@ -82,49 +82,47 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
             attach_note(&mut messages, FINAL_ROUND_NOTE);
         }
         // 收尾轮必须传空 definitions，否则模型还能继续调
-        let round_definitions = if final_round { Vec::new() } else { definitions.clone() };
-
-        let (text, calls) = match ask(&client, &messages, &round_definitions, &request).await {
-            Ok(value) => value,
-            Err(message) => {
-                outcome.error = Some(message);
-                break;
-            },
+        let round_definitions = if final_round {
+            Vec::new()
+        } else {
+            definitions.clone()
         };
-        outcome.content.push_str(&text);
 
-        let Some(calls) = calls.filter(|calls| !calls.is_empty()) else {
-            // 取消时 consume 返回无调用：这里要标记，否则前端收不到停止提示
+        let response = ask(&client, &messages, &round_definitions, &request).await;
+        outcome.content.push_str(&response.content);
+        outcome.error = response.error.clone();
+        let calls = response.calls.clone();
+        let mut assistant = LlmMessage::assistant(response.content);
+        assistant.tool_calls = (!calls.is_empty()).then(|| calls.clone());
+        if !assistant.content.is_empty() || !response.reasoning.is_empty() || !calls.is_empty() {
+            messages.push(assistant.clone());
+            outcome.messages.push((
+                assistant,
+                (!response.reasoning.is_empty()).then_some(response.reasoning),
+            ));
+        }
+        if calls.is_empty() {
             outcome.cancelled = request.cancel.is_cancelled();
             break;
-        };
-
-        let mut assistant = LlmMessage::assistant(text);
-        assistant.tool_calls = Some(calls.clone());
-        messages.push(assistant.clone());
-        outcome.tool_messages.push(assistant);
+        }
 
         for (index, call) in calls.iter().enumerate() {
-            let output = execute_one(
-                &request,
-                &executor,
-                &context,
-                call,
-                index,
-                final_round,
-            )
-            .await;
+            let output = if outcome.error.is_some() {
+                failed_result("incomplete_response", "模型响应中断，本次调用未执行")
+            } else {
+                execute_one(&request, &executor, &context, call, index, final_round).await
+            };
             messages.push(LlmMessage::tool_result(call.id.clone(), output.clone()));
             outcome
-                .tool_messages
-                .push(LlmMessage::tool_result(call.id.clone(), output));
+                .messages
+                .push((LlmMessage::tool_result(call.id.clone(), output), None));
         }
 
         if request.cancel.is_cancelled() {
             outcome.cancelled = true;
             break;
         }
-        if final_round {
+        if final_round || outcome.error.is_some() {
             break;
         }
     }
@@ -208,90 +206,127 @@ fn attach_note(messages: &mut [LlmMessage], note: &str) {
     last.content = format!("{}\n\n（{note}）", last.content);
 }
 
-/// 一部份模型不支持流式工具调用，循环里必须探测能力并分两条路径。
+#[derive(Default)]
+struct ModelReply {
+    content: String,
+    reasoning: String,
+    calls: Vec<ToolCall>,
+    error: Option<String>,
+}
+
 async fn ask(
     client: &LlmClient,
     messages: &[LlmMessage],
     definitions: &[ToolDefinition],
     request: &RunRequest,
-) -> Result<(String, Option<Vec<ToolCall>>), String> {
-    if definitions.is_empty() {
-        let stream = client.complete_stream(messages).await;
-        return consume(stream, request).await;
+) -> ModelReply {
+    // 接收流由 consume 处理取消，建立连接和非流式请求也可取消。
+    if definitions.is_empty() || client.supports_streaming_tools() {
+        let stream = tokio::select! {
+            biased;
+            _ = request.cancel.cancelled() => return ModelReply::default(),
+            stream = async {
+                if definitions.is_empty() { client.complete_stream(messages).await }
+                else { client.complete_stream_with_tools(messages, definitions, Some("auto")).await }
+            } => stream,
+        };
+        return match stream {
+            Ok(stream) => consume(stream, &request.cancel, &request.channel).await,
+            Err(e) => ModelReply {
+                error: Some(format!("导演请求失败：{e}")),
+                ..Default::default()
+            },
+        };
     }
-    if client.supports_streaming_tools() {
-        let stream = client
-            .complete_stream_with_tools(messages, definitions, Some("auto"))
-            .await;
-        return consume(stream, request).await;
+    tokio::select! {
+        biased;
+        _ = request.cancel.cancelled() => ModelReply::default(),
+        response = client.complete_with_tools(messages, definitions, Some("auto")) => match response {
+            Ok(response) => {
+                let content = response.content.unwrap_or_default();
+                let _ = request.channel.send(DirectorAgentEvent::MessageDelta { content: content.clone() });
+                ModelReply { content, calls: response.tool_calls.unwrap_or_default(), ..Default::default() }
+            },
+            Err(e) => ModelReply { error: Some(format!("导演请求失败：{e}")), ..Default::default() },
+        },
     }
-    let response = client
-        .complete_with_tools(messages, definitions, Some("auto"))
-        .await
-        .map_err(|e| format!("导演请求失败：{e}"))?;
-    let content = response.content.unwrap_or_default();
-    if !content.is_empty() {
-        let _ = request
-            .channel
-            .send(DirectorAgentEvent::MessageDelta { content: content.clone() });
-    }
-    Ok((content, response.tool_calls))
 }
 
 async fn consume(
-    stream: anyhow::Result<ChunkStream>,
-    request: &RunRequest,
-) -> Result<(String, Option<Vec<ToolCall>>), String> {
-    let mut stream = stream.map_err(|e| format!("导演请求失败：{e}"))?;
-    let mut content = String::new();
-    let mut calls: Vec<ToolCall> = Vec::new();
-
+    mut stream: ChunkStream,
+    cancel: &CancellationToken,
+    channel: &Channel<DirectorAgentEvent>,
+) -> ModelReply {
+    let mut reply = ModelReply::default();
     loop {
         tokio::select! {
-            _ = request.cancel.cancelled() => return Ok((content, None)),
+            biased;
+            _ = cancel.cancelled() => break,
             chunk = stream.next() => match chunk {
                 None => break,
-                Some(Err(e)) => return Err(e.to_string()),
+                Some(Err(e)) => { reply.error = Some(e.to_string()); break; },
                 Some(Ok(chunk)) => match chunk {
                     LlmChunk::Content(text) => {
-                        content.push_str(&text);
-                        let _ = request.channel.send(DirectorAgentEvent::MessageDelta { content: text });
+                        reply.content.push_str(&text);
+                        let _ = channel.send(DirectorAgentEvent::MessageDelta { content: text });
                     },
                     LlmChunk::Reasoning(text) => {
-                        let _ = request.channel.send(DirectorAgentEvent::Reasoning { content: text });
+                        reply.reasoning.push_str(&text);
+                        let _ = channel.send(DirectorAgentEvent::Reasoning { content: text });
                     },
-                    LlmChunk::ToolCalls(found) => calls.extend(found),
+                    LlmChunk::ToolCalls(found) => reply.calls.extend(found),
                     LlmChunk::ToolCallProgress { .. } | LlmChunk::StreamEnd { .. } => {},
                 },
             },
         }
     }
-    Ok((content, (!calls.is_empty()).then_some(calls)))
+    reply
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::stream;
 
-    /// A10：停止或出错时，已经流给玩家看的正文不能丢。
-    /// 取消分支返回的是已累积的 content，而不是空串。
-    #[test]
-    fn 取消时保留已生成的正文() {
-        let mut outcome = RunOutcome::default();
-        outcome.content.push_str("雨线斜斜地落下来");
-        outcome.cancelled = true;
-        // finish_turn 用 content.trim() 判空；这里锁住「有正文就不算空」
-        assert!(!outcome.content.trim().is_empty());
-        assert!(outcome.cancelled);
+    #[tokio::test]
+    async fn 流中断保留正文和完整工具调用() {
+        let call = ToolCall {
+            id: "call-1".into(),
+            type_: "function".into(),
+            function: crate::ai_service::types::FunctionCall {
+                name: "director_narration".into(),
+                arguments: "{}".into(),
+            },
+        };
+        let stream: ChunkStream = Box::pin(stream::iter(vec![
+            Ok(LlmChunk::Content("已生成的内容".into())),
+            Ok(LlmChunk::ToolCalls(vec![call])),
+            Err(anyhow::anyhow!("连接中断")),
+        ]));
+        let reply = consume(stream, &CancellationToken::new(), &Channel::new(|_| Ok(()))).await;
+        assert_eq!(reply.content, "已生成的内容");
+        assert_eq!(reply.calls.len(), 1);
+        assert_eq!(reply.error.as_deref(), Some("连接中断"));
     }
 
-    /// 闸门关闭时给的拒绝理由要能读懂，否则模型会当成参数问题反复重试。
-    #[test]
-    fn 拒绝结果带可读理由() {
-        let r = failed_result("gate_closed", "当前正在运行固定剧本");
-        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
-        assert_eq!(v["ok"], false);
-        assert_eq!(v["error"]["code"], "gate_closed");
-        assert!(v["error"]["message"].as_str().unwrap().contains("固定剧本"));
+    #[tokio::test]
+    async fn 停止能够中断等待下一片段且保留正文() {
+        let cancel = CancellationToken::new();
+        let trigger = cancel.clone();
+        let channel = Channel::new(move |_| {
+            trigger.cancel();
+            Ok(())
+        });
+        let stream: ChunkStream = Box::pin(
+            stream::iter(vec![Ok(LlmChunk::Content("半截回复".into()))]).chain(stream::pending()),
+        );
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            consume(stream, &cancel, &channel),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply.content, "半截回复");
+        assert!(reply.error.is_none());
     }
 }

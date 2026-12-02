@@ -4,7 +4,8 @@
 
 use chrono::Local;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
+    QueryOrder, Set, TransactionTrait,
 };
 
 use crate::ai_service::skill_agent::events::Usage;
@@ -97,8 +98,8 @@ pub async fn list_conversations(
         .map_err(|e| format!("查询会话列表失败: {}", e))
 }
 
-pub async fn get_conversation(
-    db: &DatabaseConnection,
+pub async fn get_conversation<C: ConnectionTrait>(
+    db: &C,
     id: i32,
 ) -> Result<Option<agent_conversation::Model>, String> {
     ConvEntity::find_by_id(id)
@@ -108,7 +109,7 @@ pub async fn get_conversation(
 }
 
 /// 更新会话的更新时间（用于会话列表排序）。
-pub async fn touch_conversation(db: &DatabaseConnection, id: i32) -> Result<(), String> {
+pub async fn touch_conversation<C: ConnectionTrait>(db: &C, id: i32) -> Result<(), String> {
     let Some(m) = get_conversation(db, id).await? else {
         return Ok(());
     };
@@ -182,8 +183,8 @@ pub async fn delete_skill_conversation(db: &DatabaseConnection, id: i32) -> Resu
 }
 
 /// 插入一条消息（OpenAI 格式；空 content 存 NULL）。
-pub async fn insert_message(
-    db: &DatabaseConnection,
+pub async fn insert_message<C: ConnectionTrait>(
+    db: &C,
     conversation_id: i32,
     msg: &LlmMessage,
     reasoning: Option<&str>,
@@ -225,9 +226,37 @@ pub async fn append_director_message(
     reasoning: Option<&str>,
     usage: Option<&Usage>,
 ) -> Result<i32, String> {
-    let id = insert_message(db, conversation_id, msg, reasoning, usage).await?;
-    touch_conversation(db, conversation_id).await?;
+    let txn = db
+        .begin()
+        .await
+        .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
+    let id = insert_message(&txn, conversation_id, msg, reasoning, usage).await?;
+    touch_conversation(&txn, conversation_id).await?;
+    txn.commit()
+        .await
+        .map_err(|e| format!("提交导演消息失败: {e}"))?;
     Ok(id)
+}
+
+/// 在一个事务中保存导演本轮消息和工具结果。
+pub async fn append_director_messages(
+    db: &DatabaseConnection,
+    conversation_id: i32,
+    messages: &[(LlmMessage, Option<String>)],
+) -> Result<Vec<i32>, String> {
+    let txn = db
+        .begin()
+        .await
+        .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
+    let mut ids = Vec::with_capacity(messages.len());
+    for (message, reasoning) in messages {
+        ids.push(insert_message(&txn, conversation_id, message, reasoning.as_deref(), None).await?);
+    }
+    touch_conversation(&txn, conversation_id).await?;
+    txn.commit()
+        .await
+        .map_err(|e| format!("提交导演消息失败: {e}"))?;
+    Ok(ids)
 }
 
 /// 某会话的全部消息（按时间升序）。

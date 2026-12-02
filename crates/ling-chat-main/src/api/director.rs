@@ -11,8 +11,7 @@ use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{
-    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
-    DraftSnapshot,
+    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState, DraftSnapshot,
 };
 use crate::ai_service::llm::slot_snapshot;
 
@@ -34,23 +33,25 @@ fn unavailable() -> DirectorState {
         running: false,
         messages: Vec::new(),
         draft_enabled: false,
-        mode: DraftSnapshot { state: "idle".to_string(), draft: None, error: None },
+        mode: DraftSnapshot {
+            state: "idle".to_string(),
+            draft: None,
+            error: None,
+        },
         interval: 5,
     }
 }
 
 #[tauri::command]
-pub async fn director_get_state(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<DirectorState, String> {
+pub async fn director_get_state(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<DirectorState, String> {
     let Some(core) = state.god_agent.clone() else {
         return Ok(unavailable());
     };
     let save_id = current_save_id(&state).await;
-    // 生成中不允许切档：先拦一次，再同步
-    if let Err(e) = core.director.assert_can_switch_save().await {
-        tracing::warn!("导演切档被拒: {e}");
-    } else if let Err(e) = core.director.sync_save(&state.db, save_id).await {
-        tracing::warn!("导演会话同步存档失败: {e}");
-    }
+    core.director.sync_save(&state.db, save_id).await?;
     let (save_id, running, messages, mode, interval, draft_enabled) =
         core.director.state_snapshot().await;
     let _ = gate_allows(&app).await;
@@ -89,8 +90,12 @@ pub async fn director_start_chat(
     let model = Some(llm.config().model.clone());
 
     let save_id = current_save_id(&state).await;
-    let turn = core.director.begin_turn(&state.db, save_id, message).await?;
+    let turn = core
+        .director
+        .begin_turn(&state.db, save_id, message)
+        .await?;
     let user_id = turn.user_id;
+    let turn_id = turn.turn_id;
 
     let window = core.config_snapshot().recent_window;
     let (request, _context) = {
@@ -112,7 +117,7 @@ pub async fn director_start_chat(
             .run_chat(db, app_for_task, channel, request, turn, tools_enabled)
             .await;
     });
-    core.director.set_task(handle).await;
+    core.director.set_task(turn_id, handle).await;
 
     // 这一轮结束后判断要不要生成小剧本
     spawn_draft_check(core.clone(), app.clone());
@@ -238,14 +243,22 @@ pub async fn director_get_tool_history(
 #[tauri::command]
 pub async fn director_get_mode(state: State<'_, AppState>) -> Result<ModeState, String> {
     let Some(core) = state.god_agent.clone() else {
-        return Ok(ModeState { enabled: false, interval: 5, draft: unavailable().mode });
+        return Ok(ModeState {
+            enabled: false,
+            interval: 5,
+            draft: unavailable().mode,
+        });
     };
     let (enabled, interval, draft) = {
         let mut session = core.director.session.lock().await;
         let slot = crate::ai_service::god_agent::director::core::slot_of(&mut session);
         (slot.enabled, slot.interval, slot.snapshot())
     };
-    Ok(ModeState { enabled, interval, draft })
+    Ok(ModeState {
+        enabled,
+        interval,
+        draft,
+    })
 }
 
 #[tauri::command]

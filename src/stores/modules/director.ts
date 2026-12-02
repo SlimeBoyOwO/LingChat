@@ -317,13 +317,12 @@ export const useDirectorStore = defineStore("director", {
 
     async stop() {
       if (!this.running) return;
-      // 先本地收尾（界面立刻可继续输入），再让后端把半截回复落库后回灌
-      this.finish("", 0);
+      this.status = "正在停止并保存回复…";
       try {
         await api.stopDirectorChat();
         await this.loadState();
       } catch (err) {
-        console.warn("[Director] 停止请求失败:", err);
+        this.error = String(err);
       }
     },
 
@@ -469,4 +468,3 @@ function callToMessages(call: DirectorActiveCall): DirectorMessage[] {
     emptyMessage("tool", call.output, { toolCallId }),
   ];
 }
-

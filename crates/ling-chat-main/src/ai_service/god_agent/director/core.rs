@@ -47,7 +47,6 @@ fn token_is_current(session: &DirectorSession, token: u64) -> bool {
         .unwrap_or(false)
 }
 
-
 pub struct TurnContext {
     pub user_id: i32,
     pub conversation_id: Option<i32>,
@@ -68,6 +67,7 @@ pub struct DirectorSession {
     pub task: Option<tauri::async_runtime::JoinHandle<()>>,
     /// 本轮编号；新请求自增，旧请求回来时对不上就丢弃。
     pub turn_id: u64,
+    pub pending_messages: Vec<(LlmMessage, Option<String>)>,
     /// 小剧本状态与调度：按存档分开存，切档不串档、切回来还在。键 0 表示自由对话。
     pub drafts: std::collections::HashMap<i32, DraftSlot>,
     pub turns: std::collections::HashMap<i32, usize>,
@@ -98,7 +98,11 @@ impl DirectorAgent {
     }
 
     /// 把会话同步到当前存档。None 到 Some 是常态路径：自动存档会在自由对话里建档。
-    pub async fn sync_save(&self, db: &DatabaseConnection, save_id: Option<i32>) -> Result<(), String> {
+    pub async fn sync_save(
+        &self,
+        db: &DatabaseConnection,
+        save_id: Option<i32>,
+    ) -> Result<(), String> {
         let mut session = self.session.lock().await;
         Self::sync_locked(&mut session, db, save_id).await
     }
@@ -111,7 +115,10 @@ impl DirectorAgent {
         if session.save_id == save_id {
             return Ok(());
         }
-        // 现场可能整体换过，旧快照不再代表下一次请求
+        if session.running {
+            return Err("导演正在运行，请先停止再切换会话".to_string());
+        }
+        Self::save_pending(session, db).await?;
         session.last_context = None;
 
         match save_id {
@@ -125,19 +132,24 @@ impl DirectorAgent {
                 let adopts_memory = session.save_id.is_none() && !session.messages.is_empty();
                 let conversation_id = if adopts_memory {
                     Some(
-                        crate::ai_service::skill_agent::db::get_or_create_director_conversation(db, new_id)
-                            .await?,
+                        crate::ai_service::skill_agent::db::get_or_create_director_conversation(
+                            db, new_id,
+                        )
+                        .await?,
                     )
                 } else {
                     // 还没聊过就不建空会话，首次发言时再建
                     conversation_of(db, new_id).await?
                 };
-                if adopts_memory
-                    && let Some(id) = conversation_id
-                {
+                if adopts_memory && let Some(id) = conversation_id {
                     for message in &session.messages {
-                        session::append(db, Some(id), &message.to_llm(), message.reasoning.as_deref())
-                            .await?;
+                        session::append(
+                            db,
+                            Some(id),
+                            &message.to_llm(),
+                            message.reasoning.as_deref(),
+                        )
+                        .await?;
                     }
                 }
                 session.save_id = Some(new_id);
@@ -153,7 +165,14 @@ impl DirectorAgent {
 
     pub async fn state_snapshot(
         &self,
-    ) -> (Option<i32>, bool, Vec<DirectorMessage>, DraftSnapshot, usize, bool) {
+    ) -> (
+        Option<i32>,
+        bool,
+        Vec<DirectorMessage>,
+        DraftSnapshot,
+        usize,
+        bool,
+    ) {
         let session = self.session.lock().await;
         let slot = session.drafts.get(&save_key(session.save_id));
         let snapshot = slot.map(|d| d.snapshot()).unwrap_or(DraftSnapshot {
@@ -166,7 +185,8 @@ impl DirectorAgent {
             session.running,
             session.messages.clone(),
             snapshot,
-            slot.map(|d| d.interval).unwrap_or(DraftSlot::DEFAULT_INTERVAL),
+            slot.map(|d| d.interval)
+                .unwrap_or(DraftSlot::DEFAULT_INTERVAL),
             slot.map(|d| d.enabled).unwrap_or(false),
         )
     }
@@ -190,16 +210,20 @@ impl DirectorAgent {
             .collect()
     }
 
-    pub async fn set_task(&self, task: tauri::async_runtime::JoinHandle<()>) {
-        self.session.lock().await.task = Some(task);
+    pub async fn set_task(&self, turn_id: u64, task: tauri::async_runtime::JoinHandle<()>) {
+        let mut session = self.session.lock().await;
+        if session.turn_id == turn_id && session.running {
+            session.task = Some(task);
+        }
     }
 
     pub async fn take_control(
         &self,
-    ) -> (Option<CancellationToken>, Option<tauri::async_runtime::JoinHandle<()>>) {
+    ) -> (
+        Option<CancellationToken>,
+        Option<tauri::async_runtime::JoinHandle<()>>,
+    ) {
         let mut session = self.session.lock().await;
-        // 停止后自增编号：旧请求回来时对不上，不会覆盖界面
-        session.turn_id += 1;
         (session.cancel.take(), session.task.take())
     }
 
@@ -214,12 +238,14 @@ impl DirectorAgent {
             return Err("导演正在生成回复，请稍候".to_string());
         }
         Self::sync_locked(&mut session, db, save_id).await?;
+        Self::save_pending(&mut session, db).await?;
 
         let (conversation_id, user_id) = match session.save_id {
             Some(active) => {
-                let id =
-                    crate::ai_service::skill_agent::db::get_or_create_director_conversation(db, active)
-                        .await?;
+                let id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(
+                    db, active,
+                )
+                .await?;
                 session.conversation_id = Some(id);
                 let user_id = session::append(db, Some(id), &LlmMessage::user(text), None).await?;
                 (Some(id), user_id)
@@ -289,6 +315,7 @@ impl DirectorAgent {
         Self::sync_locked(&mut session, db, save_id).await?;
         session::clear(db, session.conversation_id).await?;
         session.messages.clear();
+        session.pending_messages.clear();
         session.last_context = None;
         let key = save_key(session.save_id);
         session.drafts.remove(&key);
@@ -327,11 +354,18 @@ impl DirectorAgent {
                 content: "已停止生成".to_string(),
             });
         }
-        match outcome.error {
-            Some(message) => {
+        match (outcome.error, message_id) {
+            (Some(message), result) => {
+                let message = match result {
+                    Ok(_) => message,
+                    Err(error) => format!("{message}；{error}"),
+                };
                 let _ = channel.send(DirectorAgentEvent::Error { message });
             },
-            None => {
+            (None, Err(message)) => {
+                let _ = channel.send(DirectorAgentEvent::Error { message });
+            },
+            (None, Ok(message_id)) => {
                 let _ = channel.send(DirectorAgentEvent::Done {
                     final_text: outcome.content,
                     message_id,
@@ -340,70 +374,65 @@ impl DirectorAgent {
         }
     }
 
-    /// 收尾：工具调用与结果成对落库、再落最终答复，清运行位。返回最终答复的消息 id。
+    async fn save_pending(
+        session: &mut DirectorSession,
+        db: &DatabaseConnection,
+    ) -> Result<i32, String> {
+        if session.pending_messages.is_empty() {
+            return Ok(0);
+        }
+        let ids = match session.conversation_id {
+            Some(id) => crate::ai_service::skill_agent::db::append_director_messages(
+                db,
+                id,
+                &session.pending_messages,
+            )
+            .await
+            .map_err(|e| format!("导演回复尚未保存，内容保留在当前会话，下次发送时重试：{e}"))?,
+            None => vec![0; session.pending_messages.len()],
+        };
+        let start = session.messages.len() - ids.len();
+        for (message, id) in session.messages[start..].iter_mut().zip(ids.iter()) {
+            message.id = *id;
+        }
+        session.pending_messages.clear();
+        Ok(ids.last().copied().unwrap_or(0))
+    }
+
     async fn finish_turn(
         &self,
         db: &DatabaseConnection,
         turn: &TurnContext,
         outcome: &RunOutcome,
-    ) -> i32 {
-        let mut written: Vec<DirectorMessage> = Vec::new();
-        for message in &outcome.tool_messages {
-            let id = session::append(db, turn.conversation_id, message, None)
-                .await
-                .unwrap_or_else(|e| {
-                    tracing::warn!("导演工具消息落库失败: {e}");
-                    0
-                });
-            written.push(DirectorMessage {
-                id,
+    ) -> Result<i32, String> {
+        let mut session = self.session.lock().await;
+        if session.turn_id != turn.turn_id
+            || !session.running
+            || session.conversation_id != turn.conversation_id
+        {
+            return Err("导演请求已经失效".to_string());
+        }
+        for (message, reasoning) in &outcome.messages {
+            session.messages.push(DirectorMessage {
+                id: 0,
                 role: message.role.clone(),
                 content: message.content.clone(),
-                reasoning: None,
+                reasoning: reasoning.clone(),
                 tool_calls: message.tool_calls.clone(),
                 tool_call_id: message.tool_call_id.clone(),
                 created_at: Local::now().naive_local().to_string(),
             });
         }
-
-        let has_output = !outcome.content.trim().is_empty();
-        let mut message_id = 0;
-        if has_output {
-            let message = LlmMessage::assistant(&outcome.content);
-            match session::append(db, turn.conversation_id, &message, None).await {
-                Ok(id) => message_id = id,
-                Err(e) => tracing::warn!("导演回复落库失败: {e}"),
-            }
-        }
-        let mut session = self.session.lock().await;
-        // 迟到结果：停止或新一轮已经接管，旧请求回包不该改界面、也不该清运行位
-        if session.turn_id != turn.turn_id {
-            tracing::info!(turn = turn.turn_id, current = session.turn_id, "丢弃迟到的导演结果");
-            return 0;
-        }
+        session.pending_messages.extend(outcome.messages.clone());
+        let result = Self::save_pending(&mut session, db).await;
         session.running = false;
         session.cancel = None;
-        // 生成期间切了存档：消息已写进旧档的会话，内存里只保留新档的线
-        if session.conversation_id == turn.conversation_id {
-            session.messages.extend(written);
-            if has_output {
-                session.messages.push(DirectorMessage {
-                    id: message_id,
-                    role: "assistant".to_string(),
-                    content: outcome.content.clone(),
-                    reasoning: None,
-                    tool_calls: None,
-                    tool_call_id: None,
-                    created_at: Local::now().naive_local().to_string(),
-                });
-            }
-        }
-        message_id
+        session.task = None;
+        result
     }
 }
 
 impl DirectorAgent {
-
     pub async fn draft_snapshot(&self) -> DraftSnapshot {
         let mut session = self.session.lock().await;
         slot_of(&mut session).snapshot()
@@ -532,11 +561,12 @@ impl DirectorAgent {
         let calls = super::draft::to_calls(&script);
         let mut results = Vec::new();
         for (call, event) in calls.iter().zip(script.events.iter()) {
-            let output = match execute_for_draft(&event.event_type, &event.arguments, app, None).await {
-                Ok(value) => value.to_string(),
-                Err(e) => serde_json::json!({"ok": false, "error": {"message": e.to_string()}})
-                    .to_string(),
-            };
+            let output =
+                match execute_for_draft(&event.event_type, &event.arguments, app, None).await {
+                    Ok(value) => value.to_string(),
+                    Err(e) => serde_json::json!({"ok": false, "error": {"message": e.to_string()}})
+                        .to_string(),
+                };
             results.push((call.id.clone(), output));
         }
         // 判断交付成败要看结构化字段：字符串包含会被错误消息里的同样文字骗过
@@ -551,7 +581,8 @@ impl DirectorAgent {
             .count();
 
         let record =
-            session::append_script_record(db, conversation_id, &script.summary, &calls, &results).await;
+            session::append_script_record(db, conversation_id, &script.summary, &calls, &results)
+                .await;
 
         let mut session = self.session.lock().await;
         // 记录已经写进去了：即使草案中途被替换，也要把状态放回空闲，
@@ -594,8 +625,9 @@ impl DirectorAgent {
 
 /// 投放结束后补一个带 isFinal 的明确收尾信号，避免界面永久停在等待态。
 fn emit_script_end(app: &AppHandle) {
-    let payload =
-        crate::ai_service::game_system::script_engine::responses::ScriptEndPayload { completed: true };
+    let payload = crate::ai_service::game_system::script_engine::responses::ScriptEndPayload {
+        completed: true,
+    };
     if let Err(e) = app.emit(
         crate::ai_service::game_system::script_engine::responses::event_names::SCRIPT_END,
         &payload,
@@ -635,10 +667,18 @@ fn build_draft_request(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
 fn event_field_reference() -> String {
     use super::event_tools::DIRECTOR_EVENT_TOOLS;
     let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
-    let mut out = String::from("可用的 events 类型与字段（arguments 只能写下列键，键名大小写照抄）：");
-    for event in schema.events.iter().filter(|e| DIRECTOR_EVENT_TOOLS.contains(&e.type_key)) {
-        out.push_str(&format!("
-- {}", event.type_key));
+    let mut out =
+        String::from("可用的 events 类型与字段（arguments 只能写下列键，键名大小写照抄）：");
+    for event in schema
+        .events
+        .iter()
+        .filter(|e| DIRECTOR_EVENT_TOOLS.contains(&e.type_key))
+    {
+        out.push_str(&format!(
+            "
+- {}",
+            event.type_key
+        ));
         let fields: Vec<String> = event
             .fields
             .iter()
@@ -655,8 +695,10 @@ fn event_field_reference() -> String {
             .collect();
         out.push_str(&format!("：{}", fields.join("，")));
     }
-    out.push_str("
-另有公共字段 duration（秒）：负数或省略表示等玩家点击，0 立即继续。");
+    out.push_str(
+        "
+另有公共字段 duration（秒）：负数或省略表示等玩家点击，0 立即继续。",
+    );
     out
 }
 
@@ -687,7 +729,6 @@ fn extract_json(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str(text.get(start..=end)?).ok()
 }
 
-
 /// 读持久化的开关与间隔；两项都在才算有效。
 fn load_mode(app: Option<&tauri::AppHandle>) -> Option<(bool, usize)> {
     use tauri_plugin_store::StoreExt;
@@ -703,7 +744,10 @@ fn load_mode(app: Option<&tauri::AppHandle>) -> Option<(bool, usize)> {
         serde_json::Value::String(s) => s.parse().ok()?,
         _ => return None,
     };
-    Some((enabled, interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL)))
+    Some((
+        enabled,
+        interval.clamp(DraftSlot::MIN_INTERVAL, DraftSlot::MAX_INTERVAL),
+    ))
 }
 
 /// 落盘；没有宿主环境时静默跳过（测试路径）。
@@ -713,8 +757,14 @@ fn persist_mode(app: Option<&tauri::AppHandle>, enabled: bool, interval: usize) 
     let Ok(store) = app.store(crate::config::STORE_FILE) else {
         return;
     };
-    store.set(crate::config::keys::DIRECTOR_DRAFT_ENABLED, serde_json::json!(enabled));
-    store.set(crate::config::keys::DIRECTOR_DRAFT_INTERVAL, serde_json::json!(interval));
+    store.set(
+        crate::config::keys::DIRECTOR_DRAFT_ENABLED,
+        serde_json::json!(enabled),
+    );
+    store.set(
+        crate::config::keys::DIRECTOR_DRAFT_INTERVAL,
+        serde_json::json!(interval),
+    );
     if let Err(e) = store.save() {
         tracing::warn!("导演设置落盘失败: {e}");
     }
@@ -736,26 +786,16 @@ mod tests {
         assert!(agent.assert_can_switch_save().await.is_ok());
         assert!(agent.begin_generate().await.is_some(), "空闲态应能领到令牌");
         assert_eq!(agent.draft_snapshot().await.state, "generating");
-        assert!(agent.assert_can_switch_save().await.is_err(), "生成中必须拒绝切档");
-        assert!(agent.begin_generate().await.is_none(), "已在生成中不应重复触发");
+        assert!(
+            agent.assert_can_switch_save().await.is_err(),
+            "生成中必须拒绝切档"
+        );
+        assert!(
+            agent.begin_generate().await.is_none(),
+            "已在生成中不应重复触发"
+        );
     }
-    /// 投放中途被替换时状态必须能回空闲，否则页签永久卡在「投放中」。
-    /// 投放中途被替换时状态必须能回空闲，否则页签永久卡在「投放中」。
     #[tokio::test]
-    async fn 投放被替换后状态可恢复() {
-        let agent = agent();
-        let mut s = agent.session.lock().await;
-        let slot = slot_of(&mut s);
-        slot.transition(DraftState::Generating).unwrap();
-        slot.transition(DraftState::Pending).unwrap();
-        slot.transition(DraftState::Applying).unwrap();
-        // 收尾：令牌对不上则回空闲，之后才能重新生成
-        let slot = slot_of(&mut s);
-        slot.state = Some(DraftState::Idle);
-        slot.draft = None;
-        assert!(slot.transition(DraftState::Generating).is_ok());
-    }
-
     async fn 开关与间隔可设置且被钳制() {
         let agent = agent();
         agent.set_mode(true, 3).await;
@@ -768,32 +808,62 @@ mod tests {
         assert_eq!(agent.state_snapshot().await.4, DraftSlot::MAX_INTERVAL);
     }
 
-    /// 6.1-①：主对话在跑时令牌仍有效，但不能立刻落草案。
     #[tokio::test]
-    async fn 生成期间主对话未空闲则等待() {
+    async fn 停止后保存半截回复并允许下一轮() {
         let agent = agent();
-        let mut session = agent.session.lock().await;
-        session.running = true;
-        let token = {
-            let slot = slot_of(&mut session);
-            slot.transition(DraftState::Generating).unwrap();
-            slot.next_token()
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        let turn = agent.begin_turn(&db, None, "换成雨夜").await.unwrap();
+        let (cancel, _) = agent.take_control().await;
+        cancel.unwrap().cancel();
+        assert!(turn.cancel.is_cancelled());
+        assert!(agent.begin_turn(&db, None, "下一轮").await.is_err());
+        let outcome = RunOutcome {
+            content: "正在安排".into(),
+            messages: vec![(LlmMessage::assistant("正在安排"), Some("思考片段".into()))],
+            cancelled: true,
+            ..Default::default()
         };
-        assert!(token_is_current(&session, token));
-        assert!(session.running);
+        agent.finish_turn(&db, &turn, &outcome).await.unwrap();
+        assert!(!agent.is_running().await);
+        assert_eq!(
+            agent
+                .session
+                .lock()
+                .await
+                .messages
+                .last()
+                .unwrap()
+                .reasoning
+                .as_deref(),
+            Some("思考片段")
+        );
+        let next = agent.begin_turn(&db, None, "下一轮").await.unwrap();
+        assert!(agent.finish_turn(&db, &turn, &outcome).await.is_err());
+        assert!(agent.is_running().await);
+        assert_eq!(agent.session.lock().await.turn_id, next.turn_id);
     }
 
-    /// 5.5 迟到结果：停止后自增编号，旧请求回包对不上就不该改界面。
     #[tokio::test]
-    async fn 迟到结果不会覆盖新界面() {
+    async fn 保存失败保留内存且阻止切档() {
         let agent = agent();
-        let mut session = agent.session.lock().await;
-        session.turn_id = 5;
-        session.running = true;
-        // 旧请求持有 4，当前已经是 5
-        let stale = 4u64;
-        assert!(session.turn_id != stale, "编号对不上即视为迟到");
-        assert!(session.turn_id == 5);
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        let mut turn = agent.begin_turn(&db, None, "测试").await.unwrap();
+        turn.conversation_id = Some(42);
+        agent.session.lock().await.conversation_id = Some(42);
+        let outcome = RunOutcome {
+            content: "保留内容".into(),
+            messages: vec![(LlmMessage::assistant("保留内容"), None)],
+            ..Default::default()
+        };
+        assert!(agent.finish_turn(&db, &turn, &outcome).await.is_err());
+        assert!(!agent.is_running().await);
+        assert_eq!(
+            agent.session.lock().await.messages.last().unwrap().content,
+            "保留内容"
+        );
+        assert_eq!(agent.session.lock().await.pending_messages.len(), 1);
+        assert!(agent.sync_save(&db, Some(2)).await.is_err());
+        assert!(agent.begin_turn(&db, None, "新请求").await.is_err());
     }
 
     /// 切档不串档：草案按存档分槽，切走再切回仍在。

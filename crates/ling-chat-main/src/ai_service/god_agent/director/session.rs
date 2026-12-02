@@ -35,7 +35,10 @@ pub fn model_to_message(m: &crate::db::entities::agent_message::Model) -> Direct
         role: m.role.clone(),
         content: m.content.clone().unwrap_or_default(),
         reasoning: m.reasoning.clone(),
-        tool_calls: m.tool_calls.as_ref().and_then(|s| serde_json::from_str(s).ok()),
+        tool_calls: m
+            .tool_calls
+            .as_ref()
+            .and_then(|s| serde_json::from_str(s).ok()),
         tool_call_id: m.tool_call_id.clone(),
         created_at: m.created_at.to_string(),
     }
@@ -107,24 +110,55 @@ mod tests {
     use sea_orm::Database;
     use sea_orm_migration::MigratorTrait;
 
-    async fn test_db() -> (sea_orm::DatabaseConnection, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("director_test.db");
-        let db = Database::connect(format!("sqlite:{}?mode=rwc", path.display()))
+    async fn test_db() -> sea_orm::DatabaseConnection {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        Migrator::up(&db, None).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn 本轮消息中途写入失败时整体回滚() {
+        use crate::db::entities::agent_message;
+        use sea_orm::{ConnectionTrait, sea_query::Index};
+        let db = test_db().await;
+        let id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 7)
             .await
             .unwrap();
-        Migrator::up(&db, None).await.unwrap();
-        (db, dir)
+        let index = Index::create()
+            .name("test_tool_id_unique")
+            .table(agent_message::Entity)
+            .col(agent_message::Column::ToolCallId)
+            .unique()
+            .to_owned();
+        db.execute(&index).await.unwrap();
+        let records = vec![
+            (LlmMessage::assistant("正文只保存一次"), None),
+            (LlmMessage::tool_result("same-id", "结果一"), None),
+            (LlmMessage::tool_result("same-id", "结果二"), None),
+        ];
+        assert!(
+            crate::ai_service::skill_agent::db::append_director_messages(&db, id, &records)
+                .await
+                .is_err()
+        );
+        assert!(load_messages(&db, id).await.unwrap().is_empty());
+        let ids =
+            crate::ai_service::skill_agent::db::append_director_messages(&db, id, &records[..2])
+                .await
+                .unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(load_messages(&db, id).await.unwrap().len(), 2);
     }
 
     /// A3/A6/A8 的落库前提：一次生成 = 一条 assistant（正文 + tool_calls）+ 每个结果的 tool 消息，
     /// 且读回来时工具配对完整——否则下一轮装配看不到「上一段怎么设计的」。
     #[tokio::test]
     async fn 草案落库后读回工具配对完整() {
-        let (db, _dir) = test_db().await;
-        let conversation_id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 7)
-            .await
-            .unwrap();
+        let db = test_db().await;
+        let conversation_id =
+            crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 7)
+                .await
+                .unwrap();
 
         let calls = vec![
             crate::ai_service::types::ToolCall {
@@ -145,13 +179,20 @@ mod tests {
             },
         ];
         let results = vec![
-            ("draft-1-0".to_string(), r#"{"ok":true,"delivered":true}"#.to_string()),
-            ("draft-1-1".to_string(), r#"{"ok":true,"delivered":true}"#.to_string()),
+            (
+                "draft-1-0".to_string(),
+                r#"{"ok":true,"delivered":true}"#.to_string(),
+            ),
+            (
+                "draft-1-1".to_string(),
+                r#"{"ok":true,"delivered":true}"#.to_string(),
+            ),
         ];
 
-        let written = append_script_record(&db, Some(conversation_id), "雨夜转折", &calls, &results)
-            .await
-            .unwrap();
+        let written =
+            append_script_record(&db, Some(conversation_id), "雨夜转折", &calls, &results)
+                .await
+                .unwrap();
         assert_eq!(written.len(), 3);
 
         let loaded = load_messages(&db, conversation_id).await.unwrap();
@@ -167,21 +208,25 @@ mod tests {
     async fn 切档后端到端不串档() {
         use crate::ai_service::god_agent::director::core::DirectorAgent;
 
-        let (db, _dir) = test_db().await;
+        let db = test_db().await;
         let agent = DirectorAgent::new(std::sync::Arc::new(tokio::sync::RwLock::new(None)));
 
         agent.sync_save(&db, Some(21)).await.unwrap();
         let a = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 21)
             .await
             .unwrap();
-        append_script_record(&db, Some(a), "甲档剧本", &[], &[]).await.unwrap();
+        append_script_record(&db, Some(a), "甲档剧本", &[], &[])
+            .await
+            .unwrap();
         agent.sync_save(&db, Some(21)).await.unwrap();
 
         agent.sync_save(&db, Some(22)).await.unwrap();
         let b = crate::ai_service::skill_agent::db::get_or_create_director_conversation(&db, 22)
             .await
             .unwrap();
-        append_script_record(&db, Some(b), "乙档剧本", &[], &[]).await.unwrap();
+        append_script_record(&db, Some(b), "乙档剧本", &[], &[])
+            .await
+            .unwrap();
         agent.sync_save(&db, Some(22)).await.unwrap();
 
         // 切回甲档：读到的仍是甲档那条
@@ -197,12 +242,15 @@ mod tests {
     async fn 生成中切档被拒且状态不变() {
         use crate::ai_service::god_agent::director::core::DirectorAgent;
 
-        let (db, _dir) = test_db().await;
+        let db = test_db().await;
         let agent = DirectorAgent::new(std::sync::Arc::new(tokio::sync::RwLock::new(None)));
         agent.sync_save(&db, Some(31)).await.unwrap_or(());
 
         let _token = agent.begin_generate().await.expect("空闲应能开始生成");
-        assert!(agent.assert_can_switch_save().await.is_err(), "生成中必须拒绝切档");
+        assert!(
+            agent.assert_can_switch_save().await.is_err(),
+            "生成中必须拒绝切档"
+        );
         assert_eq!(agent.draft_snapshot().await.state, "generating");
 
         // 生成结束后又能切了
