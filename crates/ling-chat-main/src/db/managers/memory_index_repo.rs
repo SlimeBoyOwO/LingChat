@@ -9,7 +9,8 @@ use ling_chat_notes::memory::{
 };
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
-    ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
+    ColumnTrait, DatabaseConnection, EntityTrait, ExprTrait, QueryFilter, QueryOrder, Set,
+    TransactionTrait,
 };
 
 use super::{save_note_repo::SaveNoteRepo, save_repo::SaveRepo};
