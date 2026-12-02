@@ -10,7 +10,7 @@ use crate::ai_service::game_system::script_engine::events::{
     ScriptContext, ScriptEvent, register_event,
 };
 use crate::ai_service::game_system::script_engine::utils::script_function;
-use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::game_system::status_ops::{PromptLine, TemporaryMemory, TemporaryPlacement};
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
@@ -60,15 +60,27 @@ impl ScriptEvent for AIDialogueEvent {
 
         tracing::info!("[AIDialogueEvent] 开始执行");
 
-        // 若提供了 prompt，作为临时系统旁白台词注入
-        // TODO: 这里的 prompt 是暂时的，应该标记为临时 prompt，并且在代码逻辑中在AI回复后清除这部分提示词。
+        let automatic =
+            crate::ai_service::god_agent::auto_story::play::is_automatic(&script_status);
+        let mut temporary = None;
         if let Some(ref prompt) = self.prompt {
-            let sys_line = PromptLine::new(PromptRole::Plot, prompt.as_str()).into_base();
-            ctx.game_status
-                .lock()
-                .await
-                .add_line(ctx.db, sys_line)
+            let mut gs = ctx.game_status.lock().await;
+            if automatic {
+                let text = format!(
+                    "{{旁白: （本轮临时剧情要求：{prompt}。结合最新实际对话推进，不重复回答已经回答的问题，不替玩家作决定。）}}"
+                );
+                gs.queue_temporary_memory(TemporaryMemory {
+                    text: text.clone(),
+                    placement: TemporaryPlacement::TrailingUser,
+                });
+                temporary = Some(text);
+            } else {
+                gs.add_line(
+                    ctx.db,
+                    PromptLine::new(PromptRole::Plot, prompt.as_str()).into_base(),
+                )
                 .await?;
+            }
         }
 
         // 委托 MessageGenerator 生成回复
@@ -77,6 +89,9 @@ impl ScriptEvent for AIDialogueEvent {
         let llm = match llm {
             Some(llm) => llm,
             None => {
+                if let Some(text) = &temporary {
+                    ctx.game_status.lock().await.remove_temporary_memory(text);
+                }
                 // LLM 未配置：AI 对话事件无法生成。按上游要求直接终止剧本，
                 // 不再 fallback 到任何占位/默认文本——那会让剧本以错误逻辑继续跑。
                 return Err(anyhow!(
@@ -105,7 +120,11 @@ impl ScriptEvent for AIDialogueEvent {
         };
 
         let generator = MessageGenerator::new(deps);
-        generator.process_message(None).await?;
+        let result = generator.process_message(None).await;
+        if let Some(text) = temporary {
+            ctx.game_status.lock().await.remove_temporary_memory(&text);
+        }
+        result?;
 
         tracing::info!("[AIDialogueEvent] 执行完毕");
 

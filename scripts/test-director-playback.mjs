@@ -154,3 +154,48 @@ test("旁白不能绕过对话顺序，未就绪页面也不能接收环境更�
   queue.clear();
   assert.match(queue.beginDirector("paused", true), /未进入聊天页/);
 });
+
+test("小剧情在本轮人物台词播放完后接入，期间不开放新输入", async () => {
+  const { queue, game } = fixture();
+  await playing(queue);
+  let entered = false;
+  const ready = queue.beginStory("story").then((error) => { entered = true; return error; });
+  await new Promise(setImmediate);
+  assert.equal(entered, false);
+  assert.equal(queue.getState().isWaitingForUser, true);
+  assert.equal(game.currentLine, "原台词");
+  queue.continue();
+  assert.equal(await ready, null);
+  assert.equal(game.currentStatus, "responding");
+  queue.releaseDirector("story");
+  assert.equal(game.currentStatus, "input");
+});
+
+test("等待接入时关闭剧情，不切断原本人物的台词", async () => {
+  const { queue, game } = fixture();
+  await playing(queue);
+  const ready = queue.beginStory("story");
+  await new Promise(setImmediate);
+  queue.releaseDirector("story");
+  assert.match(await ready, /取消|失效/);
+  assert.equal(queue.getState().isWaitingForUser, true);
+  assert.equal(game.currentLine, "原台词");
+  queue.continue();
+  await new Promise(setImmediate);
+  assert.equal(game.currentStatus, "input");
+});
+
+test("停止小剧情会丢弃它未播放的事件，切档也能结束交接等待", async () => {
+  const { queue, ui } = fixture();
+  assert.equal(await queue.beginStory("story"), null);
+  await playing(queue);
+  queue.addEvent({ type: "music", musicPath: "cancelled.ogg", duration: 0 });
+  queue.releaseDirector("story");
+  await new Promise(setImmediate);
+  assert.equal(ui.currentBackgroundMusic, undefined);
+  assert.equal(queue.getState().queueLength, 0);
+  await playing(queue);
+  const ready = queue.beginStory("old");
+  queue.clear();
+  assert.match(await ready, /失效|取消|清空/);
+});

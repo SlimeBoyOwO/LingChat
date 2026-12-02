@@ -18,6 +18,7 @@ export class EventQueue {
   private director: {
     id: string;
     parallel: boolean;
+    waitingBoundary: boolean;
     environment: Promise<void>;
     cancelled: boolean;
     error: string | null;
@@ -114,7 +115,11 @@ export class EventQueue {
   private async processSingleEvent(event: ScriptEventType, epoch: number): Promise<void> {
     // 处理事件并等待完成
     await eventProcessorManager.processEvent(event);
-    if (epoch !== this.epoch || (this.director?.cancelled && !this.director.parallel)) return;
+    if (
+      epoch !== this.epoch ||
+      (this.director?.cancelled && !this.director.parallel && !this.director.waitingBoundary)
+    )
+      return;
 
     // 空文本的收尾 reply 没有任何可展示内容，"等待用户继续"会变成永久等待——
     // 打字机无字可打、自动续打钩子不会触发、用户面对一片空白也无处可点。
@@ -239,18 +244,21 @@ export class EventQueue {
     });
   }
 
-  beginDirector(id: string, parallel = false): string | null {
+  beginDirector(id: string, parallel = false, handoff = false): string | null {
     const game = useGameStore();
     if (
       this.paused ||
       this.director ||
-      (!parallel && (this.isProcessing || this.queue.length || game.currentStatus !== "input"))
+      (!parallel &&
+        !handoff &&
+        (this.isProcessing || this.queue.length || game.currentStatus !== "input"))
     ) {
       return "主聊天尚未播放完毕或未进入聊天页，请稍后再操作舞台";
     }
     this.director = {
       id,
       parallel,
+      waitingBoundary: handoff,
       environment: Promise.resolve(),
       cancelled: false,
       error: null,
@@ -259,6 +267,17 @@ export class EventQueue {
     if (!parallel) game.currentStatus = "responding";
     this.version.value++;
     return null;
+  }
+
+  async beginStory(id: string): Promise<string | null> {
+    const error = this.beginDirector(id, false, true);
+    if (error) return error;
+    const director = this.director!;
+    const result = await this.finishDirector(id, false);
+    if (this.director !== director || director.cancelled) return "剧情交接已取消";
+    director.waitingBoundary = false;
+    director.finish = null;
+    return result;
   }
 
   applyDirectorEnvironment(id: string, event: ScriptEventType) {
@@ -297,6 +316,11 @@ export class EventQueue {
     if (this.director?.id !== id) return;
     this.director.cancelled = true;
     if (this.director.parallel) return;
+    if (this.director.waitingBoundary) {
+      this.director.finish?.("剧情交接已取消");
+      return;
+    }
+    this.queue = [];
     this.currentResolve?.();
     this.currentResolve = null;
     this.cancelTimer?.();
@@ -304,10 +328,10 @@ export class EventQueue {
 
   releaseDirector(id: string) {
     if (this.director?.id !== id) return;
-    const parallel = this.director.parallel;
+    const preserveReply = this.director.parallel || this.director.waitingBoundary;
     this.cancelDirector(id);
     this.director = null;
-    if (parallel) return;
+    if (preserveReply) return;
     if (!this.isProcessing) this.resetToInputState();
     else this.resetAfterDrain = true;
     this.version.value++;

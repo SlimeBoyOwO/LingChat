@@ -291,7 +291,13 @@ impl AutoSaveManager {
             .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
         // 4f. Persist script state (if running)
-        let script_status_snapshot = service.game_status.lock().await.script_status.clone();
+        let script_status_snapshot = service
+            .game_status
+            .lock()
+            .await
+            .script_status
+            .clone()
+            .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
         match script_status_snapshot {
             Some(script_status) => {
                 let vars_json = serde_json::to_string(&script_status.vars).unwrap_or_default();

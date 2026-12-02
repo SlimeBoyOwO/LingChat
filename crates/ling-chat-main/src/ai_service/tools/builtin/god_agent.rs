@@ -40,6 +40,16 @@ pub fn god_agent_registry() -> ToolRegistry {
         .register(Arc::new(RecommendTools))
         .expect("注册 recommend_tools 失败");
     registry
+        .register(Arc::new(
+            crate::ai_service::god_agent::auto_story::tools::SubmitStory,
+        ))
+        .expect("注册 submit_director_story 失败");
+    registry
+        .register(Arc::new(
+            crate::ai_service::god_agent::auto_story::tools::SubmitTransition,
+        ))
+        .expect("注册 submit_story_transition 失败");
+    registry
 }
 
 // ============================================================

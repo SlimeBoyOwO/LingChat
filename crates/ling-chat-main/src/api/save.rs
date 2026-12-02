@@ -270,7 +270,13 @@ pub async fn create_save(
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
     // 7. 持久化剧本状态（若有）
-    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
+    let script_status_snapshot = service
+        .game_status
+        .lock()
+        .await
+        .script_status
+        .clone()
+        .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
     match script_status_snapshot {
         Some(script_status) => {
             let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(
@@ -581,7 +587,13 @@ pub async fn update_save(
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
     // 6. 持久化剧本状态
-    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
+    let script_status_snapshot = service
+        .game_status
+        .lock()
+        .await
+        .script_status
+        .clone()
+        .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
     match script_status_snapshot {
         Some(script_status) => {
             let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(

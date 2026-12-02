@@ -214,6 +214,9 @@ impl AIService {
         gs.letters.clear();
         // 好感度会话边界：存档全局变量里的 `affection.{role_id}` 是「上一个会话/存档」
         gs.global_variables.clear();
+        gs.auto_story_cancel.cancel();
+        gs.auto_story_cancel = tokio_util::sync::CancellationToken::new();
+        gs.auto_story = Default::default();
         gs.affection_eval_cursor = 0;
         gs.clear_pending_recent_memories();
         gs.clear_pending_temporary_memories();

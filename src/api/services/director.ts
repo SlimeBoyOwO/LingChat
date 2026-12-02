@@ -39,6 +39,19 @@ export interface DirectorState {
   persistenceError: string | null;
 }
 
+export interface AutoStoryState {
+  enabled: boolean;
+  interval: number;
+  completedRounds: number;
+  phase: "idle" | "generating" | "ready" | "transition" | "entering" | "playing" | "interrupted";
+  title: string | null;
+  lastError: string | null;
+}
+
+export const getAutoStory = () => invoke<AutoStoryState>("director_get_auto_story");
+export const setAutoStory = (enabled: boolean, interval: number) =>
+  invoke<AutoStoryState>("director_set_auto_story", { enabled, interval });
+
 /** 装配后的上下文统计。 */
 export interface DirectorContextStats {
   systemChars: number;

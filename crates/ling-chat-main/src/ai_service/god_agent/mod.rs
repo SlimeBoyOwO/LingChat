@@ -16,6 +16,7 @@
 //!
 //! 新增 Agent 先判断运行形态，再放进对应目录；共用基础设施都从中枢取，不各建一套。
 
+pub mod auto_story;
 pub mod capabilities;
 pub mod config;
 pub mod core;

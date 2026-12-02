@@ -51,19 +51,24 @@ pub struct StageLease {
     id: String,
     playback: Arc<Playback>,
     parallel: bool,
+    handoff: bool,
     _generation: Option<OwnedMutexGuard<()>>,
 }
 
 impl StageLease {
     pub async fn acquire(app: &AppHandle, cancel: &CancellationToken) -> Result<Self, String> {
-        Self::prepare(app, cancel, false).await
+        Self::prepare(app, cancel, false, false).await
     }
 
     pub async fn acquire_environment(
         app: &AppHandle,
         cancel: &CancellationToken,
     ) -> Result<Self, String> {
-        Self::prepare(app, cancel, true).await
+        Self::prepare(app, cancel, true, false).await
+    }
+
+    pub async fn handoff(app: &AppHandle, cancel: &CancellationToken) -> Result<Self, String> {
+        Self::prepare(app, cancel, false, true).await
     }
 
     pub fn id(&self) -> &str {
@@ -74,9 +79,10 @@ impl StageLease {
         app: &AppHandle,
         cancel: &CancellationToken,
         parallel: bool,
+        handoff: bool,
     ) -> Result<Self, String> {
         let state = app.state::<AppState>();
-        let generation = if parallel {
+        let generation = if parallel || handoff {
             None
         } else {
             Some(
@@ -113,6 +119,7 @@ impl StageLease {
             id,
             playback,
             parallel,
+            handoff,
             _generation: generation,
         };
         let reply = lease.request("ready")?;
@@ -120,7 +127,7 @@ impl StageLease {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err("已取消，事件未投递".to_string()),
-            result = wait_receipt(reply, Duration::from_secs(5)) => result?,
+            result = wait_receipt(reply, Duration::from_secs(if handoff { 600 } else { 5 })) => result?,
         }
         Ok(lease)
     }
@@ -144,12 +151,17 @@ impl StageLease {
                 serde_json::json!({
                     "id": self.id, "phase": phase, "cancelled": cancelled,
                     "parallel": self.parallel,
+                    "handoff": self.handoff,
                 }),
             )
             .map_err(|e| format!("发送插播信号失败：{e}"))
     }
 
     pub async fn finish(self, cancel: &CancellationToken) -> Result<(), String> {
+        self.flush(cancel).await
+    }
+
+    pub async fn flush(&self, cancel: &CancellationToken) -> Result<(), String> {
         let reply = self.request("finished")?;
         self.emit("finish", cancel.is_cancelled())?;
         let wait = wait_receipt(

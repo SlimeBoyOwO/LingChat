@@ -216,7 +216,7 @@ pub async fn execute_event(
 }
 
 /// 手动工具与草案共用类型、必填、枚举和素材校验。
-async fn validate_event(
+pub(crate) async fn validate_event(
     type_key: &str,
     arguments: &Value,
     app: &AppHandle,

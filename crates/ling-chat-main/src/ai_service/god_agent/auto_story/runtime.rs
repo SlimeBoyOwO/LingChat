@@ -1,0 +1,453 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio_util::sync::CancellationToken;
+
+use crate::AppState;
+use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::GodAgentCore;
+use crate::ai_service::tools::agent::{AgentOutput, AgentTask};
+use crate::ai_service::tools::game_status_handle;
+use crate::db::managers::save_repo::SaveRepo;
+
+use super::context;
+use super::model::{
+    AutoStoryView, StoryCandidate, StoryPhase, StoryPlan, TransitionAction, TransitionDecision,
+};
+use super::tools::{STORY_EVENTS, SUBMIT_STORY, SUBMIT_TRANSITION};
+
+pub fn notify(app: &AppHandle, gs: &GameStatus) {
+    let _ = app.emit("director:auto-story", AutoStoryView::from(&gs.auto_story));
+}
+
+pub async fn persist(app: &AppHandle, gs: &GameStatus) -> Result<()> {
+    if let Some(save_id) = gs.active_save_id {
+        SaveRepo::update_save_status(
+            &app.state::<AppState>().db,
+            save_id,
+            &serde_json::to_string(&gs.to_snapshot())?,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn configure(app: &AppHandle, enabled: bool, interval: u32) -> Result<AutoStoryView> {
+    if !(1..=100).contains(&interval) {
+        return Err(anyhow!("生成间隔须为 1—100 轮"));
+    }
+    let state = app.state::<AppState>();
+    let core = state.god_agent.as_ref().context("导演服务不可用")?;
+    let _guard = core.director.save_gate.lock().await;
+    let handle = game_status_handle(app).await;
+    let (was_enabled, phase) = {
+        let gs = handle.lock().await;
+        (gs.auto_story.enabled, gs.auto_story.phase)
+    };
+    if !enabled && matches!(phase, StoryPhase::Playing | StoryPhase::Entering) {
+        crate::api::script::abort_running_script(app).await;
+    }
+    if enabled
+        && !was_enabled
+        && !crate::ai_service::god_agent::director::event_tools::gate_allows(app).await
+    {
+        return Err(anyhow!("请在正常聊天中开启自动小剧情"));
+    }
+    if enabled
+        && crate::ai_service::llm::slot_snapshot(&core.llm)
+            .await
+            .is_none()
+    {
+        return Err(anyhow!("请先配置上帝 Agent 模型或可用的聊天模型"));
+    }
+    let mut gs = handle.lock().await;
+    let previous = gs.auto_story.clone();
+    if enabled != gs.auto_story.enabled {
+        gs.auto_story_cancel.cancel();
+        gs.auto_story_cancel = CancellationToken::new();
+        gs.auto_story.abandon();
+        gs.auto_story.last_error = None;
+    }
+    gs.auto_story.enabled = enabled;
+    gs.auto_story.interval = interval;
+    if let Err(error) = persist(app, &gs).await {
+        gs.auto_story = previous;
+        gs.auto_story.recover();
+        gs.auto_story.last_error = Some(format!("保存导演设置失败：{error}"));
+        notify(app, &gs);
+        return Err(error);
+    }
+    notify(app, &gs);
+    Ok(AutoStoryView::from(&gs.auto_story))
+}
+
+pub async fn invalidate(app: &AppHandle) {
+    let handle = game_status_handle(app).await;
+    let mut gs = handle.lock().await;
+    gs.auto_story_cancel.cancel();
+    gs.auto_story_cancel = CancellationToken::new();
+    if matches!(
+        gs.auto_story.phase,
+        StoryPhase::Playing | StoryPhase::Entering
+    ) {
+        if gs.auto_story.phase == StoryPhase::Playing {
+            gs.preview_generation = gs.preview_generation.wrapping_add(1);
+        }
+        if gs
+            .script_status
+            .as_ref()
+            .is_some_and(super::play::is_automatic)
+        {
+            gs.current_role_id = gs.auto_story.previous_role_id;
+            gs.script_status = None;
+            gs.clear_pending_temporary_memories();
+        }
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some("小剧情已停止，已发生的内容不会重播".into());
+    } else {
+        gs.auto_story.abandon();
+    }
+    gs.auto_story.enabled = false;
+    notify(app, &gs);
+}
+
+#[derive(Default)]
+pub struct TransitionTurn {
+    pub enter_candidate: Option<String>,
+    pub temporary: String,
+}
+
+pub async fn defer_entry(app: &AppHandle, generation: u64, candidate_id: &str, reason: &str) {
+    let state = app.state::<AppState>();
+    let Some(core) = state.god_agent.as_ref() else {
+        return;
+    };
+    let _guard = core.director.save_gate.lock().await;
+    let handle = game_status_handle(app).await;
+    let mut gs = handle.lock().await;
+    if gs.preview_generation != generation
+        || gs.auto_story.phase != StoryPhase::Entering
+        || gs
+            .auto_story
+            .candidate
+            .as_ref()
+            .is_none_or(|c| c.id != candidate_id)
+    {
+        return;
+    }
+    gs.auto_story.phase = StoryPhase::Ready;
+    gs.auto_story.last_error = Some(reason.into());
+    if let Err(error) = persist(app, &gs).await {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存接入状态失败：{error}"));
+    }
+    notify(app, &gs);
+}
+
+pub async fn before_turn(
+    app: &AppHandle,
+    generation: u64,
+    eligible: Option<&str>,
+    input: &str,
+) -> TransitionTurn {
+    use crate::ai_service::game_system::script_engine::responses::{
+        NarrationPayload, event_names::SCRIPT_NARRATION,
+    };
+    use crate::ai_service::game_system::status_ops::{
+        PromptLine, TemporaryMemory, TemporaryPlacement,
+    };
+    use crate::utils::prompt::PromptRole;
+
+    let state = app.state::<AppState>();
+    let Some(core) = state.god_agent.as_ref() else {
+        return TransitionTurn::default();
+    };
+    let handle = game_status_handle(app).await;
+    let (candidate, cancel, context) = {
+        let gs = handle.lock().await;
+        if gs.preview_generation != generation
+            || !gs.auto_story.enabled
+            || gs.script_status.is_some()
+            || !matches!(
+                gs.auto_story.phase,
+                StoryPhase::Ready | StoryPhase::Transition
+            )
+        {
+            return TransitionTurn::default();
+        }
+        let Some(candidate) = gs
+            .auto_story
+            .candidate
+            .as_ref()
+            .filter(|c| Some(c.id.as_str()) == eligible)
+        else {
+            return TransitionTurn::default();
+        };
+        (
+            candidate.clone(),
+            gs.auto_story_cancel.clone(),
+            context::capture(&gs),
+        )
+    };
+    let result = tokio::select! {
+        _ = cancel.cancelled() => return TransitionTurn::default(),
+        result = decide_transition(app, core, context, input, &candidate) => result,
+    };
+    let Ok(_guard) = core.director.save_gate.try_lock() else {
+        return TransitionTurn::default();
+    };
+    let mut gs = handle.lock().await;
+    if cancel.is_cancelled()
+        || gs.preview_generation != generation
+        || !gs.auto_story.enabled
+        || gs
+            .auto_story
+            .candidate
+            .as_ref()
+            .is_none_or(|c| c.id != candidate.id)
+    {
+        return TransitionTurn::default();
+    }
+    let decision = match result {
+        Ok(decision) => decision,
+        Err(error) => {
+            gs.auto_story.last_error = Some(error.to_string());
+            notify(app, &gs);
+            return TransitionTurn::default();
+        },
+    };
+    let mut turn = TransitionTurn::default();
+    let mut narrated = false;
+    gs.auto_story.last_error = None;
+    match decision.action {
+        TransitionAction::Abandon => gs.auto_story.abandon(),
+        TransitionAction::Enter => {
+            gs.auto_story.phase = StoryPhase::Entering;
+            turn.enter_candidate = Some(candidate.id);
+        },
+        TransitionAction::Wait | TransitionAction::Guide => {
+            gs.auto_story.candidate.as_mut().unwrap().transition_turns += 1;
+            if gs.auto_story.candidate.as_ref().unwrap().transition_turns > 16 {
+                gs.auto_story.abandon();
+            } else if decision.action == TransitionAction::Guide {
+                gs.auto_story.phase = StoryPhase::Transition;
+                if !decision.narration.trim().is_empty() {
+                    let line = PromptLine::new(PromptRole::Narrator, &decision.narration)
+                        .sender(Some(0))
+                        .into_base();
+                    match gs.add_line(&state.db, line).await {
+                        Ok(()) => {
+                            narrated = true;
+                            let _ = crate::ai_service::message_system::events::emit(
+                                app,
+                                SCRIPT_NARRATION,
+                                &NarrationPayload {
+                                    text: decision.narration.clone(),
+                                    display_name: None,
+                                    duration: Some(-1.0),
+                                },
+                            );
+                            gs.auto_story
+                                .candidate
+                                .as_mut()
+                                .unwrap()
+                                .narrations
+                                .push(decision.narration);
+                        },
+                        Err(error) => {
+                            gs.auto_story.last_error =
+                                Some(format!("旁白未加入，本轮继续聊天：{error}"));
+                        },
+                    }
+                }
+                if !decision.guidance.trim().is_empty() {
+                    turn.temporary = format!(
+                        "{{旁白: （本轮临时剧情引导：{}。优先接住玩家当前的话，不替玩家决定。）}}",
+                        decision.guidance
+                    );
+                    gs.queue_temporary_memory(TemporaryMemory {
+                        text: turn.temporary.clone(),
+                        placement: TemporaryPlacement::IntoUser,
+                    });
+                }
+            }
+        },
+    }
+    if narrated
+        && let Some(save_id) = gs.active_save_id
+        && let Err(error) = SaveRepo::sync_lines(&state.db, save_id, &gs.line_list, false).await
+    {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存已发生的旁白失败：{error}"));
+        turn.enter_candidate = None;
+    }
+    if let Err(error) = persist(app, &gs).await {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存衔接状态失败：{error}"));
+        turn.enter_candidate = None;
+    }
+    notify(app, &gs);
+    turn
+}
+
+pub async fn completed_turn(app: AppHandle, generation: u64) {
+    let state = app.state::<AppState>();
+    let Some(core) = state.god_agent.clone() else {
+        return;
+    };
+    if !crate::ai_service::god_agent::director::event_tools::gate_allows(&app).await {
+        return;
+    }
+    let handle = game_status_handle(&app).await;
+    let pending = {
+        let _guard = core.director.save_gate.lock().await;
+        let mut gs = handle.lock().await;
+        if gs.preview_generation != generation
+            || !gs.auto_story.enabled
+            || gs.auto_story.phase != StoryPhase::Idle
+        {
+            return;
+        }
+        gs.auto_story.completed_rounds = gs.auto_story.completed_rounds.saturating_add(1);
+        let pending = if gs.auto_story.completed_rounds >= gs.auto_story.interval {
+            let id = uuid::Uuid::new_v4().to_string();
+            gs.auto_story.phase = StoryPhase::Generating;
+            gs.auto_story.request_id = Some(id.clone());
+            gs.auto_story.last_error = None;
+            Some((id, gs.auto_story_cancel.clone(), context::capture(&gs)))
+        } else {
+            None
+        };
+        if let Err(error) = persist(&app, &gs).await {
+            gs.auto_story.phase = StoryPhase::Interrupted;
+            gs.auto_story.last_error = Some(format!("保存剧情状态失败：{error}"));
+            notify(&app, &gs);
+            return;
+        }
+        notify(&app, &gs);
+        pending
+    };
+    if let Some((id, cancel, context)) = pending {
+        tokio::spawn(generate(app, core, generation, id, cancel, context));
+    }
+}
+
+async fn generate(
+    app: AppHandle,
+    core: Arc<GodAgentCore>,
+    generation: u64,
+    id: String,
+    cancel: CancellationToken,
+    context: Value,
+) {
+    let result = tokio::select! {
+        _ = cancel.cancelled() => return,
+        result = tokio::time::timeout(Duration::from_secs(90), generate_plan(&app, &core, context)) => {
+            result.map_err(|_| anyhow!("后台生成超时，后续聊天会重新准备")).and_then(|r| r)
+        },
+    };
+    let _guard = core.director.save_gate.lock().await;
+    let handle = game_status_handle(&app).await;
+    let mut gs = handle.lock().await;
+    if cancel.is_cancelled()
+        || gs.preview_generation != generation
+        || !gs.auto_story.enabled
+        || gs.auto_story.request_id.as_deref() != Some(id.as_str())
+    {
+        return;
+    }
+    gs.auto_story.request_id = None;
+    gs.auto_story.completed_rounds = 0;
+    match result {
+        Ok(plan) => {
+            gs.auto_story.candidate = Some(StoryCandidate {
+                id,
+                plan,
+                transition_turns: 0,
+                narrations: Vec::new(),
+            });
+            gs.auto_story.phase = StoryPhase::Ready;
+        },
+        Err(error) => {
+            gs.auto_story.phase = StoryPhase::Idle;
+            gs.auto_story.last_error = Some(error.to_string());
+        },
+    }
+    if let Err(error) = persist(&app, &gs).await {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存候选剧情失败：{error}"));
+    }
+    notify(&app, &gs);
+}
+
+async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> Result<StoryPlan> {
+    let mut assets = crate::api::script_editor::editor_list_global_assets()
+        .await
+        .map_err(|e| anyhow!(e))?;
+    assets.sound = assets.music.clone();
+    let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
+    let events: Vec<_> = schema
+        .events
+        .iter()
+        .filter(|e| STORY_EVENTS.contains(&e.type_key))
+        .collect();
+    let task = AgentTask {
+        system_prompt: "你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场，准备约十个事件的小剧情。\
+            规模服从剧情，不要凑数。只用给出的事件和真实素材；不要假设玩家未来会接受邀请或选择选项。\
+            当前精简版人物使用 MAIN，ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
+            不要复述刚刚已回答的问题。尽量用动态 AI 对话，旁白只描述现场，不替玩家说话或行动。\
+            opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。\
+            这只是后台草案，尚未发生；不会立即播放。调用 submit_director_story 提交一次，不调用舞台工具。".into(),
+        payload: json!({"actual_context": context, "assets": assets, "event_schema": events}).to_string(),
+        tool_names: vec![SUBMIT_STORY.into()],
+        max_rounds: 1,
+    };
+    parse_result(&core.run_task(&task, app).await?, SUBMIT_STORY, "plan")
+}
+
+pub async fn decide_transition(
+    app: &AppHandle,
+    core: &GodAgentCore,
+    context: Value,
+    input: &str,
+    candidate: &StoryCandidate,
+) -> Result<TransitionDecision> {
+    let task = AgentTask {
+        system_prompt: "你负责让正常聊天自然衔接小剧情。每轮根据最新用户输入、实际对话与候选的开场要求判断。\
+            用户当下意图优先，不可替玩家同意、移动、说话或选择。\
+            wait=此轮不干预；guide=适合补充少量旁白或临时引导；enter=必要开场条件已实际满足；\
+            abandon=玩家拒绝前提、话题已不适合或继续铺垫只会反复。\
+            不要求每轮旁白，不要求两三轮内进入，也不要重复已有旁白无限引导。\
+            narration 只能描述当前实际发生、适合向用户展示的环境或动作；guidance 是仅给人物本轮看的方向，\
+            不能作为既成事实。先让人物正常接住用户的问题，再交接剧情。仅调用 submit_story_transition 一次。".into(),
+        payload: context::transition_payload(context, input, candidate).to_string(),
+        tool_names: vec![SUBMIT_TRANSITION.into()],
+        max_rounds: 1,
+    };
+    let output = tokio::time::timeout(Duration::from_secs(12), core.run_task(&task, app))
+        .await
+        .map_err(|_| anyhow!("衔接判断超时，本轮继续正常聊天"))??;
+    parse_result(&output, SUBMIT_TRANSITION, "decision")
+}
+
+fn parse_result<T: DeserializeOwned>(output: &AgentOutput, tool: &str, field: &str) -> Result<T> {
+    let calls: Vec<_> = output
+        .calls
+        .iter()
+        .filter(|call| call.name == tool)
+        .collect();
+    if calls.len() != 1 {
+        return Err(anyhow!("需要提交一次有效的导演结果"));
+    }
+    let call = calls[0];
+    if !call.ok {
+        return Err(anyhow!(call.error_message()));
+    }
+    let value: Value = serde_json::from_str(&call.result)?;
+    serde_json::from_value(value.get(field).cloned().context("导演结果缺少内容")?)
+        .map_err(Into::into)
+}

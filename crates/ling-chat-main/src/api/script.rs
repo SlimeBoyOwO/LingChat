@@ -80,6 +80,7 @@ pub async fn list_standalone_scripts(app: AppHandle) -> Result<ScriptListRespons
 
 /// 中止剧本引擎任务，并断开它挂起的输入通道。
 async fn stop_script_engine(app: &AppHandle) {
+    crate::ai_service::god_agent::auto_story::runtime::invalidate(app).await;
     let state = app.state::<AppState>();
 
     // 先把句柄取出来并放掉 script_task 的锁，再等任务真正退出：
@@ -199,7 +200,30 @@ pub async fn start_script(app: AppHandle, script_name: String) -> Result<(), Str
 /// 结束当前正在运行的剧本（放弃本次进度，不记为完成）。
 #[tauri::command]
 pub async fn stop_script(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _guard = match state.god_agent.as_ref() {
+        Some(core) => Some(core.director.save_gate.clone().lock_owned().await),
+        None => None,
+    };
+    let handle = crate::ai_service::tools::game_status_handle(&app).await;
+    let automatic = handle.lock().await.auto_story.enabled;
     abort_running_script(&app).await;
+    if automatic {
+        let gs = handle.lock().await;
+        if let Some(save_id) = gs.active_save_id {
+            crate::db::managers::save_repo::SaveRepo::sync_lines(
+                &state.db,
+                save_id,
+                &gs.line_list,
+                false,
+            )
+            .await
+            .map_err(|e| format!("保存已发生的剧情失败：{e}"))?;
+        }
+        crate::ai_service::god_agent::auto_story::runtime::persist(&app, &gs)
+            .await
+            .map_err(|e| format!("保存剧情停止状态失败：{e}"))?;
+    }
     tracing::info!("[ScriptAPI] 当前剧本已中止");
     Ok(())
 }

@@ -141,6 +141,13 @@ async fn dispatch_chat_turn(
     let user_name = game_status.lock().await.player.user_name.clone();
     // 捕获当前试玩代号（自由对话恒等，行为不变）
     let preview_generation = game_status.lock().await.preview_generation;
+    let eligible_story = game_status
+        .lock()
+        .await
+        .auto_story
+        .candidate
+        .as_ref()
+        .map(|c| c.id.clone());
 
     // 当轮附带的多模态图片 data URL（原生识图路径专用，不写入记忆）
     let mut transient_image: Option<String> = None;
@@ -259,11 +266,14 @@ async fn dispatch_chat_turn(
     let generator = MessageGenerator::new(deps);
 
     tokio::spawn(async move {
-        let _lock = generation;
+        let generation_lock = generation;
 
         // 上一轮生成期间插件攒下的旁白先补进来，按发生顺序排在本轮输入之前。
         {
             let mut gs = preamble_gs.lock().await;
+            if gs.preview_generation != preview_generation {
+                return;
+            }
             gs.flush_pending_prompt_lines(&preamble_db).await;
             // 上一轮评估排队的近期记忆，赶在玩家消息落库之前落位。
             gs.flush_recent_memories(&preamble_db).await;
@@ -278,9 +288,77 @@ async fn dispatch_chat_turn(
             }
         }
 
-        match generator.process_message(text).await {
-            Ok(acc) => tracing::info!("消息生成完成，长度: {}", acc.len()),
-            Err(e) => tracing::error!("消息生成失败: {:#}", e),
+        let transition = match text.as_deref() {
+            Some(input) => {
+                crate::ai_service::god_agent::auto_story::runtime::before_turn(
+                    &app,
+                    preview_generation,
+                    eligible_story.as_deref(),
+                    input,
+                )
+                .await
+            },
+            None => Default::default(),
+        };
+        let user_turn = text.is_some();
+        let start = {
+            let gs = preamble_gs.lock().await;
+            if gs.preview_generation != preview_generation {
+                return;
+            }
+            gs.line_list.len()
+        };
+        let result = generator.process_message(text).await;
+        let has_reply = {
+            let mut gs = preamble_gs.lock().await;
+            gs.remove_temporary_memory(&transition.temporary);
+            gs.preview_generation == preview_generation
+                && gs.line_list.get(start..).is_some_and(|lines| {
+                    lines.iter().any(|line| {
+                        matches!(line.attribute(), LineAttribute::Assistant)
+                            && line.base.sender_role_id.is_some_and(|id| id > 0)
+                            && !line.content().trim().is_empty()
+                    })
+                })
+        };
+        if result.is_ok()
+            && user_turn
+            && has_reply
+            && let Some(candidate) = transition.enter_candidate.as_ref()
+        {
+            crate::ai_service::god_agent::auto_story::play::spawn(
+                app,
+                preview_generation,
+                candidate.clone(),
+                generation_lock,
+            )
+            .await;
+            return;
+        }
+        drop(generation_lock);
+        if (result.is_err() || !has_reply)
+            && let Some(candidate) = transition.enter_candidate.as_deref()
+        {
+            crate::ai_service::god_agent::auto_story::runtime::defer_entry(
+                &app,
+                preview_generation,
+                candidate,
+                "人物本轮未完成回答，稍后重新判断剧情衔接",
+            )
+            .await;
+        }
+        match result {
+            Ok(acc) => {
+                tracing::info!("消息生成完成，长度: {}", acc.len());
+                if user_turn && has_reply {
+                    crate::ai_service::god_agent::auto_story::runtime::completed_turn(
+                        app,
+                        preview_generation,
+                    )
+                    .await;
+                }
+            },
+            Err(e) => tracing::error!("消息生成失败: {e:#}"),
         }
     });
 

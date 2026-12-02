@@ -59,6 +59,8 @@
         </button>
       </nav>
 
+      <DirectorAutoStory />
+
       <div class="min-h-0 flex-1">
         <DirectorChatTab v-if="store.activeTab === 'chat'" />
         <DirectorContextTab v-else-if="store.activeTab === 'context'" />
@@ -80,6 +82,7 @@ import {
   type DirectorTab,
 } from "@/stores/modules/director";
 import DirectorChatTab from "./DirectorChatTab.vue";
+import DirectorAutoStory from "./DirectorAutoStory.vue";
 import DirectorContextTab from "./DirectorContextTab.vue";
 import DirectorToolHistoryTab from "./DirectorToolHistoryTab.vue";
 

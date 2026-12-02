@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::ai_service::game_system::role_manager::GameRoleManager;
 use crate::ai_service::game_system::status_ops::{Pending, PromptLine, RequestScoped};
+use crate::ai_service::god_agent::auto_story::model::AutoStoryState;
 use crate::ai_service::types::{GameLine, GameRole, LineBase, Player, ScriptStatus};
 use crate::db::entities::line::LineAttribute;
 use crate::db::managers::save_letter_repo::{SaveLetterRepo, copy_letters};
@@ -56,6 +57,8 @@ pub struct GameStatus {
     pub last_dialog_time: Option<DateTime<Local>>,
 
     pub script_status: Option<ScriptStatus>,
+    pub auto_story: AutoStoryState,
+    pub auto_story_cancel: tokio_util::sync::CancellationToken,
 
     /// 当前激活的存档 ID（用于 MemoryBank 持久化/载入/自动压缩）
     pub active_save_id: Option<i32>,
@@ -114,6 +117,8 @@ impl GameStatus {
             completed_scripts: HashSet::new(),
             last_dialog_time: None,
             script_status: None,
+            auto_story: AutoStoryState::default(),
+            auto_story_cancel: tokio_util::sync::CancellationToken::new(),
             active_save_id: None,
             pending_save_notes: Vec::new(),
             save_notes: Vec::new(),
@@ -536,11 +541,16 @@ impl GameStatus {
             completed_scripts: self.completed_scripts.iter().cloned().collect(),
             last_dialog_time: self.last_dialog_time.map(|dt| dt.to_rfc3339()),
             scene_awareness_enabled: self.scene_awareness_enabled,
+            auto_story: self.auto_story.clone(),
         }
     }
 
     /// 从快照恢复场景状态
     pub fn apply_snapshot(&mut self, snapshot: &GameStatusSnapshot) {
+        self.auto_story_cancel.cancel();
+        self.auto_story_cancel = tokio_util::sync::CancellationToken::new();
+        self.auto_story = snapshot.auto_story.clone();
+        self.auto_story.recover();
         self.background = snapshot.background.clone();
         self.background_music = snapshot.background_music.clone();
         self.background_effect = snapshot.background_effect.clone();
@@ -567,6 +577,8 @@ impl GameStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct GameStatusSnapshot {
+    #[serde(default)]
+    pub auto_story: AutoStoryState,
     pub present_role_ids: Vec<i32>,
     pub current_role_id: Option<i32>,
     #[serde(default)]

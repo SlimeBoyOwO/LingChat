@@ -38,6 +38,26 @@ fn unavailable() -> DirectorState {
 }
 
 #[tauri::command]
+pub async fn director_get_auto_story(
+    state: State<'_, AppState>,
+) -> Result<crate::ai_service::god_agent::auto_story::model::AutoStoryView, String> {
+    let handle = game_status_handle(&state).await;
+    let gs = handle.lock().await;
+    Ok((&gs.auto_story).into())
+}
+
+#[tauri::command]
+pub async fn director_set_auto_story(
+    app: tauri::AppHandle,
+    enabled: bool,
+    interval: u32,
+) -> Result<crate::ai_service::god_agent::auto_story::model::AutoStoryView, String> {
+    crate::ai_service::god_agent::auto_story::runtime::configure(&app, enabled, interval)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorState, String> {
     let Some(core) = state.god_agent.clone() else {
         return Ok(unavailable());

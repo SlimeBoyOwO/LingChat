@@ -56,6 +56,7 @@ export interface DirectorStoreState {
   loadingContext: boolean;
   toolHistory: DirectorMessage[];
   loadingTools: boolean;
+  autoStory: api.AutoStoryState | null;
 }
 
 const emptyMessage = (
@@ -94,6 +95,7 @@ export const useDirectorStore = defineStore("director", {
     loadingContext: false,
     toolHistory: [],
     loadingTools: false,
+    autoStory: null,
   }),
 
   persist: {
@@ -114,6 +116,7 @@ export const useDirectorStore = defineStore("director", {
       "loadingContext",
       "toolHistory",
       "loadingTools",
+      "autoStory",
     ],
   },
 
@@ -162,6 +165,27 @@ export const useDirectorStore = defineStore("director", {
         return;
       }
       await this.loadSaveTitle(opSeq);
+      await this.loadAutoStory();
+    },
+
+    async loadAutoStory() {
+      const seq = ++autoSeq;
+      const session = opSeq;
+      try {
+        const state = await api.getAutoStory();
+        if (seq === autoSeq && session === opSeq) this.autoStory = state;
+      } catch (error) {
+        if (seq === autoSeq && session === opSeq) this.error = String(error);
+      }
+    },
+
+    async configureAutoStory(enabled: boolean, interval: number) {
+      try {
+        await api.setAutoStory(enabled, interval);
+      } catch (error) {
+        this.error = String(error);
+      }
+      await this.loadAutoStory();
     },
 
     /** 存档标题只用于标题栏展示，查不到时由视图退回存档编号 */
@@ -360,6 +384,7 @@ export const useDirectorStore = defineStore("director", {
 
 /** 唯一一套防竞态代号：会话切换、停止、完成、出错都自增它。 */
 let opSeq = 0;
+let autoSeq = 0;
 
 /** 一笔本轮调用落成 assistant(tool_calls) + tool 结果两条，工具页按这个配对展示。 */
 function callToMessages(call: DirectorActiveCall): DirectorMessage[] {
