@@ -1,27 +1,81 @@
 fn main() {
-    stage_onnxruntime_dlls();
+    stage_windows_runtime_dlls();
+    link_macos_compiler_rt();
     specify_linux_runtime_lib_path();
     tauri_build::build();
 }
 
-/// Windows 上把 ort 的 copy-dylibs 放到 `target/{profile}` 的 onnxruntime.dll /
-/// DirectML.dll 复制到 `binaries/`，供 tauri bundle 的 resources 映射打包进安装包。
+/// macOS release 构建开启 LTO 后，std 以弱符号导出的 `__isPlatformVersionAtLeast`
+/// 会被丢掉；ort 的 CoreML 预编译目标文件仍引用它，链接时报未定义符号。
+/// 这里补链 clang 自带的 libclang_rt.osx.a，与 ort rc.13 的链接行为一致。
+/// 用 rustc-link-arg 覆盖本包全部最终链接产物（bin 与 cdylib），静态库成员按需拉取，
+/// 不会与 compiler_builtins 重复定义。
+fn link_macos_compiler_rt() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    // CC 可能带前缀命令（如 "ccache clang"），逐个候选试出能报告资源目录的编译器。
+    let mut candidates: Vec<String> = std::env::var("CC")
+        .map(|cc| cc.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    candidates.extend(["clang", "cc"].map(str::to_owned));
+    let archive = candidates.iter().find_map(|clang| {
+        let out = std::process::Command::new(clang)
+            .arg("--print-resource-dir")
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let resource = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let archive = std::path::Path::new(&resource)
+            .join("lib")
+            .join("darwin")
+            .join("libclang_rt.osx.a");
+        archive.exists().then_some(archive)
+    });
+    match archive {
+        Some(archive) => println!("cargo:rustc-link-arg={}", archive.display()),
+        None => println!("cargo:warning=找不到 libclang_rt.osx.a，macOS 上开启 LTO 可能链接失败"),
+    }
+}
+
+/// Windows 上把依赖 crate 的 copy-dylibs / shared 逻辑放到 `target[/<triple>]/{profile}`
+/// 的运行时 dll（ort 的 onnxruntime.dll、DirectML.dll，sherpa 的
+/// sherpa-onnx-c-api.dll 等）复制到 `binaries/`，供 tauri bundle 的 resources
+/// 映射打包进安装包。
 ///
-/// 开发/CI（`tauri build --no-bundle`）直接从 `target/{profile}` 取 dll，不依赖此步；
-/// 只有本地带 bundle 的打包需要 `binaries/` 里就位。该目录已被 .gitignore 忽略。
-fn stage_onnxruntime_dlls() {
+/// 开发/CI（`tauri build --no-bundle`）直接从 `target[/<triple>]/{profile}` 取 dll，
+/// 不依赖此步；只有本地带 bundle 的打包需要 `binaries/` 里就位。该目录已被 .gitignore 忽略。
+fn stage_windows_runtime_dlls() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let Ok(out_dir) = std::env::var("OUT_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
     let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".into());
-    let target_dir = manifest_dir.join("..").join("target").join(&profile);
-    let binaries_dir = manifest_dir.join("binaries");
-    for dll in ["onnxruntime.dll", "DirectML.dll"] {
-        let src = target_dir.join(dll);
-        if src.exists() && std::fs::create_dir_all(&binaries_dir).is_ok() {
-            let _ = std::fs::copy(&src, binaries_dir.join(dll));
+    // OUT_DIR 形如 target[/<triple>]/<profile>/build/<pkg>-<hash>/out，向上找 profile 目录，
+    // 自定义 profile 目录名与 PROFILE 不一致时退回固定层级。
+    let Some(profile_dir) = out_dir
+        .ancestors()
+        .find(|path| path.file_name().and_then(|name| name.to_str()) == Some(profile.as_str()))
+        .or_else(|| out_dir.ancestors().nth(3))
+    else {
+        return;
+    };
+    let binaries_dir =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("binaries");
+    let Ok(entries) = std::fs::read_dir(profile_dir) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&binaries_dir);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("dll") {
+            continue;
         }
+        let _ = std::fs::copy(&path, binaries_dir.join(entry.file_name()));
     }
 }
 

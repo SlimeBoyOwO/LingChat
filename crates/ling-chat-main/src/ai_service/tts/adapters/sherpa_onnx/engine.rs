@@ -515,7 +515,7 @@ fn kokoro_lexicons(model_dir: &Path) -> Option<String> {
 
 /// 随包 ZipVoice 中英音素表相对 data 目录的路径。
 /// sherpa 在 lexicon 为空时 `_Exit(-1)`，而镜像包不带该文件，必须随包提供。
-const ZIPVOICE_LEXICON_REL_PATH: &str = "third_party/zipvoice/lexicon-zh-en.txt";
+pub(crate) const ZIPVOICE_LEXICON_REL_PATH: &str = "third_party/zipvoice/lexicon-zh-en.txt";
 
 /// Git LFS 指针文件首行；未 `git lfs pull` 时会被误当音素表。
 const LFS_POINTER_HEADER: &str = "version https://git-lfs.github.com/spec/v1";

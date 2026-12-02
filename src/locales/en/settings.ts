@@ -551,10 +551,10 @@ export default {
       sherpaOnnxSpeed: "Speed",
       sherpaOnnxNumSteps: "Inference steps",
       sherpaOnnxNumStepsHint:
-        "Flow-matching sampling steps for ZipVoice (1–10). 4 steps already sounds the same as 16; more steps only make synthesis slower.",
+        "Flow-matching sampling steps for ZipVoice (1–10). 4 is usually enough; more steps only make synthesis slower.",
       sherpaOnnxGuidanceScale: "Guidance scale",
       sherpaOnnxGuidanceScaleHint:
-        "ZipVoice guidance_scale (1.0–10.0). Higher values follow the reference voice more closely; changing it reloads the model, so the next synthesis is slower.",
+        "ZipVoice guidance_scale (1.0–10.0). Higher values follow the reference audio's timbre and prosody more closely; too high can cause dragging or artifacts, so 1.0–2.0 is recommended. Changing it reloads the model, so the next synthesis is slower.",
       sherpaOnnxParameters: "Parameters",
       sherpaOnnxManageModels: "Manage Models",
       sherpaOnnxVoicesMale: "Male",
@@ -1532,7 +1532,8 @@ export default {
     numThreadsSaveFailed: "Failed to save inference thread setting",
     zeroShot: "Zero-shot Voice Cloning",
     zeroShotDesc:
-      "Some models (e.g. kokoro/kitten) support zero-shot cloning via a reference audio + reference text.",
+      "ZipVoice / Pocket clone a voice from a reference audio + reference text; the timbre and delivery largely follow the reference audio.",
+    voiceFromReference: "Voice comes from the reference audio",
     refLoaded: "Reference audio loaded",
     refNone: "No reference audio selected",
     refChange: "Change audio",
@@ -1549,9 +1550,11 @@ export default {
     refImportTooLong: "The reference audio is too long. Please trim it and import a shorter clip",
     refImportFailed: "Failed to import reference audio",
     refImportHint:
-      "mp3 / wav / flac / m4a / aac / ogg (Opus, Vorbis) and other common audio are supported (except WebM). The file is converted to WAV and copied into the app data directory",
+      "mp3 / wav / flac / m4a / aac / ogg (Opus, Vorbis) and other common audio are supported (except WebM). The file is converted to WAV and copied into the app data directory. A clean 5–15 s voice clip without BGM or reverb works best",
     refText: "Reference text",
     refTextPlaceholder: "Transcription of the reference audio...",
+    refTextHint:
+      "Required, and must match the reference audio word for word; without it cloning is skipped and normal synthesis is used.",
     refTranscribe: "Recognize text",
     refTranscribing: "Recognizing...",
     refTranscribeFailed: "Failed to recognize the reference text",
@@ -1562,6 +1565,7 @@ export default {
     testPlaceholder: "Enter text to synthesize (kana/hangul switches the language)...",
     synthesizing: "Synthesizing...",
     listen: "Listen",
+    stopPlayback: "Stop playback",
     noModelHint: "Select an installed model first",
   },
 

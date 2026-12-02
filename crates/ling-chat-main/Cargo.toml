@@ -124,9 +124,10 @@ windows = { version = "0.62.2", features = [
     "Win32_Security",
     "Win32_System_Threading",
 ] }
-# Windows：默认静态链接官方 CPU 预编译包（避免运行时缺 DLL）。
-sherpa-onnx = { version = "=2.0.1", default-features = false }
-sherpa-onnx-sys = { version = "=2.0.1", default-features = false }
+# Windows：官方静态包是 /MT，与 ort 预编译库的 /MD 对象在 MSVC CRT 上互斥
+# （LNK2038），因此改走 shared。DLL 随安装包分发，与 Linux/Android 一致。
+sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["shared"] }
+sherpa-onnx-sys = { version = "=2.0.1", default-features = false, features = ["shared"] }
 
 [target.'cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
 # GPU 性能分级：Linux 走 Vulkan、macOS(x86_64) 走 Metal（WebGPU / wgpu）
@@ -170,8 +171,8 @@ sbv2_core = { git = "https://gh-proxy.org/github.com/shadow01a/sbv2-api/", defau
 sherpa-onnx = { version = "=2.0.1", default-features = false }
 sherpa-onnx-sys = { version = "=2.0.1", default-features = false }
 
-# Sherpa-ONNX: Android 只支持 shared 链接（.so）。Linux 也在 target 里显式启用了
-# shared（见上），Windows/macOS 默认 static。
+# Sherpa-ONNX: Android 只支持 shared 链接（.so）。Linux、Windows 也在各自的
+# target 里显式启用了 shared（见上），只剩 macOS 用 static。
 [target.'cfg(target_os = "android")'.dependencies]
 sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["shared"] }
 sherpa-onnx-sys = { version = "=2.0.1", default-features = false }

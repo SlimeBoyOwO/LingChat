@@ -24,6 +24,7 @@ use audio::{
     LEAD_SILENCE_KEEP, TRAIL_SILENCE_KEEP, apply_edge_fades, cap_inner_silence, f32_to_wav,
     normalize_loudness, strip_edge_silence,
 };
+pub(crate) use engine::ZIPVOICE_LEXICON_REL_PATH;
 use engine::{model_reads_latin, needs_digit_normalization, pick_sid};
 use shared::{SharedSherpaEngine, inference_gate, note_use};
 use text::{
@@ -44,6 +45,21 @@ const SILENCE_SCALE: f32 = 0.2;
 /// 低端机上 IPC、事件分发和文件读取都会跟着排队，听感上就是播放期间整个应用发卡。
 /// 多线程 runtime 下用 `block_in_place` 把该 worker 让给其它任务；current_thread
 /// runtime（单测）无法这样做，退回直接调用。
+fn generation_text(
+    model_type: &str,
+    text: &str,
+    scripts: ReadableScripts,
+) -> (Option<String>, Vec<(String, f32, Option<char>)>) {
+    if model_type == "zipvoice" {
+        (
+            Some(collapse_cjk_spaces(&strip_unreadable(text, scripts))),
+            Vec::new(),
+        )
+    } else {
+        (None, split_clauses(text))
+    }
+}
+
 fn run_tts_generate(
     tts: &OfflineTts,
     text: &str,
@@ -70,6 +86,11 @@ const MAX_NUM_SENTENCES: i32 = 0;
 
 /// ZipVoice flow-matching 推理步数。上游文档用 4，Rust 绑定默认 5，这里对齐上游。
 const ZIPVOICE_NUM_STEPS: i32 = 4;
+
+/// ZipVoice 按标点合并过短句子的最小词数，沿用 sherpa 默认值。
+const ZIPVOICE_MIN_WORDS_IN_SENTENCE: i32 = 5;
+/// ZipVoice 单段最大词数；放宽默认 20，避免长中文句子被按单字强行切开。
+const ZIPVOICE_MAX_WORDS_IN_SENTENCE: i32 = 4096;
 
 /// ZipVoice 引导强度默认值（上游原生默认 1.0）。
 ///
@@ -280,6 +301,16 @@ impl TtsAdapter for SherpaOnnxAdapter {
         };
         if self.model_type == "zipvoice" {
             gen_config.num_steps = self.num_steps; // 见 ZIPVOICE_NUM_STEPS / SherpaTuning
+            gen_config.extra = Some(HashMap::from([
+                (
+                    "min_words_in_sentence".to_string(),
+                    json!(ZIPVOICE_MIN_WORDS_IN_SENTENCE),
+                ),
+                (
+                    "max_words_in_sentence".to_string(),
+                    json!(ZIPVOICE_MAX_WORDS_IN_SENTENCE),
+                ),
+            ]));
         }
 
         // 日文/韩文的汉字读法与中文不同，数字原样交给模型前端。
@@ -307,8 +338,8 @@ impl TtsAdapter for SherpaOnnxAdapter {
             text
         };
 
-        // 统一按标点切句、逐句推理再拼回；英文缩写另有保护（见 [`split_clauses`]）。
-        let clauses = split_clauses(text);
+        // ZipVoice 自己按标点切句；其它模型由适配器逐句推理再拼回。
+        let (zipvoice_text, clauses) = generation_text(&self.model_type, text, self.scripts);
 
         // 低端机全局只允许一份推理占用 CPU，先把 CPU 让给正在播放的音频。
         let _slot = inference_gate()
@@ -323,6 +354,16 @@ impl TtsAdapter for SherpaOnnxAdapter {
 
         let mut assembled: Vec<f32> = Vec::new();
         let mut sample_rate = self.engine.sample_rate;
+
+        if let Some(text) = zipvoice_text.filter(|text| text.chars().any(char::is_alphanumeric)) {
+            let audio = run_tts_generate(tts, &text, &gen_config)
+                .ok_or_else(|| anyhow!("Sherpa-ONNX 生成失败"))?;
+            if audio.samples().is_empty() {
+                return Err(anyhow!("Sherpa-ONNX 生成的音频为空"));
+            }
+            sample_rate = audio.sample_rate();
+            assembled.extend_from_slice(audio.samples());
+        }
 
         for (clause, pause, _) in clauses {
             // 清掉读不出来的字符，并收掉中文/日文里无意义的空格。
@@ -520,6 +561,22 @@ mod tests {
             SherpaTuning::default().with_num_threads(99).num_threads,
             NUM_THREADS_MAX as i32
         );
+    }
+
+    #[test]
+    fn zipvoice_keeps_long_text_in_one_adapter_call() {
+        assert_eq!(ZIPVOICE_MIN_WORDS_IN_SENTENCE, 5);
+        assert_eq!(ZIPVOICE_MAX_WORDS_IN_SENTENCE, 4096);
+        let text = "第一句很长很长。第二句也很长很长！第三句继续说下去？";
+        let scripts = readable_scripts("zh", false);
+
+        let (zipvoice_text, clauses) = generation_text("zipvoice", text, scripts);
+        assert!(clauses.is_empty());
+        assert_eq!(zipvoice_text.as_deref(), Some(text));
+
+        let (other_text, other_clauses) = generation_text("matcha", text, scripts);
+        assert!(other_text.is_none());
+        assert!(other_clauses.len() > 1);
     }
 
     /// ZipVoice 零样本克隆；依赖真实模型，默认忽略（`SHERPA_TEST_MODEL_DIR`）。

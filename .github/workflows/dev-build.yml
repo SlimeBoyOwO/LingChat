@@ -102,11 +102,11 @@ jobs:
 
       - name: 构建应用
         env:
-          # Windows 必须 +crt-static：sherpa-onnx 的 Windows 预编译包是 /MT 静态 CRT，
-          # Rust 默认 /MD，否则链接报 `/failifmismatch: RuntimeLibrary`。
+          # Windows 的 sherpa-onnx 走 shared：官方静态包是 /MT，与 ort 预编译库的 /MD
+          # 对象在 MSVC CRT 上互斥，只能用默认 /MD 链接。
           RUSTFLAGS: |
             ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=mold' || '' }}
-            ${{ runner.os == 'Windows' && '-C linker=rust-lld -C target-feature=+crt-static' || '' }}
+            ${{ runner.os == 'Windows' && '-C linker=rust-lld' || '' }}
             ${{ runner.os == 'macOS' && '' || '' }}
         run: |
           pnpm build

@@ -98,7 +98,7 @@
                 <option value="ko">한국어</option>
               </select>
             </div>
-            <div class="config-item">
+            <div v-if="!isCloneModel" class="config-item">
               <label class="config-label">
                 {{ t("settings.sherpa.voice") }}
                 <span v-if="speakersLoading" class="voice-count">
@@ -138,11 +138,15 @@
                 </optgroup>
               </select>
             </div>
+            <div v-else class="config-item">
+              <label class="config-label">{{ t("settings.sherpa.voice") }}</label>
+              <p class="config-note">{{ t("settings.sherpa.voiceFromReference") }}</p>
+            </div>
           </div>
         </section>
 
         <!-- 零样本声音克隆 -->
-        <section class="config-section zero-shot-section">
+        <section v-if="isCloneModel" class="config-section zero-shot-section">
           <h4 class="section-title">
             <Wand2 :size="16" />
             {{ t("settings.sherpa.zeroShot") }}
@@ -215,6 +219,7 @@
               class="config-input"
               :placeholder="t('settings.sherpa.refTextPlaceholder')"
             />
+            <p class="param-hint">{{ t("settings.sherpa.refTextHint") }}</p>
           </div>
         </section>
 
@@ -325,7 +330,7 @@
             <button
               v-if="playlist !== null"
               class="btn-secondary"
-              title="停止播放"
+              :title="t('settings.sherpa.stopPlayback')"
               @click="stopPreview"
             >
               <Square :size="16" />
@@ -438,6 +443,10 @@ const config = ref({
 const advancedOpen = ref(false);
 const savingThreads = ref(false);
 
+/** 参考音频克隆模型：音色由参考音频决定，sid 与音色下拉都不生效。 */
+const CLONE_MODEL_TYPES = ["zipvoice", "pocket"];
+const isCloneModel = computed(() => CLONE_MODEL_TYPES.includes(config.value.model_type));
+
 /** 滑块上限：取逻辑核数（最高 16，与后端 NUM_THREADS_MAX 对齐）。 */
 const maxThreads = computed(() => Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 16)));
 
@@ -519,6 +528,13 @@ function selectModel(model: SherpaOnnxModelRecord) {
 
 /** 异步读取模型音色（读 metadata）；失败时退回语义档。 */
 async function loadSpeakers(modelId: string) {
+  // 克隆模型没有 speaker 列表，音色由参考音频决定。
+  if (isCloneModel.value) {
+    speakersRequest++;
+    speakers.value = null;
+    speakersLoading.value = false;
+    return;
+  }
   const request = ++speakersRequest;
   speakersLoading.value = true;
   // 旧模型的 sid 列表不再有效，先清空。
@@ -970,6 +986,16 @@ const formatSize = (bytes: number): string => {
   color: rgba(255, 255, 255, 0.6);
   font-size: 12px;
   font-weight: 500;
+}
+
+/* 克隆模型没有音色下拉，用一行说明代替 */
+.config-note {
+  padding: 8px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .config-select,

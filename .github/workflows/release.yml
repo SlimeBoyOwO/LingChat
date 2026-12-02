@@ -127,10 +127,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Windows 必须 +crt-static：sherpa-onnx 的 Windows 预编译包是 /MT 静态 CRT。
+          # Windows 的 sherpa-onnx 走 shared：官方静态包是 /MT，与 ort 预编译库的 /MD
+          # 对象在 MSVC CRT 上互斥，只能用默认 /MD 链接。
           RUSTFLAGS: |
             ${{ runner.os == 'Linux' && '' || '' }}
-            ${{ runner.os == 'Windows' && '-C linker=rust-lld -C target-feature=+crt-static' || '' }}
+            ${{ runner.os == 'Windows' && '-C linker=rust-lld' || '' }}
             ${{ runner.os == 'macOS' && '' || '' }}
         with:
           # 不用 tauri-action 内置的 uploadWorkflowArtifacts：

@@ -532,10 +532,10 @@ export default {
       sherpaOnnxSpeed: "話速",
       sherpaOnnxNumSteps: "推論ステップ数",
       sherpaOnnxNumStepsHint:
-        "ZipVoice の flow-matching サンプリング回数（1〜10）。4 回と 16 回で聴感差はなく、増やすほど遅くなるだけです。",
+        "ZipVoice の flow-matching サンプリング回数（1〜10）。通常は 4 で十分で、増やすほど遅くなります。",
       sherpaOnnxGuidanceScale: "ガイダンス強度",
       sherpaOnnxGuidanceScaleHint:
-        "ZipVoice の guidance_scale（1.0〜10.0）。大きいほど参照音声の声質に寄ります。変更するとモデルを再初期化するため、次の合成は少し遅くなります。",
+        "ZipVoice の guidance_scale（1.0〜10.0）。大きいほど参照音声の声質と抑揚に寄りますが、大きすぎると引き伸ばしや歪みが出ます。1.0〜2.0 を推奨します。変更するとモデルを再初期化するため、次の合成は少し遅くなります。",
       sherpaOnnxParameters: "パラメータ",
       sherpaOnnxManageModels: "モデル管理",
       sherpaOnnxVoicesMale: "男性",
@@ -1517,7 +1517,8 @@ export default {
     numThreadsSaveFailed: "推論スレッド設定の保存に失敗しました",
     zeroShot: "ゼロショット音声クローン",
     zeroShotDesc:
-      "一部のモデル（kokoro/kitten 等）は参照音声 + 参照テキストによるゼロショットクローンに対応しています。",
+      "ZipVoice / Pocket は参照音声 + 参照テキストから声質をクローンします。声質や話し方は参照音声に大きく左右されます。",
+    voiceFromReference: "声質は参照音声で決まります",
     refLoaded: "参照音声を読み込みました",
     refNone: "参照音声が選択されていません",
     refChange: "音声を変更",
@@ -1534,9 +1535,11 @@ export default {
     refImportTooLong: "参照音声が長すぎます。短く切り出してからインポートしてください",
     refImportFailed: "参照音声のインポートに失敗しました",
     refImportHint:
-      "mp3 / wav / flac / m4a / aac / ogg（Opus、Vorbis）などの一般的な音声に対応（WebM を除く）。インポート時に WAV へ変換し、アプリのデータディレクトリへコピーします",
+      "mp3 / wav / flac / m4a / aac / ogg（Opus、Vorbis）などの一般的な音声に対応（WebM を除く）。インポート時に WAV へ変換し、アプリのデータディレクトリへコピーします。BGM や残響のない 5〜15 秒のクリーンな音声を推奨します",
     refText: "参照テキスト",
     refTextPlaceholder: "参照音声に対応するテキスト……",
+    refTextHint:
+      "必須です。参照音声の内容と一字一句一致させてください。未入力の場合はクローンを適用せず、通常の合成になります。",
     refTranscribe: "テキストを認識",
     refTranscribing: "認識中…",
     refTranscribeFailed: "参照テキストの認識に失敗しました",
@@ -1547,6 +1550,7 @@ export default {
     testPlaceholder: "試聴するテキストを入力（仮名・ハングルは自動で言語判定）……",
     synthesizing: "合成中…",
     listen: "試聴",
+    stopPlayback: "再生を停止",
     noModelHint: "インストール済みのモデルを選択してください",
   },
 

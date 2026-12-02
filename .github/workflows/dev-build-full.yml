@@ -109,25 +109,24 @@ jobs:
 
       - name: 构建应用
         env:
-          # Windows 必须 +crt-static：sherpa-onnx 的 Windows 预编译包是 /MT 静态 CRT，
-          # Rust 默认 /MD，否则链接报 `/failifmismatch: RuntimeLibrary`。
+          # Windows 的 sherpa-onnx 走 shared：官方静态包是 /MT，与 ort 预编译库的 /MD
+          # 对象在 MSVC CRT 上互斥，只能用默认 /MD 链接。
           RUSTFLAGS: |
             ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=mold' || '' }}
-            ${{ runner.os == 'Windows' && '-C linker=rust-lld -C target-feature=+crt-static' || '' }}
+            ${{ runner.os == 'Windows' && '-C linker=rust-lld' || '' }}
             ${{ runner.os == 'macOS' && '' || '' }}
         run: pnpm tauri build --no-bundle
 
-      - name: 收集产物（Windows 附带 onnxruntime.dll 与 DirectML.dll）
+      - name: 收集产物（Windows 附带运行时 DLL）
         shell: bash
         run: |
           mkdir -p "${{ runner.temp }}/dist"
           cp "${{ matrix.artifact-path }}" "${{ runner.temp }}/dist/"
-          # DirectML.dll 是 DML EP 的运行时依赖，缺了它选 GPU 会静默回落 CPU
-          for dll in onnxruntime.dll DirectML.dll; do
-            if [ "${{ runner.os }}" = "Windows" ] && [ -f "target/release/$dll" ]; then
-              cp "target/release/$dll" "${{ runner.temp }}/dist/"
-            fi
-          done
+          # DirectML.dll 是 DML EP 的运行时依赖，缺了它选 GPU 会静默回落 CPU；
+          # sherpa shared 的 DLL 也必须和 exe 同目录，否则加载本地语音合成失败。
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp target/release/*.dll "${{ runner.temp }}/dist/" 2>/dev/null || true
+          fi
           # 同理，Linux x86_64 的 WebGPU EP 依赖 Dawn 动态库，放 exe 同目录由 RPATH 的 $ORIGIN 命中
           if [ "${{ runner.os }}" = "Linux" ] && [ -e "target/release/libwebgpu_dawn.so" ]; then
             cp -L "target/release/libwebgpu_dawn.so" "${{ runner.temp }}/dist/"

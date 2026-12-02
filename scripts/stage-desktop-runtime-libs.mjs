@@ -18,7 +18,8 @@
 //   - Linux：由 src-tauri/tauri.conf.json 的 bundle.linux.{deb,rpm,appimage}.files
 //     把 .runtime-libs/ 映射到 /usr/lib（AppImage 里即 AppDir 的 usr/lib）。
 //   - Windows：资源目录就是安装目录（exe 旁边，见 tauri.windows.conf.json 里
-//     onnxruntime.dll 的映射方式）。CPU 构建下 sherpa 静态链接、不需要带库。
+//     运行时 DLL 的映射方式）。sherpa 走 shared，DLL 由 src-tauri/build.rs
+//     暂存到 src-tauri/binaries/，不经过本脚本。
 //   - macOS：核心库静态链接，什么都不做。
 //
 // 由 tauri.conf.json 的 build.beforeBundleCommand 在每次打包前调用（cargo 编译
@@ -205,13 +206,14 @@ function stageForMac() {
 }
 
 function stageForWindows() {
-  // CPU 构建：sherpa 静态链接、ort load-dynamic —— onnxruntime.dll / DirectML.dll
-  // 由 tauri.windows.conf.json 从 src-tauri/binaries/ 映射，无需暂存。
+  // Windows：sherpa 走 shared，它的 DLL 由 src-tauri/build.rs 暂存到
+  // src-tauri/binaries/，tauri.windows.conf.json 再把该目录里的运行时 DLL
+  // 映射到安装目录（与 ort 的 onnxruntime.dll / DirectML.dll 同一套机制）。
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(stageDir, { recursive: true });
   return {
     staged: [],
-    notes: ["Windows 构建：sherpa 静态链接、ort load-dynamic，无需额外 DLL"],
+    notes: ["Windows 构建：运行时 DLL 由 build.rs 暂存到 src-tauri/binaries/，无需额外处理"],
   };
 }
 

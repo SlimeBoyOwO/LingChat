@@ -108,6 +108,9 @@ pub fn seed_data_dir(app: &tauri::AppHandle) -> anyhow::Result<()> {
     {
         let manifest = data_dir.join("data_manifest.json");
         if seeded.exists() && manifest.exists() {
+            // 旧安装包可能把 Git LFS 指针打进 data.7z；移动端只在首次启动解压，
+            // 重新安装不会覆盖已有数据，这里单独修一次音素表。
+            repair_bundled_lexicon(app, &data_dir);
             return Ok(());
         }
         let _ = std::fs::remove_file(&seeded);
@@ -159,24 +162,8 @@ fn seed_desktop(
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn seed_via_fs_plugin(app: &tauri::AppHandle, data_dir: &std::path::Path) -> anyhow::Result<()> {
     use anyhow::Context;
-    use tauri::Manager;
-    use tauri_plugin_fs::FsExt;
 
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .context("failed to resolve resource_dir on mobile")?;
-
-    let base = resource_dir.to_string_lossy();
-    let base = base.trim_end_matches('/');
-
-    let archive_asset = format!("{}/data/data.7z", base);
-
-    let archive_bytes = app
-        .fs()
-        .read(std::path::Path::new(&archive_asset))
-        .with_context(|| format!("failed to read data.7z from {}", archive_asset))?;
-
+    let archive_bytes = read_bundled_archive(app)?;
     let cursor = std::io::Cursor::new(archive_bytes);
     tracing::info!("Extracting data.7z ({} bytes)", cursor.get_ref().len());
 
@@ -184,4 +171,84 @@ fn seed_via_fs_plugin(app: &tauri::AppHandle, data_dir: &std::path::Path) -> any
 
     tracing::info!("Data extraction from data.7z complete");
     Ok(())
+}
+
+/// 读取安装包里的 data.7z。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn read_bundled_archive(app: &tauri::AppHandle) -> anyhow::Result<Vec<u8>> {
+    use anyhow::Context;
+    use tauri::Manager;
+    use tauri_plugin_fs::FsExt;
+
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .context("failed to resolve resource_dir on mobile")?;
+    let base = resource_dir.to_string_lossy();
+    let base = base.trim_end_matches('/');
+    let archive_asset = format!("{base}/data/data.7z");
+
+    app.fs()
+        .read(std::path::Path::new(&archive_asset))
+        .with_context(|| format!("failed to read data.7z from {archive_asset}"))
+}
+
+/// 旧安装包的 data.7z 里可能只有 Git LFS 指针；从当前安装包单独取出音素表覆盖。
+///
+/// 只在检测到指针时执行，正常启动没有额外开销；失败仅告警，不阻断启动。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn repair_bundled_lexicon(app: &tauri::AppHandle, data_dir: &std::path::Path) {
+    const LFS_POINTER_HEADER: &str = "version https://git-lfs.github.com/spec/v1";
+
+    let rel = crate::ai_service::tts::adapters::sherpa_onnx::ZIPVOICE_LEXICON_REL_PATH;
+    let path = data_dir.join(rel);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    if !text.starts_with(LFS_POINTER_HEADER) {
+        return;
+    }
+
+    match extract_bundled_file(app, rel) {
+        Ok(bytes) if !bytes.starts_with(LFS_POINTER_HEADER.as_bytes()) => {
+            match std::fs::write(&path, bytes) {
+                Ok(()) => tracing::info!("已从 data.7z 修复 ZipVoice 音素表: {}", path.display()),
+                Err(e) => {
+                    tracing::warn!("写入 ZipVoice 音素表失败（{}）: {e}", path.display());
+                },
+            }
+        },
+        Ok(_) => tracing::warn!("安装包里的 ZipVoice 音素表仍是 Git LFS 指针，请重新构建安装包"),
+        Err(e) => tracing::warn!("从 data.7z 修复 ZipVoice 音素表失败: {e}"),
+    }
+}
+
+/// 从 data.7z 里取出单个文件。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn extract_bundled_file(app: &tauri::AppHandle, name: &str) -> anyhow::Result<Vec<u8>> {
+    use anyhow::Context;
+
+    let bytes = read_bundled_archive(app)?;
+    let mut reader = sevenz_rust2::ArchiveReader::new(
+        std::io::Cursor::new(bytes),
+        sevenz_rust2::Password::empty(),
+    )
+    .context("打开 data.7z 失败")?;
+
+    let mut found = None;
+    reader
+        .for_each_entries(|entry, data| {
+            if entry.name() == name {
+                let mut buf = Vec::new();
+                data.read_to_end(&mut buf)?;
+                found = Some(buf);
+                return Ok(false);
+            }
+            // 固体压缩必须顺序读完前面的条目；用 sink 避免整块读进内存。
+            std::io::copy(data, &mut std::io::sink())?;
+            Ok(true)
+        })
+        .context("遍历 data.7z 失败")?;
+
+    found.with_context(|| format!("data.7z 里没有 {name}"))
 }

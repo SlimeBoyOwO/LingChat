@@ -522,10 +522,10 @@ export default {
       sherpaOnnxSpeed: "語速",
       sherpaOnnxNumSteps: "推理步數",
       sherpaOnnxNumStepsHint:
-        "ZipVoice 的 flow-matching 採樣步數（1~10）。實測 4 步與 16 步聽不出差別，步數越多合成越慢，一般保持 4 即可。",
+        "ZipVoice 的 flow-matching 採樣步數（1~10）。一般保持 4 即可，步數越多合成越慢。",
       sherpaOnnxGuidanceScale: "引導強度",
       sherpaOnnxGuidanceScaleHint:
-        "ZipVoice 的 guidance_scale（1.0~10.0），越大越貼近參考音頻的音色；改完需要重新初始化模型，首次合成會稍慢。",
+        "ZipVoice 的 guidance_scale（1.0~10.0），越大越貼近參考音訊的音色與韻律；過高容易拖音或失真，建議 1.0~2.0。改完需要重新初始化模型，首次合成會稍慢。",
       sherpaOnnxParameters: "參數",
       sherpaOnnxManageModels: "管理模型",
       sherpaOnnxVoicesMale: "男聲",
@@ -1481,7 +1481,8 @@ export default {
       "執行緒越多合成越快，但會擠佔音訊播放和介面。自動會按 CPU 核心數預留一個核心，低端裝置建議保持自動。",
     numThreadsSaveFailed: "儲存推理執行緒設定失敗",
     zeroShot: "零樣本聲音克隆",
-    zeroShotDesc: "部分模型（如 kokoro/kitten 等）支援參考音訊 + 參考文字的零樣本克隆。",
+    zeroShotDesc: "ZipVoice / Pocket 用參考音訊 + 參考文字克隆音色，音色同語氣主要由參考音訊決定。",
+    voiceFromReference: "音色由參考音訊決定",
     refLoaded: "參考音訊已載入",
     refNone: "未選擇參考音訊",
     refChange: "更換音訊",
@@ -1497,9 +1498,10 @@ export default {
     refImportTooLong: "參考音訊過長，請先截取較短嘅一段再匯入",
     refImportFailed: "匯入參考音訊失敗",
     refImportHint:
-      "支援 mp3 / wav / flac / m4a / aac / ogg（Opus、Vorbis）等常見音訊（WebM 除外）；匯入後會自動轉成 WAV 並複製到應用程式資料目錄",
+      "支援 mp3 / wav / flac / m4a / aac / ogg（Opus、Vorbis）等常見音訊（WebM 除外）；匯入後會自動轉成 WAV 並複製到應用程式資料目錄。建議用 5–15 秒的乾淨人聲，不要帶 BGM 或殘響",
     refText: "參考文字",
     refTextPlaceholder: "與參考音訊對應嘅文字……",
+    refTextHint: "必填，而且要同參考音訊逐字一致；缺文字時唔會啟用克隆，會按普通合成處理。",
     refTranscribe: "識別文字",
     refTranscribing: "識別中…",
     refTranscribeFailed: "識別參考文字失敗",
@@ -1509,6 +1511,7 @@ export default {
     testPlaceholder: "輸入要試聽嘅文字（假名／諺文會按對應語言合成）……",
     synthesizing: "合成中…",
     listen: "試聽",
+    stopPlayback: "停止播放",
     noModelHint: "請先選擇一個已安裝嘅模型",
   },
   asr: {

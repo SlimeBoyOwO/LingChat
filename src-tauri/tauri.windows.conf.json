@@ -2,7 +2,10 @@
   "bundle": {
     "resources": {
       "binaries/onnxruntime.dll": "onnxruntime.dll",
-      "binaries/DirectML.dll": "DirectML.dll"
+      "binaries/onnxruntime_providers_shared.dll": "onnxruntime_providers_shared.dll",
+      "binaries/DirectML.dll": "DirectML.dll",
+      "binaries/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "binaries/sherpa-onnx-cxx-api.dll": "sherpa-onnx-cxx-api.dll"
     }
   }
 }
