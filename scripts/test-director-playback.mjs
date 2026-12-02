@@ -75,6 +75,41 @@ async function playing(queue) {
   assert.equal(queue.getState().isWaitingForUser, true);
 }
 
+test("小剧情台词播放中独立更新环境，回执和释放互不干扰", async () => {
+  const { queue, game, ui } = fixture();
+  assert.equal(await queue.beginStory("story"), null);
+  await playing(queue);
+  assert.equal(queue.beginDirector("env", true), null);
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "parallel.ogg" });
+  assert.equal(await queue.finishDirector("env", false), null);
+  queue.releaseDirector("env");
+  assert.equal(ui.currentBackgroundMusic, "parallel.ogg");
+  assert.equal(game.runningScript.directorPlaybackId, "story");
+  assert.equal(queue.getState().isWaitingForUser, true);
+  let finished = false;
+  const done = queue.finishDirector("story", false).then(() => { finished = true; });
+  await new Promise(setImmediate);
+  assert.equal(finished, false);
+  queue.continue();
+  await done;
+  queue.releaseDirector("story");
+  assert.equal(game.runningScript, null);
+});
+
+test("切档同时作废剧情和环境播放，迟到环境事件不能改动新会话", async () => {
+  const { queue, ui } = fixture();
+  assert.equal(await queue.beginStory("story"), null);
+  assert.equal(queue.beginDirector("env", true), null);
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "old.ogg" });
+  queue.clear();
+  queue.resume();
+  assert.equal(await queue.beginStory("new"), null);
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "late.ogg" });
+  assert.match(await queue.finishDirector("env", false), /失效/);
+  assert.equal(ui.currentBackgroundMusic, undefined);
+  queue.releaseDirector("new");
+});
+
 test("人物台词播放中，背景、音乐和环境效果立即生效且不推进台词", async () => {
   const { queue, game, ui } = fixture();
   await playing(queue);

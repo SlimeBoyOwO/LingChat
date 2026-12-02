@@ -19,6 +19,79 @@ pub struct StoryPlan {
     pub title: String,
     pub opening: String,
     pub events: Vec<Value>,
+    #[serde(default)]
+    pub chapters: std::collections::BTreeMap<String, Vec<Value>>,
+    #[serde(default)]
+    pub roles: std::collections::BTreeMap<String, i32>,
+}
+
+impl StoryPlan {
+    pub fn chapter(&self, key: &str) -> Option<&[Value]> {
+        if key == "intro" {
+            Some(&self.events)
+        } else {
+            self.chapters.get(key).map(Vec::as_slice)
+        }
+    }
+
+    pub fn validate_chapters(&self) -> Result<(), String> {
+        let count = self.events.len() + self.chapters.values().map(Vec::len).sum::<usize>();
+        if self.events.is_empty() || count > 24 || self.chapters.len() > 12 {
+            return Err("小剧情需要非空开场，总计最多 24 个事件及 12 个后续章节".into());
+        }
+        for (key, events) in &self.chapters {
+            if key.is_empty() || matches!(key.as_str(), "intro" | "end") || events.is_empty() {
+                return Err(format!("章节 {key} 为空或使用了保留名称"));
+            }
+        }
+        for event in self.events.iter().chain(self.chapters.values().flatten()) {
+            if event.get("type").and_then(Value::as_str) != Some("chapter_end") {
+                continue;
+            }
+            let end_type = event
+                .get("end_type")
+                .and_then(Value::as_str)
+                .unwrap_or("linear");
+            if matches!(end_type, "branching" | "ai_judged") {
+                let options = event
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .filter(|options| !options.is_empty())
+                    .ok_or("分支结束需要非空选项")?;
+                for option in options {
+                    if option.get("next").and_then(Value::as_str).is_none() {
+                        return Err("每个章节分支需要字符串 next".into());
+                    }
+                    if end_type == "ai_judged"
+                        && option
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .is_none_or(|name| name.trim().is_empty())
+                    {
+                        return Err("AI 判断分支需要非空 name".into());
+                    }
+                }
+            }
+            let targets = [event.get("next"), event.get("next_chapter")]
+                .into_iter()
+                .flatten()
+                .chain(
+                    event
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|option| option.get("next")),
+                );
+            for target in targets {
+                let key = target.as_str().ok_or("章节目标必须是字符串")?;
+                if key != "end" && self.chapter(key).is_none() {
+                    return Err(format!("章节目标 {key} 不在当前小剧情中"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +100,13 @@ pub struct StoryCandidate {
     pub plan: StoryPlan,
     pub transition_turns: u32,
     pub narrations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoryProgress {
+    pub chapter: String,
+    pub completed_events: usize,
+    pub vars: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +120,7 @@ pub struct AutoStoryState {
     pub candidate: Option<StoryCandidate>,
     pub last_error: Option<String>,
     pub previous_role_id: Option<i32>,
+    pub progress: Option<StoryProgress>,
 }
 
 impl Default for AutoStoryState {
@@ -53,6 +134,7 @@ impl Default for AutoStoryState {
             candidate: None,
             last_error: None,
             previous_role_id: None,
+            progress: None,
         }
     }
 }
@@ -84,6 +166,7 @@ impl AutoStoryState {
         self.request_id = None;
         self.completed_rounds = 0;
         self.previous_role_id = None;
+        self.progress = None;
     }
 }
 

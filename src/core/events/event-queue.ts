@@ -24,6 +24,7 @@ export class EventQueue {
     error: string | null;
     finish: ((error: string | null) => void) | null;
   } | null = null;
+  private environments = new Map<string, NonNullable<EventQueue["director"]>>();
   /**
    * 队列状态的版本号：收下事件、处理完一轮时递增。
    *
@@ -192,6 +193,7 @@ export class EventQueue {
     this.director?.finish?.("播放队列已清空，插播未完成");
     if (this.director) this.closeStory(this.director.id);
     this.director = null;
+    this.environments.clear();
     this.resetAfterDrain = false;
     this.queue = [];
     this.isProcessing = false;
@@ -249,14 +251,15 @@ export class EventQueue {
     const game = useGameStore();
     if (
       this.paused ||
-      this.director ||
+      (!parallel && this.director) ||
+      this.environments.has(id) ||
       (!parallel &&
         !handoff &&
         (this.isProcessing || this.queue.length || game.currentStatus !== "input"))
     ) {
       return "主聊天尚未播放完毕或未进入聊天页，请稍后再操作舞台";
     }
-    this.director = {
+    const stage: NonNullable<EventQueue["director"]> = {
       id,
       parallel,
       waitingBoundary: handoff,
@@ -265,6 +268,8 @@ export class EventQueue {
       error: null,
       finish: null,
     };
+    if (parallel) this.environments.set(id, stage);
+    else this.director = stage;
     if (!parallel) game.currentStatus = "responding";
     this.version.value++;
     return null;
@@ -296,11 +301,11 @@ export class EventQueue {
   }
 
   applyDirectorEnvironment(id: string, event: ScriptEventType) {
-    const director = this.director;
+    const director = this.findDirector(id);
     if (!director || director.id !== id || director.cancelled) return;
     director.environment = director.environment
       .then(async () => {
-        if (this.director !== director || director.cancelled) return;
+        if (this.findDirector(id) !== director || director.cancelled) return;
         if (
           !["background", "background_effect", "music", "sound", "ambient"].includes(event.type)
         ) {
@@ -316,11 +321,11 @@ export class EventQueue {
   }
 
   async finishDirector(id: string, cancelled: boolean): Promise<string | null> {
-    const director = this.director;
+    const director = this.findDirector(id);
     if (director?.id !== id) return "插播已经失效";
     if (cancelled) this.cancelDirector(id);
     await director.environment;
-    if (this.director !== director) return "插播已经失效";
+    if (this.findDirector(id) !== director) return "插播已经失效";
     if (director.parallel || (!this.isProcessing && this.queue.length === 0)) return director.error;
     return new Promise((resolve) => {
       this.director!.finish = resolve;
@@ -328,11 +333,12 @@ export class EventQueue {
   }
 
   cancelDirector(id: string) {
-    if (this.director?.id !== id) return;
-    this.director.cancelled = true;
-    if (this.director.parallel) return;
-    if (this.director.waitingBoundary) {
-      this.director.finish?.("剧情交接已取消");
+    const director = this.findDirector(id);
+    if (!director) return;
+    director.cancelled = true;
+    if (director.parallel) return;
+    if (director.waitingBoundary) {
+      director.finish?.("剧情交接已取消");
       return;
     }
     this.queue = [];
@@ -342,6 +348,11 @@ export class EventQueue {
   }
 
   releaseDirector(id: string) {
+    if (this.environments.has(id)) {
+      this.cancelDirector(id);
+      this.environments.delete(id);
+      return;
+    }
     if (this.director?.id !== id) return;
     this.closeStory(id);
     const preserveReply = this.director.parallel || this.director.waitingBoundary;
@@ -351,6 +362,10 @@ export class EventQueue {
     if (!this.isProcessing) this.resetToInputState();
     else this.resetAfterDrain = true;
     this.version.value++;
+  }
+
+  private findDirector(id: string) {
+    return this.director?.id === id ? this.director : this.environments.get(id);
   }
 }
 

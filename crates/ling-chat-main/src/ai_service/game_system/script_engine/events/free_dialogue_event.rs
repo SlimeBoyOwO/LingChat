@@ -16,7 +16,7 @@ use crate::ai_service::game_system::script_engine::responses::{
     event_names::{SCRIPT_FREE_DIALOGUE, SCRIPT_INPUT},
 };
 use crate::ai_service::game_system::script_engine::utils::script_function;
-use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::game_system::status_ops::{PromptLine, TemporaryMemory, TemporaryPlacement};
 use crate::ai_service::message_system::events::emit;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
@@ -98,6 +98,8 @@ impl ScriptEvent for FreeDialogueEvent {
                 script_function::get_role(&mut gs, ctx.db, &script_status, &self.character).await?;
             role.role_id.ok_or_else(|| anyhow!("角色 ID 未设置"))?
         };
+        let automatic =
+            crate::ai_service::god_agent::auto_story::play::is_automatic(&script_status);
 
         // 设为当前角色
         ctx.game_status.lock().await.current_role_id = Some(role_id);
@@ -209,19 +211,36 @@ impl ScriptEvent for FreeDialogueEvent {
                 &dialog_prompt
             };
 
-            // ---- 添加系统旁白提示消息 ----
-            // TODO: 这里的 prompt 是暂时的，应该标记为临时 prompt，并且在代码逻辑中在AI回复后清除这部分提示词。
+            let mut temporary = None;
             if !selected_prompt.is_empty() {
-                let sys_line = PromptLine::new(PromptRole::Plot, selected_prompt).into_base();
-                ctx.game_status
-                    .lock()
-                    .await
-                    .add_line(ctx.db, sys_line)
-                    .await?;
+                if automatic {
+                    let text = format!(
+                        "{{旁白: （本轮临时剧情要求：{selected_prompt}。根据玩家最新输入回应，不替玩家作决定。）}}"
+                    );
+                    ctx.game_status
+                        .lock()
+                        .await
+                        .queue_temporary_memory(TemporaryMemory {
+                            text: text.clone(),
+                            placement: TemporaryPlacement::TrailingUser,
+                        });
+                    temporary = Some(text);
+                } else {
+                    let sys_line = PromptLine::new(PromptRole::Plot, selected_prompt).into_base();
+                    ctx.game_status
+                        .lock()
+                        .await
+                        .add_line(ctx.db, sys_line)
+                        .await?;
+                }
             }
 
             // ---- 调用 AI 生成回复 ----
-            generator.process_message(None).await?;
+            let result = generator.process_message(None).await;
+            if let Some(text) = temporary {
+                ctx.game_status.lock().await.remove_temporary_memory(&text);
+            }
+            result?;
 
             if is_last_round {
                 break;

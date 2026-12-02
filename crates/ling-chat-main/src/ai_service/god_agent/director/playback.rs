@@ -12,25 +12,28 @@ use crate::AppState;
 type Receipt = Result<(), String>;
 
 struct Pending {
-    id: String,
+    parallel: bool,
     reply: Option<(&'static str, oneshot::Sender<Receipt>)>,
 }
 
 #[derive(Default)]
 pub struct Playback {
-    pending: Mutex<Option<Pending>>,
+    pending: Mutex<std::collections::HashMap<String, Pending>>,
 }
 
 impl Playback {
     pub fn is_active(&self) -> bool {
-        self.pending.lock().unwrap().is_some()
+        !self.pending.lock().unwrap().is_empty()
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.pending.lock().unwrap().contains_key(id)
     }
 
     pub fn acknowledge(&self, id: &str, phase: &str, error: Option<String>) -> Result<(), String> {
         let mut pending = self.pending.lock().unwrap();
         let pending = pending
-            .as_mut()
-            .filter(|p| p.id == id)
+            .get_mut(id)
             .ok_or_else(|| "插播回执已经失效".to_string())?;
         if pending
             .reply
@@ -93,7 +96,12 @@ impl StageLease {
                     .map_err(|_| "角色正在生成回复，请等本轮结束再插入台词".to_string())?,
             )
         };
-        if !super::event_tools::gate_allows(app).await {
+        let allowed = if parallel {
+            super::event_tools::environment_gate_allows(app).await
+        } else {
+            super::event_tools::gate_allows(app).await
+        };
+        if !allowed {
             return Err("固定剧本或编辑器试玩期间不能插播".to_string());
         }
         let playback = state
@@ -106,13 +114,16 @@ impl StageLease {
         let id = uuid::Uuid::new_v4().to_string();
         {
             let mut pending = playback.pending.lock().unwrap();
-            if pending.is_some() {
+            if !parallel && pending.values().any(|item| !item.parallel) {
                 return Err("已有导演插播正在播放".to_string());
             }
-            *pending = Some(Pending {
-                id: id.clone(),
-                reply: None,
-            });
+            pending.insert(
+                id.clone(),
+                Pending {
+                    parallel,
+                    reply: None,
+                },
+            );
         }
         let lease = Self {
             app: app.clone(),
@@ -135,10 +146,7 @@ impl StageLease {
     fn request(&self, phase: &'static str) -> Result<oneshot::Receiver<Receipt>, String> {
         let (tx, rx) = oneshot::channel();
         let mut pending = self.playback.pending.lock().unwrap();
-        let pending = pending
-            .as_mut()
-            .filter(|p| p.id == self.id)
-            .ok_or("插播已经结束")?;
+        let pending = pending.get_mut(&self.id).ok_or("插播已经结束")?;
         pending.reply = Some((phase, tx));
         Ok(rx)
     }
@@ -188,8 +196,7 @@ impl StageLease {
 impl Drop for StageLease {
     fn drop(&mut self) {
         let mut pending = self.playback.pending.lock().unwrap();
-        if pending.as_ref().is_some_and(|p| p.id == self.id) {
-            *pending = None;
+        if pending.remove(&self.id).is_some() {
             let _ = self.emit("release", true);
         }
     }
@@ -207,13 +214,50 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn 环境回执不能结束并行的剧情等待() {
+        let playback = Playback::default();
+        let (story_tx, mut story_rx) = oneshot::channel();
+        let (env_tx, env_rx) = oneshot::channel();
+        {
+            let mut pending = playback.pending.lock().unwrap();
+            pending.insert(
+                "story".into(),
+                Pending {
+                    parallel: false,
+                    reply: Some(("finished", story_tx)),
+                },
+            );
+            pending.insert(
+                "env".into(),
+                Pending {
+                    parallel: true,
+                    reply: Some(("finished", env_tx)),
+                },
+            );
+        }
+        playback.acknowledge("env", "finished", None).unwrap();
+        assert!(env_rx.await.unwrap().is_ok());
+        assert!(matches!(
+            story_rx.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        playback.pending.lock().unwrap().remove("env");
+        assert!(playback.is_active());
+        playback.acknowledge("story", "finished", None).unwrap();
+        assert!(story_rx.await.unwrap().is_ok());
+    }
+
+    #[tokio::test]
     async fn 迟到与错阶段回执不能结束当前插播() {
         let playback = Playback::default();
         let (tx, rx) = oneshot::channel();
-        *playback.pending.lock().unwrap() = Some(Pending {
-            id: "current".into(),
-            reply: Some(("finished", tx)),
-        });
+        playback.pending.lock().unwrap().insert(
+            "current".into(),
+            Pending {
+                parallel: false,
+                reply: Some(("finished", tx)),
+            },
+        );
         assert!(playback.acknowledge("old", "finished", None).is_err());
         assert!(playback.acknowledge("current", "ready", None).is_err());
         playback

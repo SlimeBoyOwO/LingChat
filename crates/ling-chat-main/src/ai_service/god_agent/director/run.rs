@@ -60,11 +60,20 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
         return outcome;
     };
 
-    let definitions = if request.tools_enabled {
+    let mut definitions = if request.tools_enabled {
         request.registry.definitions()
     } else {
         Vec::new()
     };
+    if !super::event_tools::gate_allows(&request.app).await {
+        definitions.retain(|definition| {
+            definition
+                .function
+                .name
+                .strip_prefix("director_")
+                .is_some_and(is_environment_event)
+        });
+    }
     let executor = ToolExecutor::new(&request.registry);
     let allowed: HashSet<String> = definitions
         .iter()

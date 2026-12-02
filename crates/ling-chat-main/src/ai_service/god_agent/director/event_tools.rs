@@ -62,9 +62,46 @@ fn parameters_of(spec: &EventSpec) -> Value {
             json!(match field.kind {
                 FieldKind::Number => "number",
                 FieldKind::Bool => "boolean",
+                FieldKind::BranchOptions | FieldKind::ChoiceOptions | FieldKind::VarOptions =>
+                    "array",
                 _ => "string",
             }),
         );
+        if matches!(field.kind, FieldKind::BranchOptions) {
+            property.insert(
+                "items".into(),
+                json!({
+                    "type": "object", "required": ["next"],
+                    "properties": {
+                        "next": {"type": "string"},
+                        "name": {"type": "string"},
+                        "condition": {"type": "string"},
+                        "default": {"type": "boolean"}
+                    },
+                    "additionalProperties": false
+                }),
+            );
+        }
+        if matches!(field.kind, FieldKind::ChoiceOptions | FieldKind::VarOptions) {
+            let mut fields = json!({
+                "condition": {"type": "string"},
+                "actions": {"type": "array", "items": {
+                    "type": "object", "required": ["type", "content"],
+                    "properties": {"type": {"type": "string"}, "content": {"type": "string"}},
+                    "additionalProperties": false
+                }}
+            });
+            if matches!(field.kind, FieldKind::ChoiceOptions) {
+                fields["text"] = json!({"type": "string"});
+                fields["lock_hint"] = json!({"type": "string"});
+            }
+            property.insert(
+                "items".into(),
+                json!({
+                    "type": "object", "properties": fields, "additionalProperties": false
+                }),
+            );
+        }
         if !field.label.is_empty() {
             property.insert("description".into(), json!(field.label));
         }
@@ -143,6 +180,14 @@ impl Tool for EventTool {
 
 /// 闸门：固定剧本运行期间导演不许动手。唯一实现，工具执行与草案投放共用。
 pub async fn gate_allows(app: &AppHandle) -> bool {
+    stage_gate_allows(app, false).await
+}
+
+pub async fn environment_gate_allows(app: &AppHandle) -> bool {
+    stage_gate_allows(app, true).await
+}
+
+async fn stage_gate_allows(app: &AppHandle, environment: bool) -> bool {
     if app
         .state::<AppState>()
         .pending_preview_restore
@@ -157,12 +202,17 @@ pub async fn gate_allows(app: &AppHandle) -> bool {
         let service = state.ai_service.lock().await;
         service.script_manager.is_running.clone()
     };
-    if is_running.load(std::sync::atomic::Ordering::SeqCst) {
-        return false;
-    }
     let gs = game_status_handle(app).await;
-    let free = gs.lock().await.script_status.is_none();
-    free
+    let gs = gs.lock().await;
+    if environment
+        && gs
+            .script_status
+            .as_ref()
+            .is_some_and(crate::ai_service::god_agent::auto_story::play::is_automatic)
+    {
+        return true;
+    }
+    !is_running.load(std::sync::atomic::Ordering::SeqCst) && gs.script_status.is_none()
 }
 
 pub async fn execute_event(
@@ -187,7 +237,12 @@ pub async fn execute_event(
             format!("事件类型 {type_key} 不在导演可执行白名单内"),
         ));
     }
-    if !allowed || !gate_allows(app).await {
+    let gate = if is_environment_event(type_key) {
+        environment_gate_allows(app).await
+    } else {
+        gate_allows(app).await
+    };
+    if !allowed || !gate {
         return Ok(reject(
             "gate_closed",
             "当前正在运行固定剧本或编辑器试玩，导演不能改动舞台".to_string(),
@@ -200,7 +255,12 @@ pub async fn execute_event(
         .state::<AppState>()
         .god_agent
         .as_ref()
-        .is_some_and(|core| core.director.playback.is_active())
+        .is_some_and(|core| {
+            immediate_environment.map_or_else(
+                || core.director.playback.is_active(),
+                |id| core.director.playback.contains(id),
+            )
+        })
     {
         return Ok(reject(
             "stage_not_ready",
@@ -326,7 +386,7 @@ pub(crate) async fn validate_event(
 
 /// 文字默认等点击，舞台切换立即推进。
 fn default_duration(type_key: &str) -> f64 {
-    if matches!(type_key, "narration" | "player") {
+    if matches!(type_key, "narration" | "player" | "dialogue") {
         -1.0
     } else {
         0.0

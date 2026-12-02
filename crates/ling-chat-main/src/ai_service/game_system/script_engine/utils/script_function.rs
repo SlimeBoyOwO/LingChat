@@ -47,6 +47,17 @@ pub async fn get_role<'a>(
         return game_status.get_role(db, main_id).await;
     }
 
+    if crate::ai_service::god_agent::auto_story::play::is_automatic(script_status) {
+        let role_id = script_status
+            .settings
+            .get("__auto_roles")
+            .and_then(|roles| roles.get(character))
+            .and_then(Value::as_i64)
+            .and_then(|id| i32::try_from(id).ok())
+            .ok_or_else(|| anyhow!("小剧情角色 {character} 未绑定"))?;
+        return game_status.get_role(db, role_id).await;
+    }
+
     let role_id = game_status
         .role_manager
         .get_role_by_script_keys(db, &script_status.path_key(), character)

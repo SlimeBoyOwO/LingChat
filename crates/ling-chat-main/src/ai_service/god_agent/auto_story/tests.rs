@@ -28,6 +28,23 @@ async fn game() -> GameStatus {
     ))
 }
 
+#[tokio::test]
+async fn 旁白投递失败撤回历史且不删除已发生的内容() {
+    let mut gs = game().await;
+    let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+    super::runtime::record_narration(&mut gs, &db, "原本的环境", || Ok(()))
+        .await
+        .unwrap();
+    let original = gs.line_list[0].content().to_string();
+    let result = super::runtime::record_narration(&mut gs, &db, "没有投递的旁白", || {
+        Err(anyhow::anyhow!("窗口失效"))
+    })
+    .await;
+    assert!(result.is_err());
+    assert_eq!(gs.line_list.len(), 1);
+    assert_eq!(gs.line_list[0].content(), original);
+}
+
 fn candidate() -> StoryCandidate {
     StoryCandidate {
         id: "candidate".into(),
@@ -35,10 +52,93 @@ fn candidate() -> StoryCandidate {
             title: "未来剧情标题".into(),
             opening: "角色已经主动提出去阳台".into(),
             events: vec![json!({"type": "narration", "text": "未发生的后续秘密"})],
+            chapters: Default::default(),
+            roles: Default::default(),
         },
         transition_turns: 3,
         narrations: vec!["窗外的雨渐渐停了".into()],
     }
+}
+
+#[test]
+fn 小剧情章节跳转不能越过候选边界() {
+    let mut plan = candidate().plan;
+    plan.events.push(
+        json!({"type": "chapter_end", "end_type": "branching", "options": [{"next": "balcony"}]}),
+    );
+    assert!(plan.validate_chapters().is_err());
+    plan.chapters.insert(
+        "balcony".into(),
+        vec![json!({"type": "chapter_end", "end_type": "linear", "next_chapter": "end"})],
+    );
+    assert!(plan.validate_chapters().is_ok());
+    assert_eq!(plan.chapter("intro").unwrap().len(), 2);
+    assert!(plan.chapter("outside").is_none());
+    plan.chapters.insert(
+        "end".into(),
+        vec![json!({"type": "narration", "text": "错误章节"})],
+    );
+    assert!(plan.validate_chapters().is_err());
+}
+
+#[test]
+fn 旧候选无需迁移且分支事件计入总规模() {
+    let mut plan: StoryPlan = serde_json::from_value(json!({
+        "title": "旧草案", "opening": "在室内", "events": [{"type": "narration", "text": "下雨了"}]
+    }))
+    .unwrap();
+    assert!(plan.validate_chapters().is_ok());
+    plan.chapters.insert(
+        "later".into(),
+        vec![json!({"type": "narration", "text": "雨声"}); 24],
+    );
+    assert!(plan.validate_chapters().is_err());
+}
+
+#[test]
+fn 分支草案拒绝缺失目标和无名的模型选项() {
+    let mut plan = candidate().plan;
+    plan.events =
+        vec![json!({"type": "chapter_end", "end_type": "ai_judged", "options": [{"next": "end"}]})];
+    assert!(plan.validate_chapters().is_err());
+    plan.events[0]["options"][0]["name"] = json!("结束这段剧情");
+    assert!(plan.validate_chapters().is_ok());
+    plan.events[0]["options"] = json!([{ "name": "没有目标" }]);
+    assert!(plan.validate_chapters().is_err());
+}
+
+#[test]
+fn 选项赋值能驱动现有条件且拒绝静默无效动作() {
+    use super::tools::validate_actions;
+    use crate::ai_service::game_system::script_engine::events::evaluate_condition;
+    use crate::ai_service::game_system::script_engine::utils::script_function::{
+        apply_variable_action, parse_variable_action,
+    };
+    let mut event = json!({"type": "choices", "options": [
+        {"text": "去阳台", "actions": [{"type": "set_var", "content": "visit = true"}]},
+        {"text": "留在这里", "actions": [{"type": "set_var", "content": "visit = false"}]}
+    ]});
+    assert!(validate_actions(&event).is_ok());
+    let (op, name, value) = parse_variable_action(
+        event["options"][0]["actions"][0]["content"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut vars = serde_json::Map::new();
+    vars.insert(name, apply_variable_action(op, None, value));
+    assert!(evaluate_condition("visit == true", &vars));
+    assert!(!evaluate_condition("visit == false", &vars));
+    event["options"][0]["actions"][0]["content"] = json!("不合法赋值");
+    assert!(validate_actions(&event).is_err());
+    assert!(validate_actions(&json!({"type": "set_variable", "options": [{"actions": [{"type": "add_line", "content": "伪造台词"}]}]})).is_err());
+    assert!(
+        validate_actions(
+            &json!({"type": "choices", "options": [{"text": "同名"}, {"text": "同名"}]})
+        )
+        .is_err()
+    );
+    assert!(validate_actions(&json!({"type": "choices", "allow_free": true, "options": [{"actions": [{"type": "set_var", "content": "custom = true"}]}]})).is_ok());
 }
 
 #[tokio::test]
@@ -47,6 +147,13 @@ async fn 存档兼容旧格式且重载不会自动重演部分剧情() {
     gs.auto_story.enabled = true;
     gs.auto_story.phase = StoryPhase::Playing;
     gs.auto_story.candidate = Some(candidate());
+    gs.current_role_id = Some(22);
+    gs.auto_story.previous_role_id = Some(17);
+    gs.auto_story.progress = Some(StoryProgress {
+        chapter: "balcony".into(),
+        completed_events: 2,
+        vars: serde_json::from_value(json!({"visit": true})).unwrap(),
+    });
     let token = gs.auto_story_cancel.clone();
     let stored = serde_json::to_string(&gs.to_snapshot()).unwrap();
     let snapshot: GameStatusSnapshot = serde_json::from_str(&stored).unwrap();
@@ -54,6 +161,11 @@ async fn 存档兼容旧格式且重载不会自动重演部分剧情() {
     assert!(token.is_cancelled());
     assert!(!gs.auto_story_cancel.is_cancelled());
     assert_eq!(gs.auto_story.phase, StoryPhase::Interrupted);
+    assert_eq!(gs.current_role_id, Some(17));
+    assert_eq!(
+        gs.auto_story.progress.as_ref().unwrap().vars["visit"],
+        json!(true)
+    );
     assert_eq!(
         gs.auto_story.candidate.as_ref().unwrap().plan.events.len(),
         1

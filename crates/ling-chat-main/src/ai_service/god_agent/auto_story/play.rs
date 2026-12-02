@@ -11,7 +11,7 @@ use crate::ai_service::tools::game_status_handle;
 use crate::ai_service::types::ScriptStatus;
 use crate::db::managers::save_repo::SaveRepo;
 
-use super::model::StoryPhase;
+use super::model::{StoryPhase, StoryProgress};
 use super::runtime::{notify, persist};
 
 pub fn is_automatic(script: &ScriptStatus) -> bool {
@@ -145,7 +145,7 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<()>
             name: candidate.plan.title.clone(),
             description: String::new(),
             intro_chapter: "intro".into(),
-            settings: json!({"__auto_story_id": candidate_id, "__auto_main_role": role_id})
+            settings: json!({"__auto_story_id": candidate_id, "__auto_main_role": role_id, "__auto_roles": candidate.plan.roles})
                 .as_object()
                 .unwrap()
                 .clone(),
@@ -174,25 +174,62 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<()>
         is_preview: false,
         immediate_environment: None,
     };
-    let mut events = EventsHandler::new(candidate.plan.events, "intro".into());
-    while !events.is_finished() {
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(anyhow!("剧情已停止")),
-            result = events.process_next_event(&mut ctx) => result?,
-        }
+    candidate
+        .plan
+        .validate_chapters()
+        .map_err(|error| anyhow!(error))?;
+    let mut chapter = "intro".to_string();
+    let mut executed = 0;
+    while chapter != "end" {
+        let chapter_events = candidate
+            .plan
+            .chapter(&chapter)
+            .with_context(|| format!("章节 {chapter} 不在当前小剧情中"))?;
         {
-            let _guard = core.director.save_gate.lock().await;
-            let gs = handle.lock().await;
+            let mut gs = handle.lock().await;
             if cancel.is_cancelled() || gs.preview_generation != generation {
                 return Err(anyhow!("剧情会话已失效"));
             }
-            if let Some(save_id) = gs.active_save_id {
-                SaveRepo::sync_lines(&state.db, save_id, &gs.line_list, false).await?;
-            }
-            persist(app, &gs).await?;
+            gs.script_status
+                .as_mut()
+                .context("小剧情运行状态丢失")?
+                .current_chapter_key = chapter.clone();
         }
-        lease.flush(&cancel).await.map_err(|e| anyhow!(e))?;
+        let mut events = EventsHandler::new(chapter_events.to_vec(), chapter.clone());
+        while !events.is_finished() {
+            executed += 1;
+            if executed > 128 {
+                return Err(anyhow!("小剧情章节重复执行过多，已停止以避免循环"));
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(anyhow!("剧情已停止")),
+                result = events.process_next_event(&mut ctx) => result?,
+            }
+            {
+                let _guard = core.director.save_gate.lock().await;
+                let mut gs = handle.lock().await;
+                if cancel.is_cancelled() || gs.preview_generation != generation {
+                    return Err(anyhow!("剧情会话已失效"));
+                }
+                if let Some(save_id) = gs.active_save_id {
+                    SaveRepo::sync_lines(&state.db, save_id, &gs.line_list, false).await?;
+                }
+                gs.auto_story.progress = Some(StoryProgress {
+                    chapter: chapter.clone(),
+                    completed_events: events.progress,
+                    vars: gs
+                        .script_status
+                        .as_ref()
+                        .context("小剧情运行状态丢失")?
+                        .vars
+                        .clone(),
+                });
+                persist(app, &gs).await?;
+            }
+            lease.flush(&cancel).await.map_err(|e| anyhow!(e))?;
+        }
+        chapter = events.get_chapter_result();
     }
     lease.finish(&cancel).await.map_err(|e| anyhow!(e))
 }

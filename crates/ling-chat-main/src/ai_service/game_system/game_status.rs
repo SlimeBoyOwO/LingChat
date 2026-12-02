@@ -565,6 +565,12 @@ impl GameStatus {
                 .map(|dt| dt.with_timezone(&Local))
         });
         self.current_role_id = snapshot.current_role_id;
+        if self.auto_story.phase
+            == crate::ai_service::god_agent::auto_story::model::StoryPhase::Interrupted
+            && let Some(role_id) = self.auto_story.previous_role_id
+        {
+            self.current_role_id = Some(role_id);
+        }
         self.present_role_ids = snapshot.present_role_ids.iter().copied().collect();
         self.onstage_role_ids = snapshot.present_role_ids.clone();
         self.scene_awareness_enabled = snapshot.scene_awareness_enabled;

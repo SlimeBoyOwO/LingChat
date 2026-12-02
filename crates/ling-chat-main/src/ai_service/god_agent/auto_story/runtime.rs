@@ -24,6 +24,30 @@ pub fn notify(app: &AppHandle, gs: &GameStatus) {
     let _ = app.emit("director:auto-story", AutoStoryView::from(&gs.auto_story));
 }
 
+pub(super) async fn record_narration(
+    gs: &mut GameStatus,
+    db: &sea_orm::DatabaseConnection,
+    text: &str,
+    publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    use crate::ai_service::game_system::status_ops::PromptLine;
+    use crate::utils::prompt::PromptRole;
+    let previous_len = gs.line_list.len();
+    let line = PromptLine::new(PromptRole::Narrator, text)
+        .sender(Some(0))
+        .into_base();
+    let result = gs.add_line(db, line).await.and_then(|()| publish());
+    if result.is_err() {
+        gs.role_manager.invalidate_memory_history();
+        gs.line_list.truncate(previous_len);
+        gs.role_manager.rewind_memory_pointers(previous_len).await;
+        if let Err(error) = gs.refresh_memories(db).await {
+            tracing::warn!("撤回未投递旁白后刷新记忆失败：{error}");
+        }
+    }
+    result
+}
+
 pub async fn persist(app: &AppHandle, gs: &GameStatus) -> Result<()> {
     if let Some(save_id) = gs.active_save_id {
         SaveRepo::update_save_status(
@@ -157,10 +181,7 @@ pub async fn before_turn(
     use crate::ai_service::game_system::script_engine::responses::{
         NarrationPayload, event_names::SCRIPT_NARRATION,
     };
-    use crate::ai_service::game_system::status_ops::{
-        PromptLine, TemporaryMemory, TemporaryPlacement,
-    };
-    use crate::utils::prompt::PromptRole;
+    use crate::ai_service::game_system::status_ops::{TemporaryMemory, TemporaryPlacement};
 
     let state = app.state::<AppState>();
     let Some(core) = state.god_agent.as_ref() else {
@@ -236,21 +257,21 @@ pub async fn before_turn(
             } else if decision.action == TransitionAction::Guide {
                 gs.auto_story.phase = StoryPhase::Transition;
                 if !decision.narration.trim().is_empty() {
-                    let line = PromptLine::new(PromptRole::Narrator, &decision.narration)
-                        .sender(Some(0))
-                        .into_base();
-                    match gs.add_line(&state.db, line).await {
+                    let result = record_narration(&mut gs, &state.db, &decision.narration, || {
+                        crate::ai_service::message_system::events::emit(
+                            app,
+                            SCRIPT_NARRATION,
+                            &NarrationPayload {
+                                text: decision.narration.clone(),
+                                display_name: None,
+                                duration: Some(-1.0),
+                            },
+                        )
+                    })
+                    .await;
+                    match result {
                         Ok(()) => {
                             narrated = true;
-                            let _ = crate::ai_service::message_system::events::emit(
-                                app,
-                                SCRIPT_NARRATION,
-                                &NarrationPayload {
-                                    text: decision.narration.clone(),
-                                    display_name: None,
-                                    duration: Some(-1.0),
-                                },
-                            );
                             gs.auto_story
                                 .candidate
                                 .as_mut()
@@ -259,12 +280,15 @@ pub async fn before_turn(
                                 .push(decision.narration);
                         },
                         Err(error) => {
+                            gs.auto_story.phase = StoryPhase::Interrupted;
                             gs.auto_story.last_error =
                                 Some(format!("旁白未加入，本轮继续聊天：{error}"));
                         },
                     }
                 }
-                if !decision.guidance.trim().is_empty() {
+                if gs.auto_story.phase != StoryPhase::Interrupted
+                    && !decision.guidance.trim().is_empty()
+                {
                     turn.temporary = format!(
                         "{{旁白: （本轮临时剧情引导：{}。优先接住玩家当前的话，不替玩家决定。）}}",
                         decision.guidance
@@ -389,6 +413,12 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
         .await
         .map_err(|e| anyhow!(e))?;
     assets.sound = assets.music.clone();
+    let available_roles: Vec<Value> =
+        crate::db::managers::role_repo::RoleRepo::get_all_main_roles(&app.state::<AppState>().db)
+            .await?
+            .into_iter()
+            .map(|role| json!({"role_id": role.id, "name": role.name}))
+            .collect();
     let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
     let events: Vec<_> = schema
         .events
@@ -398,11 +428,13 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
     let task = AgentTask {
         system_prompt: "你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场，准备约十个事件的小剧情。\
             规模服从剧情，不要凑数。只用给出的事件和真实素材；不要假设玩家未来会接受邀请或选择选项。\
-            当前精简版人物使用 MAIN，ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
+            当前聊天人物使用 MAIN；其他人物通过 roles 绑定可用角色或现场角色的真实 role_id，先用 modify_character 安排登场与感知。ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
             不要复述刚刚已回答的问题。尽量用动态 AI 对话，旁白只描述现场，不替玩家说话或行动。\
             opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。\
+            events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
+            choices 等真实玩家选择，再用 actions 的 set_var 修改变量；自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
             这只是后台草案，尚未发生；不会立即播放。调用 submit_director_story 提交一次，不调用舞台工具。".into(),
-        payload: json!({"actual_context": context, "assets": assets, "event_schema": events}).to_string(),
+        payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "event_schema": events, "common_fields": schema.common_fields}).to_string(),
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };

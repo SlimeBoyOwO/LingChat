@@ -10,7 +10,6 @@ use tauri::ipc::Channel;
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{
     DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
 };
@@ -122,7 +121,8 @@ pub async fn director_start_chat(
     };
 
     // 按当前模式供给工具，实际执行时再次检查。
-    let tools_enabled = gate_allows(&app).await;
+    let tools_enabled =
+        crate::ai_service::god_agent::director::event_tools::environment_gate_allows(&app).await;
     let db = state.db.clone();
     let core_for_task = core.clone();
     let app_for_task = app.clone();

@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use tauri::Manager;
 
 use crate::ai_service::god_agent::director::event_tools::validate_event;
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
@@ -17,6 +18,16 @@ pub const STORY_EVENTS: &[&str] = &[
     "sound",
     "background_effect",
     "ai_dialogue",
+    "chapter_end",
+    "choices",
+    "set_variable",
+    "free_dialogue",
+    "input",
+    "dialogue",
+    "modify_character",
+    "player",
+    "present_pic",
+    "achievement",
 ];
 
 pub struct SubmitStory;
@@ -33,6 +44,8 @@ impl Tool for SubmitStory {
                     "title": {"type": "string"},
                     "opening": {"type": "string", "description": "简短开场要求：地点、在场角色、必要前提、希望引出的情境。"},
                     "events": {"type": "array", "items": {"type": "object"}, "description": "约十个剧本事件，字段按提供的事件字典填写。"},
+                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "object"}}, "description": "可选后续章节，events 为 intro 开场；章节跳转只允许本候选内的章节或 end。"},
+                    "roles": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "角色别名到现有 role_id 的映射；MAIN 保留给当前聊天角色，不要重复创建角色。"},
                 },
                 "additionalProperties": false,
             }),
@@ -58,7 +71,37 @@ impl Tool for SubmitStory {
             ));
         }
         let app = context.require_app()?;
-        for event in &mut plan.events {
+        for (alias, role_id) in &plan.roles {
+            if alias.trim().is_empty() || alias == "MAIN" || *role_id <= 0 {
+                return Err(ToolError::InvalidArguments(
+                    "角色别名不能为空或 MAIN，角色 ID 必须为正数".into(),
+                ));
+            }
+            let role = crate::db::managers::role_repo::RoleRepo::get_role_by_id(
+                &app.state::<crate::AppState>().db,
+                *role_id,
+            )
+            .await
+            .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
+            if !role.is_some_and(|role| {
+                matches!(
+                    role.role_type,
+                    crate::db::entities::role::RoleType::Main
+                        | crate::db::entities::role::RoleType::Npc
+                )
+            }) {
+                return Err(ToolError::InvalidArguments(format!(
+                    "角色 {alias} 不存在或不是可演出角色"
+                )));
+            }
+        }
+        plan.validate_chapters()
+            .map_err(ToolError::InvalidArguments)?;
+        for event in plan
+            .events
+            .iter_mut()
+            .chain(plan.chapters.values_mut().flatten())
+        {
             let kind = event
                 .get("type")
                 .and_then(Value::as_str)
@@ -71,22 +114,82 @@ impl Tool for SubmitStory {
             }
             let mut arguments = event.clone();
             arguments.as_object_mut().unwrap().remove("type");
-            if kind == "ai_dialogue" {
-                if arguments
+            let condition = arguments.as_object_mut().unwrap().remove("condition");
+            if condition.as_ref().is_some_and(|value| !value.is_string()) {
+                return Err(ToolError::InvalidArguments(
+                    "事件 condition 必须为字符串".into(),
+                ));
+            }
+            if matches!(
+                kind.as_str(),
+                "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
+            ) {
+                let name = arguments
                     .get("character")
                     .and_then(Value::as_str)
-                    .is_some_and(|name| name != "MAIN")
-                {
-                    return Err(ToolError::InvalidArguments(
-                        "当前精简版 AI 对话角色请使用 MAIN".into(),
-                    ));
+                    .unwrap_or("MAIN");
+                if name != "MAIN" && !plan.roles.contains_key(name) {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "角色 {name} 未在 roles 中绑定"
+                    )));
                 }
-                arguments["character"] = json!("MAIN");
+                if arguments.get("character").is_none() {
+                    arguments["character"] = json!("MAIN");
+                }
             }
             *event = validate_event(&kind, &arguments, &app).await?;
+            if let Some(condition) = condition {
+                event["condition"] = condition;
+            }
+            validate_actions(event).map_err(ToolError::InvalidArguments)?;
         }
         Ok(json!({"ok": true, "plan": plan}))
     }
+}
+
+pub(super) fn validate_actions(event: &Value) -> Result<(), String> {
+    use crate::ai_service::game_system::script_engine::utils::script_function::parse_variable_action;
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+    if !matches!(kind, "choices" | "set_variable") {
+        return Ok(());
+    }
+    let options = event
+        .get("options")
+        .and_then(Value::as_array)
+        .filter(|options| !options.is_empty())
+        .ok_or("选项或赋值组不能为空")?;
+    let allow_free = event.get("allow_free").and_then(Value::as_bool) == Some(true);
+    let mut texts = std::collections::HashSet::new();
+    for (index, option) in options.iter().enumerate() {
+        if kind == "choices" {
+            let text = option.get("text").and_then(Value::as_str).unwrap_or("");
+            if text.trim().is_empty() {
+                if !allow_free || index + 1 != options.len() {
+                    return Err("无文案选项只能作为允许自由输入时的最后兜底".into());
+                }
+            } else if !texts.insert(text) {
+                return Err("选项文案不能重复".into());
+            }
+        }
+        let actions = option.get("actions").and_then(Value::as_array);
+        if kind == "set_variable" && actions.is_none_or(|items| items.is_empty()) {
+            return Err("赋值组需要非空 actions".into());
+        }
+        for action in actions.into_iter().flatten() {
+            let content = action
+                .get("content")
+                .and_then(Value::as_str)
+                .ok_or("动作需要 content")?;
+            match action.get("type").and_then(Value::as_str) {
+                Some("set_var") => {
+                    parse_variable_action(content).map_err(|error| error.to_string())?;
+                },
+                Some("add_line") if kind == "choices" => {},
+                _ => return Err(format!("{kind} 包含不支持的动作")),
+            }
+        }
+    }
+    Ok(())
 }
 
 pub struct SubmitTransition;
