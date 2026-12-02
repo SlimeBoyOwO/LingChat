@@ -258,7 +258,7 @@
       <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈转圈 -->
       <button
         id="sendButton"
-        class="absolute right-0 bottom-0 translate-x-full cursor-pointer rounded-[5px] border-none bg-transparent px-2 py-2 font-[inherit] text-sm font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
+        class="absolute right-0 bottom-0 flex size-13 translate-x-full cursor-pointer items-center justify-center rounded-[5px] border-2 border-[#04bcff]/20 bg-transparent font-[inherit] text-lg font-bold text-[#04bcff] shadow-[inset_0_0_8px_rgba(4,188,255,0.06)] transition-all duration-300 text-shadow-[inherit] hover:border-[rgba(136,255,251,0.25)] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] hover:shadow-[inset_0_0_8px_rgba(136,255,251,0.1)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
         :title="isSending ? t('game.dialog.stop') : undefined"
         :disabled="gameStore.currentStatus === 'thinking' && !isSending"
         @click="sendOrContinue"
@@ -267,7 +267,7 @@
           v-if="isSending"
           class="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-[#04bcff]/30 border-t-[#04bcff]"
         ></span>
-        <Square v-if="isSending" :size="13" fill="currentColor" />
+        <Square v-if="isSending" :size="18" fill="currentColor" />
         <span v-else>▼</span>
       </button>
     </div>
