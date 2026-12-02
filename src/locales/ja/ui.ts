@@ -686,8 +686,6 @@ export default {
   affection: {
     title: "好感度",
     journalTitle: "好感度ノート",
-    themeLabel: "画面テーマ",
-    themes: { journal: "好感度ノート", radar: "クラシックレーダー" },
     colorModeLabel: "明暗モード",
     colorModes: { pet: "デスクトップペットに合わせる（{mode}）", light: "ライト", dark: "ダーク" },
     noData: "データなし",

@@ -23,7 +23,6 @@
   <Teleport to="body">
     <dialog
       ref="journal"
-      :data-theme="appearance.affectionTheme"
       :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
       :aria-labelledby="titleId"
       class="affection-journal fixed inset-0 m-auto border-0 p-0"
@@ -45,8 +44,8 @@
         <div class="journal-pages">
           <section class="profile-page">
             <h2 :id="titleId" class="journal-title flex items-center gap-2">
-              <component :is="isRadar ? Radar : BookHeart" :size="18" :stroke-width="1.7" />
-              {{ t(isRadar ? "ui.affection.title" : "ui.affection.journalTitle") }}
+              <BookHeart :size="18" :stroke-width="1.7" />
+              {{ t("ui.affection.journalTitle") }}
             </h2>
             <div class="profile-content">
               <figure v-if="role" class="portrait">
@@ -120,76 +119,59 @@
 
           <section class="entries-page">
             <template v-if="affection">
-              <div v-if="isRadar" class="radar-pair">
-                <AffectionRadar
-                  :title="t('ui.affection.dimensionsTitle')"
-                  :rows="positiveReadings"
-                />
-                <AffectionRadar
-                  v-if="negative"
-                  class="feelings-radar"
-                  :title="t('ui.affection.feelingsTitle')"
-                  :rows="negativeReadings"
-                />
+              <div
+                v-if="negative"
+                class="sheet-tabs flex gap-5"
+                role="tablist"
+                :aria-label="t('ui.affection.title')"
+              >
+                <button
+                  v-for="tab in tabs"
+                  :id="titleId + '-' + tab"
+                  :key="tab"
+                  type="button"
+                  role="tab"
+                  :aria-controls="titleId + '-entries'"
+                  :aria-selected="activeTab === tab"
+                  :tabindex="activeTab === tab ? 0 : -1"
+                  @click="activeTab = tab"
+                  @keydown.left.prevent="focusTab(otherTab)"
+                  @keydown.right.prevent="focusTab(otherTab)"
+                  @keydown.home.prevent="focusTab('positive')"
+                  @keydown.end.prevent="focusTab('negative')"
+                >
+                  {{
+                    t("ui.affection." + (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"))
+                  }}
+                </button>
               </div>
-              <template v-else>
-                <div
-                  v-if="negative"
-                  class="sheet-tabs flex gap-5"
-                  role="tablist"
-                  :aria-label="t('ui.affection.title')"
-                >
-                  <button
-                    v-for="tab in tabs"
-                    :id="titleId + '-' + tab"
-                    :key="tab"
-                    type="button"
-                    role="tab"
-                    :aria-controls="titleId + '-entries'"
-                    :aria-selected="activeTab === tab"
-                    :tabindex="activeTab === tab ? 0 : -1"
-                    @click="activeTab = tab"
-                    @keydown.left.prevent="focusTab(otherTab)"
-                    @keydown.right.prevent="focusTab(otherTab)"
-                    @keydown.home.prevent="focusTab('positive')"
-                    @keydown.end.prevent="focusTab('negative')"
-                  >
-                    {{
-                      t(
-                        "ui.affection." +
-                          (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"),
-                      )
-                    }}
-                  </button>
-                </div>
-                <h3 v-else class="sheet-tabs single-title">
-                  {{ t("ui.affection.dimensionsTitle") }}
-                </h3>
-                <div
-                  :id="titleId + '-entries'"
-                  :role="negative ? 'tabpanel' : undefined"
-                  :aria-labelledby="negative ? titleId + '-' + activeTab : undefined"
-                  :tabindex="negative ? 0 : undefined"
-                >
-                  <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
-                    <div v-for="row in readings" :key="row.key" class="reading">
-                      <dt>
-                        <span class="reading-name">{{ row.label }}</span>
-                        <span class="reading-description">{{ row.description }}</span>
-                      </dt>
-                      <dd
-                        class="reading-value"
-                        :class="{ below: row.value < 0, overflow: row.value > 100 }"
-                      >
-                        <span aria-hidden="true" class="reading-track"
-                          ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
-                        ></span>
-                        <span class="tabular-nums">{{ Math.round(row.value) }}</span>
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </template>
+              <h3 v-else class="sheet-tabs single-title">
+                {{ t("ui.affection.dimensionsTitle") }}
+              </h3>
+              <div
+                :id="titleId + '-entries'"
+                :role="negative ? 'tabpanel' : undefined"
+                :aria-labelledby="negative ? titleId + '-' + activeTab : undefined"
+                :tabindex="negative ? 0 : undefined"
+              >
+                <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
+                  <div v-for="row in readings" :key="row.key" class="reading">
+                    <dt>
+                      <span class="reading-name">{{ row.label }}</span>
+                      <span class="reading-description">{{ row.description }}</span>
+                    </dt>
+                    <dd
+                      class="reading-value"
+                      :class="{ below: row.value < 0, overflow: row.value > 100 }"
+                    >
+                      <span aria-hidden="true" class="reading-track"
+                        ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
+                      ></span>
+                      <span class="tabular-nums">{{ Math.round(row.value) }}</span>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
               <section v-if="recentChange" class="change-note">
                 <h3 class="flex items-center gap-2 font-semibold">
                   <PencilLine :size="14" />{{ t("ui.affection.recentChange") }}
@@ -228,12 +210,11 @@
 
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { BookHeart, ChevronDown, CloudRain, Info, PencilLine, Radar, X } from "@lucide/vue";
+import { BookHeart, ChevronDown, CloudRain, Info, PencilLine, X } from "@lucide/vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import Button from "../base/widget/Button.vue";
 import HeartLiquid from "./HeartLiquid.vue";
-import AffectionRadar from "./AffectionRadar.vue";
 import { useAppearanceStore } from "@/stores/modules/appearance";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
@@ -248,7 +229,6 @@ const gameStore = useGameStore();
 const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
 const appearance = useAppearanceStore();
-const isRadar = computed(() => appearance.affectionTheme === "radar");
 
 const journal = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
@@ -325,18 +305,15 @@ const nextTier = computed(() => {
   };
 });
 
-const negativeReadings = computed(() => {
+const readings = computed(() => {
   const n = negative.value;
-  return n
-    ? feelings.map((key) => ({
-        key,
-        value: n[key],
-        label: t("ui.affection.neg." + key),
-        description: t("ui.affection.negDesc." + key),
-      }))
-    : [];
-});
-const positiveReadings = computed(() => {
+  if (activeTab.value === "negative" && n)
+    return feelings.map((key) => ({
+      key,
+      value: n[key],
+      label: t("ui.affection.neg." + key),
+      description: t("ui.affection.negDesc." + key),
+    }));
   const a = affection.value;
   return a
     ? dimensions.map((key) => ({
@@ -347,12 +324,6 @@ const positiveReadings = computed(() => {
       }))
     : [];
 });
-
-const readings = computed(() =>
-  activeTab.value === "negative" && negative.value
-    ? negativeReadings.value
-    : positiveReadings.value,
-);
 
 const recentChange = computed(() => {
   const change = gameStore.lastAffectionChange;
@@ -764,81 +735,6 @@ watch(open, async (visible, _, onCleanup) => {
 .affection-journal :focus-visible {
   outline: 2px solid var(--binding);
   outline-offset: 2px;
-}
-.affection-journal[data-theme="radar"] .spread {
-  border-radius: 14px;
-  box-shadow: 0 12px 38px #10172255;
-}
-[data-theme="radar"] .journal-pages {
-  display: block;
-}
-[data-theme="radar"] .profile-page {
-  padding: 18px 24px 14px;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  background: var(--paper);
-}
-[data-theme="radar"] .profile-content {
-  flex-direction: row;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-}
-[data-theme="radar"] .portrait {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  max-width: none;
-  width: auto;
-  margin: 0;
-  padding: 0;
-  background: none;
-  box-shadow: none;
-  transform: none;
-}
-[data-theme="radar"] .portrait::before {
-  display: none;
-}
-[data-theme="radar"] .portrait-image {
-  width: 54px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-[data-theme="radar"] .portrait figcaption {
-  color: var(--ink);
-  padding: 0;
-  text-align: left;
-}
-[data-theme="radar"] .journal-type {
-  font-family: inherit;
-}
-[data-theme="radar"] .score-block {
-  width: auto;
-  text-align: right;
-}
-[data-theme="radar"] .score-line {
-  justify-content: flex-end;
-}
-[data-theme="radar"] .score {
-  font-size: 32px;
-}
-[data-theme="radar"] .tier-track {
-  margin-left: auto;
-  max-width: 130px;
-}
-[data-theme="radar"] .entries-page {
-  background: none;
-}
-.radar-pair {
-  --plot-color: var(--rose);
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 16px;
-}
-.feelings-radar {
-  --plot-color: var(--cool);
 }
 .heartbeat {
   transform-origin: center;

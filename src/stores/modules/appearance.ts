@@ -1,7 +1,6 @@
 import { computed, onScopeDispose, shallowRef } from "vue";
 import { defineStore } from "pinia";
 
-export const affectionThemes = ["journal", "radar"] as const;
 export const affectionColorModes = ["pet", "light", "dark"] as const;
 
 function storedChoice<T extends string>(key: string, choices: readonly T[]) {
@@ -33,10 +32,9 @@ export const useAppearanceStore = defineStore("appearance", () => {
     petPreference.value = petDarkMode.value ? "false" : "true";
   }
 
-  const affectionTheme = storedChoice("lingchat-affection-theme", affectionThemes);
   const affectionColorMode = storedChoice("lingchat-affection-color-mode", affectionColorModes);
   const affectionDarkMode = computed(() =>
     affectionColorMode.value === "pet" ? petDarkMode.value : affectionColorMode.value === "dark",
   );
-  return { petDarkMode, togglePetTheme, affectionTheme, affectionColorMode, affectionDarkMode };
+  return { petDarkMode, togglePetTheme, affectionColorMode, affectionDarkMode };
 });

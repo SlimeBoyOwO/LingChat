@@ -686,8 +686,6 @@ export default {
   affection: {
     title: "Affection",
     journalTitle: "Affection journal",
-    themeLabel: "Panel theme",
-    themes: { journal: "Affection journal", radar: "Classic radar" },
     colorModeLabel: "Color mode",
     colorModes: { pet: "Match desktop pet ({mode})", light: "Light", dark: "Dark" },
     noData: "No data yet",
