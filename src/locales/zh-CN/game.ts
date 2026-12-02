@@ -19,6 +19,7 @@ export default {
     waitingResponse: "等待回应中...",
     thinkingDepth: "（已深度思考 {count} 字）",
     screenshotFailed: "截图功能初始化失败，请重试",
+    stop: "停止生成",
     noModelTitle: "提示",
     noModelMessage:
       "还没选择对话模型呢，笨蛋！去高级设置里配置并选择模型就好啦，切换后自动生效哦！",

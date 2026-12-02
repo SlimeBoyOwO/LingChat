@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::ChatComponents;
 use crate::ai_service::game_system::status_ops::PromptLine;
@@ -385,6 +386,8 @@ impl ProactiveSystem {
                 // 屏幕感知原生识图时，把截图当轮直发给对话模型（不写记忆，省上下文/缓存）
                 transient_image,
                 round_anchor_hint: None,
+                // 主动消息不设停止入口
+                cancel_token: CancellationToken::new(),
             }
         };
 

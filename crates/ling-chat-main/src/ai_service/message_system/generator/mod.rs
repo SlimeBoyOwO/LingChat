@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use sea_orm::DatabaseConnection;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::memory::recall::{RecallSession, RecallStamp};
@@ -86,6 +87,9 @@ pub struct GeneratorDeps {
     /// 本轮 user 行的下标。提示行在 `process_message` 之前写好的路径由调用方传入，
     /// 普通聊天保持 None。
     pub round_anchor_hint: Option<usize>,
+    /// 本轮生成的协作式取消令牌。仅玩家主动发言的自由聊天回合注入真实令牌，
+    /// 其余来源填 `CancellationToken::new()`（永不触发）。
+    pub cancel_token: CancellationToken,
 }
 
 /// `process_message` 各步骤间传递的用户消息上下文。
@@ -118,6 +122,11 @@ impl MessageGenerator {
     pub async fn process_message(&self, user_message: Option<String>) -> Result<String> {
         // 1. 处理用户消息
         let user_ctx = self.handle_user_message(user_message.as_deref()).await?;
+
+        // 刚发出就点停止：选角、工具推荐与生成都不要再发起 LLM 请求
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(String::new());
+        }
 
         // 1.5. 场景变化检测
         self.detect_scene_change().await?;
@@ -169,6 +178,9 @@ impl MessageGenerator {
         let original_msg = user_message.as_deref().unwrap_or_default();
 
         loop {
+            if self.deps.cancel_token.is_cancelled() {
+                break;
+            }
             // 取当前角色记忆（每轮重新获取，因为 current_role_id 可能已变化）
             let Some((context, recall)) = self.get_current_context(user_message.as_deref()).await?
             else {
@@ -229,6 +241,12 @@ impl MessageGenerator {
             if !should_continue {
                 break;
             }
+        }
+
+        // 取消的回合整轮作废：收尾后处理（好感度评估、纠偏提示、回复后推荐、
+        // 近期记忆落位）都不再产生任何写入或后台任务。
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(accumulated);
         }
 
         // 好感度定期评估：真实对话累计到间隔后，后台 spawn 上帝 Agent 评估，
@@ -374,6 +392,7 @@ impl MessageGenerator {
             recall.clone(),
             reply_mode,
             conversation,
+            &self.deps.cancel_token,
         )
         .await?;
         // 惰性工具闭环：工具消息在流消费过程中才逐渐收集完整。
@@ -503,6 +522,7 @@ impl MessageGenerator {
             self.deps.app.clone(),
             thinking_buf,
             tool_calls_seen,
+            self.deps.cancel_token.clone(),
         );
         // producer 出错时收口后台任务：否则 publisher / consumer 会游离到本轮之外
         let output = match producer.run().await.context("StreamProducer 失败") {
@@ -526,6 +546,11 @@ impl MessageGenerator {
         }
         // publisher 的返回值 = 是否成功提交并发出过收尾句（`is_final`）。
         let published_final = publisher.await.unwrap_or(false);
+
+        // 取消的回合：消费端已收口，跳过工具回填与记忆刷新，交给 chat_stop 统一回滚。
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(acc);
+        }
 
         // 流已消费完毕：每轮工具消息与前导组都完整了，按组回填。
         let tool_rounds = std::mem::take(&mut *tool_messages.lock().await);

@@ -137,6 +137,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::chat::get_reply_length_mode,
         api::chat::set_reply_length_mode,
         api::chat::rollback_conversation,
+        api::chat::chat_stop,
         api::chat::generate_line_voice,
         api::chat::feed_image,
         api::chat::feed_text,

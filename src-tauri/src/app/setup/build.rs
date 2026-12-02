@@ -332,6 +332,7 @@ pub(super) fn build_service_graph(
         game_clock,
         script_channels,
         generation_lock,
+        chat_cancel: Arc::new(tokio::sync::Mutex::new(None)),
         tool_registry,
         tool_settings,
         embedding,

@@ -41,6 +41,15 @@ pub struct ScreenshotCaptureState {
     pub overlay_label: Option<String>,
 }
 
+/// 正在进行的自由聊天回合的取消入口。
+///
+/// `token` 让 `chat_stop` 协作式中止生成；`snapshot_len` 是回滚 `line_list` 的目标长度，
+/// 由生成任务在写入本轮第一条台词之前填入，`usize::MAX` 表示尚未取到（只取消不回滚）。
+pub struct ChatCancelHandle {
+    pub token: tokio_util::sync::CancellationToken,
+    pub snapshot_len: Arc<std::sync::atomic::AtomicUsize>,
+}
+
 /// AppState 内部数据，启动建图完成后所有字段填充。
 pub struct InnerAppState {
     /// 数据库连接实例。
@@ -58,6 +67,8 @@ pub struct InnerAppState {
     pub script_channels: ai_service::game_system::script_engine::SharedScriptChannels,
     /// 生成锁，用于控制并发生成。
     pub generation_lock: Arc<tokio::sync::Mutex<()>>,
+    /// 当前自由聊天回合的取消入口；没有回合在跑时为 `None`。
+    pub chat_cancel: Arc<tokio::sync::Mutex<Option<ChatCancelHandle>>>,
     /// 主动系统实例（可选）。
     pub tool_registry: Arc<ToolRegistry>,
     /// 聊天工具的用户配置（网页搜索 API Key、代理等），热更新共享句柄。

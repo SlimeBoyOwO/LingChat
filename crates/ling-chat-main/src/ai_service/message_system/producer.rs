@@ -16,6 +16,7 @@ use anyhow::Result;
 use futures_util::StreamExt;
 use tauri::AppHandle;
 use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::memory::recall::RecallStamp;
 use crate::ai_service::llm::LlmChunk;
@@ -70,6 +71,8 @@ pub struct StreamProducer {
     thinking_buf: Arc<Mutex<String>>,
     /// 工具闭环执行过工具后，暂存最后一条有效句子，直到能确定真正的收尾句。
     tool_calls_seen: Arc<AtomicBool>,
+    /// 取消时置位：退出拉流循环并丢弃 LLM 流（HTTP 随之关闭），跳过 EOF 收尾句投递。
+    cancel: CancellationToken,
 }
 
 impl StreamProducer {
@@ -79,6 +82,7 @@ impl StreamProducer {
         app: AppHandle,
         thinking_buf: Arc<Mutex<String>>,
         tool_calls_seen: Arc<AtomicBool>,
+        cancel: CancellationToken,
     ) -> Self {
         Self {
             llm_stream,
@@ -86,6 +90,7 @@ impl StreamProducer {
             app: Some(app),
             thinking_buf,
             tool_calls_seen,
+            cancel,
         }
     }
 
@@ -117,7 +122,20 @@ impl StreamProducer {
         // 每个句子携带产生它的上下文版本，后续换角色或改笔记不能重标旧句子。
         let mut stamp = None;
 
-        while let Some(item) = self.llm_stream.next().await {
+        // 令牌的owned副本：与 `self.llm_stream.next()` 的可变借用共存
+        let cancel = self.cancel.clone();
+        let mut cancelled = false;
+        loop {
+            let item = tokio::select! {
+                _ = cancel.cancelled() => {
+                    cancelled = true;
+                    break;
+                },
+                item = self.llm_stream.next() => item,
+            };
+            let Some(item) = item else {
+                break;
+            };
             match item? {
                 PresentationChunk::Context(current) => {
                     if stamp.as_ref() != Some(&current) {
@@ -273,6 +291,16 @@ impl StreamProducer {
                         .map_err(|_| anyhow::anyhow!("sentence channel closed"))?;
                 },
             }
+        }
+
+        // 取消的回合整轮作废：不补发收尾句，已投递的内容由调用方回滚台词表。
+        if cancelled {
+            tracing::info!("[Stop] 呈现流已取消，本轮不再投递收尾句");
+            return Ok(ProducerOutput {
+                accumulated,
+                sent_final: false,
+                preamble_groups,
+            });
         }
 
         // flush 剩余实时缓冲

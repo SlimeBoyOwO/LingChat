@@ -20,6 +20,7 @@ export default {
     waitingResponse: "等緊回應...",
     thinkingDepth: "（已經深入諗咗 {count} 字）",
     screenshotFailed: "截圖功能初始化搞唔掂，唔該再試過",
+    stop: "停止生成",
     noModelTitle: "提提你",
     noModelMessage:
       "仲未揀對話模型喎，笨蛋！去高級設定嗰度配置同揀返個模型就得㗎啦，切換之後自動生效㗎！",

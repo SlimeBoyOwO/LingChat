@@ -255,14 +255,20 @@
           ></textarea>
         </div>
       </div>
-      <!-- 发送按钮（内层右侧外部） -->
+      <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈转圈 -->
       <button
         id="sendButton"
         class="absolute right-0 bottom-0 translate-x-full cursor-pointer rounded-[5px] border-none bg-transparent px-2 py-2 font-[inherit] text-sm font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
-        :disabled="isSending"
+        :title="isSending ? t('game.dialog.stop') : undefined"
+        :disabled="gameStore.currentStatus === 'thinking' && !isSending"
         @click="sendOrContinue"
       >
-        ▼
+        <span
+          v-if="isSending"
+          class="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-[#04bcff]/30 border-t-[#04bcff]"
+        ></span>
+        <Square v-if="isSending" :size="13" fill="currentColor" />
+        <span v-else>▼</span>
       </button>
     </div>
   </div>
@@ -272,7 +278,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "@lucide/vue";
+import { Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
 import { useChatInput } from "../../../composables/chat/useChatInput";
@@ -545,6 +551,7 @@ const {
   text: inputMessage,
   isSending,
   send,
+  stop,
 } = useChatInput({
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
@@ -779,6 +786,8 @@ function sendOrContinue() {
     send();
   } else if (gameStore.currentStatus === "responding") {
     continueDialog(true);
+  } else if (isSending.value) {
+    stop();
   }
 }
 

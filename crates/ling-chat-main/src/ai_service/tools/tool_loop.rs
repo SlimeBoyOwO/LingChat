@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::memory::recall::{
@@ -166,6 +167,8 @@ pub async fn stream_with_tool_loop(
     recall: Arc<RecallSession>,
     reply_mode: ReplyLengthMode,
     conversation: Option<ConversationTag>,
+    // 取消时不再发起下一轮工具决策请求
+    cancel: &CancellationToken,
 ) -> Result<ToolLoopResult> {
     // 每次回复开始时读取一次设置，避免同一轮执行期间修改配置导致边界跳变。
     let (settings, tool_rag) = {
@@ -215,6 +218,7 @@ pub async fn stream_with_tool_loop(
     let app = app.clone();
     let tool_rag = tool_rag.clone();
     let recommended = recommended.to_vec();
+    let cancel = cancel.clone();
 
     let stream = async_stream::try_stream! {
         let executor = ToolExecutor::new(&registry);
@@ -232,6 +236,11 @@ pub async fn stream_with_tool_loop(
         // 收尾轮（无工具定义）可能仍返回工具调用且不给正文，多留一轮补救重试。
         let mut synthesis_retried = false;
         for round in 0..=(max_tool_rounds + 1) {
+            // 取消时不再发起下一轮工具决策请求
+            if cancel.is_cancelled() {
+                tracing::info!(round = round + 1, "本轮工具决策已取消，不再发起后续请求");
+                return;
+            }
             validate_recall(&app, &recall).await?;
             yield PresentationChunk::Context(recall.stamp());
             tracing::info!(round = round + 1, max_tool_rounds, "开始流式聊天工具决策");

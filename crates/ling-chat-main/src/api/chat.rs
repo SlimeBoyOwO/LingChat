@@ -1,9 +1,13 @@
+use std::sync::Arc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use regex::Regex;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
+use crate::ChatCancelHandle;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::status_ops::PromptLine;
 use crate::ai_service::message_system::events;
@@ -13,6 +17,7 @@ use crate::ai_service::message_system::generator::{
 use crate::ai_service::message_system::processor::EmotionSegment;
 use crate::ai_service::screen_analyzer::{ImageDelivery, ImageIntent, deliver_image};
 use crate::ai_service::tts::local::LocalTtsState;
+use crate::ai_service::types::GameLine;
 use crate::api::game::{GameLineInit, compute_user_message_seqs};
 use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
@@ -144,11 +149,21 @@ async fn dispatch_chat_turn(
     // 当轮附带的多模态图片 data URL（原生识图路径专用，不写入记忆）
     let mut transient_image: Option<String> = None;
 
+    // 本轮的取消入口与回滚锚点：在发出思考之前就占住停止槽位，
+    // 避免识图或排队期间出现「已显示思考、停止却取不到句柄」的窗口。
+    let cancel_token = CancellationToken::new();
+    let snapshot_len = Arc::new(AtomicUsize::new(usize::MAX));
+    *state.chat_cancel.lock().await = Some(ChatCancelHandle {
+        token: cancel_token.clone(),
+        snapshot_len: snapshot_len.clone(),
+    });
+
     // 发送思考事件
     events::emit_thinking(&app, true);
 
-    // 截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白台词写进 line_list。
-    // 必须在创建 GeneratorDeps 之前完成，旁白要排在本轮上下文里。
+    // 截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白台词。
+    // 旁白推迟到回滚锚点之后写入，停止或失败时才能连同本轮一起撤销。
+    let mut screenshot_narration: Option<String> = None;
     if let Some(ref b64) = screenshot_base64
         && let Ok(image_bytes) = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64)
     {
@@ -167,16 +182,7 @@ async fn dispatch_chat_turn(
         };
 
         transient_image = delivery.attach;
-        if let Some(narration) = delivery.text {
-            let mut gs = game_status.lock().await;
-            gs.add_line(
-                &state.db,
-                PromptLine::new(PromptRole::Narrator, narration.as_str()).into_base(),
-            )
-            .await
-            .map_err(|e| format!("添加旁白台词失败: {}", e))?;
-            tracing::info!("[Chat] Screenshot analysis narration added to game_status.");
-        }
+        screenshot_narration = delivery.text;
     }
 
     // game_status / db 随后会被移入 deps，系统台词落库要用，先留一份句柄
@@ -199,6 +205,7 @@ async fn dispatch_chat_turn(
         is_preview: false,
         transient_image,
         round_anchor_hint: None,
+        cancel_token: cancel_token.clone(),
     };
 
     // Notify proactive system of user input
@@ -257,9 +264,18 @@ async fn dispatch_chat_turn(
 
     let generator = MessageGenerator::new(deps);
     let gen_lock = state.generation_lock.clone();
+    let chat_cancel = state.chat_cancel.clone();
 
     tokio::spawn(async move {
         let _lock = gen_lock.lock().await;
+
+        // 抢到生成锁后重新认领槽位：排队期间可能被后来的回合覆盖，
+        // 这里保证停止入口始终命中真正在跑的那一轮。
+        let cancel_watch = cancel_token.clone();
+        *chat_cancel.lock().await = Some(ChatCancelHandle {
+            token: cancel_token.clone(),
+            snapshot_len: snapshot_len.clone(),
+        });
 
         // 上一轮生成期间插件攒下的旁白先补进来，按发生顺序排在本轮输入之前。
         {
@@ -267,6 +283,29 @@ async fn dispatch_chat_turn(
             gs.flush_pending_prompt_lines(&preamble_db).await;
             // 上一轮评估排队的近期记忆，赶在玩家消息落库之前落位。
             gs.flush_recent_memories(&preamble_db).await;
+            // 回滚锚点：本轮的截图旁白、系统台词、玩家消息与助手台词都写在这一条之后。
+            let anchor = gs.line_list.len();
+            snapshot_len.store(anchor, Ordering::SeqCst);
+        }
+
+        // 排队或识图期间已被停止：锚点已定，不再写任何内容，直接收尾
+        if cancel_token.is_cancelled() {
+            clear_cancel_slot(&chat_cancel, &snapshot_len).await;
+            return;
+        }
+
+        // 截图识图旁白：锚点之后写入，停止或失败回滚时一并撤销
+        if let Some(narration) = screenshot_narration {
+            let mut gs = preamble_gs.lock().await;
+            if let Err(e) = gs
+                .add_line(
+                    &preamble_db,
+                    PromptLine::new(PromptRole::Narrator, narration.as_str()).into_base(),
+                )
+                .await
+            {
+                tracing::error!("写入截图旁白失败: {e:#}");
+            }
         }
 
         // 系统台词先于本轮玩家消息落库；sender_role_id 保持 None，不计入玩家消息序号。
@@ -278,12 +317,122 @@ async fn dispatch_chat_turn(
             }
         }
 
-        match generator.process_message(text).await {
+        let had_user_input = text.is_some();
+        let result = generator.process_message(text).await;
+
+        // 玩家回合没有产出任何助手内容（出错或空回复）：把台词表回滚到锚点，
+        // 让前端恢复输入。主动取消由 chat_stop 统一回滚，这里不重复处理。
+        let mut rolled_back = None;
+        if had_user_input && !cancel_watch.is_cancelled() {
+            let failed = match &result {
+                Err(_) => true,
+                Ok(acc) => acc.trim().is_empty(),
+            };
+            if failed {
+                let snapshot = snapshot_len.load(Ordering::SeqCst);
+                let mut gs = preamble_gs.lock().await;
+                if snapshot != usize::MAX && snapshot < gs.line_list.len() {
+                    if let Err(e) = rollback_to_snapshot(&mut gs, &preamble_db, snapshot).await {
+                        tracing::error!("生成失败后回滚台词表失败: {e}");
+                    }
+                }
+                rolled_back = Some(to_init_lines(&gs.line_list));
+            }
+        }
+
+        match &result {
             Ok(acc) => tracing::info!("消息生成完成，长度: {}", acc.len()),
             Err(e) => tracing::error!("消息生成失败: {:#}", e),
         }
+
+        // 槽位里仍是本轮才清空，避免误删下一轮刚装上的句柄。
+        clear_cancel_slot(&chat_cancel, &snapshot_len).await;
+
+        if let Some(lines) = rolled_back {
+            events::emit_thinking(&app, false);
+            if let Err(e) = app.emit("chat:turn_failed", serde_json::json!({ "lines": lines })) {
+                tracing::error!("发送回合失败事件失败: {e}");
+            }
+        }
     });
 
+    Ok(())
+}
+
+/// 停止正在生成的自由聊天回合：协作式取消 + 整轮回滚，返回回滚后的台词表。
+///
+/// 取消只作废旧回合的写入与后续请求，不 abort 任务：任务在令牌置位后自行收尾并
+/// 释放生成锁，`chat_stop` 拿到锁后才动台词表，避免与游离写入交叉。
+#[tauri::command]
+pub async fn chat_stop(app: AppHandle) -> Result<Vec<GameLineInit>, String> {
+    let state = app.state::<AppState>();
+    let db = state.db.clone();
+
+    let handle = { state.chat_cancel.lock().await.take() };
+    let Some(handle) = handle else {
+        // 没有回合在跑：原样返回当前台词表，前端只用来复位状态
+        let svc = state.ai_service.lock().await;
+        let gs = svc.game_status.lock().await;
+        return Ok(to_init_lines(&gs.line_list));
+    };
+
+    handle.token.cancel();
+
+    // 等被取消的任务真正结束（释放生成锁）后再回滚：任务会把 publisher / consumer
+    // 全部 await 到底，因此拿到锁时本轮再无任何写入与 emit，truncate 是最后一次改动。
+    let _lock = state.generation_lock.lock().await;
+
+    let remaining = {
+        let svc = state.ai_service.lock().await;
+        let mut gs = svc.game_status.lock().await;
+        let snapshot = handle.snapshot_len.load(Ordering::SeqCst);
+        if snapshot != usize::MAX && snapshot < gs.line_list.len() {
+            rollback_to_snapshot(&mut gs, &db, snapshot).await?;
+        }
+        gs.line_list.clone()
+    };
+
+    events::emit_thinking(&app, false);
+    events::emit_status_reset(&app);
+    tracing::info!("停止生成：本轮已回滚，剩余台词 {} 条", remaining.len());
+
+    Ok(to_init_lines(&remaining))
+}
+
+/// 仅当停止槽位仍属于本轮时才清空，避免误删下一轮刚装上的句柄。
+async fn clear_cancel_slot(
+    slot: &Arc<tokio::sync::Mutex<Option<ChatCancelHandle>>>,
+    snapshot_len: &Arc<AtomicUsize>,
+) {
+    let mut guard = slot.lock().await;
+    if guard
+        .as_ref()
+        .is_some_and(|h| Arc::ptr_eq(&h.snapshot_len, snapshot_len))
+    {
+        *guard = None;
+    }
+}
+
+/// 把台词表截回锚点，并作废记忆、回拨压缩指针、同步存档。
+///
+/// 调用方必须持有生成锁：拿到锁时被取消或失败的回合已把 publisher 与 consumer
+/// 全部 await 到底，truncate 是台词表最后一次改动。
+async fn rollback_to_snapshot(
+    gs: &mut GameStatus,
+    db: &sea_orm::DatabaseConnection,
+    snapshot: usize,
+) -> Result<(), String> {
+    gs.role_manager.invalidate_memory_history();
+    gs.line_list.truncate(snapshot);
+    gs.role_manager.rewind_memory_pointers(snapshot).await;
+    gs.refresh_memories(db)
+        .await
+        .map_err(|e| format!("刷新记忆失败: {e}"))?;
+    if let Some(save_id) = gs.active_save_id {
+        SaveRepo::sync_lines(db, save_id, &gs.line_list, false)
+            .await
+            .map_err(|e| format!("同步存档失败: {e}"))?;
+    }
     Ok(())
 }
 
@@ -487,6 +636,29 @@ async fn debug_role_name(app: &AppHandle) -> Option<Option<String>> {
     )
 }
 
+/// 台词表转成前端初始化格式（带玩家消息序号）。
+fn to_init_lines(lines: &[GameLine]) -> Vec<GameLineInit> {
+    let seqs = compute_user_message_seqs(lines);
+    lines
+        .iter()
+        .zip(seqs.iter())
+        .map(|(gl, &seq)| GameLineInit {
+            content: gl.base.content.clone(),
+            attribute: gl.base.attribute.as_str().to_string(),
+            sender_role_id: gl.base.sender_role_id,
+            display_name: gl.base.display_name.clone(),
+            original_emotion: gl.base.original_emotion.clone(),
+            predicted_emotion: gl.base.predicted_emotion.clone(),
+            action_content: gl.base.action_content.clone(),
+            audio_file: gl.base.audio_file.clone(),
+            perceived_role_ids: gl.perceived_role_ids.clone(),
+            user_message_seq: seq,
+            thinking: gl.base.thinking.clone(),
+            tts_content: gl.base.tts_content.clone(),
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn rollback_conversation(
     app: AppHandle,
@@ -521,6 +693,8 @@ pub async fn rollback_conversation(
         // truncate(idx) 移除 idx..len（含目标消息及之后所有内容）
         gs.role_manager.invalidate_memory_history();
         gs.line_list.truncate(idx);
+        // 被截掉的区间重新进入渲染窗口，下次压缩重新摘要
+        gs.role_manager.rewind_memory_pointers(idx).await;
         gs.refresh_memories(&db)
             .await
             .map_err(|e| format!("刷新记忆失败: {}", e))?;
@@ -536,25 +710,7 @@ pub async fn rollback_conversation(
     }; // 释放锁
 
     // 转换为前端格式（带序号）
-    let seqs = compute_user_message_seqs(&remaining);
-    let init_lines: Vec<GameLineInit> = remaining
-        .iter()
-        .zip(seqs.iter())
-        .map(|(gl, &seq)| GameLineInit {
-            content: gl.base.content.clone(),
-            attribute: gl.base.attribute.as_str().to_string(),
-            sender_role_id: gl.base.sender_role_id,
-            display_name: gl.base.display_name.clone(),
-            original_emotion: gl.base.original_emotion.clone(),
-            predicted_emotion: gl.base.predicted_emotion.clone(),
-            action_content: gl.base.action_content.clone(),
-            audio_file: gl.base.audio_file.clone(),
-            perceived_role_ids: gl.perceived_role_ids.clone(),
-            user_message_seq: seq,
-            thinking: gl.base.thinking.clone(),
-            tts_content: gl.base.tts_content.clone(),
-        })
-        .collect();
+    let init_lines = to_init_lines(&remaining);
 
     tracing::info!(
         "回溯对话完成: message_seq={}, 剩余台词 {} 条",
@@ -744,6 +900,8 @@ pub async fn trigger_ai_response(
         transient_image,
         // 这一轮没有玩家 user 行（纯图片/通知触发），不挂旁白。
         round_anchor_hint: None,
+        // AI 主动回复不设停止入口
+        cancel_token: CancellationToken::new(),
     };
     let gen_lock = state.generation_lock.clone();
     tokio::spawn(async move {

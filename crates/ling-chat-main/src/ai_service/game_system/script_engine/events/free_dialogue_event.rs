@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde_json::Value;
 use tauri::Manager;
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::events::{
@@ -138,6 +139,8 @@ impl ScriptEvent for FreeDialogueEvent {
                 is_preview: ctx.is_preview,
                 transient_image: None,
                 round_anchor_hint: None,
+                // 剧本回合由 stop_script 打断，不走本令牌
+                cancel_token: CancellationToken::new(),
             };
             MessageGenerator::new(deps)
         };

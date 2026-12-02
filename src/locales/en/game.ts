@@ -20,6 +20,7 @@ export default {
     waitingResponse: "Waiting for a reply...",
     thinkingDepth: "(Thought deeply for {count} characters)",
     screenshotFailed: "Screenshot failed to initialize. Please try again.",
+    stop: "Stop generating",
     noModelTitle: "Heads Up",
     noModelMessage:
       "You haven't picked a chat model yet, silly! Just go to Advanced Settings to configure and select one — it takes effect as soon as you switch!",

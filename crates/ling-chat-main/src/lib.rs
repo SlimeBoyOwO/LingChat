@@ -17,4 +17,6 @@ pub mod state;
 pub mod utils;
 
 // 全局状态容器定义在 `state`，这里重导出以保持 `crate::AppState` 等既有路径不变。
-pub use state::{AppState, ChatComponents, InnerAppState, ScreenshotCaptureState};
+pub use state::{
+    AppState, ChatCancelHandle, ChatComponents, InnerAppState, ScreenshotCaptureState,
+};

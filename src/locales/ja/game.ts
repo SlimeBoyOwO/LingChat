@@ -19,6 +19,7 @@ export default {
     waitingResponse: "応答を待っています...",
     thinkingDepth: "（{count} 文字の深い思考が完了）",
     screenshotFailed: "スクリーンショット機能の初期化に失敗しました。もう一度お試しください。",
+    stop: "生成を停止",
     noModelTitle: "ヒント",
     noModelMessage:
       "まだ会話モデルを選んでないの？バカ！詳細設定でモデルを設定して選べばいいよ。切り替えは自動で反映されるからね！",
