@@ -1079,6 +1079,7 @@ r = director_task_start("building", {
         "result_field": "blueprint", # 取哪个参数作为结果
         "summary_field": "summary",  # 可选：取哪段文字作为短摘要
     },
+    "context": {"anchor": {...}, "attempt": 1},  # 可选：取结果时原样带回，宿主不解释
 })
 # {"ok": True, "task_id": "building-..."}
 ```
@@ -1088,7 +1089,8 @@ r = director_task_start("building", {
 - 导演在自己的工具循环里调用 `submit.tool`，整个任务只认一次提交。宿主按字段名取出结果与摘要并保存，不解释内容。
 - 任务进入终态后宿主派发 `director_task` 信号（只发给发起者）；payload 只带 id、状态、摘要与错误。
 - `director_task_status(task_id=None)` 查进度；省略 id 查本插件最近一次任务。返回 `{ok, task}`，没有任务时 `task` 为 `null`。
-- `director_task_take(task_id=None)` 取走结果；只能在 `status == "done"` 时取，取走后 `hasResult` 变为 false。
+- `director_task_take(task_id=None)` 取走结果；只能在 `status == "done"` 时取，取走后 `hasResult` 变为 false。返回 `{ok, taskId, kind, summary, result, context}`。
+- `context` 是插件自己的备忘（发起时的锚点、第几次尝试之类），序列化后不超过 16KB。插件脚本没有跨调用状态，完成回调要用到的发起现场就放这里。
 - 任务状态：`running` / `done` / `failed`。超时、模型报错或没交结果都只通知失败，不自动重试。
 - 仅内存：重启即失；任务结束时若发现存档已换，按失败收尾。
 

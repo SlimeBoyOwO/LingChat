@@ -184,6 +184,7 @@ async fn take_impl(app: AppHandle, plugin: String, task_id: Option<String>) -> V
                 "kind": result.kind,
                 "summary": result.summary,
                 "result": result.result,
+                "context": result.context,
             })
         },
         None => json!({ "ok": false, "error": "蓝图已经被取走或没有结果" }),

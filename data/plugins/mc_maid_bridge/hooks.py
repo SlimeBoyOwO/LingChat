@@ -27,7 +27,6 @@
 
 from plugin_host import (
     add_prompt_line,
-    director_task_take,
     read_context,
     read_data_file,
     send_user_message,
@@ -41,6 +40,7 @@ import bridge
 from bridge import config, player_name, truthy
 from events import event_key, event_severity, event_ttl, format_event, needs_snapshot
 from naming import names
+from tools import blueprint
 from tools.context import NEARBY_TIMEOUT_MS, creature_text, snapshot
 from wording import (
     DEAD_STATE_MARK,
@@ -163,29 +163,12 @@ def on_line_shown(ctx):
 
 
 def on_director_task(ctx):
-    """导演任务完成或失败：取回蓝图，并把结果写成一条旁白。
-
-    本期还没有模组收蓝图的帧，先取回来确认链路；下一期在这里把蓝图转给模组，
-    再补「开始施工」的说法。
-    """
+    """导演任务完成或失败：交给蓝图模块构建、预览，再把结果写成一条旁白。"""
     payload = ctx.get("payload") or {}
-    if (payload.get("kind") or "").strip() != "building":
+    if (payload.get("kind") or "").strip() != blueprint.KIND:
         return
-    status = (payload.get("status") or "").strip()
-    _maid, player = names()
-    if status == "done":
-        taken = director_task_take(task_id=(payload.get("taskId") or "").strip())
-        if not taken.get("ok"):
-            print(f"[mc_maid_bridge] 建筑蓝图没能取到：{taken.get('error')}")
-        summary = (payload.get("summary") or "").strip()
-        text = "［建筑］导演已经把蓝图设计好了"
-        if summary:
-            text += f"：{summary}"
-        text += "。"
-    elif status == "failed":
-        error = (payload.get("error") or "").strip()
-        text = f"［建筑］导演这次没能把{player}要的建筑设计出来：{error or '没有给出原因'}。"
-    else:
+    text = blueprint.on_task_done(ctx, payload)
+    if not text:
         return
     result = add_prompt_line("narrator", text)
     if not result.get("ok"):

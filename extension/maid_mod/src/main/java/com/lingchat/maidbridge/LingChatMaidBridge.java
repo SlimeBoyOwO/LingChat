@@ -5,6 +5,7 @@ import com.lingchat.maidbridge.action.core.MaidActionHandler;
 import com.lingchat.maidbridge.action.core.MaidSettleHandler;
 import com.lingchat.maidbridge.action.construction.MaidBuildController;
 import com.lingchat.maidbridge.action.construction.MaidBuildHandler;
+import com.lingchat.maidbridge.action.construction.SiteScanHandler;
 import com.lingchat.maidbridge.action.attack.MaidAttackController;
 import com.lingchat.maidbridge.action.attack.MaidAttackHandler;
 import com.lingchat.maidbridge.bridge.BridgeServer;
@@ -163,6 +164,7 @@ public class LingChatMaidBridge {
         newRouter.register(Protocol.MAID_BUILD, new MaidBuildHandler(server));
         newRouter.register(Protocol.MAID_BUILD_STATUS, request ->
                 Envelope.response(Protocol.MAID_BUILD_STATUS_RESULT, MaidBuildController.status()));
+        newRouter.register(Protocol.MAID_SITE_SCAN, new SiteScanHandler(server));
         newRouter.register(Protocol.MAID_GIVE_ITEM, new MaidGiveItemHandler(server));
         newRouter.register(Protocol.MAID_HEADWEAR, new MaidHeadwearHandler(server));
         newRouter.register(Protocol.PLAY_TTS, new PlayTtsHandler(server));

@@ -43,6 +43,8 @@ const TOOL_PARAMS_BYTE_LIMIT: usize = 16 * 1024;
 const RESULT_BYTE_LIMIT: usize = 2 * 1024 * 1024;
 /// 摘要字符上限。
 const SUMMARY_CHAR_LIMIT: usize = 240;
+/// 插件附带上下文序列化后的字节上限。
+const CONTEXT_BYTE_LIMIT: usize = 16 * 1024;
 /// 导演最多跑几轮工具调用。
 const MAX_ROUNDS: usize = 6;
 /// 单次任务最多加载几个技能。
@@ -103,6 +105,8 @@ pub struct TaskResult {
     pub kind: String,
     pub summary: Option<String>,
     pub result: Value,
+    /// 发起时插件附带的上下文，原样带回；宿主不解释。
+    pub context: Value,
 }
 
 /// 校验并规范化任务类型。它是给任务贴的标签，宿主不据此分派逻辑。
@@ -126,6 +130,7 @@ struct Prepared {
     payload: String,
     include_recent: bool,
     submit: SubmitSpec,
+    context: Value,
 }
 
 #[derive(Clone)]
@@ -152,12 +157,22 @@ fn prepare(request: &Value) -> Result<Prepared, String> {
         .get("submit")
         .ok_or_else(|| "缺少提交工具 submit".to_string())
         .and_then(prepare_submit)?;
+    let context = request.get("context").cloned().unwrap_or(Value::Null);
+    let size = serde_json::to_vec(&context)
+        .map(|bytes| bytes.len())
+        .unwrap_or(0);
+    if size > CONTEXT_BYTE_LIMIT {
+        return Err(format!(
+            "context 过大（{size} 字节，上限 {CONTEXT_BYTE_LIMIT} 字节）"
+        ));
+    }
 
     Ok(Prepared {
         system_prompt,
         payload,
         include_recent,
         submit,
+        context,
     })
 }
 
@@ -225,6 +240,7 @@ struct Entry {
     summary: Option<String>,
     error: Option<String>,
     result: Option<Value>,
+    context: Value,
     started_at: String,
     finished_at: Option<String>,
     done: watch::Sender<bool>,
@@ -263,7 +279,7 @@ impl DirectorTaskManager {
     }
 
     /// 占位并生成任务 id；已有任务在跑时拒绝。
-    async fn begin(&self, plugin_id: &str, kind: &str) -> Result<String, String> {
+    async fn begin(&self, plugin_id: &str, kind: &str, context: Value) -> Result<String, String> {
         let mut slot = self.slot.lock().await;
         if let Some(entry) = slot.as_ref()
             && !entry.status.terminal()
@@ -281,6 +297,7 @@ impl DirectorTaskManager {
             summary: None,
             error: None,
             result: None,
+            context,
             started_at: Local::now().to_rfc3339(),
             finished_at: None,
             done,
@@ -327,6 +344,7 @@ impl DirectorTaskManager {
             kind: entry.kind.clone(),
             summary: entry.summary.clone(),
             result: entry.result.take()?,
+            context: entry.context.clone(),
         })
     }
 
@@ -381,7 +399,8 @@ pub async fn start(
         (recent, gs.active_save_id)
     };
 
-    let task_id = core.tasks.begin(&plugin_id, &kind).await?;
+    let context = std::mem::take(&mut prepared.context);
+    let task_id = core.tasks.begin(&plugin_id, &kind, context).await?;
     tracing::info!(task = %task_id, kind = %kind, plugin = %plugin_id, "导演后台任务已受理");
     let core_for_task = core.clone();
     let app_for_task = app.clone();
