@@ -241,6 +241,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::proactive_set_can_deliver,
         api::tool_settings::get_tool_settings,
         api::image_generation::list_image_generation_providers,
+        api::image_generation::get_image_provider_settings,
+        api::image_generation::update_image_provider_settings,
         api::image_generation::list_image_generation_models,
         api::image_generation::save_image_generation_settings,
         api::image_generation::generate_image,

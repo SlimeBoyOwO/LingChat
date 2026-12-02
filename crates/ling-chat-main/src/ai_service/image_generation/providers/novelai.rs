@@ -21,7 +21,7 @@ use super::super::{GenerateImageRequest, ImageGenerationSettings};
 const API_BASE: &str = "https://image.novelai.net";
 const FRONTEND: &str = "https://novelai.net/image";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NovelAiSettings {
     pub api_key: String,

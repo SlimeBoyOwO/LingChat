@@ -9,8 +9,7 @@ export interface ImageGenerationSettings {
   size: string;
   quality: string;
   timeout_secs: number;
-  novelai?: NovelAiSettings;
-  photography?: PhotographySettings;
+  novelai: NovelAiSettings;
 }
 /** 摄影 Agent 的拍摄配置，宽高覆盖 NovelAI 配置。 */
 export interface PhotographySettings {
@@ -58,20 +57,45 @@ export interface GeneratedImage {
   provider: string;
   scene: { id: string; scene_name: string };
 }
-export const listImageProviders = () =>
-  invoke<ImageProviderInfo[]>("list_image_generation_providers");
+export interface ImageProfile {
+  id: string;
+  label: string;
+  settings: ImageGenerationSettings;
+}
+export interface ImageProfileLibrary {
+  profiles: ImageProfile[];
+  active_id: string | null;
+  photography: PhotographySettings;
+}
+export interface ImageProviderSettings {
+  library: ImageProfileLibrary;
+  providers: ImageProviderInfo[];
+  defaults: ImageGenerationSettings;
+}
+export type ImageProfileChange =
+  | { action: "save"; id: string | null; label: string; settings: ImageGenerationSettings }
+  | { action: "select" | "delete"; id: string }
+  | { action: "photography"; settings: PhotographySettings }
+  | ({ action: "photo_references"; id: string } & Pick<
+      NovelAiSettings,
+      "reference_type" | "reference_strength" | "reference_fidelity"
+    >);
+export const getImageProviderSettings = () =>
+  invoke<ImageProviderSettings>("get_image_provider_settings");
+export const updateImageProviderSettings = (change: ImageProfileChange) =>
+  invoke<ImageProfileLibrary>("update_image_provider_settings", { change });
 export const listImageModels = (settings: ImageGenerationSettings, refresh = false) =>
   invoke<ImageModelCatalog>("list_image_generation_models", { settings, refresh });
-export const saveImageSettings = (settings: ImageGenerationSettings) =>
-  invoke<void>("save_image_generation_settings", { settings });
 export const generateImage = (
   prompt: string,
   name: string,
   applyBackground = false,
   referenceImage: string | null = null,
   negativePrompt: string | null = null,
+  expectedProfileId?: string,
 ) =>
   invoke<GeneratedImage>("generate_image", {
+    expectedProfileId,
     request: {
       prompt,
       name,

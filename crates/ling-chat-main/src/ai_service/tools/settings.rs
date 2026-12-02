@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
+use crate::ai_service::image_generation::{ImageGenerationSettings, profiles::ImageProfiles};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -317,7 +318,7 @@ pub enum ToolAccessMode {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ToolSettings {
-    pub image_generation: crate::ai_service::image_generation::ImageGenerationSettings,
+    pub image_generation: ImageProfiles,
     pub web_search: WebSearchSettings,
     pub media_file: MediaFileSettings,
     /// 笔记语义检索与 Tool RAG 的向量化后端。
@@ -613,9 +614,30 @@ impl SharedToolSettings {
         self.0.read().expect("工具配置锁已中毒").embedding.clone()
     }
 
-    /// 整体替换配置，立即对所有工具生效。
-    pub fn update(&self, settings: ToolSettings) {
-        *self.0.write().expect("工具配置锁已中毒") = settings;
+    pub fn active_image_settings(
+        &self,
+        expected_id: Option<&str>,
+    ) -> Result<ImageGenerationSettings> {
+        self.0
+            .read()
+            .expect("工具配置锁已中毒")
+            .image_generation
+            .settings_for(expected_id)
+            .cloned()
+    }
+
+    /// 按当前快照修改并原子写盘，成功后才发布到运行时。
+    pub fn edit_and_save<T>(
+        &self,
+        dir: &Path,
+        edit: impl FnOnce(&mut ToolSettings) -> Result<T>,
+    ) -> Result<T> {
+        let mut current = self.0.write().expect("工具配置锁已中毒");
+        let mut next = current.clone();
+        let result = edit(&mut next)?;
+        next.save(dir)?;
+        *current = next;
+        Ok(result)
     }
 }
 

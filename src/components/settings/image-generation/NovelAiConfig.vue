@@ -19,7 +19,6 @@
         />
       </ToolField>
       <ToolField
-        v-if="!hideNegativeTags"
         :label="t('imageGeneration.negativeTags')"
         :hint="t('imageGeneration.negativeTagsHint')"
         class="sm:col-span-2"
@@ -123,7 +122,6 @@ const props = defineProps<{
   modelValue: NovelAiSettings;
   advanced?: boolean;
   disabled?: boolean;
-  hideNegativeTags?: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: NovelAiSettings] }>();
 const { t } = useI18n();

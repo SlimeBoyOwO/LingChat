@@ -28,12 +28,23 @@ use crate::db::managers::save_note_repo::SaveNoteRepo;
 
 /// 读取当前工具配置。
 #[tauri::command]
-pub async fn get_tool_settings(app: tauri::AppHandle) -> Result<ToolSettings, String> {
+pub async fn get_tool_settings(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     let mut settings = state.tool_settings.get();
     // 旧配置没有工具级白名单，返回前按整组开关展开，前端拿到的永远是显式清单。
     settings.fill_enabled_tools_from_groups();
-    Ok(settings)
+    // 工具配置接口保留旧版当前配置的形状；完整的供应商列表由专用接口读取。
+    let images = std::mem::take(&mut settings.image_generation);
+    let active =
+        images.active().map(
+            |p| crate::ai_service::image_generation::profiles::LegacySettings {
+                settings: p.settings.clone(),
+                photography: Some(images.photography.clone()),
+            },
+        );
+    let mut response = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    response["image_generation"] = serde_json::to_value(active).map_err(|e| e.to_string())?;
+    Ok(response)
 }
 
 /// 收集注册表中由插件提供的工具名（内置聊天工具不计入）。
@@ -178,15 +189,17 @@ pub async fn save_tool_settings(
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let data_dir = super::data_dir();
-    let previous_identity = state.tool_settings.get().embedding.vector_identity();
     settings.normalize();
-    settings
-        .image_generation
-        .validate()
-        .map_err(|e| e.to_string())?;
     settings.apply_platform_constraints();
-    settings.save(&data_dir).map_err(|e| e.to_string())?;
-    state.tool_settings.update(settings.clone());
+    let previous_identity = state
+        .tool_settings
+        .edit_and_save(&data_dir, |current| {
+            let previous = current.embedding.vector_identity();
+            settings.image_generation = current.image_generation.clone();
+            *current = settings.clone();
+            Ok(previous)
+        })
+        .map_err(|e| e.to_string())?;
     // 激活缓存容量随设置热更新；缩小时会立即裁掉旧条目。
     state.tool_rag.set_capacity(settings.cache_capacity());
 

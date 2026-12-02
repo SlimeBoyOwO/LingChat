@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ref } from "vue";
 import { i18n } from "@/locales";
-import type { ImageGenerationSettings } from "./image-generation";
 
 /** 网页搜索工具配置（与后端 WebSearchSettings 对应，字段保持 snake_case）。 */
 export interface WebSearchSettings {
@@ -46,7 +45,6 @@ export type ToolAccessMode = "manual" | "auto_approve" | "full_access";
 export type ToolRecommendMode = "off" | "agent" | "rag";
 
 export interface ToolSettings {
-  image_generation: ImageGenerationSettings;
   web_search: WebSearchSettings;
   media_file: MediaFileSettings;
   /** 笔记语义检索与 Tool RAG 的向量化后端 */
@@ -330,7 +328,9 @@ export function clearToolCallRecords() {
 }
 
 export async function getToolSettings(): Promise<ToolSettings> {
-  const settings = await invoke<ToolSettings>("get_tool_settings");
+  const { image_generation: _image, ...settings } = await invoke<
+    ToolSettings & { image_generation?: unknown }
+  >("get_tool_settings");
   currentToolAccessMode.value = settings.access_mode ?? "manual";
   return settings;
 }

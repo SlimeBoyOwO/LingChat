@@ -12,7 +12,7 @@ use crate::ai_service::god_agent::capabilities::photography::{self, PhotoSubject
 use crate::ai_service::god_agent::director::{
     DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
 };
-use crate::ai_service::image_generation::{self, album::AlbumPhoto};
+use crate::ai_service::image_generation::album::AlbumPhoto;
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
@@ -198,8 +198,11 @@ pub async fn director_get_tool_history(
 
 // 摄影 Agent
 
-async fn photo_view(state: &AppState, app: &AppHandle) -> PhotoView {
-    let window = image_generation::current_settings(app)
+async fn photo_view(state: &AppState) -> PhotoView {
+    let window = state
+        .tool_settings
+        .get()
+        .image_generation
         .photography
         .recent_window;
     let game_status = game_status_handle(state).await;
@@ -217,10 +220,9 @@ pub struct PhotoSubjectInfo {
 
 #[tauri::command]
 pub async fn photography_get_subjects(
-    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<PhotoSubjectInfo>, String> {
-    let view = photo_view(&state, &app).await;
+    let view = photo_view(&state).await;
     Ok(view
         .subjects
         .into_iter()
@@ -238,7 +240,6 @@ pub async fn photography_get_subjects(
 
 #[tauri::command]
 pub async fn photography_compose(
-    app: AppHandle,
     state: State<'_, AppState>,
     extra: String,
 ) -> Result<String, String> {
@@ -246,7 +247,7 @@ pub async fn photography_compose(
         .god_agent
         .clone()
         .ok_or_else(|| "摄影服务不可用：未配置可用的对话模型".to_string())?;
-    let view = photo_view(&state, &app).await;
+    let view = photo_view(&state).await;
     let time = state.game_clock.sense_string();
     photography::compose(&core, &view, time, &extra)
         .await
@@ -261,7 +262,7 @@ pub async fn photography_shoot(
     tags: String,
     role_ids: Vec<i32>,
 ) -> Result<String, String> {
-    let view = photo_view(&state, &app).await;
+    let view = photo_view(&state).await;
     let subjects: Vec<PhotoSubject> = view
         .subjects
         .into_iter()
