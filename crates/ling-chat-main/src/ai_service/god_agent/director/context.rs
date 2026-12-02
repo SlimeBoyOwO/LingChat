@@ -41,18 +41,47 @@ pub fn assemble(gs: &GameStatus, window: usize, prior_scripts: &[LlmMessage]) ->
         ("scene", "当前现场", build_scene(gs)),
         ("roles", "在场角色", build_roles(gs)),
     ] {
-        push_section(&mut sections, key, title, body, &mut remaining, &mut truncated);
+        push_section(
+            &mut sections,
+            key,
+            title,
+            body,
+            &mut remaining,
+            &mut truncated,
+        );
     }
     let (recent, cut) = build_recent(gs, window, remaining.min(RECENT_BLOCK_LIMIT));
     truncated |= cut;
-    push_section(&mut sections, "recent", "最近对话", recent, &mut remaining, &mut truncated);
+    push_section(
+        &mut sections,
+        "recent",
+        "最近对话",
+        recent,
+        &mut remaining,
+        &mut truncated,
+    );
     let prior = build_prior_scripts(prior_scripts, remaining);
     if !prior.is_empty() {
-        push_section(&mut sections, "scripts", "上文剧本", prior, &mut remaining, &mut truncated);
+        push_section(
+            &mut sections,
+            "scripts",
+            "上文剧本",
+            prior,
+            &mut remaining,
+            &mut truncated,
+        );
     }
 
-    let prompt = sections.iter().map(|s| s.content.as_str()).collect::<Vec<_>>().join("\n\n");
-    AssembledSystem { prompt, sections, truncated }
+    let prompt = sections
+        .iter()
+        .map(|s| s.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    AssembledSystem {
+        prompt,
+        sections,
+        truncated,
+    }
 }
 
 /// 先配对清洗再预算裁剪，顺序不可反。
@@ -64,7 +93,8 @@ pub fn compose_request(
     model: Option<String>,
 ) -> (Vec<LlmMessage>, DirectorContext) {
     let history: Vec<LlmMessage> = messages.iter().map(DirectorMessage::to_llm).collect();
-    let (kept, dropped_messages) = trim_history(&sanitize_tool_pairing(&history), HISTORY_CHAR_LIMIT);
+    let (kept, dropped_messages) =
+        trim_history(&sanitize_tool_pairing(&history), HISTORY_CHAR_LIMIT);
     let history_chars: usize = kept.iter().map(|m| m.content.chars().count()).sum();
 
     let mut request = Vec::with_capacity(kept.len() + 1);
@@ -122,7 +152,11 @@ fn push_section(
         *remaining -= len;
         content
     };
-    sections.push(ContextSection { key: key.to_string(), title: title.to_string(), content: body });
+    sections.push(ContextSection {
+        key: key.to_string(),
+        title: title.to_string(),
+        content: body,
+    });
 }
 
 fn build_scene(gs: &GameStatus) -> String {
@@ -135,7 +169,10 @@ fn build_scene(gs: &GameStatus) -> String {
         .as_ref()
         .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|| "未记录".to_string());
-    let scene = gs.current_scene_id.clone().unwrap_or_else(|| "未选择".to_string());
+    let scene = gs
+        .current_scene_id
+        .clone()
+        .unwrap_or_else(|| "未选择".to_string());
     let speaker = gs
         .current_role_id
         .and_then(|id| role_label(gs, id))
@@ -162,7 +199,12 @@ fn build_roles(gs: &GameStatus) -> String {
         out.push_str(&format!("玩家：{name}（{subtitle}）\n"));
     }
 
-    let mut ids: Vec<i32> = gs.present_role_ids.iter().copied().filter(|id| *id != 0).collect();
+    let mut ids: Vec<i32> = gs
+        .present_role_ids
+        .iter()
+        .copied()
+        .filter(|id| *id != 0)
+        .collect();
     ids.sort_unstable();
     if ids.is_empty() {
         out.push_str("（暂无其他在场角色）");
@@ -173,7 +215,10 @@ fn build_roles(gs: &GameStatus) -> String {
             out.push_str(&format!("- #{id}（角色未加载）\n"));
             continue;
         };
-        let name = role.display_name.clone().unwrap_or_else(|| role.settings.ai_name.clone());
+        let name = role
+            .display_name
+            .clone()
+            .unwrap_or_else(|| role.settings.ai_name.clone());
         let subtitle = role.settings.ai_subtitle.as_deref().unwrap_or("").trim();
         let info = role.settings.info.as_deref().unwrap_or("").trim();
         out.push_str(&format!("- {name}"));
@@ -189,7 +234,10 @@ fn build_roles(gs: &GameStatus) -> String {
         out.push('\n');
     }
     if ids.len() > MAX_LISTED_ROLES {
-        out.push_str(&format!("（另有 {} 位在场角色未列出）", ids.len() - MAX_LISTED_ROLES));
+        out.push_str(&format!(
+            "（另有 {} 位在场角色未列出）",
+            ids.len() - MAX_LISTED_ROLES
+        ));
     }
     out
 }
@@ -275,7 +323,11 @@ fn role_label(gs: &GameStatus, role_id: i32) -> Option<String> {
         return None;
     }
     let role = gs.role_manager.get_loaded(role_id)?;
-    Some(role.display_name.clone().unwrap_or_else(|| role.settings.ai_name.clone()))
+    Some(
+        role.display_name
+            .clone()
+            .unwrap_or_else(|| role.settings.ai_name.clone()),
+    )
 }
 
 fn present_value(value: &str) -> String {
@@ -319,12 +371,16 @@ pub fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
         }
         let paired = !calls.is_empty()
             && calls.iter().all(|call: &ToolCall| {
-                results.iter().any(|r| r.tool_call_id.as_deref() == Some(call.id.as_str()))
+                results
+                    .iter()
+                    .any(|r| r.tool_call_id.as_deref() == Some(call.id.as_str()))
             });
         if paired {
             out.push(message.clone());
             out.extend(results.into_iter().filter(|r| {
-                calls.iter().any(|call| r.tool_call_id.as_deref() == Some(call.id.as_str()))
+                calls
+                    .iter()
+                    .any(|call| r.tool_call_id.as_deref() == Some(call.id.as_str()))
             }));
         }
         i = j;
@@ -353,7 +409,10 @@ pub fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>,
     let mut total = 0usize;
     let mut keep_from = blocks.len();
     for (idx, (start, end)) in blocks.iter().enumerate().rev() {
-        let len: usize = messages[*start..*end].iter().map(|m| m.content.chars().count()).sum();
+        let len: usize = messages[*start..*end]
+            .iter()
+            .map(|m| m.content.chars().count())
+            .sum();
         if total + len > budget && keep_from < blocks.len() {
             break;
         }
@@ -369,14 +428,21 @@ mod tests {
     use super::*;
 
     fn msg(role: &str, content: &str) -> LlmMessage {
-        LlmMessage { role: role.into(), content: content.into(), ..LlmMessage::user("") }
+        LlmMessage {
+            role: role.into(),
+            content: content.into(),
+            ..LlmMessage::user("")
+        }
     }
 
     fn call(id: &str, name: &str) -> ToolCall {
         ToolCall {
             id: id.into(),
             type_: "function".into(),
-            function: crate::ai_service::types::FunctionCall { name: name.into(), arguments: "{}".into() },
+            function: crate::ai_service::types::FunctionCall {
+                name: name.into(),
+                arguments: "{}".into(),
+            },
         }
     }
 
@@ -411,7 +477,10 @@ mod tests {
 
     #[test]
     fn 最新一块超预算也保留() {
-        let history = vec![msg("user", &"x".repeat(50)), msg("assistant", &"y".repeat(50))];
+        let history = vec![
+            msg("user", &"x".repeat(50)),
+            msg("assistant", &"y".repeat(50)),
+        ];
         let (kept, dropped) = trim_history(&history, 1);
         assert_eq!(dropped, 1);
         assert_eq!(kept.len(), 1);
@@ -428,7 +497,12 @@ mod tests {
         )
         .into_base();
         let game_line = crate::ai_service::types::GameLine::from_base(line, Vec::new());
-        assert!(game_line.base.content.starts_with(crate::utils::prompt::NARRATION_TAG));
+        assert!(
+            game_line
+                .base
+                .content
+                .starts_with(crate::utils::prompt::NARRATION_TAG)
+        );
         assert!(!crate::ai_service::game_system::auto_save::is_real_dialogue(&game_line));
     }
 }

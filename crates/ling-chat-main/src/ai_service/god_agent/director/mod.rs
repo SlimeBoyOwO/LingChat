@@ -7,7 +7,6 @@
 
 pub mod context;
 pub mod core;
-pub mod draft;
 pub mod event_tools;
 pub mod run;
 pub mod session;
@@ -19,16 +18,21 @@ use crate::ai_service::types::ToolCall;
 
 pub use context::AssembledSystem;
 pub use core::{DirectorAgent, DirectorSession, TurnContext};
-pub use draft::{DraftEvent, DraftScript, DraftSnapshot, DraftSlot, DraftState};
 pub use tools::director_registry;
 
 /// 一次导演对话请求的事件流，经 tauri::ipc::Channel 推送前端。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectorAgentEvent {
-    Status { content: String },
-    MessageDelta { content: String },
-    Reasoning { content: String },
+    Status {
+        content: String,
+    },
+    MessageDelta {
+        content: String,
+    },
+    Reasoning {
+        content: String,
+    },
     ToolCall {
         call_id: String,
         tool: String,
@@ -42,8 +46,13 @@ pub enum DirectorAgentEvent {
         error: Option<String>,
     },
     /// 本轮结束。message_id 为 0 表示没有落库（自由对话或空回复）。
-    Done { final_text: String, message_id: i32 },
-    Error { message: String },
+    Done {
+        final_text: String,
+        message_id: i32,
+    },
+    Error {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,10 +88,7 @@ pub struct DirectorState {
     pub save_id: Option<i32>,
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
-    /// 导演模式开关与草案状态，与消息一起下发，省一次往返。
-    pub draft_enabled: bool,
-    pub mode: DraftSnapshot,
-    pub interval: usize,
+    pub persistence_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

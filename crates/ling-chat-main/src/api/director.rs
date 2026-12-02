@@ -11,7 +11,7 @@ use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{
-    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState, DraftSnapshot,
+    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
 };
 use crate::ai_service::llm::slot_snapshot;
 
@@ -32,13 +32,7 @@ fn unavailable() -> DirectorState {
         save_id: None,
         running: false,
         messages: Vec::new(),
-        draft_enabled: false,
-        mode: DraftSnapshot {
-            state: "idle".to_string(),
-            draft: None,
-            error: None,
-        },
-        interval: 5,
+        persistence_error: None,
     }
 }
 
@@ -52,8 +46,7 @@ pub async fn director_get_state(
     };
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
-    let (save_id, running, messages, mode, interval, draft_enabled) =
-        core.director.state_snapshot().await;
+    let (save_id, running, messages) = core.director.state_snapshot().await;
     let _ = gate_allows(&app).await;
     Ok(DirectorState {
         available: slot_snapshot(&core.llm).await.is_some(),
@@ -61,9 +54,7 @@ pub async fn director_get_state(
         save_id,
         running,
         messages,
-        draft_enabled,
-        mode,
-        interval,
+        persistence_error: core.director.persistence_error().await,
     })
 }
 
@@ -119,37 +110,7 @@ pub async fn director_start_chat(
     });
     core.director.set_task(turn_id, handle).await;
 
-    // 这一轮结束后判断要不要生成小剧本
-    spawn_draft_check(core.clone(), app.clone());
     Ok(user_id)
-}
-
-fn spawn_draft_check(core: Arc<crate::ai_service::god_agent::GodAgentCore>, app: tauri::AppHandle) {
-    use tauri::Manager;
-    tauri::async_runtime::spawn(async move {
-        // 生成要等主对话空闲：不持有主对话的锁，只等运行位清掉
-        for _ in 0..600 {
-            if !core.director.is_running().await {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        let free_dialogue = {
-            let state = app.state::<AppState>();
-            let gs = game_status_handle(&state).await;
-            let free = gs.lock().await.script_status.is_none();
-            free
-        };
-        if !core.director.should_generate(free_dialogue).await {
-            return;
-        }
-        let Some(token) = core.director.begin_generate().await else {
-            return;
-        };
-        core.director
-            .generate_draft(app.clone(), token, core.llm.clone())
-            .await;
-    });
 }
 
 /// 请求停止：取消令牌在 chunk 之间中断，等已产出的正文落库后返回。
@@ -238,82 +199,4 @@ pub async fn director_get_tool_history(
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
     Ok(core.director.tool_history().await)
-}
-
-#[tauri::command]
-pub async fn director_get_mode(state: State<'_, AppState>) -> Result<ModeState, String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(ModeState {
-            enabled: false,
-            interval: 5,
-            draft: unavailable().mode,
-        });
-    };
-    let (enabled, interval, draft) = {
-        let mut session = core.director.session.lock().await;
-        let slot = crate::ai_service::god_agent::director::core::slot_of(&mut session);
-        (slot.enabled, slot.interval, slot.snapshot())
-    };
-    Ok(ModeState {
-        enabled,
-        interval,
-        draft,
-    })
-}
-
-#[tauri::command]
-pub async fn director_set_mode(
-    state: State<'_, AppState>,
-    enabled: bool,
-    interval: Option<usize>,
-) -> Result<DraftSnapshot, String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用".to_string())?;
-    let current = {
-        let mut session = core.director.session.lock().await;
-        crate::ai_service::god_agent::director::core::slot_of(&mut session).interval
-    };
-    Ok(core
-        .director
-        .set_mode(enabled, interval.unwrap_or(current))
-        .await)
-}
-
-#[tauri::command]
-pub async fn director_get_draft(state: State<'_, AppState>) -> Result<DraftSnapshot, String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(unavailable().mode);
-    };
-    Ok(core.director.draft_snapshot().await)
-}
-
-#[tauri::command]
-pub async fn director_confirm_draft(
-    state: State<'_, AppState>,
-    app: tauri::AppHandle,
-) -> Result<usize, String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用".to_string())?;
-    core.director.confirm_draft(&state.db, &app).await
-}
-
-#[tauri::command]
-pub async fn director_discard_draft(state: State<'_, AppState>) -> Result<DraftSnapshot, String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用".to_string())?;
-    core.director.discard_draft().await
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModeState {
-    pub enabled: bool,
-    pub interval: usize,
-    pub draft: DraftSnapshot,
 }

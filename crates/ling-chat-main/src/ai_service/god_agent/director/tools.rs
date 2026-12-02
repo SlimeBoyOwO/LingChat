@@ -29,7 +29,11 @@ impl Tool for DirectorSceneLookup {
         )
     }
 
-    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<ToolResult, ToolError> {
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
         crate::ai_service::tools::ensure_no_args(&arguments, "director_scene_lookup")
             .map_err(ToolError::Execution)?;
         let gs = crate::ai_service::tools::game_status_handle(&context.require_app()?).await;
@@ -69,7 +73,11 @@ impl Tool for DirectorListEvents {
         )
     }
 
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<ToolResult, ToolError> {
+    async fn execute(
+        &self,
+        _context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
         crate::ai_service::tools::ensure_no_args(&arguments, "director_list_events")
             .map_err(ToolError::Execution)?;
         let events: Vec<Value> = build_schema()
@@ -109,10 +117,16 @@ fn fields_of(event: &EventSpec) -> Vec<Value> {
 
 pub fn director_registry() -> ToolRegistry {
     let registry = ToolRegistry::new();
-    registry.register(Arc::new(DirectorSceneLookup)).expect("注册 director_scene_lookup 失败");
-    registry.register(Arc::new(DirectorListEvents)).expect("注册 director_list_events 失败");
+    registry
+        .register(Arc::new(DirectorSceneLookup))
+        .expect("注册 director_scene_lookup 失败");
+    registry
+        .register(Arc::new(DirectorListEvents))
+        .expect("注册 director_list_events 失败");
     for name in DIRECTOR_EVENT_TOOLS {
-        registry.register(Arc::new(EventTool::new(name))).expect("注册导演事件工具失败");
+        registry
+            .register(Arc::new(EventTool::new(name)))
+            .expect("注册导演事件工具失败");
     }
     registry
 }

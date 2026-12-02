@@ -9,15 +9,9 @@
 import { Channel } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
 import * as api from "@/api/services/director";
-import type {
-  DirectorAgentEvent,
-  DirectorContext,
-  DirectorDraftSnapshot,
-  DirectorMessage,
-  DirectorModeState,
-} from "@/api/services/director";
+import type { DirectorAgentEvent, DirectorContext, DirectorMessage } from "@/api/services/director";
 
-export type DirectorTab = "chat" | "context" | "tools" | "draft";
+export type DirectorTab = "chat" | "context" | "tools";
 
 /** 面板宽度限制：默认 420，最小 320，最大取 min(720, 55vw) 由视图侧钳制。 */
 export const DIRECTOR_DEFAULT_WIDTH = 420;
@@ -62,15 +56,7 @@ export interface DirectorStoreState {
   loadingContext: boolean;
   toolHistory: DirectorMessage[];
   loadingTools: boolean;
-
-  /** 小剧本 */
-  draftEnabled: boolean;
-  draftInterval: number;
-  draft: DirectorDraftSnapshot;
-  loadingDraft: boolean;
 }
-
-const emptyDraft = (): DirectorDraftSnapshot => ({ state: "idle", draft: null, error: null });
 
 const emptyMessage = (
   role: DirectorMessage["role"],
@@ -108,11 +94,6 @@ export const useDirectorStore = defineStore("director", {
     loadingContext: false,
     toolHistory: [],
     loadingTools: false,
-
-    draftEnabled: false,
-    draftInterval: 5,
-    draft: emptyDraft(),
-    loadingDraft: false,
   }),
 
   persist: {
@@ -133,12 +114,6 @@ export const useDirectorStore = defineStore("director", {
       "loadingContext",
       "toolHistory",
       "loadingTools",
-      // 开关与间隔由后端持久化（director_set_mode 会落盘），前端只中继，
-      // 自己再存一份会与后端不一致，故一并排除
-      "draftEnabled",
-      "draftInterval",
-      "draft",
-      "loadingDraft",
     ],
   },
 
@@ -148,9 +123,6 @@ export const useDirectorStore = defineStore("director", {
       if (!state.available) return "unavailable";
       return state.running ? "running" : "idle";
     },
-    /** 草案是否可确认投放。 */
-    canConfirm: (state): boolean =>
-      state.draft.state === "pending" && !!state.draft.draft && !state.running,
   },
 
   actions: {
@@ -161,7 +133,7 @@ export const useDirectorStore = defineStore("director", {
     },
 
     async loadState() {
-      // 拉状态是只读刷新：不抢会话代号，否则被 confirmDraft 等调用时会把对方作废
+      // 刷新只读取当前操作代号。
       const gen = opSeq;
       try {
         const state = await api.getDirectorState();
@@ -171,12 +143,9 @@ export const useDirectorStore = defineStore("director", {
         this.saveBound = state.saveBound;
         this.saveId = state.saveId;
         this.running = state.running;
-        this.draft = state.mode;
-        this.draftEnabled = state.draftEnabled;
-        this.draftInterval = state.interval;
         // 流式中不回灌历史：本地已流出的正文比后端落库状态新
         if (!this.streaming) this.messages = state.messages;
-        this.error = "";
+        this.error = state.persistenceError || "";
       } catch (err) {
         if (gen !== opSeq) return;
         // 后端未接入时命令不存在，这里只记下原因，由视图给空态
@@ -340,7 +309,6 @@ export const useDirectorStore = defineStore("director", {
       this.context = null;
       this.toolHistory = [];
       this.activeCalls = [];
-      this.draft = emptyDraft();
       this.error = "";
     },
 
@@ -370,80 +338,6 @@ export const useDirectorStore = defineStore("director", {
         this.error = String(err);
       } finally {
         this.loadingTools = false;
-      }
-    },
-
-    // ==================== 小剧本 ====================
-
-    async loadDraft() {
-      this.loadingDraft = true;
-      try {
-        const [mode, snapshot] = await Promise.all([
-          api.getDirectorMode() as Promise<DirectorModeState>,
-          api.getDirectorDraft(),
-        ]);
-        this.draftEnabled = mode.enabled;
-        this.draftInterval = mode.interval;
-        this.draft = snapshot;
-      } catch (err) {
-        this.error = String(err);
-      } finally {
-        this.loadingDraft = false;
-      }
-    },
-
-    async setDraftEnabled(enabled: boolean) {
-      this.draftEnabled = enabled;
-      await this.applyMode();
-    },
-
-    async setDraftInterval(interval: number) {
-      this.draftInterval = Math.min(20, Math.max(1, interval));
-      await this.applyMode();
-    },
-
-    async applyMode() {
-      const gen = ++opSeq;
-      try {
-        const snapshot = await api.setDirectorMode(this.draftEnabled, this.draftInterval);
-        if (gen !== opSeq) return;
-        this.draft = snapshot;
-      } catch (err) {
-        if (gen !== opSeq) return;
-        this.error = String(err);
-      }
-    },
-
-    /** 确认投放：事件按顺序播放，界面立刻回到可输入状态。 */
-    async confirmDraft() {
-      const gen = ++opSeq;
-      this.loadingDraft = true;
-      try {
-        await api.confirmDirectorDraft();
-        if (gen !== opSeq) return;
-        this.draft = emptyDraft();
-        // 投放的旁白会进台词表，回来后重新拉一次导演线与工具历史
-        await Promise.all([this.loadToolHistory(), this.loadState()]);
-      } catch (err) {
-        if (gen !== opSeq) return;
-        this.error = String(err);
-      } finally {
-        if (gen === opSeq) this.loadingDraft = false;
-      }
-    },
-
-    async discardDraft() {
-      const gen = ++opSeq;
-      this.loadingDraft = true;
-      try {
-        const snapshot = await api.discardDirectorDraft();
-        if (gen !== opSeq) return;
-        this.draft = snapshot;
-      } catch (err) {
-        if (gen !== opSeq) return;
-        this.error = String(err);
-      } finally {
-        if (gen === opSeq) this.loadingDraft = false;
       }
     },
   },

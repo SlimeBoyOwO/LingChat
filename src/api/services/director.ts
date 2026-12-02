@@ -29,38 +29,6 @@ export interface DirectorMessage {
   createdAt: string;
 }
 
-/** 草案里的一条事件。 */
-export interface DirectorDraftEvent {
-  eventType: string;
-  arguments: Record<string, unknown>;
-  problem?: string | null;
-}
-
-/** 一份待确认的小剧本。 */
-export interface DirectorDraftScript {
-  id: string;
-  title: string;
-  summary: string;
-  events: DirectorDraftEvent[];
-  createdAt: string;
-}
-
-export type DirectorDraftState = "idle" | "generating" | "pending" | "applying" | "failed";
-
-/** 草案状态 + 内容。 */
-export interface DirectorDraftSnapshot {
-  state: DirectorDraftState;
-  draft: DirectorDraftScript | null;
-  error: string | null;
-}
-
-/** 开关与草案的组合视图。 */
-export interface DirectorModeState {
-  enabled: boolean;
-  interval: number;
-  draft: DirectorDraftSnapshot;
-}
-
 /** 侧栏打开 / 存档切换后拉取的整体状态。 */
 export interface DirectorState {
   available: boolean;
@@ -68,10 +36,7 @@ export interface DirectorState {
   saveId: number | null;
   running: boolean;
   messages: DirectorMessage[];
-  /** 导演模式开关 */
-  draftEnabled: boolean;
-  mode: DirectorDraftSnapshot;
-  interval: number;
+  persistenceError: string | null;
 }
 
 /** 装配后的上下文统计。 */
@@ -143,15 +108,3 @@ export const getDirectorContext = (rebuild = false) =>
   invoke<DirectorContext>("director_get_context", { rebuild });
 
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
-
-export const getDirectorMode = () => invoke<DirectorModeState>("director_get_mode");
-
-export const setDirectorMode = (enabled: boolean, interval?: number) =>
-  invoke<DirectorDraftSnapshot>("director_set_mode", { enabled, interval });
-
-export const getDirectorDraft = () => invoke<DirectorDraftSnapshot>("director_get_draft");
-
-/** 确认投放。返回实际投递成功的事件条数。 */
-export const confirmDirectorDraft = () => invoke<number>("director_confirm_draft");
-
-export const discardDirectorDraft = () => invoke<DirectorDraftSnapshot>("director_discard_draft");

@@ -10,7 +10,9 @@ use tokio_util::sync::CancellationToken;
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::events::{ScriptContext, create_event};
 use crate::ai_service::game_system::script_engine::schema::{EventSpec, FieldKind, build_schema};
-use crate::ai_service::game_system::script_engine::utils::media::{MediaType, resolve_script_media};
+use crate::ai_service::game_system::script_engine::utils::media::{
+    MediaType, resolve_script_media,
+};
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
 use crate::ai_service::tools::game_status_handle;
 use crate::ai_service::types::ToolDefinition;
@@ -37,7 +39,10 @@ fn asset_media_type(kind: &str) -> Option<MediaType> {
 }
 
 fn spec_of(type_key: &str) -> Option<EventSpec> {
-    build_schema().events.into_iter().find(|e| e.type_key == type_key)
+    build_schema()
+        .events
+        .into_iter()
+        .find(|e| e.type_key == type_key)
 }
 
 /// 从事件字典生成参数 Schema，不手抄第二份字段表。
@@ -78,8 +83,17 @@ fn parameters_of(spec: &EventSpec) -> Value {
 }
 
 fn describe(spec: &EventSpec) -> String {
-    let keys: Vec<&str> = spec.fields.iter().filter(|f| f.required).map(|f| f.key).collect();
-    let required = if keys.is_empty() { String::new() } else { format!("。必填：{}", keys.join("、")) };
+    let keys: Vec<&str> = spec
+        .fields
+        .iter()
+        .filter(|f| f.required)
+        .map(|f| f.key)
+        .collect();
+    let required = if keys.is_empty() {
+        String::new()
+    } else {
+        format!("。必填：{}", keys.join("、"))
+    };
     format!(
         "导演事件「{}」（{}）{}。执行后立刻投递给前端播放队列，返回「已投递」不是「已播完」。",
         spec.label, spec.category, required
@@ -107,7 +121,11 @@ impl Tool for EventTool {
         )
     }
 
-    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<ToolResult, ToolError> {
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
         let app = context.require_app()?;
         let allowed = gate_allows(&app).await;
         execute_event(self.type_key, &arguments, &app, allowed, None).await
@@ -165,15 +183,23 @@ pub async fn execute_event(
 }
 
 /// 第二级校验：未知字段、空必填、枚举、素材存在性。执行器已做类型与必填。
-async fn validate_event(type_key: &str, arguments: &Value, app: &AppHandle) -> Result<Value, ToolError> {
+async fn validate_event(
+    type_key: &str,
+    arguments: &Value,
+    app: &AppHandle,
+) -> Result<Value, ToolError> {
     let spec = spec_of(type_key)
         .ok_or_else(|| ToolError::InvalidArguments(format!("未知事件类型 {type_key}")))?;
     let object = arguments
         .as_object()
         .ok_or_else(|| ToolError::InvalidArguments("参数必须是 JSON object".to_string()))?;
 
-    let known: std::collections::HashSet<&str> =
-        spec.fields.iter().map(|f| f.key).chain(["duration"]).collect();
+    let known: std::collections::HashSet<&str> = spec
+        .fields
+        .iter()
+        .map(|f| f.key)
+        .chain(["duration"])
+        .collect();
     if let Some(extra) = object.keys().find(|k| !known.contains(k.as_str())) {
         let allowed: Vec<&str> = known.iter().copied().collect();
         return Err(ToolError::InvalidArguments(format!(
@@ -233,7 +259,9 @@ async fn validate_event(type_key: &str, arguments: &Value, app: &AppHandle) -> R
 
     match object.get("duration") {
         Some(duration) if !duration.is_number() => {
-            return Err(ToolError::InvalidArguments("duration 必须是数字".to_string()));
+            return Err(ToolError::InvalidArguments(
+                "duration 必须是数字".to_string(),
+            ));
         },
         Some(duration) => {
             out.insert("duration".into(), duration.clone());
@@ -253,7 +281,11 @@ fn default_duration(_type_key: &str) -> f64 {
 }
 
 /// 找不到素材必须报错，不能静默降级成空路径——否则模型以为自己成功了。
-async fn ensure_asset_exists(app: &AppHandle, file_path: &str, kind: &str) -> Result<(), ToolError> {
+async fn ensure_asset_exists(
+    app: &AppHandle,
+    file_path: &str,
+    kind: &str,
+) -> Result<(), ToolError> {
     let Some(media) = asset_media_type(kind) else {
         return Ok(());
     };
@@ -262,7 +294,12 @@ async fn ensure_asset_exists(app: &AppHandle, file_path: &str, kind: &str) -> Re
         let guard = gs.lock().await;
         guard.script_status.as_ref().map(|s| s.script_path.clone())
     };
-    let found = resolve_script_media(&crate::api::data_dir(), script_path.as_deref(), file_path, media);
+    let found = resolve_script_media(
+        &crate::api::data_dir(),
+        script_path.as_deref(),
+        file_path,
+        media,
+    );
     if found.is_some() {
         return Ok(());
     }
@@ -310,15 +347,4 @@ async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolR
         "event": type_key,
         "source": "director",
     }))
-}
-
-/// 投放侧复用：自己判定闸门，避免调用方各写一遍。
-pub async fn execute_for_draft(
-    type_key: &str,
-    arguments: &Value,
-    app: &AppHandle,
-    cancel: Option<&CancellationToken>,
-) -> Result<ToolResult, ToolError> {
-    let allowed = gate_allows(app).await;
-    execute_event(type_key, arguments, app, allowed, cancel).await
 }

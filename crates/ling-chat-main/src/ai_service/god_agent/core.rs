@@ -38,9 +38,9 @@ pub struct GodAgentCore {
 }
 
 impl GodAgentCore {
-    pub fn new(llm: LlmSlot, config: GodAgentConfig, app_clone: tauri::AppHandle) -> Self {
+    pub fn new(llm: LlmSlot, config: GodAgentConfig) -> Self {
         Self {
-            director: DirectorAgent::new(llm.clone()).with_app(app_clone),
+            director: DirectorAgent::new(llm.clone()),
             tasks: DirectorTaskManager::new(),
             llm,
             config: std::sync::RwLock::new(config),
