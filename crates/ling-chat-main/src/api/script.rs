@@ -149,6 +149,7 @@ pub(crate) async fn spawn_script_execution(
             llm: llm.as_ref(),
             channels,
             is_preview: false,
+            immediate_environment: None,
         };
 
         match ScriptManager::execute_script(&script, &mut ctx, &is_running).await {

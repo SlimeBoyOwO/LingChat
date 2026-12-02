@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+
+function fixture() {
+  const game = { currentStatus: "input", currentLine: "原台词", currentInteractRoleId: 1 };
+  const ui = {
+    autoMode: false,
+    setCurrentBackground(value) { this.currentBackground = value; },
+    applyEffectValue(value) { this.effect = value; },
+    addAmbientTrack(value) { this.ambient = value; },
+    clearAmbientTracks() { this.ambient = null; },
+  };
+  const merge = { armed: false, isTyping: true, isAudioPlaying: true, mergedLength: 100 };
+  const processors = [];
+  const manager = {
+    async processEvent(event) {
+      if (event.type === "reply") {
+        game.currentStatus = "responding";
+        return true;
+      }
+      const processor = processors.find((p) => p.canHandle(event.type));
+      if (!processor) return false;
+      await processor.processEvent(event);
+      return true;
+    },
+  };
+  function load(path) {
+    const source = readFileSync(resolve(path), "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    const exports = {};
+    runInNewContext(outputText, {
+      exports, setTimeout, clearTimeout,
+      console: { log() {}, error() {} },
+      require(name) {
+        if (name === "vue") return { ref: (value) => ({ value }) };
+        if (name.endsWith("/game")) return { useGameStore: () => game };
+        if (name.endsWith("/settings")) return { useSettingsStore: () => ({ text: { mergeLineThreshold: 0 } }) };
+        if (name.endsWith("/ui/ui")) return { useUIStore: () => ui };
+        if (name.endsWith("dialogue-merge")) return { dialogueMerge: merge };
+        if (name.endsWith("event-processor")) return { eventProcessorManager: manager };
+        if (name.endsWith("particles")) return { canonicalEffectKey: (value) => value };
+        if (name === "@tauri-apps/api/core") return { convertFileSrc: (value) => `asset:${value}` };
+        throw new Error(`未配置的依赖：${name}`);
+      },
+    }, { filename: path });
+    return exports;
+  }
+  for (const kind of ["background", "background-effect", "music", "sound", "ambient"]) {
+    const Processor = load(`src/core/events/processors/${kind}-processor.ts`).default;
+    processors.push(new Processor());
+  }
+  const { EventQueue } = load("src/core/events/event-queue.ts");
+  const queue = new EventQueue();
+  queue.resume();
+  return { queue, game, ui };
+}
+
+async function playing(queue) {
+  queue.addEvent({ type: "reply", message: "还没有说完", roleId: 1, duration: -1, isFinal: true });
+  await new Promise(setImmediate);
+  assert.equal(queue.getState().isWaitingForUser, true);
+}
+
+test("人物台词播放中，背景、音乐和环境效果立即生效且不推进台词", async () => {
+  const { queue, game, ui } = fixture();
+  await playing(queue);
+  assert.equal(queue.beginDirector("env", true), null);
+  for (const event of [
+    { type: "background", imagePath: "room.png", transition: 0.5 },
+    { type: "music", musicPath: "night.ogg" },
+    { type: "background_effect", effect: "Rain" },
+    { type: "sound", soundPath: "door.ogg" },
+    { type: "ambient", ambientPath: "rain.ogg" },
+  ]) queue.applyDirectorEnvironment("env", event);
+  assert.equal(await queue.finishDirector("env", false), null);
+  queue.releaseDirector("env");
+  assert.equal(ui.currentBackground, "asset:room.png");
+  assert.equal(ui.currentBackgroundMusic, "night.ogg");
+  assert.equal(ui.effect, "Rain");
+  assert.equal(ui.currentSoundEffect, "door.ogg");
+  assert.equal(ui.ambient.src, "rain.ogg");
+  assert.equal(game.currentStatus, "responding");
+  assert.equal(game.currentLine, "原台词");
+  assert.equal(queue.getState().isWaitingForUser, true);
+  queue.clear();
+});
+
+test("模型仍在生成时允许更新环境，取消环境操作不终止当前回复", async () => {
+  const { queue, game, ui } = fixture();
+  game.currentStatus = "responding";
+  assert.equal(queue.beginDirector("env", true), null);
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "new.ogg" });
+  queue.cancelDirector("env");
+  await queue.finishDirector("env", true);
+  queue.releaseDirector("env");
+  assert.equal(ui.currentBackgroundMusic, undefined);
+  assert.equal(game.currentStatus, "responding");
+  await playing(queue);
+  assert.equal(queue.beginDirector("again", true), null);
+  queue.cancelDirector("again");
+  queue.releaseDirector("again");
+  assert.equal(queue.getState().isWaitingForUser, true);
+  queue.clear();
+});
+
+test("清空或切档后丢弃待执行和迟到的环境更新", async () => {
+  const { queue, ui } = fixture();
+  assert.equal(queue.beginDirector("old", true), null);
+  queue.applyDirectorEnvironment("old", { type: "music", musicPath: "old.ogg" });
+  queue.clear();
+  queue.resume();
+  assert.equal(queue.beginDirector("new", true), null);
+  queue.applyDirectorEnvironment("old", { type: "music", musicPath: "late.ogg" });
+  queue.applyDirectorEnvironment("new", { type: "music", musicPath: "new.ogg" });
+  assert.equal(await queue.finishDirector("new", false), null);
+  assert.equal(ui.currentBackgroundMusic, "new.ogg");
+  assert.match(await queue.finishDirector("old", false), /失效/);
+  queue.releaseDirector("new");
+});
+
+test("同一轮环境更新保持顺序，原有剧本事件仍然等待人物台词", async () => {
+  const { queue, ui } = fixture();
+  await playing(queue);
+  queue.addEvent({ type: "music", musicPath: "script.ogg", duration: 0 });
+  assert.equal(ui.currentBackgroundMusic, undefined);
+  assert.equal(queue.beginDirector("env", true), null);
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "first.ogg" });
+  queue.applyDirectorEnvironment("env", { type: "music", musicPath: "second.ogg" });
+  assert.equal(await queue.finishDirector("env", false), null);
+  assert.equal(ui.currentBackgroundMusic, "second.ogg");
+  assert.equal(queue.getState().queueLength, 1);
+  queue.releaseDirector("env");
+  queue.continue();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(ui.currentBackgroundMusic, "script.ogg");
+  queue.clear();
+});
+
+test("旁白不能绕过对话顺序，未就绪页面也不能接收环境更新", async () => {
+  const { queue } = fixture();
+  await playing(queue);
+  assert.match(queue.beginDirector("text"), /尚未播放完毕/);
+  assert.equal(queue.beginDirector("env", true), null);
+  queue.applyDirectorEnvironment("env", { type: "narration", text: "插入台词" });
+  assert.match(await queue.finishDirector("env", false), /不能作为独立环境更新/);
+  queue.releaseDirector("env");
+  assert.equal(queue.getState().isWaitingForUser, true);
+  queue.clear();
+  assert.match(queue.beginDirector("paused", true), /未进入聊天页/);
+});

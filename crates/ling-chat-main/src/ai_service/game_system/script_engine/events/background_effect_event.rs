@@ -10,7 +10,6 @@ use crate::ai_service::game_system::script_engine::events::{
 use crate::ai_service::game_system::script_engine::responses::{
     BackgroundEffectPayload, event_names::SCRIPT_BACKGROUND_EFFECT,
 };
-use crate::ai_service::message_system::events::emit;
 
 /// Effect names the frontend actually renders.
 ///
@@ -75,7 +74,7 @@ impl ScriptEvent for BackgroundEffectEvent {
             effect: self.effect.clone(),
             duration: self.duration,
         };
-        emit(ctx.app, SCRIPT_BACKGROUND_EFFECT, &payload)?;
+        ctx.emit_environment(SCRIPT_BACKGROUND_EFFECT, &payload)?;
 
         Ok(None)
     }

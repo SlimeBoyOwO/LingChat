@@ -18,7 +18,7 @@ use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::types::{LlmMessage, ToolCall, ToolDefinition};
 
 use super::DirectorAgentEvent;
-use super::event_tools::DIRECTOR_EVENT_TOOLS;
+use super::event_tools::{DIRECTOR_EVENT_TOOLS, execute_event, is_environment_event};
 use super::playback::StageLease;
 
 pub const MAX_TOOL_ROUNDS: usize = 8;
@@ -128,7 +128,7 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&output)
                 && matches!(
                     value.pointer("/error/code").and_then(|v| v.as_str()),
-                    Some("execution_uncertain" | "timeout")
+                    Some("execution_uncertain" | "timeout" | "playback_failed")
                 )
             {
                 outcome.error = Some(error_of(&output));
@@ -195,6 +195,12 @@ async fn execute_one(
             "当前正在运行固定剧本，导演不能改动舞台；等回到自由对话再试",
         )
     } else {
+        if name
+            .strip_prefix("director_")
+            .is_some_and(is_environment_event)
+        {
+            return execute_environment(request, call, stage.as_ref()).await;
+        }
         if DIRECTOR_EVENT_TOOLS.contains(&short.as_str()) && stage.is_none() {
             match StageLease::acquire(&request.app, &request.cancel).await {
                 Ok(lease) => *stage = Some(lease),
@@ -209,11 +215,58 @@ async fn execute_one(
     output
 }
 
+async fn execute_environment(
+    request: &RunRequest,
+    call: &ToolCall,
+    stage: Option<&StageLease>,
+) -> String {
+    let arguments = match serde_json::from_str(&call.function.arguments) {
+        Ok(arguments) => arguments,
+        Err(error) => return failed_result("invalid_arguments", &error.to_string()),
+    };
+    let own_stage = if stage.is_none() {
+        match StageLease::acquire_environment(&request.app, &request.cancel).await {
+            Ok(lease) => Some(lease),
+            Err(error) => return failed_result("stage_unavailable", &error),
+        }
+    } else {
+        None
+    };
+    let lease = stage.or(own_stage.as_ref()).unwrap();
+    let event = call.function.name.trim_start_matches("director_");
+    let execution = execute_event(
+        event,
+        &arguments,
+        &request.app,
+        request.tools_enabled,
+        Some(&request.cancel),
+        Some(lease.id()),
+    );
+    let output = match tokio::time::timeout(std::time::Duration::from_secs(60), execution).await {
+        Ok(Ok(value)) => value.to_string(),
+        Ok(Err(error)) => failed_result("invalid_arguments", &error.to_string()),
+        Err(_) => serde_json::json!({
+            "ok": false, "delivered": null,
+            "error": { "code": "execution_uncertain", "message": "环境更新超时，请勿重复投放" },
+        })
+        .to_string(),
+    };
+    match own_stage {
+        Some(lease) => {
+            let playback = lease.finish(&request.cancel).await;
+            with_playback_result(output, &playback, request.cancel.is_cancelled())
+        },
+        None => output,
+    }
+}
+
 fn with_playback_result(output: String, playback: &Result<(), String>, cancelled: bool) -> String {
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&output) else {
         return output;
     };
-    if value.get("delivered").and_then(|v| v.as_bool()) == Some(true) {
+    if value.get("delivered").and_then(|v| v.as_bool()) == Some(true)
+        && value.get("played").is_none()
+    {
         value["played"] = serde_json::json!(playback.is_ok() && !cancelled);
         value["playback_cancelled"] = serde_json::json!(cancelled);
         if let Err(error) = playback {
@@ -349,6 +402,26 @@ async fn consume(
 mod tests {
     use super::*;
     use futures_util::stream;
+
+    #[test]
+    fn 独立环境回执不被同轮其他事件的结果覆盖() {
+        let output = serde_json::json!({"ok": true, "delivered": true}).to_string();
+        let finished = with_playback_result(output.clone(), &Ok(()), false);
+        let result: serde_json::Value = serde_json::from_str(&with_playback_result(
+            finished,
+            &Err("后续旁白播放失败".into()),
+            true,
+        ))
+        .unwrap();
+        assert_eq!(result["played"], true);
+        assert_eq!(result["ok"], true);
+
+        let failed = with_playback_result(output, &Err("环境更新未确认".into()), false);
+        let result: serde_json::Value =
+            serde_json::from_str(&with_playback_result(failed, &Ok(()), false)).unwrap();
+        assert_eq!(result["played"], false);
+        assert_eq!(result["error"]["code"], "playback_failed");
+    }
 
     #[tokio::test]
     async fn 流中断保留正文和完整工具调用() {

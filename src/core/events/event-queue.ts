@@ -17,6 +17,8 @@ export class EventQueue {
   private resetAfterDrain = false;
   private director: {
     id: string;
+    parallel: boolean;
+    environment: Promise<void>;
     cancelled: boolean;
     error: string | null;
     finish: ((error: string | null) => void) | null;
@@ -112,7 +114,7 @@ export class EventQueue {
   private async processSingleEvent(event: ScriptEventType, epoch: number): Promise<void> {
     // 处理事件并等待完成
     await eventProcessorManager.processEvent(event);
-    if (epoch !== this.epoch || this.director?.cancelled) return;
+    if (epoch !== this.epoch || (this.director?.cancelled && !this.director.parallel)) return;
 
     // 空文本的收尾 reply 没有任何可展示内容，"等待用户继续"会变成永久等待——
     // 打字机无字可打、自动续打钩子不会触发、用户面对一片空白也无处可点。
@@ -206,7 +208,7 @@ export class EventQueue {
     dialogueMerge.armed = false;
 
     const gameStore = useGameStore();
-    gameStore.currentStatus = this.director ? "responding" : "input";
+    gameStore.currentStatus = this.director && !this.director.parallel ? "responding" : "input";
     gameStore.currentLine = "";
   }
 
@@ -237,27 +239,55 @@ export class EventQueue {
     });
   }
 
-  beginDirector(id: string): string | null {
+  beginDirector(id: string, parallel = false): string | null {
     const game = useGameStore();
     if (
       this.paused ||
-      this.isProcessing ||
-      this.queue.length ||
       this.director ||
-      game.currentStatus !== "input"
+      (!parallel && (this.isProcessing || this.queue.length || game.currentStatus !== "input"))
     ) {
       return "主聊天尚未播放完毕或未进入聊天页，请稍后再操作舞台";
     }
-    this.director = { id, cancelled: false, error: null, finish: null };
-    game.currentStatus = "responding";
+    this.director = {
+      id,
+      parallel,
+      environment: Promise.resolve(),
+      cancelled: false,
+      error: null,
+      finish: null,
+    };
+    if (!parallel) game.currentStatus = "responding";
     this.version.value++;
     return null;
   }
 
-  finishDirector(id: string, cancelled: boolean): Promise<string | null> {
-    if (this.director?.id !== id) return Promise.resolve("插播已经失效");
+  applyDirectorEnvironment(id: string, event: ScriptEventType) {
+    const director = this.director;
+    if (!director || director.id !== id || director.cancelled) return;
+    director.environment = director.environment
+      .then(async () => {
+        if (this.director !== director || director.cancelled) return;
+        if (
+          !["background", "background_effect", "music", "sound", "ambient"].includes(event.type)
+        ) {
+          throw new Error("该事件不能作为独立环境更新执行");
+        }
+        if (!(await eventProcessorManager.processEvent({ ...event, immediate: true }))) {
+          throw new Error("环境事件处理器尚未就绪");
+        }
+      })
+      .catch((error) => {
+        director.error = String(error);
+      });
+  }
+
+  async finishDirector(id: string, cancelled: boolean): Promise<string | null> {
+    const director = this.director;
+    if (director?.id !== id) return "插播已经失效";
     if (cancelled) this.cancelDirector(id);
-    if (!this.isProcessing && this.queue.length === 0) return Promise.resolve(this.director.error);
+    await director.environment;
+    if (this.director !== director) return "插播已经失效";
+    if (director.parallel || (!this.isProcessing && this.queue.length === 0)) return director.error;
     return new Promise((resolve) => {
       this.director!.finish = resolve;
     });
@@ -266,6 +296,7 @@ export class EventQueue {
   cancelDirector(id: string) {
     if (this.director?.id !== id) return;
     this.director.cancelled = true;
+    if (this.director.parallel) return;
     this.currentResolve?.();
     this.currentResolve = null;
     this.cancelTimer?.();
@@ -273,8 +304,10 @@ export class EventQueue {
 
   releaseDirector(id: string) {
     if (this.director?.id !== id) return;
+    const parallel = this.director.parallel;
     this.cancelDirector(id);
     this.director = null;
+    if (parallel) return;
     if (!this.isProcessing) this.resetToInputState();
     else this.resetAfterDrain = true;
     this.version.value++;

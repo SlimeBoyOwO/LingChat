@@ -50,17 +50,43 @@ pub struct StageLease {
     app: AppHandle,
     id: String,
     playback: Arc<Playback>,
-    _generation: OwnedMutexGuard<()>,
+    parallel: bool,
+    _generation: Option<OwnedMutexGuard<()>>,
 }
 
 impl StageLease {
     pub async fn acquire(app: &AppHandle, cancel: &CancellationToken) -> Result<Self, String> {
+        Self::prepare(app, cancel, false).await
+    }
+
+    pub async fn acquire_environment(
+        app: &AppHandle,
+        cancel: &CancellationToken,
+    ) -> Result<Self, String> {
+        Self::prepare(app, cancel, true).await
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    async fn prepare(
+        app: &AppHandle,
+        cancel: &CancellationToken,
+        parallel: bool,
+    ) -> Result<Self, String> {
         let state = app.state::<AppState>();
-        let generation = state
-            .generation_lock
-            .clone()
-            .try_lock_owned()
-            .map_err(|_| "角色正在生成回复，请等本轮结束再操作舞台".to_string())?;
+        let generation = if parallel {
+            None
+        } else {
+            Some(
+                state
+                    .generation_lock
+                    .clone()
+                    .try_lock_owned()
+                    .map_err(|_| "角色正在生成回复，请等本轮结束再插入台词".to_string())?,
+            )
+        };
         if !super::event_tools::gate_allows(app).await {
             return Err("固定剧本或编辑器试玩期间不能插播".to_string());
         }
@@ -86,6 +112,7 @@ impl StageLease {
             app: app.clone(),
             id,
             playback,
+            parallel,
             _generation: generation,
         };
         let reply = lease.request("ready")?;
@@ -116,6 +143,7 @@ impl StageLease {
                 "director:stage",
                 serde_json::json!({
                     "id": self.id, "phase": phase, "cancelled": cancelled,
+                    "parallel": self.parallel,
                 }),
             )
             .map_err(|e| format!("发送插播信号失败：{e}"))
@@ -124,7 +152,10 @@ impl StageLease {
     pub async fn finish(self, cancel: &CancellationToken) -> Result<(), String> {
         let reply = self.request("finished")?;
         self.emit("finish", cancel.is_cancelled())?;
-        let wait = wait_receipt(reply, Duration::from_secs(600));
+        let wait = wait_receipt(
+            reply,
+            Duration::from_secs(if self.parallel { 5 } else { 600 }),
+        );
         tokio::pin!(wait);
         if cancel.is_cancelled() {
             return tokio::time::timeout(Duration::from_secs(5), &mut wait)

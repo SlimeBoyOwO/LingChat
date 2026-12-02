@@ -13,7 +13,6 @@ use crate::ai_service::game_system::script_engine::responses::{
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
 
 pub struct MusicEvent {
     music_path: String,
@@ -61,7 +60,7 @@ impl ScriptEvent for MusicEvent {
             playback_speed: self.playback_speed,
             duration: self.duration,
         };
-        emit(ctx.app, SCRIPT_MUSIC, &payload)?;
+        ctx.emit_environment(SCRIPT_MUSIC, &payload)?;
 
         tracing::info!("[MusicEvent] BGM: {}", self.music_path);
         Ok(None)

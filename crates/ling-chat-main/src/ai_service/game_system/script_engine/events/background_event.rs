@@ -13,7 +13,6 @@ use crate::ai_service::game_system::script_engine::responses::{
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
 
 pub struct BackgroundEvent {
     image_path: String,
@@ -69,7 +68,7 @@ impl ScriptEvent for BackgroundEvent {
             transition: self.transition,
             duration: self.duration,
         };
-        emit(ctx.app, SCRIPT_BACKGROUND, &payload)?;
+        ctx.emit_environment(SCRIPT_BACKGROUND, &payload)?;
 
         tracing::info!("[BackgroundEvent] 背景切换: {}", self.image_path);
         Ok(None)

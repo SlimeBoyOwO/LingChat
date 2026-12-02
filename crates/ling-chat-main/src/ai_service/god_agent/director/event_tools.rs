@@ -1,6 +1,4 @@
 //! 导演事件工具：参数定义从剧本事件字典生成，执行走唯一入口。
-//!
-//! 加一个新事件 = 往 DIRECTOR_EVENT_TOOLS 加一个键；参数 Schema、校验、描述全自动跟上。
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -27,6 +25,13 @@ pub const DIRECTOR_EVENT_TOOLS: [&str; 8] = [
     "sound",
     "ambient",
 ];
+
+pub fn is_environment_event(type_key: &str) -> bool {
+    matches!(
+        type_key,
+        "background" | "background_effect" | "music" | "sound" | "ambient"
+    )
+}
 
 fn asset_media_type(kind: &str) -> Option<MediaType> {
     match kind {
@@ -132,7 +137,7 @@ impl Tool for EventTool {
     ) -> Result<ToolResult, ToolError> {
         let app = context.require_app()?;
         let allowed = gate_allows(&app).await;
-        execute_event(self.type_key, &arguments, &app, allowed, None).await
+        execute_event(self.type_key, &arguments, &app, allowed, None, None).await
     }
 }
 
@@ -166,6 +171,7 @@ pub async fn execute_event(
     app: &AppHandle,
     allowed: bool,
     cancel: Option<&CancellationToken>,
+    immediate_environment: Option<&str>,
 ) -> Result<ToolResult, ToolError> {
     let reject = |code: &str, message: String| {
         json!({
@@ -206,7 +212,7 @@ pub async fn execute_event(
         Ok(data) => data,
         Err(error) => return Ok(reject("invalid_arguments", error.to_string())),
     };
-    run_event(type_key, data, app).await
+    run_event(type_key, data, app, immediate_environment).await
 }
 
 /// 手动工具与草案共用类型、必填、枚举和素材校验。
@@ -364,7 +370,12 @@ async fn ensure_asset_exists(
 }
 
 /// 分发给剧本事件处理器。ctx 在各锁外构造，避免与事件处理器抢锁。
-async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolResult, ToolError> {
+async fn run_event(
+    type_key: &str,
+    data: Value,
+    app: &AppHandle,
+    immediate_environment: Option<&str>,
+) -> Result<ToolResult, ToolError> {
     let state = app.state::<AppState>();
     let (game_status, db, data_dir, config, channels, llm) = {
         let service = state.ai_service.lock().await;
@@ -390,6 +401,7 @@ async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolR
         llm: llm.as_ref(),
         channels,
         is_preview: false,
+        immediate_environment,
     };
     if let Err(error) = handler.execute(&mut ctx).await {
         return Ok(json!({

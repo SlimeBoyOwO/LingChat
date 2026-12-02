@@ -2,6 +2,7 @@ export interface ScriptEvent {
   type: string;
   duration: number;
   isFinal?: boolean;
+  immediate?: boolean;
 }
 
 export interface ScriptChapterChangeEvent extends ScriptEvent {
