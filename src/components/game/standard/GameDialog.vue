@@ -222,7 +222,7 @@
 
         <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
         <div
-          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_2.75rem)] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
+          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_44px)] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
           <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
           <div v-if="dockMode" class="h-30 w-full"></div>
@@ -304,7 +304,7 @@
       <button
         id="sendButton"
         type="button"
-        class="enabled:hover:text-brand focus-visible:outline-brand absolute right-0 bottom-0 inline-flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none sm:translate-x-full"
+        class="enabled:hover:text-brand focus-visible:outline-brand absolute right-0 bottom-0 inline-flex size-[44px] cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none sm:translate-x-full"
         :title="actionLabel"
         :aria-label="actionLabel"
         :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
