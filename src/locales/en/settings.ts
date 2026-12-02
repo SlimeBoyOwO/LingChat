@@ -129,6 +129,16 @@ export default {
       noSubtitle: "No subtitle yet",
       switchCharacter: "Switch Character",
     },
+    album: {
+      title: "Album",
+      all: "All characters",
+      count: "{n} photos",
+      empty: "The album is empty",
+      emptyDesc: "Take photos in the director panel's Photo tab and save them here",
+      delete: "Delete",
+      confirmDelete: "Confirm delete",
+      close: "Close",
+    },
     workshop: {
       title: "Workshop",
       enter: "Enter Workshop",

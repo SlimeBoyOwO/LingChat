@@ -10,6 +10,15 @@ export interface ImageGenerationSettings {
   quality: string;
   timeout_secs: number;
   novelai?: NovelAiSettings;
+  photography?: PhotographySettings;
+}
+/** 摄影 Agent 的拍摄配置，宽高覆盖 NovelAI 配置。 */
+export interface PhotographySettings {
+  prefix_tags: string;
+  recent_window: number;
+  width: number;
+  height: number;
+  use_references: boolean;
 }
 export interface NovelAiSettings {
   api_key: string;
@@ -27,6 +36,9 @@ export interface NovelAiSettings {
   noise: number;
   transport: "auto" | "json" | "sse";
   parameters_json: string;
+  reference_type: "character&style" | "character";
+  reference_strength: number;
+  reference_fidelity: number;
 }
 export interface ImageProviderInfo {
   id: string;
@@ -68,3 +80,14 @@ export const generateImage = (
       negative_prompt: negativePrompt,
     },
   });
+export interface AlbumPhoto {
+  id: string;
+  file: string;
+  created_at: string;
+  characters: { folder: string; name: string }[];
+  scene_name: string;
+  prompt: string;
+  path: string;
+}
+export const listAlbum = () => invoke<AlbumPhoto[]>("album_list");
+export const deleteAlbumPhoto = (id: string) => invoke<void>("album_delete", { id });

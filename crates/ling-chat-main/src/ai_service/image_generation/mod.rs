@@ -1,6 +1,7 @@
-//! 背景页面与聊天工具共用的图片生成服务。
+//! 背景页面、聊天工具与摄影共用的图片生成服务。
 //! 通过供应商接口编排生成、图片校验、背景落盘及场景注册。
 
+pub mod album;
 mod catalog;
 mod factory;
 mod http;
@@ -41,6 +42,39 @@ pub struct ImageGenerationSettings {
     pub quality: String,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
+    pub photography: PhotographySettings,
+}
+
+/// 摄影 Agent 的拍摄配置；拍摄时覆盖到生图配置副本上，不回写。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhotographySettings {
+    pub prefix_tags: String,
+    pub recent_window: usize,
+    pub width: u32,
+    pub height: u32,
+    pub use_references: bool,
+}
+
+const DEFAULT_PHOTO_PREFIX: &str = r"0.5::artist:chen_bin::, year 2025, year 2026, 0.5::artist:tyomimas::, 0.5::blue_archive::, 0.6::artist:ominaeshi \(takenoko\)::, flat color, very aesthetic, best quality, masterpiece, absurdres,0.65::artist:ningenmame::, 0.2::artist:un_nm5sy::, 2::clean lineart::, cute, loli, kawaii, 0.3::zhibuji_loom, fuyukawa_kagari::, 0.44::chibi::, [[[[futaba969649]]]],阳光，丁达尔光效，电影级光效,high complexity,0.6::artist:umehara_sei::,amazing quality, 可爱,1.1::artist:yusano::,0.3::artist:sousouman::,";
+
+impl Default for PhotographySettings {
+    fn default() -> Self {
+        Self {
+            prefix_tags: DEFAULT_PHOTO_PREFIX.into(),
+            recent_window: 30,
+            width: 832,
+            height: 1216,
+            use_references: true,
+        }
+    }
+}
+
+impl PhotographySettings {
+    fn normalize(&mut self) {
+        self.prefix_tags = self.prefix_tags.trim().into();
+        self.recent_window = self.recent_window.clamp(5, 100);
+    }
 }
 
 impl Default for ImageGenerationSettings {
@@ -55,6 +89,7 @@ impl Default for ImageGenerationSettings {
             quality: String::new(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
+            photography: PhotographySettings::default(),
         }
     }
 }
@@ -72,6 +107,7 @@ impl ImageGenerationSettings {
         self.quality = self.quality.trim().to_string();
         self.timeout_secs = self.timeout_secs.clamp(30, 900);
         self.novelai.normalize();
+        self.photography.normalize();
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -107,6 +143,9 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
+    /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
+    #[serde(skip)]
+    pub character_references: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -117,14 +156,69 @@ pub struct GeneratedImage {
     pub scene: SceneInfo,
 }
 
+/// 读取当前保存的生图配置（已规范化）。
+pub fn current_settings(app: &AppHandle) -> ImageGenerationSettings {
+    let mut settings = app.state::<AppState>().tool_settings.get().image_generation;
+    settings.normalize();
+    settings
+}
+
 pub async fn generate(app: &AppHandle, request: GenerateImageRequest) -> Result<GeneratedImage> {
+    let settings = current_settings(app);
+    let provider_id = settings.provider.clone();
+    let (bytes, model) = render(settings, &request).await?;
+    let file = format!("{}.png", Uuid::new_v4());
+    let path = crate::api::backgrounds_dir().join(&file);
+    atomic_replace(&path, &bytes).map_err(anyhow::Error::msg)?;
+    let name = if request.name.trim().is_empty() {
+        request.prompt.trim().chars().take(60).collect()
+    } else {
+        request.name.trim().chars().take(128).collect()
+    };
+    let scene = match create_scene(
+        app.clone(),
+        CreateSceneRequest {
+            scene_name: name,
+            scene_description: request.prompt,
+            background: file,
+            lighting: None,
+        },
+    )
+    .await
+    {
+        Ok(scene) => scene,
+        Err(error) => {
+            let _ = std::fs::remove_file(&path);
+            return Err(anyhow::anyhow!("注册生成图片失败：{error}"));
+        },
+    };
+    if request.apply_background {
+        world_actions::switch_scene(app, Some(scene.id.clone())).await;
+    }
+    let result = GeneratedImage {
+        path: path.to_string_lossy().into_owned(),
+        model,
+        provider: provider_id,
+        scene,
+    };
+    let _ = app.emit("image-generation:completed", &result);
+    Ok(result)
+}
+
+/// 按给定配置生成一张图片，返回校验后的 PNG 字节与实际模型；不落盘。
+pub async fn render(
+    settings: ImageGenerationSettings,
+    request: &GenerateImageRequest,
+) -> Result<(Vec<u8>, String)> {
     ensure!(!request.prompt.trim().is_empty(), "请输入图片描述");
     ensure!(request.prompt.chars().count() <= 32_000, "图片描述过长");
+    ensure!(
+        request.character_references.is_empty() || settings.provider == "novelai",
+        "当前图片供应商不支持角色参考"
+    );
     let _guard = GENERATION
         .try_lock()
         .map_err(|_| anyhow::anyhow!("已有图片正在生成，请稍后重试"))?;
-    let mut settings = app.state::<AppState>().tool_settings.get().image_generation;
-    settings.normalize();
     let provider = factory::create_image_provider(&settings)?;
     provider.validate()?;
     if let Some(negative) = request.negative_prompt.as_deref() {
@@ -164,7 +258,7 @@ pub async fn generate(app: &AppHandle, request: GenerateImageRequest) -> Result<
     };
     let payload = tokio::time::timeout(
         std::time::Duration::from_secs(settings.timeout_secs),
-        provider.generate(&http, &model, &request, reference.as_deref()),
+        provider.generate(&http, &model, request, reference.as_deref()),
     )
     .await
     .context("图片生成超时，请稍后检查供应商状态")??;
@@ -172,42 +266,7 @@ pub async fn generate(app: &AppHandle, request: GenerateImageRequest) -> Result<
     let bytes = tokio::task::spawn_blocking(move || validate_image(&bytes))
         .await
         .context("图片解码任务失败")??;
-    let file = format!("{}.png", Uuid::new_v4());
-    let path = crate::api::backgrounds_dir().join(&file);
-    atomic_replace(&path, &bytes).map_err(anyhow::Error::msg)?;
-    let name = if request.name.trim().is_empty() {
-        request.prompt.trim().chars().take(60).collect()
-    } else {
-        request.name.trim().chars().take(128).collect()
-    };
-    let scene = match create_scene(
-        app.clone(),
-        CreateSceneRequest {
-            scene_name: name,
-            scene_description: request.prompt,
-            background: file,
-            lighting: None,
-        },
-    )
-    .await
-    {
-        Ok(scene) => scene,
-        Err(error) => {
-            let _ = std::fs::remove_file(&path);
-            return Err(anyhow::anyhow!("注册生成图片失败：{error}"));
-        },
-    };
-    if request.apply_background {
-        world_actions::switch_scene(app, Some(scene.id.clone())).await;
-    }
-    let result = GeneratedImage {
-        path: path.to_string_lossy().into_owned(),
-        model,
-        provider: settings.provider,
-        scene,
-    };
-    let _ = app.emit("image-generation:completed", &result);
-    Ok(result)
+    Ok((bytes, model))
 }
 
 fn decode_image(encoded: &str) -> Result<Vec<u8>> {

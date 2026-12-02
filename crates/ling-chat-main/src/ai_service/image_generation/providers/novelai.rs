@@ -39,6 +39,9 @@ pub struct NovelAiSettings {
     pub noise: f64,
     pub transport: String,
     pub parameters_json: String,
+    pub reference_type: String,
+    pub reference_strength: f64,
+    pub reference_fidelity: f64,
 }
 
 impl Default for NovelAiSettings {
@@ -59,6 +62,9 @@ impl Default for NovelAiSettings {
             noise: 0.0,
             transport: "auto".into(),
             parameters_json: "{}".into(),
+            reference_type: "character&style".into(),
+            reference_strength: 1.0,
+            reference_fidelity: 1.0,
         }
     }
 }
@@ -71,6 +77,10 @@ impl NovelAiSettings {
         self.frontend_url = self.frontend_url.trim().into();
         self.sampler = self.sampler.trim().into();
         self.transport = self.transport.trim().into();
+        self.reference_type = self.reference_type.trim().into();
+        if self.reference_type.is_empty() {
+            self.reference_type = "character&style".into();
+        }
         if self.parameters_json.trim().is_empty() {
             self.parameters_json = "{}".into();
         }
@@ -101,6 +111,20 @@ impl NovelAiSettings {
         ensure!(
             matches!(self.transport.as_str(), "auto" | "json" | "sse"),
             "NovelAI 传输方式无效"
+        );
+        ensure!(
+            matches!(
+                self.reference_type.as_str(),
+                "character&style" | "character"
+            ),
+            "NovelAI 角色参考类型无效"
+        );
+        ensure!(
+            self.reference_strength.is_finite()
+                && (0.0..=5.0).contains(&self.reference_strength)
+                && self.reference_fidelity.is_finite()
+                && (0.0..=1.0).contains(&self.reference_fidelity),
+            "NovelAI 角色参考强度须为 0–5，保真度须为 0–1"
         );
         let extra: Value =
             serde_json::from_str(&self.parameters_json).context("NovelAI 附加参数不是有效 JSON")?;
@@ -171,7 +195,15 @@ impl ImageProvider for NovelAiProvider {
         if let Some(negative) = request.negative_prompt.as_deref() {
             settings.negative_prompt = negative.trim().into();
         }
-        generate(http, &settings, model, request.prompt.trim(), reference).await
+        generate(
+            http,
+            &settings,
+            model,
+            request.prompt.trim(),
+            reference,
+            &request.character_references,
+        )
+        .await
     }
 }
 
@@ -364,12 +396,23 @@ fn parse_frontend_models(script: &str) -> Result<(Vec<String>, NovelAiMetadata)>
         .collect();
     models.retain(|id| !hidden.contains(id));
     let numbers = Regex::new(r"\d+")?;
+    // 同版本内 full（高 Effort）排最前，自动选择据此落到 full；局部重绘版本排最后。
     models.sort_by_key(|id| {
-        std::cmp::Reverse(
-            numbers
-                .find_iter(id)
-                .filter_map(|m| m.as_str().parse::<u32>().ok())
-                .collect::<Vec<_>>(),
+        let variant = if id.ends_with("-full") {
+            0
+        } else if id.contains("inpainting") {
+            2
+        } else {
+            1
+        };
+        (
+            std::cmp::Reverse(
+                numbers
+                    .find_iter(id)
+                    .filter_map(|m| m.as_str().parse::<u32>().ok())
+                    .collect::<Vec<_>>(),
+            ),
+            variant,
         )
     });
     let mut seen = HashSet::new();
@@ -408,6 +451,7 @@ fn payload(
     model: &str,
     prompt: &str,
     reference: Option<&[u8]>,
+    characters: &[Vec<u8>],
     metadata: Option<&NovelAiMetadata>,
 ) -> Result<(Value, bool)> {
     settings.validate()?;
@@ -424,6 +468,31 @@ fn payload(
         "v4_prompt": {"caption":{"base_caption": prompt, "char_captions":[]}, "use_coords":false, "use_order":true},
         "v4_negative_prompt": {"caption":{"base_caption":settings.negative_prompt, "char_captions":[]}, "legacy_uc":false}
     });
+    if !characters.is_empty() {
+        let count = characters.len();
+        let engine = base64::engine::general_purpose::STANDARD;
+        parameters["director_reference_images"] = json!(
+            characters
+                .iter()
+                .map(|c| engine.encode(c))
+                .collect::<Vec<_>>()
+        );
+        parameters["director_reference_descriptions"] = json!(vec![
+            json!({"caption":{"base_caption": settings.reference_type, "char_captions":[]}, "legacy_uc":false});
+            count
+        ]);
+        parameters["director_reference_information_extracted"] = json!(vec![1; count]);
+        parameters["director_reference_strength_values"] =
+            json!(vec![settings.reference_strength; count]);
+        // 官方前端以 1 - 保真度 发送次级强度；只有 V4.5 有保真度，其余模型固定为 1。
+        let fidelity = if model.starts_with("nai-diffusion-4-5") {
+            settings.reference_fidelity
+        } else {
+            1.0
+        };
+        parameters["director_reference_secondary_strength_values"] =
+            json!(vec![1.0 - fidelity; count]);
+    }
     for (key, value) in serde_json::from_str::<Value>(&settings.parameters_json)?
         .as_object()
         .unwrap()
@@ -454,15 +523,48 @@ async fn generate(
     model: &str,
     prompt: &str,
     reference: Option<&[u8]>,
+    characters: &[Vec<u8>],
 ) -> Result<String> {
     ensure!(
         !settings.api_key.is_empty(),
         "请填写 NovelAI Persistent API Token"
     );
     validate_base_url(settings.base())?;
+    let characters = characters.to_vec();
+    let padded = model.starts_with("nai-diffusion-4-5");
+    let characters = tokio::task::spawn_blocking(move || {
+        characters
+            .iter()
+            .map(|c| {
+                if padded {
+                    pad_character_reference(c)
+                } else {
+                    bucket_character_reference(c)
+                }
+            })
+            .collect::<Result<Vec<_>>>()
+    })
+    .await
+    .context("处理 NovelAI 角色参考图失败")??;
     let catalog = list_models(http, settings, false).await.ok();
     let metadata = catalog.as_ref().and_then(|c| c.novelai_metadata.as_ref());
-    let (mut body, streaming) = payload(settings, model, prompt, reference, metadata)?;
+    let (mut body, streaming) = payload(settings, model, prompt, reference, &characters, metadata)?;
+    if !characters.is_empty() {
+        let p = &body["parameters"];
+        let sizes = characters
+            .iter()
+            .filter_map(|c| image::load_from_memory(c).ok())
+            .map(|i| format!("{}x{}", i.width(), i.height()))
+            .collect::<Vec<_>>()
+            .join(",");
+        tracing::info!(
+            "[NovelAI] 角色参考：model={model} 张数={} 尺寸=[{sizes}] 类型={} 强度={} 次级强度={} prompt={prompt}",
+            characters.len(),
+            p["director_reference_descriptions"][0]["caption"]["base_caption"],
+            p["director_reference_strength_values"],
+            p["director_reference_secondary_strength_values"],
+        );
+    }
     if let Some(reference) = reference {
         let width: u32 = body
             .pointer("/parameters/width")
@@ -551,6 +653,203 @@ fn resize_reference(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
         output.get_ref().len() <= MAX_RESPONSE_BYTES,
         "NovelAI 参考图大小超限"
     );
+    Ok(output.into_inner())
+}
+
+/// V4.5 角色参考画布：官方三种尺寸中取宽高比最接近的一种。
+fn reference_canvas(width: u32, height: u32) -> (u32, u32) {
+    let ratio = f64::from(width) / f64::from(height.max(1));
+    [(1024, 1536), (1536, 1024), (1472, 1472)]
+        .into_iter()
+        .min_by(|a, b| {
+            let da = (f64::from(a.0) / f64::from(a.1) - ratio).abs();
+            let db = (f64::from(b.0) / f64::from(b.1) - ratio).abs();
+            da.total_cmp(&db)
+        })
+        .unwrap()
+}
+
+/// V4.5：等比缩放进参考画布居中，透明处与空白处均为黑色，与官方前端一致。
+fn pad_character_reference(bytes: &[u8]) -> Result<Vec<u8>> {
+    let source = image::load_from_memory(bytes)?.to_rgba8();
+    let (width, height) = source.dimensions();
+    ensure!(width > 0 && height > 0, "角色参考图尺寸无效");
+    let (canvas_w, canvas_h) = reference_canvas(width, height);
+    let ratio = f64::from(width) / f64::from(height);
+    let (fit_w, fit_h) = if ratio > f64::from(canvas_w) / f64::from(canvas_h) {
+        (
+            canvas_w,
+            ((f64::from(canvas_w) / ratio).round() as u32).clamp(1, canvas_h),
+        )
+    } else {
+        (
+            ((f64::from(canvas_h) * ratio).round() as u32).clamp(1, canvas_w),
+            canvas_h,
+        )
+    };
+    let resized =
+        image::imageops::resize(&source, fit_w, fit_h, image::imageops::FilterType::Lanczos3);
+    let mut canvas = image::RgbaImage::from_pixel(canvas_w, canvas_h, image::Rgba([0, 0, 0, 255]));
+    image::imageops::overlay(
+        &mut canvas,
+        &resized,
+        i64::from((canvas_w - fit_w) / 2),
+        i64::from((canvas_h - fit_h) / 2),
+    );
+    let flat = image::DynamicImage::ImageRgba8(canvas).to_rgb8();
+    let mut output = Cursor::new(Vec::new());
+    flat.write_to(&mut output, image::ImageFormat::Png)?;
+    Ok(output.into_inner())
+}
+
+/// V5 角色参考分桶表（约 1MP），取自官方前端。
+const REFERENCE_BUCKETS: [(u32, u32); 97] = [
+    (256, 4096),
+    (256, 4032),
+    (256, 3968),
+    (256, 3904),
+    (256, 3840),
+    (256, 3776),
+    (256, 3712),
+    (256, 3648),
+    (256, 3584),
+    (256, 3520),
+    (256, 3456),
+    (256, 3392),
+    (256, 3328),
+    (320, 3264),
+    (320, 3200),
+    (320, 3136),
+    (320, 3072),
+    (320, 3008),
+    (320, 2944),
+    (320, 2880),
+    (320, 2816),
+    (320, 2752),
+    (384, 2688),
+    (384, 2624),
+    (384, 2560),
+    (384, 2496),
+    (384, 2432),
+    (384, 2368),
+    (448, 2304),
+    (448, 2240),
+    (448, 2176),
+    (448, 2112),
+    (512, 2048),
+    (512, 1984),
+    (512, 1920),
+    (512, 1856),
+    (576, 1792),
+    (576, 1728),
+    (576, 1664),
+    (640, 1600),
+    (640, 1536),
+    (704, 1472),
+    (704, 1408),
+    (768, 1344),
+    (768, 1280),
+    (832, 1216),
+    (896, 1152),
+    (960, 1088),
+    (1024, 1024),
+    (1088, 960),
+    (1152, 896),
+    (1216, 832),
+    (1280, 768),
+    (1344, 768),
+    (1408, 704),
+    (1472, 704),
+    (1536, 640),
+    (1600, 640),
+    (1664, 576),
+    (1728, 576),
+    (1792, 576),
+    (1856, 512),
+    (1920, 512),
+    (1984, 512),
+    (2048, 512),
+    (2112, 448),
+    (2176, 448),
+    (2240, 448),
+    (2304, 448),
+    (2368, 384),
+    (2432, 384),
+    (2496, 384),
+    (2560, 384),
+    (2624, 384),
+    (2688, 384),
+    (2752, 320),
+    (2816, 320),
+    (2880, 320),
+    (2944, 320),
+    (3008, 320),
+    (3072, 320),
+    (3136, 320),
+    (3200, 320),
+    (3264, 320),
+    (3328, 256),
+    (3392, 256),
+    (3456, 256),
+    (3520, 256),
+    (3584, 256),
+    (3648, 256),
+    (3712, 256),
+    (3776, 256),
+    (3840, 256),
+    (3904, 256),
+    (3968, 256),
+    (4032, 256),
+    (4096, 256),
+];
+
+/// 按对数宽高比取最接近的分桶。
+fn reference_bucket(width: u32, height: u32) -> (u32, u32) {
+    let ratio = (f64::from(width.max(1)) / f64::from(height.max(1))).ln();
+    REFERENCE_BUCKETS
+        .into_iter()
+        .min_by(|a, b| {
+            let da = (ratio - (f64::from(a.0) / f64::from(a.1)).ln()).abs();
+            let db = (ratio - (f64::from(b.0) / f64::from(b.1)).ln()).abs();
+            da.total_cmp(&db)
+        })
+        .unwrap()
+}
+
+/// V5：缩放到覆盖分桶后居中裁切，保留透明通道；尺寸已符合时原样发送。
+fn bucket_character_reference(bytes: &[u8]) -> Result<Vec<u8>> {
+    let source = image::load_from_memory(bytes)?;
+    let (width, height) = (source.width(), source.height());
+    ensure!(width > 0 && height > 0, "角色参考图尺寸无效");
+    let (bucket_w, bucket_h) = reference_bucket(width, height);
+    let mut output = Cursor::new(Vec::new());
+    if (width, height) == (bucket_w, bucket_h) {
+        source
+            .to_rgba8()
+            .write_to(&mut output, image::ImageFormat::Png)?;
+        return Ok(output.into_inner());
+    }
+    let scale = f64::max(
+        f64::from(bucket_w) / f64::from(width),
+        f64::from(bucket_h) / f64::from(height),
+    );
+    let resize_w = ((f64::from(width) * scale + 0.5).floor() as u32).max(bucket_w);
+    let resize_h = ((f64::from(height) * scale + 0.5).floor() as u32).max(bucket_h);
+    let resized = image::imageops::resize(
+        &source.to_rgba8(),
+        resize_w,
+        resize_h,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let cropped = image::imageops::crop_imm(
+        &resized,
+        (resize_w - bucket_w) / 2,
+        (resize_h - bucket_h) / 2,
+        bucket_w,
+        bucket_h,
+    )
+    .to_image();
+    cropped.write_to(&mut output, image::ImageFormat::Png)?;
     Ok(output.into_inner())
 }
 

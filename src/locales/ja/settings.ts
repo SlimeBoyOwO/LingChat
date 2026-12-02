@@ -118,6 +118,16 @@ export default {
       noSubtitle: "サブタイトルなし",
       switchCharacter: "キャラクター変更",
     },
+    album: {
+      title: "アルバム",
+      all: "すべてのキャラクター",
+      count: "{n} 枚",
+      empty: "アルバムはまだ空です",
+      emptyDesc: "ディレクターパネルの「撮影」で撮った写真を保存できます",
+      delete: "削除",
+      confirmDelete: "削除を確認",
+      close: "閉じる",
+    },
     workshop: {
       title: "ワークショップ",
       enter: "ワークショップへ",

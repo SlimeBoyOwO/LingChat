@@ -117,6 +117,16 @@ export default {
       noSubtitle: "冇副標題",
       switchCharacter: "切換角色",
     },
+    album: {
+      title: "相簿",
+      all: "全部角色",
+      count: "共 {n} 張",
+      empty: "相簿仍是空的",
+      emptyDesc: "在導演側欄的「攝影」中拍攝並收藏相片",
+      delete: "刪除",
+      confirmDelete: "確認刪除",
+      close: "關閉",
+    },
     workshop: {
       title: "創意工坊",
       enter: "入去創意工坊",

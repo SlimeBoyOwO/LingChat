@@ -1,4 +1,5 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
+import type { AlbumPhoto } from "./image-generation";
 
 /**
  * 导演 Agent 的后端接口（主聊天页右侧侧栏）。
@@ -123,3 +124,29 @@ export const getDirectorContext = (rebuild = false) =>
 
 /** 工具调用历史（筛 assistant.tool_calls 与 tool 结果消息）。 */
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
+
+// ============================================================
+// 摄影 Agent
+// ============================================================
+
+/** 可入镜的在场角色；avatar 为正常表情立绘的本地路径。 */
+export interface PhotoSubject {
+  role_id: number;
+  name: string;
+  folder: string;
+  clothes: string;
+  avatar: string | null;
+}
+
+export const getPhotoSubjects = () => invoke<PhotoSubject[]>("photography_get_subjects");
+
+/** 按当前现场构图，返回 tags。 */
+export const composePhoto = (extra: string) => invoke<string>("photography_compose", { extra });
+
+/** 拍摄并暂存，返回预览 data URL。 */
+export const shootPhoto = (tags: string, roleIds: number[]) =>
+  invoke<string>("photography_shoot", { tags, roleIds });
+
+export const savePhotoToAlbum = () => invoke<AlbumPhoto>("photography_save_to_album");
+
+export const discardPhoto = () => invoke<void>("photography_discard");

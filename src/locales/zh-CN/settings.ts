@@ -305,6 +305,16 @@ export default {
       noSubtitle: "暂无副标题",
       switchCharacter: "切换角色",
     },
+    album: {
+      title: "相册",
+      all: "全部角色",
+      count: "共 {n} 张",
+      empty: "相册还是空的",
+      emptyDesc: "在导演侧栏的「摄影」中拍摄并收藏照片",
+      delete: "删除",
+      confirmDelete: "确认删除",
+      close: "关闭",
+    },
     workshop: {
       title: "创意工坊",
       enter: "进入创意工坊",

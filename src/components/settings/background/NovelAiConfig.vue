@@ -77,6 +77,20 @@
           <option value="sse">SSE</option>
         </ToolSelect>
       </ToolField>
+      <ToolField :label="t('imageGeneration.referenceType')">
+        <ToolSelect
+          :model-value="modelValue.reference_type"
+          :disabled="disabled"
+          @update:model-value="
+            update('reference_type', $event as NovelAiSettings['reference_type'])
+          "
+        >
+          <option value="character&style">
+            {{ t("imageGeneration.referenceCharacterStyle") }}
+          </option>
+          <option value="character">{{ t("imageGeneration.referenceCharacter") }}</option>
+        </ToolSelect>
+      </ToolField>
       <ToolField :label="t('imageGeneration.frontendUrl')">
         <ToolInput
           :model-value="modelValue.frontend_url"
@@ -120,6 +134,8 @@ const numericFields = [
   { key: "scale", label: "scale", min: 0.1, max: 100, step: 0.1 },
   { key: "strength", label: "strength", min: 0, max: 1, step: 0.05 },
   { key: "noise", label: "noise", min: 0, max: 1, step: 0.05 },
+  { key: "reference_strength", label: "referenceStrength", min: 0, max: 5, step: 0.05 },
+  { key: "reference_fidelity", label: "referenceFidelity", min: 0, max: 1, step: 0.05 },
 ] as const;
 function update<K extends keyof NovelAiSettings>(key: K, value: NovelAiSettings[K]) {
   emit("update:modelValue", { ...props.modelValue, [key]: value });

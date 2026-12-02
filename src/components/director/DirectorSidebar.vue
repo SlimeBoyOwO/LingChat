@@ -62,6 +62,7 @@
       <div class="min-h-0 flex-1">
         <DirectorChatTab v-if="store.activeTab === 'chat'" />
         <DirectorContextTab v-else-if="store.activeTab === 'context'" />
+        <DirectorPhotoTab v-else-if="store.activeTab === 'photo'" />
         <DirectorToolHistoryTab v-else />
       </div>
     </aside>
@@ -71,7 +72,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import { Brain, MessageSquare, PawPrint, Wrench, X } from "@lucide/vue";
+import { Brain, Camera, MessageSquare, PawPrint, Wrench, X } from "@lucide/vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import {
   DIRECTOR_MAX_WIDTH,
@@ -81,6 +82,7 @@ import {
 } from "@/stores/modules/director";
 import DirectorChatTab from "./DirectorChatTab.vue";
 import DirectorContextTab from "./DirectorContextTab.vue";
+import DirectorPhotoTab from "./DirectorPhotoTab.vue";
 import DirectorToolHistoryTab from "./DirectorToolHistoryTab.vue";
 
 const { t } = useI18n();
@@ -91,6 +93,7 @@ const TABS: { key: DirectorTab; label: string; icon: Component }[] = [
   { key: "chat", label: "game.director.tabs.chat", icon: MessageSquare },
   { key: "context", label: "game.director.tabs.context", icon: Brain },
   { key: "tools", label: "game.director.tabs.tools", icon: Wrench },
+  { key: "photo", label: "game.director.tabs.photo", icon: Camera },
 ];
 
 // ==================== 窄屏 ====================

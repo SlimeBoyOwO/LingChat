@@ -2,14 +2,17 @@
 
 use std::sync::Arc;
 
-use tauri::State;
+use serde::Serialize;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::capabilities::photography::{self, PhotoSubject, PhotoView};
 use crate::ai_service::god_agent::director::{
     DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
 };
+use crate::ai_service::image_generation::{self, album::AlbumPhoto};
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
@@ -191,4 +194,91 @@ pub async fn director_get_tool_history(
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
     Ok(core.director.tool_history().await)
+}
+
+// 摄影 Agent
+
+async fn photo_view(state: &AppState, app: &AppHandle) -> PhotoView {
+    let window = image_generation::current_settings(app)
+        .photography
+        .recent_window;
+    let game_status = game_status_handle(state).await;
+    let guard = game_status.lock().await;
+    PhotoView::capture(&guard, window)
+}
+
+/// 可入镜的在场角色（附正常表情立绘路径，供勾选）。
+#[derive(Serialize)]
+pub struct PhotoSubjectInfo {
+    #[serde(flatten)]
+    subject: PhotoSubject,
+    avatar: Option<String>,
+}
+
+#[tauri::command]
+pub async fn photography_get_subjects(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<PhotoSubjectInfo>, String> {
+    let view = photo_view(&state, &app).await;
+    Ok(view
+        .subjects
+        .into_iter()
+        .map(|subject| PhotoSubjectInfo {
+            avatar: crate::api::character::get_avatar_file(
+                subject.folder.clone(),
+                "正常".into(),
+                subject.clothes.clone(),
+            )
+            .ok(),
+            subject,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn photography_compose(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    extra: String,
+) -> Result<String, String> {
+    let core = state
+        .god_agent
+        .clone()
+        .ok_or_else(|| "摄影服务不可用：未配置可用的对话模型".to_string())?;
+    let view = photo_view(&state, &app).await;
+    let time = state.game_clock.sense_string();
+    photography::compose(&core, &view, time, &extra)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 拍摄并暂存，返回预览 data URL；`role_ids` 为参与准确参考的角色。
+#[tauri::command]
+pub async fn photography_shoot(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tags: String,
+    role_ids: Vec<i32>,
+) -> Result<String, String> {
+    let view = photo_view(&state, &app).await;
+    let subjects: Vec<PhotoSubject> = view
+        .subjects
+        .into_iter()
+        .filter(|s| role_ids.contains(&s.role_id))
+        .collect();
+    let scene_name = photography::scene_name(view.scene_id.as_deref());
+    photography::shoot(&app, &tags, &subjects, scene_name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn photography_save_to_album() -> Result<AlbumPhoto, String> {
+    photography::save_pending().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn photography_discard() {
+    photography::discard_pending().await;
 }

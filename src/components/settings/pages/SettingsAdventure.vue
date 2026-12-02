@@ -120,6 +120,13 @@
       </div>
     </MenuItem>
 
+    <MenuItem :title="$t('settings.adventure.album.title')">
+      <template #header>
+        <Images :size="20" />
+      </template>
+      <AlbumPanel />
+    </MenuItem>
+
     <MenuItem :title="$t('settings.adventure.workshop.title')" size="small">
       <template #header>
         <Birdhouse :size="20" />
@@ -151,10 +158,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { MenuPage, MenuItem } from "../../ui";
 import { Button } from "@/components/base";
 import AdventurePanel from "./Adeventure/AdventurePanel.vue";
+import AlbumPanel from "./Adeventure/AlbumPanel.vue";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { getAvatarFile } from "@/api/services/character";
-import { Birdhouse, Book, FileText, UserPlus } from "@lucide/vue";
+import { Birdhouse, Book, FileText, Images, UserPlus } from "@lucide/vue";
 import { getStandaloneScriptList, startScript as startScriptApi } from "@/api/services/script-info";
 import type { ScriptSummary } from "@/api/services/script-info";
 

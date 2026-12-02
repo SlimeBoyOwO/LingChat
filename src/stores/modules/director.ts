@@ -7,9 +7,14 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
 import * as api from "@/api/services/director";
-import type { DirectorAgentEvent, DirectorContext, DirectorMessage } from "@/api/services/director";
+import type {
+  DirectorAgentEvent,
+  DirectorContext,
+  DirectorMessage,
+  PhotoSubject,
+} from "@/api/services/director";
 
-export type DirectorTab = "chat" | "context" | "tools";
+export type DirectorTab = "chat" | "context" | "tools" | "photo";
 
 /** 面板宽度限制：默认 420，最小 320，最大取 min(720, 55vw) 由视图侧钳制。 */
 export const DIRECTOR_DEFAULT_WIDTH = 420;
@@ -44,6 +49,16 @@ export interface DirectorStoreState {
   loadingContext: boolean;
   toolHistory: DirectorMessage[];
   loadingTools: boolean;
+
+  /** 摄影：额外要求进 localStorage，其余为运行时状态 */
+  photoExtra: string;
+  photoTags: string;
+  photoSubjects: PhotoSubject[];
+  photoSelected: number[];
+  photoPreview: string;
+  photoBusy: "" | "compose" | "shoot" | "save";
+  photoError: string;
+  photoSaved: boolean;
 }
 
 /** 本轮序号：停止 / 完成 / 出错后自增，迟到的流式事件按序号丢弃。 */
@@ -84,6 +99,15 @@ export const useDirectorStore = defineStore("director", {
     loadingContext: false,
     toolHistory: [],
     loadingTools: false,
+
+    photoExtra: "",
+    photoTags: "",
+    photoSubjects: [],
+    photoSelected: [],
+    photoPreview: "",
+    photoBusy: "",
+    photoError: "",
+    photoSaved: false,
   }),
 
   persist: {
@@ -103,6 +127,13 @@ export const useDirectorStore = defineStore("director", {
       "loadingContext",
       "toolHistory",
       "loadingTools",
+      "photoTags",
+      "photoSubjects",
+      "photoSelected",
+      "photoPreview",
+      "photoBusy",
+      "photoError",
+      "photoSaved",
     ],
   },
 
@@ -299,6 +330,74 @@ export const useDirectorStore = defineStore("director", {
       } finally {
         this.loadingTools = false;
       }
+    },
+
+    /** 刷新在场角色；新出现的角色默认勾选，离场的移出勾选。 */
+    async loadPhotoSubjects() {
+      try {
+        const subjects = await api.getPhotoSubjects();
+        const known = new Set(this.photoSubjects.map((s) => s.role_id));
+        const ids = new Set(subjects.map((s) => s.role_id));
+        this.photoSelected = [
+          ...this.photoSelected.filter((id) => ids.has(id)),
+          ...subjects.filter((s) => !known.has(s.role_id)).map((s) => s.role_id),
+        ];
+        this.photoSubjects = subjects;
+      } catch (err) {
+        this.photoError = String(err);
+      }
+    },
+
+    async composePhoto() {
+      if (this.photoBusy) return;
+      this.photoBusy = "compose";
+      this.photoError = "";
+      try {
+        this.photoTags = await api.composePhoto(this.photoExtra);
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    /** tags 为空时先自动构图再拍。 */
+    async shootPhoto() {
+      if (this.photoBusy) return;
+      if (!this.photoTags.trim()) {
+        await this.composePhoto();
+        if (!this.photoTags.trim()) return;
+      }
+      this.photoBusy = "shoot";
+      this.photoError = "";
+      this.photoSaved = false;
+      try {
+        this.photoPreview = await api.shootPhoto(this.photoTags, this.photoSelected);
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    async savePhoto() {
+      if (this.photoBusy || !this.photoPreview) return;
+      this.photoBusy = "save";
+      this.photoError = "";
+      try {
+        await api.savePhotoToAlbum();
+        this.photoSaved = true;
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    async discardPhoto() {
+      this.photoPreview = "";
+      this.photoSaved = false;
+      await api.discardPhoto().catch(() => {});
     },
   },
 });
