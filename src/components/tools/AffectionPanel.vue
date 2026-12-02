@@ -23,6 +23,8 @@
   <Teleport to="body">
     <dialog
       ref="journal"
+      :data-theme="appearance.affectionTheme"
+      :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
       :aria-labelledby="titleId"
       class="affection-journal fixed inset-0 m-auto border-0 p-0"
       @click.self="close"
@@ -43,8 +45,8 @@
         <div class="journal-pages">
           <section class="profile-page">
             <h2 :id="titleId" class="journal-title flex items-center gap-2">
-              <BookHeart :size="18" :stroke-width="1.7" />
-              {{ t("ui.affection.journalTitle") }}
+              <component :is="isRadar ? Radar : BookHeart" :size="18" :stroke-width="1.7" />
+              {{ t(isRadar ? "ui.affection.title" : "ui.affection.journalTitle") }}
             </h2>
             <div class="profile-content">
               <figure v-if="role" class="portrait">
@@ -118,59 +120,76 @@
 
           <section class="entries-page">
             <template v-if="affection">
-              <div
-                v-if="negative"
-                class="sheet-tabs flex gap-5"
-                role="tablist"
-                :aria-label="t('ui.affection.title')"
-              >
-                <button
-                  v-for="tab in tabs"
-                  :id="titleId + '-' + tab"
-                  :key="tab"
-                  type="button"
-                  role="tab"
-                  :aria-controls="titleId + '-entries'"
-                  :aria-selected="activeTab === tab"
-                  :tabindex="activeTab === tab ? 0 : -1"
-                  @click="activeTab = tab"
-                  @keydown.left.prevent="focusTab(otherTab)"
-                  @keydown.right.prevent="focusTab(otherTab)"
-                  @keydown.home.prevent="focusTab('positive')"
-                  @keydown.end.prevent="focusTab('negative')"
+              <div v-if="isRadar" class="radar-pair">
+                <AffectionRadar
+                  :title="t('ui.affection.dimensionsTitle')"
+                  :rows="positiveReadings"
+                />
+                <AffectionRadar
+                  v-if="negative"
+                  class="feelings-radar"
+                  :title="t('ui.affection.feelingsTitle')"
+                  :rows="negativeReadings"
+                />
+              </div>
+              <template v-else>
+                <div
+                  v-if="negative"
+                  class="sheet-tabs flex gap-5"
+                  role="tablist"
+                  :aria-label="t('ui.affection.title')"
                 >
-                  {{
-                    t("ui.affection." + (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"))
-                  }}
-                </button>
-              </div>
-              <h3 v-else class="sheet-tabs single-title">
-                {{ t("ui.affection.dimensionsTitle") }}
-              </h3>
-              <div
-                :id="titleId + '-entries'"
-                :role="negative ? 'tabpanel' : undefined"
-                :aria-labelledby="negative ? titleId + '-' + activeTab : undefined"
-                :tabindex="negative ? 0 : undefined"
-              >
-                <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
-                  <div v-for="row in readings" :key="row.key" class="reading">
-                    <dt>
-                      <span class="reading-name">{{ row.label }}</span>
-                      <span class="reading-description">{{ row.description }}</span>
-                    </dt>
-                    <dd
-                      class="reading-value"
-                      :class="{ below: row.value < 0, overflow: row.value > 100 }"
-                    >
-                      <span aria-hidden="true" class="reading-track"
-                        ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
-                      ></span>
-                      <span class="tabular-nums">{{ Math.round(row.value) }}</span>
-                    </dd>
-                  </div>
-                </dl>
-              </div>
+                  <button
+                    v-for="tab in tabs"
+                    :id="titleId + '-' + tab"
+                    :key="tab"
+                    type="button"
+                    role="tab"
+                    :aria-controls="titleId + '-entries'"
+                    :aria-selected="activeTab === tab"
+                    :tabindex="activeTab === tab ? 0 : -1"
+                    @click="activeTab = tab"
+                    @keydown.left.prevent="focusTab(otherTab)"
+                    @keydown.right.prevent="focusTab(otherTab)"
+                    @keydown.home.prevent="focusTab('positive')"
+                    @keydown.end.prevent="focusTab('negative')"
+                  >
+                    {{
+                      t(
+                        "ui.affection." +
+                          (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"),
+                      )
+                    }}
+                  </button>
+                </div>
+                <h3 v-else class="sheet-tabs single-title">
+                  {{ t("ui.affection.dimensionsTitle") }}
+                </h3>
+                <div
+                  :id="titleId + '-entries'"
+                  :role="negative ? 'tabpanel' : undefined"
+                  :aria-labelledby="negative ? titleId + '-' + activeTab : undefined"
+                  :tabindex="negative ? 0 : undefined"
+                >
+                  <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
+                    <div v-for="row in readings" :key="row.key" class="reading">
+                      <dt>
+                        <span class="reading-name">{{ row.label }}</span>
+                        <span class="reading-description">{{ row.description }}</span>
+                      </dt>
+                      <dd
+                        class="reading-value"
+                        :class="{ below: row.value < 0, overflow: row.value > 100 }"
+                      >
+                        <span aria-hidden="true" class="reading-track"
+                          ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
+                        ></span>
+                        <span class="tabular-nums">{{ Math.round(row.value) }}</span>
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </template>
               <section v-if="recentChange" class="change-note">
                 <h3 class="flex items-center gap-2 font-semibold">
                   <PencilLine :size="14" />{{ t("ui.affection.recentChange") }}
@@ -209,11 +228,13 @@
 
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { BookHeart, ChevronDown, CloudRain, Info, PencilLine, X } from "@lucide/vue";
+import { BookHeart, ChevronDown, CloudRain, Info, PencilLine, Radar, X } from "@lucide/vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import Button from "../base/widget/Button.vue";
 import HeartLiquid from "./HeartLiquid.vue";
+import AffectionRadar from "./AffectionRadar.vue";
+import { useAppearanceStore } from "@/stores/modules/appearance";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useSettingsStore } from "@/stores/modules/settings";
@@ -226,6 +247,8 @@ const { t } = useI18n();
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
+const appearance = useAppearanceStore();
+const isRadar = computed(() => appearance.affectionTheme === "radar");
 
 const journal = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
@@ -302,15 +325,18 @@ const nextTier = computed(() => {
   };
 });
 
-const readings = computed(() => {
+const negativeReadings = computed(() => {
   const n = negative.value;
-  if (activeTab.value === "negative" && n)
-    return feelings.map((key) => ({
-      key,
-      value: n[key],
-      label: t("ui.affection.neg." + key),
-      description: t("ui.affection.negDesc." + key),
-    }));
+  return n
+    ? feelings.map((key) => ({
+        key,
+        value: n[key],
+        label: t("ui.affection.neg." + key),
+        description: t("ui.affection.negDesc." + key),
+      }))
+    : [];
+});
+const positiveReadings = computed(() => {
   const a = affection.value;
   return a
     ? dimensions.map((key) => ({
@@ -321,6 +347,12 @@ const readings = computed(() => {
       }))
     : [];
 });
+
+const readings = computed(() =>
+  activeTab.value === "negative" && negative.value
+    ? negativeReadings.value
+    : positiveReadings.value,
+);
 
 const recentChange = computed(() => {
   const change = gameStore.lastAffectionChange;
@@ -430,6 +462,15 @@ watch(open, async (visible, _, onCleanup) => {
   --binding: color-mix(in srgb, var(--accent-color) 29%, #53676b);
   --rule: #d9d6cc;
   --paper: #fcfaf3;
+  --profile-paper: #f1f0e6;
+  --paper-edge: #d1cdbf;
+  --grid-ink: #526e6e0b;
+  --track: #e8e2da;
+  --cool: #486774;
+  --troubled: #765465;
+  --improved: #426854;
+  --sheet-shadow: 0 3px #e6e1d4, 0 4px #bcb8aa, 0 6px #ddd8cc;
+  color-scheme: light;
   width: min(790px, calc(100% - 32px - var(--safe-area-inset-left) - var(--safe-area-inset-right)));
   max-width: none;
   max-height: none;
@@ -441,16 +482,31 @@ watch(open, async (visible, _, onCleanup) => {
   background: rgb(16 23 31 / 49%);
   backdrop-filter: blur(4px);
 }
+.affection-journal[data-mode="dark"] {
+  color-scheme: dark;
+  --ink: #f0eae3;
+  --muted: #b7bcc3;
+  --rose: #f0acc1;
+  --binding: color-mix(in srgb, var(--accent-color) 40%, #829a9c);
+  --rule: #49515a;
+  --paper: #272b32;
+  --profile-paper: #20272c;
+  --paper-edge: #51565c;
+  --grid-ink: #bfd8dc0c;
+  --track: #47464b;
+  --cool: #9dc9df;
+  --troubled: #e3a8bc;
+  --improved: #9bd3aa;
+  --sheet-shadow: 0 3px #363b41, 0 4px #55595c, 0 6px #32363b;
+}
 .spread {
   overflow: hidden;
   position: relative;
-  border: 1px solid #d1cdbf;
+  border: 1px solid var(--paper-edge);
   border-radius: 5px 9px 9px 5px;
   background: var(--paper);
   box-shadow:
-    0 3px #e6e1d4,
-    0 4px #bcb8aa,
-    0 6px #ddd8cc,
+    var(--sheet-shadow),
     0 8px var(--binding),
     0 16px 40px #111a2852;
 }
@@ -472,12 +528,12 @@ watch(open, async (visible, _, onCleanup) => {
 .profile-page {
   min-width: 0;
   padding: 26px 29px 30px;
-  border-right: 1px solid #bfc4bc;
-  background-color: color-mix(in srgb, var(--accent-color) 11%, #f1f0e6);
+  border-right: 1px solid var(--rule);
+  background-color: color-mix(in srgb, var(--accent-color) 8%, var(--profile-paper));
   background-image:
     linear-gradient(to left, #44545016, transparent 12px),
-    linear-gradient(#526e6e0b 1px, transparent 1px),
-    linear-gradient(90deg, #526e6e0b 1px, transparent 1px);
+    linear-gradient(var(--grid-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px);
   background-size:
     auto,
     15px 15px,
@@ -521,10 +577,11 @@ watch(open, async (visible, _, onCleanup) => {
 }
 .portrait-image {
   aspect-ratio: 1;
-  color: var(--binding);
+  color: #4c6268;
   background: #e5e9e5;
 }
 .portrait figcaption {
+  color: #343c42;
   padding: 6px 3px 8px;
   overflow-wrap: anywhere;
   text-align: center;
@@ -556,10 +613,10 @@ watch(open, async (visible, _, onCleanup) => {
 }
 .tier-name.troubled,
 .mood-note {
-  color: #765465;
+  color: var(--troubled);
 }
 .tier-track {
-  background: #c8cfc9;
+  background: var(--rule);
 }
 .tier-track > div {
   background: var(--binding);
@@ -582,12 +639,12 @@ watch(open, async (visible, _, onCleanup) => {
 }
 .close-journal:hover,
 .close-journal:focus-visible {
-  background: #eceae2;
+  background: color-mix(in srgb, var(--ink) 9%, var(--paper));
   color: var(--ink);
 }
 .sheet-tabs {
   padding-right: 25px;
-  border-bottom: 1px solid #b9b6ad;
+  border-bottom: 1px solid var(--rule);
 }
 .sheet-tabs button,
 .single-title {
@@ -655,7 +712,7 @@ watch(open, async (visible, _, onCleanup) => {
 .reading-track {
   width: clamp(35px, 5vw, 68px);
   height: 3px;
-  background: #e8e2da;
+  background: var(--track);
 }
 .reading-track i {
   display: block;
@@ -666,7 +723,7 @@ watch(open, async (visible, _, onCleanup) => {
 }
 .feelings-list .reading-value,
 .reading-value.below {
-  color: #486774;
+  color: var(--cool);
 }
 .reading-value.overflow {
   font-weight: 800;
@@ -679,7 +736,7 @@ watch(open, async (visible, _, onCleanup) => {
   line-height: 1.55;
 }
 .change-up {
-  color: #426854;
+  color: var(--improved);
 }
 .change-down {
   color: var(--rose);
@@ -707,6 +764,81 @@ watch(open, async (visible, _, onCleanup) => {
 .affection-journal :focus-visible {
   outline: 2px solid var(--binding);
   outline-offset: 2px;
+}
+.affection-journal[data-theme="radar"] .spread {
+  border-radius: 14px;
+  box-shadow: 0 12px 38px #10172255;
+}
+[data-theme="radar"] .journal-pages {
+  display: block;
+}
+[data-theme="radar"] .profile-page {
+  padding: 18px 24px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+[data-theme="radar"] .profile-content {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+[data-theme="radar"] .portrait {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+[data-theme="radar"] .portrait::before {
+  display: none;
+}
+[data-theme="radar"] .portrait-image {
+  width: 54px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+[data-theme="radar"] .portrait figcaption {
+  color: var(--ink);
+  padding: 0;
+  text-align: left;
+}
+[data-theme="radar"] .journal-type {
+  font-family: inherit;
+}
+[data-theme="radar"] .score-block {
+  width: auto;
+  text-align: right;
+}
+[data-theme="radar"] .score-line {
+  justify-content: flex-end;
+}
+[data-theme="radar"] .score {
+  font-size: 32px;
+}
+[data-theme="radar"] .tier-track {
+  margin-left: auto;
+  max-width: 130px;
+}
+[data-theme="radar"] .entries-page {
+  background: none;
+}
+.radar-pair {
+  --plot-color: var(--rose);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+.feelings-radar {
+  --plot-color: var(--cool);
 }
 .heartbeat {
   transform-origin: center;

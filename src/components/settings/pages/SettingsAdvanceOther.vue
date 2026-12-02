@@ -122,6 +122,10 @@
               />
             </div>
           </form>
+          <AffectionAppearanceSettings
+            v-if="activeSelection.category === '好感度' && activeSelection.subcategory === '通用'"
+            class="mb-6 max-w-md"
+          />
 
           <section
             v-if="activeSelection.category === 'TTS 配置'"
@@ -191,6 +195,7 @@ import {
   type CursorEffectEngine,
 } from "@/stores/modules/settings";
 import SettingItem from "@/components/base/items/SettingItem.vue";
+import AffectionAppearanceSettings from "@/components/settings/AffectionAppearanceSettings.vue";
 import { Button } from "@/components/base";
 import { getEnvConfigSettings, saveEnvConfigSettings } from "@/api/services/config";
 import { reactivateTTS } from "@/api/services/game-info";

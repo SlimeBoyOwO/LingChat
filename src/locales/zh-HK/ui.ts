@@ -656,6 +656,10 @@ export default {
   affection: {
     title: "好感度",
     journalTitle: "好感手記",
+    themeLabel: "介面主題",
+    themes: { journal: "好感手記", radar: "經典雷達" },
+    colorModeLabel: "明暗模式",
+    colorModes: { pet: "跟隨桌寵（{mode}）", light: "淺色", dark: "深色" },
     noData: "暫無數據",
     fondness: "好感",
     trust: "信賴",

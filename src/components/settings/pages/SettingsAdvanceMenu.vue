@@ -157,6 +157,7 @@
         >
           {{ $t("advance.menu.affectionMasterToggle") }}
         </Toggle>
+        <AffectionAppearanceSettings class="mt-4" />
       </MenuItem>
     </div>
 
@@ -195,6 +196,7 @@ import { useI18n } from "vue-i18n";
 import { MenuItem } from "../../ui";
 import { Button } from "../../base";
 import Toggle from "@/components/base/widget/Toggle.vue";
+import AffectionAppearanceSettings from "@/components/settings/AffectionAppearanceSettings.vue";
 import { SUPPORTED_LOCALES, setLocale, type AppLocale } from "@/locales";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { getEnvConfigByKey, saveEnvConfig } from "@/api/services/config";
