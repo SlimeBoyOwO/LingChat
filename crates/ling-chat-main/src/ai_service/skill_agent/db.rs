@@ -244,10 +244,30 @@ pub async fn append_director_messages(
     conversation_id: i32,
     messages: &[(LlmMessage, Option<String>)],
 ) -> Result<Vec<i32>, String> {
+    write_director_messages(db, conversation_id, messages, false).await
+}
+
+pub async fn replace_director_messages(
+    db: &DatabaseConnection,
+    conversation_id: i32,
+    messages: &[(LlmMessage, Option<String>)],
+) -> Result<Vec<i32>, String> {
+    write_director_messages(db, conversation_id, messages, true).await
+}
+
+async fn write_director_messages(
+    db: &DatabaseConnection,
+    conversation_id: i32,
+    messages: &[(LlmMessage, Option<String>)],
+    replace: bool,
+) -> Result<Vec<i32>, String> {
     let txn = db
         .begin()
         .await
         .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
+    if replace {
+        clear_messages(&txn, conversation_id).await?;
+    }
     let mut ids = Vec::with_capacity(messages.len());
     for (message, reasoning) in messages {
         ids.push(insert_message(&txn, conversation_id, message, reasoning.as_deref(), None).await?);
@@ -273,7 +293,10 @@ pub async fn list_messages(
 }
 
 /// 清空某会话的消息。
-pub async fn clear_messages(db: &DatabaseConnection, conversation_id: i32) -> Result<(), String> {
+pub async fn clear_messages<C: ConnectionTrait>(
+    db: &C,
+    conversation_id: i32,
+) -> Result<(), String> {
     MsgEntity::delete_many()
         .filter(agent_message::Column::ConversationId.eq(conversation_id))
         .exec(db)

@@ -103,7 +103,7 @@ onMounted(() => {
   if (!["chat", "context", "tools"].includes(store.activeTab)) store.activeTab = "chat";
   syncNarrow();
   window.addEventListener("resize", syncNarrow);
-  void store.init();
+  void store.loadState();
 });
 
 onBeforeUnmount(() => window.removeEventListener("resize", syncNarrow));
@@ -163,7 +163,7 @@ const saveLabel = computed(() => {
 
 function openPanel() {
   store.open = true;
-  void store.init();
+  void store.loadState();
 }
 
 /**

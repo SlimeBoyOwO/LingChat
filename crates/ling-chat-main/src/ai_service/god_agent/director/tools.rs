@@ -62,6 +62,34 @@ impl Tool for DirectorSceneLookup {
 /// 不注册占位工具——不可用的类型在这里标 available=false，模型一开始就知道别调。
 pub struct DirectorListEvents;
 
+pub struct DirectorListAssets;
+
+#[async_trait]
+impl Tool for DirectorListAssets {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            "director_list_assets",
+            "查询自由对话可用的背景、插图、音乐、音效和环境音文件名。只使用目录中实际存在的素材。",
+            json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false}),
+        )
+    }
+
+    async fn execute(
+        &self,
+        _context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        crate::ai_service::tools::ensure_no_args(&arguments, "director_list_assets")
+            .map_err(ToolError::InvalidArguments)?;
+        let mut assets = crate::api::script_editor::editor_list_global_assets()
+            .await
+            .map_err(ToolError::Execution)?;
+        // 自由对话的音效与音乐共用引擎的全局 musics 目录。
+        assets.sound = assets.music.clone();
+        Ok(json!({ "ok": true, "assets": assets }))
+    }
+}
+
 #[async_trait]
 impl Tool for DirectorListEvents {
     fn definition(&self) -> ToolDefinition {
@@ -117,6 +145,9 @@ fn fields_of(event: &EventSpec) -> Vec<Value> {
 
 pub fn director_registry() -> ToolRegistry {
     let registry = ToolRegistry::new();
+    registry
+        .register(Arc::new(DirectorListAssets))
+        .expect("注册 director_list_assets 失败");
     registry
         .register(Arc::new(DirectorSceneLookup))
         .expect("注册 director_scene_lookup 失败");

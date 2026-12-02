@@ -138,6 +138,13 @@ export const useDirectorStore = defineStore("director", {
       try {
         const state = await api.getDirectorState();
         if (gen !== opSeq) return;
+        if (this.saveId !== state.saveId) {
+          opSeq++;
+          this.context = null;
+          this.toolHistory = [];
+          this.activeCalls = [];
+          this.streaming = null;
+        }
         this.ready = true;
         this.available = state.available;
         this.saveBound = state.saveBound;
@@ -145,7 +152,7 @@ export const useDirectorStore = defineStore("director", {
         this.running = state.running;
         // 流式中不回灌历史：本地已流出的正文比后端落库状态新
         if (!this.streaming) this.messages = state.messages;
-        this.error = state.persistenceError || "";
+        if (state.persistenceError) this.error = state.persistenceError;
       } catch (err) {
         if (gen !== opSeq) return;
         // 后端未接入时命令不存在，这里只记下原因，由视图给空态
@@ -154,7 +161,7 @@ export const useDirectorStore = defineStore("director", {
         this.error = String(err);
         return;
       }
-      await this.loadSaveTitle(gen);
+      await this.loadSaveTitle(opSeq);
     },
 
     /** 存档标题只用于标题栏展示，查不到时由视图退回存档编号 */
@@ -238,9 +245,11 @@ export const useDirectorStore = defineStore("director", {
         }
         case "done":
           this.finish(event.final_text, event.message_id);
+          void this.loadState();
           break;
         case "error":
           this.fail(event.message);
+          void this.loadState();
           break;
       }
     },
@@ -286,10 +295,11 @@ export const useDirectorStore = defineStore("director", {
 
     async stop() {
       if (!this.running) return;
+      const gen = opSeq;
       this.status = "正在停止并保存回复…";
       try {
         await api.stopDirectorChat();
-        await this.loadState();
+        if (opSeq === gen || (opSeq === gen + 1 && !this.running)) await this.loadState();
       } catch (err) {
         this.error = String(err);
       }
@@ -314,13 +324,15 @@ export const useDirectorStore = defineStore("director", {
 
     /** 「查看记忆」：默认展示上次实际请求的快照，rebuild 时按当前世界状态重算。 */
     async loadContext(rebuild = false) {
+      const gen = opSeq;
       // 只读刷新不参与会话代号：与其它刷新并发时不该互相作废
       this.loadingContext = true;
       try {
         const context = await api.getDirectorContext(rebuild);
+        if (gen !== opSeq) return;
         this.context = context;
-        this.error = "";
       } catch (err) {
+        if (gen !== opSeq) return;
         this.context = null;
         this.error = String(err);
       } finally {
@@ -329,11 +341,14 @@ export const useDirectorStore = defineStore("director", {
     },
 
     async loadToolHistory() {
+      const gen = opSeq;
       this.loadingTools = true;
       try {
         const history = await api.getDirectorToolHistory();
+        if (gen !== opSeq) return;
         this.toolHistory = history;
       } catch (err) {
+        if (gen !== opSeq) return;
         this.toolHistory = [];
         this.error = String(err);
       } finally {

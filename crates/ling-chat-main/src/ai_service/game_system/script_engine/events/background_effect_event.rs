@@ -75,7 +75,7 @@ impl ScriptEvent for BackgroundEffectEvent {
             effect: self.effect.clone(),
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_BACKGROUND_EFFECT, &payload);
+        emit(ctx.app, SCRIPT_BACKGROUND_EFFECT, &payload)?;
 
         Ok(None)
     }

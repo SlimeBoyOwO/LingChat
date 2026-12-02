@@ -8,6 +8,7 @@
 pub mod context;
 pub mod core;
 pub mod event_tools;
+pub mod playback;
 pub mod run;
 pub mod session;
 pub mod tools;

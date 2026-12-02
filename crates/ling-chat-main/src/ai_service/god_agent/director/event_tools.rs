@@ -30,7 +30,8 @@ pub const DIRECTOR_EVENT_TOOLS: [&str; 8] = [
 
 fn asset_media_type(kind: &str) -> Option<MediaType> {
     match kind {
-        "background" | "pic" => Some(MediaType::Background),
+        "background" => Some(MediaType::Background),
+        "pic" => Some(MediaType::Pic),
         "music" => Some(MediaType::Music),
         "sound" => Some(MediaType::Sound),
         "ambient" => Some(MediaType::Ambient),
@@ -72,7 +73,7 @@ fn parameters_of(spec: &EventSpec) -> Value {
     }
     properties.insert(
         "duration".into(),
-        json!({"type": "number", "description": "推进节奏：负数或留空等玩家点击，0 立即继续，正数等 N 秒"}),
+        json!({"type": "number", "description": "推进节奏：负数等点击，0 立即继续，正数等 N 秒（最多 60 秒）。留空时文字等点击，其他事件立即继续"}),
     );
     json!({
         "type": "object",
@@ -95,7 +96,7 @@ fn describe(spec: &EventSpec) -> String {
         format!("。必填：{}", keys.join("、"))
     };
     format!(
-        "导演事件「{}」（{}）{}。执行后立刻投递给前端播放队列，返回「已投递」不是「已播完」。",
+        "导演事件「{}」（{}）{}。结果 delivered 表示已投递，played 表示主窗口已播放。已投递事件不要重复执行。",
         spec.label, spec.category, required
     )
 }
@@ -112,6 +113,9 @@ impl EventTool {
 
 #[async_trait]
 impl Tool for EventTool {
+    fn timeout_hint(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(60))
+    }
     fn definition(&self) -> ToolDefinition {
         let spec = spec_of(self.type_key).expect("白名单里的事件必须在事件字典里存在");
         ToolDefinition::new(
@@ -134,6 +138,15 @@ impl Tool for EventTool {
 
 /// 闸门：固定剧本运行期间导演不许动手。唯一实现，工具执行与草案投放共用。
 pub async fn gate_allows(app: &AppHandle) -> bool {
+    if app
+        .state::<AppState>()
+        .pending_preview_restore
+        .lock()
+        .await
+        .is_some()
+    {
+        return false;
+    }
     let is_running = {
         let state = app.state::<AppState>();
         let service = state.ai_service.lock().await;
@@ -168,21 +181,35 @@ pub async fn execute_event(
             format!("事件类型 {type_key} 不在导演可执行白名单内"),
         ));
     }
-    if !allowed {
+    if !allowed || !gate_allows(app).await {
         return Ok(reject(
             "gate_closed",
-            "当前正在运行固定剧本，导演不能改动舞台；等回到自由对话再试".to_string(),
+            "当前正在运行固定剧本或编辑器试玩，导演不能改动舞台".to_string(),
         ));
     }
     if cancel.is_some_and(CancellationToken::is_cancelled) {
         return Ok(reject("cancelled", "已取消，事件未执行".to_string()));
     }
+    if !app
+        .state::<AppState>()
+        .god_agent
+        .as_ref()
+        .is_some_and(|core| core.director.playback.is_active())
+    {
+        return Ok(reject(
+            "stage_not_ready",
+            "主窗口尚未确认可以插播".to_string(),
+        ));
+    }
 
-    let data = validate_event(type_key, arguments, app).await?;
+    let data = match validate_event(type_key, arguments, app).await {
+        Ok(data) => data,
+        Err(error) => return Ok(reject("invalid_arguments", error.to_string())),
+    };
     run_event(type_key, data, app).await
 }
 
-/// 第二级校验：未知字段、空必填、枚举、素材存在性。执行器已做类型与必填。
+/// 手动工具与草案共用类型、必填、枚举和素材校验。
 async fn validate_event(
     type_key: &str,
     arguments: &Value,
@@ -190,9 +217,22 @@ async fn validate_event(
 ) -> Result<Value, ToolError> {
     let spec = spec_of(type_key)
         .ok_or_else(|| ToolError::InvalidArguments(format!("未知事件类型 {type_key}")))?;
+    crate::ai_service::tools::executor::validate_value(type_key, &parameters_of(&spec), arguments)
+        .map_err(ToolError::InvalidArguments)?;
     let object = arguments
         .as_object()
         .ok_or_else(|| ToolError::InvalidArguments("参数必须是 JSON object".to_string()))?;
+    if type_key == "ambient"
+        && object.get("stop").and_then(Value::as_bool) != Some(true)
+        && object
+            .get("ambientPath")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(ToolError::InvalidArguments(
+            "播放环境音需要 ambientPath；停止全部轨道请传 stop=true".to_string(),
+        ));
+    }
 
     let known: std::collections::HashSet<&str> = spec
         .fields
@@ -263,11 +303,14 @@ async fn validate_event(
                 "duration 必须是数字".to_string(),
             ));
         },
+        Some(duration) if duration.as_f64().is_some_and(|d| d > 60.0) => {
+            return Err(ToolError::InvalidArguments(
+                "单个事件的等待时间不能超过 60 秒".to_string(),
+            ));
+        },
         Some(duration) => {
             out.insert("duration".into(), duration.clone());
         },
-        // 缺 duration 时前端会当「等玩家点击」，导演插播不该卡住界面：
-        // 演出类事件给 0 立即继续，说话类事件自己带节奏
         None => {
             out.insert("duration".into(), json!(default_duration(type_key)));
         },
@@ -275,9 +318,13 @@ async fn validate_event(
     Ok(Value::Object(out))
 }
 
-/// 导演插播的默认节奏：一律立即继续，收尾由投放结束信号统一推进。
-fn default_duration(_type_key: &str) -> f64 {
-    0.0
+/// 文字默认等点击，舞台切换立即推进。
+fn default_duration(type_key: &str) -> f64 {
+    if matches!(type_key, "narration" | "player") {
+        -1.0
+    } else {
+        0.0
+    }
 }
 
 /// 找不到素材必须报错，不能静默降级成空路径——否则模型以为自己成功了。
@@ -286,6 +333,14 @@ async fn ensure_asset_exists(
     file_path: &str,
     kind: &str,
 ) -> Result<(), ToolError> {
+    if std::path::Path::new(file_path).is_absolute()
+        || file_path.contains(':')
+        || file_path.split(['/', '\\']).any(|p| p == "..")
+    {
+        return Err(ToolError::InvalidArguments(
+            "素材必须使用目录内的相对文件名".to_string(),
+        ));
+    }
     let Some(media) = asset_media_type(kind) else {
         return Ok(());
     };
@@ -300,7 +355,7 @@ async fn ensure_asset_exists(
         file_path,
         media,
     );
-    if found.is_some() {
+    if found.is_some_and(|path| std::path::Path::new(&path).is_file()) {
         return Ok(());
     }
     Err(ToolError::InvalidArguments(format!(
@@ -336,10 +391,12 @@ async fn run_event(type_key: &str, data: Value, app: &AppHandle) -> Result<ToolR
         channels,
         is_preview: false,
     };
-    handler
-        .execute(&mut ctx)
-        .await
-        .map_err(|e| ToolError::Execution(format!("执行 {type_key} 失败: {e}")))?;
+    if let Err(error) = handler.execute(&mut ctx).await {
+        return Ok(json!({
+            "ok": false, "delivered": null, "event": type_key,
+            "error": { "code": "execution_uncertain", "message": format!("执行 {type_key} 失败，可能已有部分效果，请勿重复投放：{error}") },
+        }));
+    }
 
     Ok(json!({
         "ok": true,

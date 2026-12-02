@@ -18,6 +18,8 @@ use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::types::{LlmMessage, ToolCall, ToolDefinition};
 
 use super::DirectorAgentEvent;
+use super::event_tools::DIRECTOR_EVENT_TOOLS;
+use super::playback::StageLease;
 
 pub const MAX_TOOL_ROUNDS: usize = 8;
 pub const MAX_CALLS_PER_ROUND: usize = 6;
@@ -27,7 +29,7 @@ const FINAL_ROUND_NOTE: &str =
     "工具轮数已用满。请停止调用工具，直接基于已有结果用正文作答；还有没做完的事就说明一下。";
 
 fn failed_result(code: &str, message: &str) -> String {
-    serde_json::json!({ "ok": false, "error": { "code": code, "message": message } }).to_string()
+    serde_json::json!({ "ok": false, "delivered": false, "error": { "code": code, "message": message } }).to_string()
 }
 
 pub struct RunRequest {
@@ -106,12 +108,43 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
             break;
         }
 
+        let mut stage = None;
+        let mut outputs = Vec::new();
         for (index, call) in calls.iter().enumerate() {
             let output = if outcome.error.is_some() {
-                failed_result("incomplete_response", "模型响应中断，本次调用未执行")
+                failed_result("incomplete_response", "响应或前序执行失败，本次调用未执行")
             } else {
-                execute_one(&request, &executor, &context, call, index, final_round).await
+                execute_one(
+                    &request,
+                    &executor,
+                    &context,
+                    call,
+                    index,
+                    final_round,
+                    &mut stage,
+                )
+                .await
             };
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&output)
+                && matches!(
+                    value.pointer("/error/code").and_then(|v| v.as_str()),
+                    Some("execution_uncertain" | "timeout")
+                )
+            {
+                outcome.error = Some(error_of(&output));
+            }
+            outputs.push(output);
+        }
+        let playback = match stage {
+            Some(stage) => stage.finish(&request.cancel).await,
+            None => Ok(()),
+        };
+        if let Err(error) = &playback {
+            outcome.error = Some(error.clone());
+        }
+        for (call, output) in calls.iter().zip(outputs) {
+            let output = with_playback_result(output, &playback, request.cancel.is_cancelled());
+            emit_tool_result(&request, call, &output);
             messages.push(LlmMessage::tool_result(call.id.clone(), output.clone()));
             outcome
                 .messages
@@ -138,6 +171,7 @@ async fn execute_one(
     call: &ToolCall,
     index: usize,
     final_round: bool,
+    stage: &mut Option<StageLease>,
 ) -> String {
     let name = call.function.name.clone();
     let short = name.trim_start_matches("director_").to_string();
@@ -161,23 +195,51 @@ async fn execute_one(
             "当前正在运行固定剧本，导演不能改动舞台；等回到自由对话再试",
         )
     } else {
+        if DIRECTOR_EVENT_TOOLS.contains(&short.as_str()) && stage.is_none() {
+            match StageLease::acquire(&request.app, &request.cancel).await {
+                Ok(lease) => *stage = Some(lease),
+                Err(error) => return failed_result("stage_unavailable", &error),
+            }
+        }
         executor
             .execute(&name, &call.function.arguments, context)
             .await
     };
 
-    let ok = serde_json::from_str::<serde_json::Value>(&output)
+    output
+}
+
+fn with_playback_result(output: String, playback: &Result<(), String>, cancelled: bool) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&output) else {
+        return output;
+    };
+    if value.get("delivered").and_then(|v| v.as_bool()) == Some(true) {
+        value["played"] = serde_json::json!(playback.is_ok() && !cancelled);
+        value["playback_cancelled"] = serde_json::json!(cancelled);
+        if let Err(error) = playback {
+            value["ok"] = serde_json::json!(false);
+            value["error"] = serde_json::json!({ "code": "playback_failed", "message": error });
+        }
+    }
+    value.to_string()
+}
+
+fn emit_tool_result(request: &RunRequest, call: &ToolCall, output: &str) {
+    let ok = serde_json::from_str::<serde_json::Value>(output)
         .ok()
         .and_then(|v| v.get("ok").and_then(|o| o.as_bool()))
         .unwrap_or(false);
     let _ = request.channel.send(DirectorAgentEvent::ToolResult {
         call_id: call.id.clone(),
-        tool: short,
+        tool: call
+            .function
+            .name
+            .trim_start_matches("director_")
+            .to_string(),
         ok,
-        output: output.clone(),
+        output: output.to_string(),
         error: (!ok).then(|| error_of(&output)),
     });
-    output
 }
 
 fn error_of(output: &str) -> String {

@@ -48,6 +48,8 @@ pub struct DirectorAgent {
     pub llm: LlmSlot,
     pub session: tokio::sync::Mutex<DirectorSession>,
     pub registry: Arc<ToolRegistry>,
+    pub playback: Arc<super::playback::Playback>,
+    pub save_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl DirectorAgent {
@@ -56,6 +58,8 @@ impl DirectorAgent {
             llm,
             session: tokio::sync::Mutex::new(DirectorSession::default()),
             registry: Arc::new(super::tools::director_registry()),
+            playback: Arc::new(super::playback::Playback::default()),
+            save_gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -81,48 +85,61 @@ impl DirectorAgent {
             return Err("导演正在运行，请先停止再切换会话".to_string());
         }
         Self::save_pending(session, db).await?;
+        let conversation_id = match save_id {
+            Some(id) => conversation_of(db, id).await?,
+            None => None,
+        };
+        let messages = match conversation_id {
+            Some(id) => load_messages(db, id).await?,
+            None => Vec::new(),
+        };
         session.last_context = None;
-
-        match save_id {
-            None => {
-                session.save_id = None;
-                session.conversation_id = None;
-                session.messages.clear();
-            },
-            Some(new_id) => {
-                // 自由对话转成有档：内存里已聊的消息收编进该档的导演线
-                let adopts_memory = session.save_id.is_none() && !session.messages.is_empty();
-                let conversation_id = if adopts_memory {
-                    Some(
-                        crate::ai_service::skill_agent::db::get_or_create_director_conversation(
-                            db, new_id,
-                        )
-                        .await?,
-                    )
-                } else {
-                    // 还没聊过就不建空会话，首次发言时再建
-                    conversation_of(db, new_id).await?
-                };
-                if adopts_memory && let Some(id) = conversation_id {
-                    for message in &session.messages {
-                        session::append(
-                            db,
-                            Some(id),
-                            &message.to_llm(),
-                            message.reasoning.as_deref(),
-                        )
-                        .await?;
-                    }
-                }
-                session.save_id = Some(new_id);
-                session.conversation_id = conversation_id;
-                session.messages = match conversation_id {
-                    Some(id) => load_messages(db, id).await?,
-                    None => Vec::new(),
-                };
-            },
-        }
+        session.save_id = save_id;
+        session.conversation_id = conversation_id;
+        session.messages = messages;
         Ok(())
+    }
+
+    /// 保存到另一个档位时复制当前导演会话，覆盖目标档的旧导演线。
+    pub async fn copy_to_save(
+        &self,
+        db: &DatabaseConnection,
+        source: Option<i32>,
+        save_id: i32,
+    ) -> Result<(), String> {
+        let mut session = self.session.lock().await;
+        if source == Some(save_id) {
+            return Ok(());
+        }
+        if session.running {
+            return Err("导演正在运行，请稍后保存".to_string());
+        }
+        Self::sync_locked(&mut session, db, source).await?;
+        let id =
+            crate::ai_service::skill_agent::db::get_or_create_director_conversation(db, save_id)
+                .await?;
+        let records: Vec<_> = session
+            .messages
+            .iter()
+            .map(|m| (m.to_llm(), m.reasoning.clone()))
+            .collect();
+        let ids =
+            crate::ai_service::skill_agent::db::replace_director_messages(db, id, &records).await?;
+        for (message, id) in session.messages.iter_mut().zip(ids) {
+            message.id = id;
+        }
+        session.save_id = Some(save_id);
+        session.conversation_id = Some(id);
+        Ok(())
+    }
+
+    pub async fn reset_session(&self) {
+        let mut session = self.session.lock().await;
+        let next = session.turn_id + 1;
+        *session = DirectorSession {
+            turn_id: next,
+            ..Default::default()
+        };
     }
 
     pub async fn state_snapshot(&self) -> (Option<i32>, bool, Vec<DirectorMessage>) {
@@ -235,7 +252,7 @@ impl DirectorAgent {
         model: Option<String>,
     ) -> (Vec<LlmMessage>, DirectorContext) {
         let mut session = self.session.lock().await;
-        let assembled = assemble(gs, window, &prior_scripts(&session.messages));
+        let assembled = assemble(gs, window, &recent_executions(&session.messages));
         let (request, context) =
             compose_request(&session.messages, assembled, "last_run", provider, model);
         session.last_context = Some(context.clone());
@@ -251,7 +268,7 @@ impl DirectorAgent {
         model: Option<String>,
     ) -> DirectorContext {
         let session = self.session.lock().await;
-        let assembled = assemble(gs, window, &prior_scripts(&session.messages));
+        let assembled = assemble(gs, window, &recent_executions(&session.messages));
         let (_request, context) =
             compose_request(&session.messages, assembled, "rebuilt", provider, model);
         context
@@ -378,15 +395,36 @@ impl DirectorAgent {
         result
     }
 }
-fn prior_scripts(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
-    let taken: Vec<LlmMessage> = messages
-        .iter()
-        .filter(|m| m.role == "assistant" && m.tool_calls.is_some() && !m.content.trim().is_empty())
-        .rev()
-        .take(2)
-        .map(DirectorMessage::to_llm)
-        .collect();
-    taken.into_iter().rev().collect()
+fn recent_executions(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
+    let mut results = Vec::new();
+    for result in messages.iter().rev().filter(|m| m.role == "tool") {
+        let Some(id) = &result.tool_call_id else {
+            continue;
+        };
+        let Some(call) = messages
+            .iter()
+            .rev()
+            .filter_map(|m| m.tool_calls.as_ref())
+            .flatten()
+            .find(|call| &call.id == id)
+        else {
+            continue;
+        };
+        if !super::event_tools::DIRECTOR_EVENT_TOOLS
+            .contains(&call.function.name.trim_start_matches("director_"))
+        {
+            continue;
+        }
+        results.push(LlmMessage::assistant(format!(
+            "事件 {}，参数 {}，执行结果 {}",
+            call.function.name, call.function.arguments, result.content
+        )));
+        if results.len() == 10 {
+            break;
+        }
+    }
+    results.reverse();
+    results
 }
 
 #[cfg(test)]
@@ -394,6 +432,46 @@ mod tests {
     use super::*;
     fn agent() -> DirectorAgent {
         DirectorAgent::new(Arc::new(tokio::sync::RwLock::new(None)))
+    }
+
+    #[tokio::test]
+    async fn 首次保存收编消息而读档丢弃未绑定会话() {
+        use sea_orm_migration::MigratorTrait;
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        crate::migration::Migrator::up(&db, None).await.unwrap();
+        let agent = agent();
+        let turn = agent.begin_turn(&db, None, "保留在新存档").await.unwrap();
+        agent
+            .finish_turn(&db, &turn, &RunOutcome::default())
+            .await
+            .unwrap();
+        agent.copy_to_save(&db, None, 1).await.unwrap();
+        agent.copy_to_save(&db, Some(1), 1).await.unwrap();
+        let id = conversation_of(&db, 1).await.unwrap().unwrap();
+        assert_eq!(load_messages(&db, id).await.unwrap().len(), 1);
+        agent.sync_save(&db, None).await.unwrap();
+        let turn = agent.begin_turn(&db, None, "不能混入旧档").await.unwrap();
+        agent
+            .finish_turn(&db, &turn, &RunOutcome::default())
+            .await
+            .unwrap();
+        agent.sync_save(&db, Some(1)).await.unwrap();
+        let (_, _, messages) = agent.state_snapshot().await;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].content, "保留在新存档");
+        agent.sync_save(&db, None).await.unwrap();
+        let turn = agent.begin_turn(&db, None, "旧一局").await.unwrap();
+        agent
+            .finish_turn(&db, &turn, &RunOutcome::default())
+            .await
+            .unwrap();
+        agent.copy_to_save(&db, None, 2).await.unwrap();
+        agent.copy_to_save(&db, Some(2), 1).await.unwrap();
+        assert_eq!(load_messages(&db, id).await.unwrap()[0].content, "旧一局");
+        agent.sync_save(&db, Some(2)).await.unwrap();
+        assert_eq!(agent.state_snapshot().await.2[0].content, "旧一局");
+        agent.reset_session().await;
+        assert!(agent.state_snapshot().await.2.is_empty());
     }
 
     #[tokio::test]

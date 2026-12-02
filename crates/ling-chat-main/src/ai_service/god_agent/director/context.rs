@@ -17,12 +17,13 @@ pub const RECENT_BLOCK_LIMIT: usize = 6000;
 pub const SYSTEM_CHAR_LIMIT: usize = 10000;
 pub const HISTORY_CHAR_LIMIT: usize = 12000;
 pub const MAX_LISTED_ROLES: usize = 12;
-const PRIOR_SCRIPT_LIMIT: usize = 2;
+const PRIOR_SCRIPT_LIMIT: usize = 10;
 
 const DIRECTOR_PERSONA: &str = "你是这场对话的导演，站在舞台之外观察现场，负责安排剧情走向。\n\
 玩家会在这里告诉你想看到什么，你可以据此调整场景、氛围与角色的处境。\n\
 你看得到下面列出的现场信息与最近的对话，但不要代替角色说话，也不要替玩家做决定。\n\
-需要动手改舞台时调用提供的工具；每笔调用都会真的生效，失败会返回原因，照着改就是。";
+需要动手改舞台时调用提供的工具；每笔调用都会真的生效，素材先查 director_list_assets，不要编造文件名。\n\
+只有 delivered=false 的失败可修正后重试；已投递或执行状态不明时不要重复投放。";
 
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。
 pub struct AssembledSystem {
@@ -65,7 +66,7 @@ pub fn assemble(gs: &GameStatus, window: usize, prior_scripts: &[LlmMessage]) ->
         push_section(
             &mut sections,
             "scripts",
-            "上文剧本",
+            "最近舞台执行记录",
             prior,
             &mut remaining,
             &mut truncated,
@@ -269,7 +270,7 @@ fn build_prior_scripts(prior_scripts: &[LlmMessage], budget: usize) -> String {
     if prior_scripts.is_empty() || budget == 0 {
         return String::new();
     }
-    let mut out = String::from("【上文剧本】\n");
+    let mut out = String::from("【最近舞台执行记录】\n");
     for message in prior_scripts.iter().take(PRIOR_SCRIPT_LIMIT) {
         let text = message.content.trim();
         if text.is_empty() {
@@ -278,7 +279,7 @@ fn build_prior_scripts(prior_scripts: &[LlmMessage], budget: usize) -> String {
         out.push_str(text);
         out.push('\n');
     }
-    if out.trim_end() == "【上文剧本】" {
+    if out.trim_end() == "【最近舞台执行记录】" {
         return String::new();
     }
     truncate_chars(&out, budget)

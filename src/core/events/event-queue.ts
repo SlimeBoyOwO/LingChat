@@ -12,6 +12,15 @@ export class EventQueue {
   private paused = true;
   private currentEvent: ScriptEventType | null = null;
   private currentResolve: (() => void) | null = null;
+  private cancelTimer: (() => void) | null = null;
+  private epoch = 0;
+  private resetAfterDrain = false;
+  private director: {
+    id: string;
+    cancelled: boolean;
+    error: string | null;
+    finish: ((error: string | null) => void) | null;
+  } | null = null;
   /**
    * 队列状态的版本号：收下事件、处理完一轮时递增。
    *
@@ -23,6 +32,7 @@ export class EventQueue {
 
   addEvent(event: ScriptEventType) {
     if ((event.type === "error" || event.type === "status_reset") && this.currentResolve) {
+      if (this.director) this.director.error = "播放被错误或状态复位打断";
       this.currentResolve();
       this.currentResolve = null;
       this.queue = [];
@@ -66,9 +76,10 @@ export class EventQueue {
   }
 
   private async processQueue() {
+    const epoch = this.epoch;
     this.isProcessing = true;
     try {
-      while (this.queue.length > 0) {
+      while (this.queue.length > 0 && epoch === this.epoch) {
         const event = this.queue.shift();
         if (event) {
           // 如果当前事件是thinking类型，且队列后面还有别的事件，则跳过
@@ -77,26 +88,31 @@ export class EventQueue {
           }
           this.currentEvent = event;
           try {
-            await this.processSingleEvent(event);
+            await this.processSingleEvent(event, epoch);
           } catch (error) {
             console.error("处理事件失败:", error, event);
+            if (this.director) this.director.error = String(error);
             this.resetToInputState();
           }
         }
       }
     } finally {
+      if (epoch !== this.epoch) return;
       this.isProcessing = false;
-      if (this.currentEvent?.isFinal) {
+      if (this.currentEvent?.isFinal || this.resetAfterDrain) {
+        this.resetAfterDrain = false;
         this.resetToInputState();
       }
       // 队列处理告一段落：外部据此重判「这一轮是不是播完了」
       this.version.value++;
+      this.director?.finish?.(this.director.error);
     }
   }
 
-  private async processSingleEvent(event: ScriptEventType): Promise<void> {
+  private async processSingleEvent(event: ScriptEventType, epoch: number): Promise<void> {
     // 处理事件并等待完成
     await eventProcessorManager.processEvent(event);
+    if (epoch !== this.epoch || this.director?.cancelled) return;
 
     // 空文本的收尾 reply 没有任何可展示内容，"等待用户继续"会变成永久等待——
     // 打字机无字可打、自动续打钩子不会触发、用户面对一片空白也无处可点。
@@ -163,6 +179,12 @@ export class EventQueue {
   }
 
   clear() {
+    this.epoch++;
+    this.currentResolve?.();
+    this.cancelTimer?.();
+    this.director?.finish?.("播放队列已清空，插播未完成");
+    this.director = null;
+    this.resetAfterDrain = false;
     this.queue = [];
     this.isProcessing = false;
     this.paused = true;
@@ -184,7 +206,7 @@ export class EventQueue {
     dialogueMerge.armed = false;
 
     const gameStore = useGameStore();
-    gameStore.currentStatus = "input";
+    gameStore.currentStatus = this.director ? "responding" : "input";
     gameStore.currentLine = "";
   }
 
@@ -203,8 +225,59 @@ export class EventQueue {
 
   private waitForDuration(duration: number): Promise<void> {
     return new Promise((resolve) => {
-      setTimeout(resolve, duration * 1000);
+      const timer = setTimeout(() => {
+        this.cancelTimer = null;
+        resolve();
+      }, duration * 1000);
+      this.cancelTimer = () => {
+        clearTimeout(timer);
+        this.cancelTimer = null;
+        resolve();
+      };
     });
+  }
+
+  beginDirector(id: string): string | null {
+    const game = useGameStore();
+    if (
+      this.paused ||
+      this.isProcessing ||
+      this.queue.length ||
+      this.director ||
+      game.currentStatus !== "input"
+    ) {
+      return "主聊天尚未播放完毕或未进入聊天页，请稍后再操作舞台";
+    }
+    this.director = { id, cancelled: false, error: null, finish: null };
+    game.currentStatus = "responding";
+    this.version.value++;
+    return null;
+  }
+
+  finishDirector(id: string, cancelled: boolean): Promise<string | null> {
+    if (this.director?.id !== id) return Promise.resolve("插播已经失效");
+    if (cancelled) this.cancelDirector(id);
+    if (!this.isProcessing && this.queue.length === 0) return Promise.resolve(this.director.error);
+    return new Promise((resolve) => {
+      this.director!.finish = resolve;
+    });
+  }
+
+  cancelDirector(id: string) {
+    if (this.director?.id !== id) return;
+    this.director.cancelled = true;
+    this.currentResolve?.();
+    this.currentResolve = null;
+    this.cancelTimer?.();
+  }
+
+  releaseDirector(id: string) {
+    if (this.director?.id !== id) return;
+    this.cancelDirector(id);
+    this.director = null;
+    if (!this.isProcessing) this.resetToInputState();
+    else this.resetAfterDrain = true;
+    this.version.value++;
   }
 }
 

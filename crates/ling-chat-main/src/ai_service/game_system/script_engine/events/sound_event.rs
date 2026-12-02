@@ -56,7 +56,7 @@ impl ScriptEvent for SoundEvent {
             sound_path: resolved,
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_SOUND, &payload);
+        emit(ctx.app, SCRIPT_SOUND, &payload)?;
 
         tracing::info!("[SoundEvent] SFX: {}", self.sound_path);
         Ok(None)

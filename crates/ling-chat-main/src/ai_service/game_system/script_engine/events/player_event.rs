@@ -48,7 +48,7 @@ impl ScriptEvent for PlayerEvent {
             display_name: Some(display_name.clone()),
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_PLAYER, &payload);
+        emit(ctx.app, SCRIPT_PLAYER, &payload)?;
 
         let line = LineBase {
             content: self.text.clone(),

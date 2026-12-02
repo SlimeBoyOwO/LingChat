@@ -58,7 +58,7 @@ impl ScriptEvent for AmbientEvent {
                 fade: self.fade,
                 duration: self.duration,
             };
-            let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+            emit(ctx.app, SCRIPT_AMBIENT, &payload)?;
             tracing::info!("[AmbientEvent] 停止环境音: {}", self.ambient_path);
             return Ok(None);
         }
@@ -87,7 +87,7 @@ impl ScriptEvent for AmbientEvent {
             fade: self.fade,
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+        emit(ctx.app, SCRIPT_AMBIENT, &payload)?;
 
         tracing::info!(
             "[AmbientEvent] 环境音: {} (音量: {}, 循环: {})",

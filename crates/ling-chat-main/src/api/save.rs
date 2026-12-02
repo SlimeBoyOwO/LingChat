@@ -194,6 +194,7 @@ pub async fn create_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<CreateSaveResponse, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -253,6 +254,11 @@ pub async fn create_save(
         if let Err(e) = gs.rebind_letters(db, save_id).await {
             tracing::warn!("存档信纸同步失败: {e}");
         }
+        if let Some(core) = &state.god_agent {
+            core.director
+                .copy_to_save(db, gs.active_save_id, save_id)
+                .await?;
+        }
         gs.active_save_id = Some(save_id);
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
     }
@@ -309,13 +315,9 @@ pub async fn create_save(
 
 #[tauri::command]
 pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
-
-    // 导演正在生成小剧本时不允许切档：否则草案会落到另一个存档的线上
-    if let Some(god) = state.god_agent.clone() {
-        god.director.assert_can_switch_save().await?;
-    }
 
     crate::api::script::abort_running_script(&app).await;
 
@@ -522,6 +524,7 @@ pub async fn update_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -553,6 +556,11 @@ pub async fn update_save(
         }
         if let Err(e) = gs.rebind_letters(db, save_id).await {
             tracing::warn!("存档信纸同步失败: {e}");
+        }
+        if let Some(core) = &state.god_agent {
+            core.director
+                .copy_to_save(db, gs.active_save_id, save_id)
+                .await?;
         }
         gs.active_save_id = Some(save_id);
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
@@ -615,6 +623,7 @@ pub async fn update_save(
 
 #[tauri::command]
 pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 

@@ -1587,6 +1587,7 @@ pub async fn editor_start_preview(
     key: String,
     from_chapter: Option<String>,
 ) -> Result<PreviewStartInfo, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     // 先把磁盘状态同步进引擎
     editor_rescan_scripts(app.clone()).await?;
 

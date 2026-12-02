@@ -46,7 +46,7 @@ impl ScriptEvent for NarrationEvent {
                 display_name: self.display_name.clone(),
                 duration: self.duration,
             };
-            let _ = emit(ctx.app, SCRIPT_NARRATION, &payload);
+            emit(ctx.app, SCRIPT_NARRATION, &payload)?;
 
             // 逐行写入台词表，否则历史记录与读档后整段旁白会并成一句
             let mut prompt_line = PromptLine::new(PromptRole::Narrator, line).sender(Some(0));

@@ -220,6 +220,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         // ── 导演 Agent（上帝 Agent 的交互会话分支）──
         api::director::director_get_state,
         api::director::director_start_chat,
+        api::director::director_stage_ack,
         api::director::director_stop_chat,
         api::director::director_clear,
         api::director::director_get_context,

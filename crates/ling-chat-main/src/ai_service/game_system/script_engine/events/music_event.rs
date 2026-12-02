@@ -61,7 +61,7 @@ impl ScriptEvent for MusicEvent {
             playback_speed: self.playback_speed,
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_MUSIC, &payload);
+        emit(ctx.app, SCRIPT_MUSIC, &payload)?;
 
         tracing::info!("[MusicEvent] BGM: {}", self.music_path);
         Ok(None)

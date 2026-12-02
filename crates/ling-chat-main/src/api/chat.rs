@@ -122,6 +122,7 @@ async fn dispatch_chat_turn(
     preamble: Option<String>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
+    let generation = state.generation_lock.clone().lock_owned().await;
 
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm)
         .await
@@ -256,10 +257,9 @@ async fn dispatch_chat_turn(
     });
 
     let generator = MessageGenerator::new(deps);
-    let gen_lock = state.generation_lock.clone();
 
     tokio::spawn(async move {
-        let _lock = gen_lock.lock().await;
+        let _lock = generation;
 
         // 上一轮生成期间插件攒下的旁白先补进来，按发生顺序排在本轮输入之前。
         {

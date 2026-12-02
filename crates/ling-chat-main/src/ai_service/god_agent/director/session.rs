@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn 切档后端到端不串档() {
+    async fn 切换后读取各存档的导演历史() {
         use crate::ai_service::god_agent::director::core::DirectorAgent;
 
         let db = test_db().await;
