@@ -36,7 +36,13 @@ impl<'de> Deserialize<'de> for ImageProfiles {
             #[serde(flatten)]
             legacy: LegacySettings,
         }
-        let stored = Stored::deserialize(deserializer)?;
+        let Some(stored) = Option::<Stored>::deserialize(deserializer)? else {
+            return Ok(Self {
+                profiles: Vec::new(),
+                active_id: None,
+                photography: Default::default(),
+            });
+        };
         Ok(match stored.profiles {
             Some(profiles) => Self {
                 profiles,
@@ -72,6 +78,9 @@ impl ImageProfiles {
                     provider: "openai-compatible".into(),
                     base_url: std::mem::take(&mut current.base_url),
                     api_key: std::mem::take(&mut current.api_key),
+                    timeout_secs: current.timeout_secs,
+                    size: current.size.clone(),
+                    quality: current.quality.clone(),
                     ..Default::default()
                 },
             ));
@@ -82,6 +91,7 @@ impl ImageProfiles {
                 ImageGenerationSettings {
                     provider: "novelai".into(),
                     novelai: std::mem::take(&mut current.novelai),
+                    timeout_secs: current.timeout_secs,
                     ..Default::default()
                 },
             ));
@@ -182,9 +192,15 @@ impl ImageProfiles {
                     .find(|p| p.id == id && p.settings.provider == "novelai")
                     .ok_or_else(|| anyhow!("摄影供应商已更改，请重新打开拍摄设置"))?;
                 let reference = &mut profile.settings.novelai;
-                reference.reference_type = reference_type;
-                reference.reference_strength = reference_strength;
-                reference.reference_fidelity = reference_fidelity;
+                if let Some(value) = reference_type {
+                    reference.reference_type = value;
+                }
+                if let Some(value) = reference_strength {
+                    reference.reference_strength = value;
+                }
+                if let Some(value) = reference_fidelity {
+                    reference.reference_fidelity = value;
+                }
                 reference.normalize();
                 reference.validate()?;
             },
@@ -227,8 +243,8 @@ pub enum ProfileChange {
     },
     PhotoReferences {
         id: String,
-        reference_type: String,
-        reference_strength: f64,
-        reference_fidelity: f64,
+        reference_type: Option<String>,
+        reference_strength: Option<f64>,
+        reference_fidelity: Option<f64>,
     },
 }

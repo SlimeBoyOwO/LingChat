@@ -76,9 +76,8 @@ export type ImageProfileChange =
   | { action: "save"; id: string | null; label: string; settings: ImageGenerationSettings }
   | { action: "select" | "delete"; id: string }
   | { action: "photography"; settings: PhotographySettings }
-  | ({ action: "photo_references"; id: string } & Pick<
-      NovelAiSettings,
-      "reference_type" | "reference_strength" | "reference_fidelity"
+  | ({ action: "photo_references"; id: string } & Partial<
+      Pick<NovelAiSettings, "reference_type" | "reference_strength" | "reference_fidelity">
     >);
 export const getImageProviderSettings = () =>
   invoke<ImageProviderSettings>("get_image_provider_settings");

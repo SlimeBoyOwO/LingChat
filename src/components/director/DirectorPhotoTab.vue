@@ -209,9 +209,14 @@
                 $t("imageGeneration.referenceType")
               }}</span>
               <select
-                v-model="novelai.reference_type"
+                :value="novelai.reference_type"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-1 py-1 text-white/80 outline-none"
-                @change="saveReferences"
+                @change="
+                  saveReferences({
+                    reference_type: ($event.target as HTMLSelectElement)
+                      .value as NovelAiSettings['reference_type'],
+                  })
+                "
               >
                 <option value="character&style">
                   {{ $t("imageGeneration.referenceCharacterStyle") }}
@@ -224,13 +229,17 @@
                 $t("imageGeneration.referenceStrength")
               }}</span>
               <input
-                v-model.number="novelai.reference_strength"
+                :value="novelai.reference_strength"
                 type="number"
                 min="0"
                 max="5"
                 step="0.05"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-2 py-1 text-white/80 outline-none focus:border-white/25"
-                @change="saveReferences"
+                @change="
+                  saveReferences({
+                    reference_strength: ($event.target as HTMLInputElement).valueAsNumber,
+                  })
+                "
               />
             </label>
             <label class="block">
@@ -238,13 +247,17 @@
                 $t("imageGeneration.referenceFidelity")
               }}</span>
               <input
-                v-model.number="novelai.reference_fidelity"
+                :value="novelai.reference_fidelity"
                 type="number"
                 min="0"
                 max="1"
                 step="0.05"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-2 py-1 text-white/80 outline-none focus:border-white/25"
-                @change="saveReferences"
+                @change="
+                  saveReferences({
+                    reference_fidelity: ($event.target as HTMLInputElement).valueAsNumber,
+                  })
+                "
               />
             </label>
           </div>
@@ -270,9 +283,13 @@ const providers = useImageProvidersStore();
 const showSettings = ref(false);
 
 const photo = ref<PhotographySettings>();
-const novelai =
-  ref<Pick<NovelAiSettings, "reference_type" | "reference_strength" | "reference_fidelity">>();
-const referenceProfileId = ref("");
+type ReferenceSettings = Pick<
+  NovelAiSettings,
+  "reference_type" | "reference_strength" | "reference_fidelity"
+>;
+const novelai = computed(() =>
+  providers.active?.settings.provider === "novelai" ? providers.active.settings.novelai : null,
+);
 
 /** 与 NovelAI 官方 V5 分辨率预设一致：竖、横、方。 */
 const SIZE_GROUPS: { key: string; sizes: [number, number][] }[] = [
@@ -342,17 +359,6 @@ async function toggleSettings() {
     try {
       await providers.load();
       photo.value = { ...providers.data!.library.photography };
-      const active = providers.active;
-      referenceProfileId.value = active?.id ?? "";
-      const n = active?.settings.novelai;
-      novelai.value =
-        active?.settings.provider === "novelai" && n
-          ? {
-              reference_type: n.reference_type,
-              reference_strength: n.reference_strength,
-              reference_fidelity: n.reference_fidelity,
-            }
-          : undefined;
       sizeGroup.value = groupOfCurrent();
     } catch (error) {
       store.photoError = String(error);
@@ -369,10 +375,10 @@ function save() {
       });
 }
 
-function saveReferences() {
-  if (novelai.value)
+function saveReferences(fields: Partial<ReferenceSettings>) {
+  if (providers.active && novelai.value)
     void providers
-      .change({ action: "photo_references", id: referenceProfileId.value, ...novelai.value })
+      .change({ action: "photo_references", id: providers.active.id, ...fields })
       .catch((error) => {
         store.photoError = String(error);
       });
