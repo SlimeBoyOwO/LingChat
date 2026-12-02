@@ -641,6 +641,8 @@ async function loadDataVersion() {
 
 /** 进入页面时自动检查一次（静默，失败不弹窗） */
 async function autoCheckUpdate() {
+  // dev 构建下跳过自动检查，避免每次启动请求更新源
+  if (isDevMode) return;
   try {
     const hasUpdate = await updater.checkForUpdates();
     if (hasUpdate) {
