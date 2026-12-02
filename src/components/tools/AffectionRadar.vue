@@ -76,6 +76,7 @@ const vertices = computed(() =>
 <style scoped>
 .radar-plot {
   position: relative;
+  width: 100%;
   aspect-ratio: 1.43;
   min-height: 195px;
   margin: 6px auto 2px;
