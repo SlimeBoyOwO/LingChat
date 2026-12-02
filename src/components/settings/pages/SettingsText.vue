@@ -145,6 +145,16 @@
         </Toggle>
       </MenuItem>
 
+      <!-- 输入框常驻模式：生成中化为胶囊可预输入下一句；关闭则沿用输入/回复互斥切换 -->
+      <MenuItem :title="$t('settings.text.inputDock.title')" size="small">
+        <template #header>
+          <Keyboard :size="20" />
+        </template>
+        <Toggle :checked="settingsStore.text.inputDock" @change="toggleInputDock">
+          {{ $t("settings.text.inputDock.desc") }}
+        </Toggle>
+      </MenuItem>
+
       <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
       <MenuItem v-if="isDevMode && !isMobileDevice" title="轻量模式（Dev）" size="small">
         <template #header>
@@ -461,6 +471,7 @@ import {
   GlassWater,
   HardDrive,
   Import,
+  Keyboard,
   MessageSquareText,
   RefreshCw,
   Star,
@@ -1081,6 +1092,10 @@ const textSpeedChange = (data: number) => {
 
 const toggleSedentaryReminder = (data: boolean) => {
   settingsStore.update("text.sedentaryReminder", data);
+};
+
+const toggleInputDock = (data: boolean) => {
+  settingsStore.update("text.inputDock", data);
 };
 
 const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {

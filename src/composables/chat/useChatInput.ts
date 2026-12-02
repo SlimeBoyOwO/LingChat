@@ -5,8 +5,10 @@ import {
   onMounted,
   onUnmounted,
   ref,
+  toValue,
   watch,
   type ComputedRef,
+  type MaybeRefOrGetter,
   type Ref,
 } from "vue";
 import { invoke } from "@tauri-apps/api/core";
@@ -32,6 +34,8 @@ export interface UseChatInputOptions {
   noModelTitleKey?: string;
   /** 未选择对话模型时的提示正文词条 key */
   noModelMessageKey?: string;
+  /** 输入框常驻模式（主界面 inputDock）：开启后生成期间不清空草稿，保留预输入内容 */
+  keepDraft?: MaybeRefOrGetter<boolean>;
 }
 
 export interface UseChatInputApi {
@@ -85,6 +89,8 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   function restoreLastSent() {
     const sent = lastSent.value;
     if (!sent) return;
+    // 常驻模式下若已预输入了下一句，用户草稿优先，不被本轮原文覆盖
+    if (toValue(o?.keepDraft) && text.value.trim() !== "") return;
     text.value = sent.text;
     screenshotBase64.value = sent.screenshot;
     hasScreenshot.value = Boolean(sent.screenshot);
@@ -100,6 +106,8 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       // 回合结束即释放「用户回合」标记（成功/失败/停止都走这里）
       if (newStatus === "input") hasActiveTurn.value = false;
       if (suppressClear.value) return;
+      // 常驻模式下整段跳过清空，预输入内容跨回合保留
+      if (toValue(o?.keepDraft)) return;
       // 只在状态真正切回 input、或 responding 阶段来了新台词时清空；
       // 回填后同类状态再赋值不应清掉用户草稿
       const backToInput = newStatus === "input" && oldStatus !== "input";

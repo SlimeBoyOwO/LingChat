@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS = {
     mergeLineDelay: 200, // 台词合并时上一句展示完成到续打的延迟 (ms)
     mergeMotionMode: "append" as const, // 台词合并时动作文本的处理方式：append=接在后面显示（| 分隔）/ replace=清空旧动作，独立显示本次动作
     sedentaryReminder: false, // 久坐喝水提醒
+    inputDock: true, // 输入框常驻模式（默认开启）：生成中化为胶囊可预输入，关闭则沿用旧的输入/回复互斥切换
     fontFamily: "", // 自定义界面字体名（为空走系统默认栈；初始菜单/加载页不受影响）
     vueDevToolsEnabled: true, // Vue DevTools 悬浮面板显示开关（仅开发模式生效，仅主窗口）
   },
@@ -99,6 +100,7 @@ export interface TextSettings {
   mergeLineDelay: number;
   mergeMotionMode: "append" | "replace";
   sedentaryReminder: boolean;
+  inputDock: boolean;
   fontFamily: string;
   vueDevToolsEnabled: boolean;
 }

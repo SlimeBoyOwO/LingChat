@@ -16,6 +16,7 @@ export default {
     moreActions: "更多操作",
     listening: "正在聆听...",
     inputPlaceholder: "在这里输入消息...",
+    preinputPlaceholder: "可以先想好下一句…",
     waitingResponse: "等待回应中...",
     thinkingDepth: "（已深度思考 {count} 字）",
     screenshotFailed: "截图功能初始化失败，请重试",
