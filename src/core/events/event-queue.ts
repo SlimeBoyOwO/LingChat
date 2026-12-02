@@ -190,6 +190,7 @@ export class EventQueue {
     this.currentResolve?.();
     this.cancelTimer?.();
     this.director?.finish?.("播放队列已清空，插播未完成");
+    if (this.director) this.closeStory(this.director.id);
     this.director = null;
     this.resetAfterDrain = false;
     this.queue = [];
@@ -270,14 +271,28 @@ export class EventQueue {
   }
 
   async beginStory(id: string): Promise<string | null> {
+    if (useGameStore().runningScript) return "已有剧本正在运行";
     const error = this.beginDirector(id, false, true);
     if (error) return error;
     const director = this.director!;
     const result = await this.finishDirector(id, false);
     if (this.director !== director || director.cancelled) return "剧情交接已取消";
+    if (result) return result;
     director.waitingBoundary = false;
     director.finish = null;
+    const game = useGameStore();
+    game.enterStoryMode("自动小剧情");
+    game.runningScript!.directorPlaybackId = id;
+    game.scriptReadCursor = null;
     return result;
+  }
+
+  private closeStory(id: string) {
+    const game = useGameStore();
+    if (game.runningScript?.directorPlaybackId !== id) return;
+    game.exitStoryMode();
+    game.scriptReadCursor = null;
+    useUIStore().showPlayerHintLine = "";
   }
 
   applyDirectorEnvironment(id: string, event: ScriptEventType) {
@@ -328,6 +343,7 @@ export class EventQueue {
 
   releaseDirector(id: string) {
     if (this.director?.id !== id) return;
+    this.closeStory(id);
     const preserveReply = this.director.parallel || this.director.waitingBoundary;
     this.cancelDirector(id);
     this.director = null;

@@ -6,7 +6,14 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 function fixture() {
-  const game = { currentStatus: "input", currentLine: "原台词", currentInteractRoleId: 1 };
+  const game = {
+    currentStatus: "input", currentLine: "原台词", currentInteractRoleId: 1,
+    runningScript: null, scriptReadCursor: null,
+    enterStoryMode(scriptName) {
+      this.runningScript = { scriptName, choices: [], freeDialogueInfo: {} };
+    },
+    exitStoryMode() { this.runningScript = null; },
+  };
   const ui = {
     autoMode: false,
     setCurrentBackground(value) { this.currentBackground = value; },
@@ -44,6 +51,7 @@ function fixture() {
         if (name.endsWith("/ui/ui")) return { useUIStore: () => ui };
         if (name.endsWith("dialogue-merge")) return { dialogueMerge: merge };
         if (name.endsWith("event-processor")) return { eventProcessorManager: manager };
+        if (name.endsWith("/types")) return load("src/types/websocket.ts");
         if (name.endsWith("particles")) return { canonicalEffectKey: (value) => value };
         if (name === "@tauri-apps/api/core") return { convertFileSrc: (value) => `asset:${value}` };
         throw new Error(`未配置的依赖：${name}`);
@@ -51,7 +59,7 @@ function fixture() {
     }, { filename: path });
     return exports;
   }
-  for (const kind of ["background", "background-effect", "music", "sound", "ambient"]) {
+  for (const kind of ["background", "background-effect", "music", "sound", "ambient", "script-choice", "free-dialogue", "progress", "input"]) {
     const Processor = load(`src/core/events/processors/${kind}-processor.ts`).default;
     processors.push(new Processor());
   }
@@ -162,13 +170,16 @@ test("小剧情在本轮人物台词播放完后接入，期间不开放新输�
   const ready = queue.beginStory("story").then((error) => { entered = true; return error; });
   await new Promise(setImmediate);
   assert.equal(entered, false);
+  assert.equal(game.runningScript, null);
   assert.equal(queue.getState().isWaitingForUser, true);
   assert.equal(game.currentLine, "原台词");
   queue.continue();
   assert.equal(await ready, null);
+  assert.equal(game.runningScript.directorPlaybackId, "story");
   assert.equal(game.currentStatus, "responding");
   queue.releaseDirector("story");
   assert.equal(game.currentStatus, "input");
+  assert.equal(game.runningScript, null);
 });
 
 test("等待接入时关闭剧情，不切断原本人物的台词", async () => {
@@ -198,4 +209,41 @@ test("停止小剧情会丢弃它未播放的事件，切档也能结束交接�
   const ready = queue.beginStory("old");
   queue.clear();
   assert.match(await ready, /失效|取消|清空/);
+});
+
+test("自动剧情沿用选项与自由对话处理器，退出后清理交互状态", async () => {
+  const { queue, game, ui } = fixture();
+  assert.equal(await queue.beginStory("interactive"), null);
+  const choices = [{ text: "去看看", disabled: false }];
+  for (const event of [
+    { type: "choice", choices },
+    { type: "free_dialogue", switch: true, maxRounds: 3, endLine: "继续" },
+    { type: "progress", chapter: "intro", event_index: 2, line_count: 4, vars: { visited: true } },
+    { type: "input", hint: "说说你的想法" },
+  ]) queue.addEvent({ ...event, duration: 0 });
+  assert.equal(await queue.finishDirector("interactive", false), null);
+  assert.equal(game.runningScript.choices, choices);
+  assert.equal(game.runningScript.freeDialogueInfo.isFreeDialogue, true);
+  assert.equal(game.runningScript.freeDialogueInfo.maxRounds, 3);
+  assert.equal(game.currentStatus, "input");
+  assert.equal(game.scriptReadCursor.vars.visited, true);
+  queue.releaseDirector("interactive");
+  assert.equal(game.runningScript, null);
+  assert.equal(game.scriptReadCursor, null);
+  assert.equal(ui.showPlayerHintLine, "");
+});
+
+test("切档清理自动剧情，迟到的释放不能清理新剧本", async () => {
+  const { queue, game } = fixture();
+  assert.equal(await queue.beginStory("old"), null);
+  queue.clear();
+  assert.equal(game.runningScript, null);
+  queue.resume();
+  assert.equal(await queue.beginStory("new"), null);
+  queue.releaseDirector("old");
+  assert.equal(game.runningScript.directorPlaybackId, "new");
+  game.runningScript = { scriptName: "另一个剧本" };
+  queue.releaseDirector("new");
+  assert.equal(game.runningScript.scriptName, "另一个剧本");
+  assert.match(await queue.beginStory("conflict"), /已有剧本/);
 });
