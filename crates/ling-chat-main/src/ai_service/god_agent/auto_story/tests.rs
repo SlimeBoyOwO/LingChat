@@ -13,6 +13,16 @@ use crate::db::entities::line::LineAttribute;
 
 use super::{context, model::*};
 
+#[test]
+fn 自动剧情事件集合与现有引擎字典一致() {
+    let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
+    let engine: std::collections::BTreeSet<_> =
+        schema.events.iter().map(|event| event.type_key).collect();
+    let supported: std::collections::BTreeSet<_> =
+        super::tools::STORY_EVENTS.iter().copied().collect();
+    assert_eq!(supported, engine);
+}
+
 async fn game() -> GameStatus {
     GameStatus::new(GameRoleManager::new(
         std::env::temp_dir(),

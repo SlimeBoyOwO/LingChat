@@ -27,7 +27,7 @@ pub const STORY_EVENTS: &[&str] = &[
     "modify_character",
     "player",
     "present_pic",
-    "achievement",
+    "unlock_achievement",
 ];
 
 pub struct SubmitStory;
