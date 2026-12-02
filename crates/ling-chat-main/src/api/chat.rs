@@ -326,7 +326,12 @@ async fn dispatch_chat_turn(
         if had_user_input && !cancel_watch.is_cancelled() {
             let failed = match &result {
                 Err(_) => true,
-                Ok(acc) => acc.trim().is_empty(),
+                // 无正文（api 0 回复），或正文切分后没落下任何真实台词：都算本轮失败
+                Ok(acc) => {
+                    acc.trim().is_empty()
+                        || round_left_no_reply(&preamble_gs, snapshot_len.load(Ordering::SeqCst))
+                            .await
+                },
             };
             if failed {
                 let snapshot = snapshot_len.load(Ordering::SeqCst);
@@ -434,6 +439,21 @@ async fn rollback_to_snapshot(
             .map_err(|e| format!("同步存档失败: {e}"))?;
     }
     Ok(())
+}
+
+/// 本轮锚点之后是否没有任何真实助手台词落下。
+///
+/// 与生成器落句统计的判据一致：工具调用回填的行 sender 为空，不算真实回复。
+/// 锚点未定（`usize::MAX`）时无法判断，按「有回复」处理，避免误伤。
+async fn round_left_no_reply(gs: &Arc<tokio::sync::Mutex<GameStatus>>, snapshot: usize) -> bool {
+    if snapshot == usize::MAX {
+        return false;
+    }
+    let gs = gs.lock().await;
+    let snapshot = snapshot.min(gs.line_list.len());
+    !gs.line_list[snapshot..].iter().any(|l| {
+        matches!(l.attribute(), LineAttribute::Assistant) && l.base.sender_role_id.is_some()
+    })
 }
 
 /// 处理以 "/" 开头的调试指令（仅在后端日志输出，不发往前端）。
