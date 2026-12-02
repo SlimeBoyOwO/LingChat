@@ -21,6 +21,8 @@ export default {
     waitingResponse: "Waiting for a reply...",
     thinkingDepth: "(Thought deeply for {count} characters)",
     screenshotFailed: "Screenshot failed to initialize. Please try again.",
+    send: "Send message",
+    advance: "Continue dialogue",
     stop: "Stop generating",
     noModelTitle: "Heads Up",
     noModelMessage:

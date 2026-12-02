@@ -20,6 +20,8 @@ export default {
     waitingResponse: "応答を待っています...",
     thinkingDepth: "（{count} 文字の深い思考が完了）",
     screenshotFailed: "スクリーンショット機能の初期化に失敗しました。もう一度お試しください。",
+    send: "メッセージを送信",
+    advance: "会話を進める",
     stop: "生成を停止",
     noModelTitle: "ヒント",
     noModelMessage:

@@ -222,7 +222,7 @@
 
         <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
         <div
-          class="relative my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
+          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_2.75rem)] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
           <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
           <div v-if="dockMode" class="h-30 w-full"></div>
@@ -301,24 +301,24 @@
           </div>
         </div>
       </div>
-      <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈转圈 -->
       <button
         id="sendButton"
-        class="absolute right-0 bottom-0 flex size-13 translate-x-full cursor-pointer items-center justify-center rounded-[5px] bg-transparent font-[inherit] text-lg font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
-        :class="{
-          'border-2 border-[#04bcff]/20 shadow-[inset_0_0_8px_rgba(4,188,255,0.06)] hover:border-[rgba(136,255,251,0.25)] hover:shadow-[inset_0_0_8px_rgba(136,255,251,0.1)]':
-            !isSending,
-        }"
-        :title="isSending ? t('game.dialog.stop') : undefined"
-        :disabled="gameStore.currentStatus === 'thinking' && !isSending"
+        type="button"
+        class="enabled:hover:text-brand focus-visible:outline-brand absolute right-0 bottom-0 inline-flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none sm:translate-x-full"
+        :title="actionLabel"
+        :aria-label="actionLabel"
+        :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
         @click="sendOrContinue"
       >
-        <span
+        <Square
           v-if="isSending"
-          class="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-[#04bcff]/30 border-t-[#04bcff]"
-        ></span>
-        <Square v-if="isSending" :size="18" fill="currentColor" />
-        <span v-else>▼</span>
+          :size="14"
+          class="text-brand"
+          fill="currentColor"
+          aria-hidden="true"
+        />
+        <ChevronDown v-else-if="currentStatus === 'responding'" :size="22" aria-hidden="true" />
+        <SendHorizontal v-else :size="20" aria-hidden="true" />
       </button>
     </div>
   </div>
@@ -328,7 +328,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { Square, X } from "@lucide/vue";
+import { ChevronDown, SendHorizontal, Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
 import { useChatInput } from "../../../composables/chat/useChatInput";
@@ -619,6 +619,13 @@ const {
   keepDraft: dockMode,
 });
 
+const actionLabel = computed(() => {
+  if (isSending.value) return t("game.dialog.stop");
+  if (currentStatus.value === "responding") return t("game.dialog.advance");
+  if (currentStatus.value === "input") return t("game.dialog.send");
+  return t("game.dialog.waitingResponse");
+});
+
 const emit = defineEmits(["player-continued", "dialog-proceed"]);
 
 const openHistory = () => {
@@ -897,6 +904,7 @@ function removeDialog(_e: Event) {
 defineExpose({
   continueDialog,
   isTyping,
+  showGenerationProgress: computed(() => isSending.value && !isHidden.value),
 });
 </script>
 

@@ -20,6 +20,8 @@ export default {
     waitingResponse: "等待回应中...",
     thinkingDepth: "（已深度思考 {count} 字）",
     screenshotFailed: "截图功能初始化失败，请重试",
+    send: "发送消息",
+    advance: "继续对话",
     stop: "停止生成",
     noModelTitle: "提示",
     noModelMessage:

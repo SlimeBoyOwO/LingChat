@@ -21,6 +21,8 @@ export default {
     waitingResponse: "等緊回應...",
     thinkingDepth: "（已經深入諗咗 {count} 字）",
     screenshotFailed: "截圖功能初始化搞唔掂，唔該再試過",
+    send: "傳送訊息",
+    advance: "繼續對話",
     stop: "停止生成",
     noModelTitle: "提提你",
     noModelMessage:
