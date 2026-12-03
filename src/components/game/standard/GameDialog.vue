@@ -1016,10 +1016,22 @@ defineExpose({
   animation-duration: var(--dialog-wait-cycle, 1.2s);
 }
 
-/* 叠加相同的渐变，沿用原有线宽、色调和亮段位置。 */
+/* 实色底线和白色亮段沿同一条轨迹流动。 */
 .dialog-divider-progress {
   display: var(--dialog-wait-display, block);
   background: inherit;
+  background-color: #16b5d6;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    #62efff 25%,
+    white 44% 56%,
+    #62efff 75%,
+    transparent
+  );
+  box-shadow:
+    0 0 4px rgb(54 222 255 / 65%),
+    0 1px 1px #07354a;
 }
 
 @keyframes dialog-divider-flow {
