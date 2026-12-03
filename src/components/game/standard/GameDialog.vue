@@ -147,7 +147,7 @@
         <div class="dialog-divider-glow relative my-1.5">
           <span
             v-if="isSending && !isHidden && !uiStore.showSettings"
-            class="dialog-divider-progress absolute inset-0 rounded-full in-[body:has(>_[data-notification-source=tool-call])]:hidden xl:in-[.main-box:has([data-tool-activity])]:hidden"
+            class="dialog-divider-progress absolute inset-0 rounded-full"
             role="progressbar"
             :aria-label="t('game.dialog.waitingResponse')"
           ></span>
@@ -1012,20 +1012,14 @@ defineExpose({
   animation: dialog-divider-flow 3s linear infinite;
 }
 
-/* 等待时沿用分割线的亮段位置，加宽高光而不挤动正文。 */
+.dialog-divider-glow:has(> .dialog-divider-progress) {
+  animation-duration: var(--dialog-wait-cycle, 1.2s);
+}
+
+/* 叠加相同的渐变，沿用原有线宽、色调和亮段位置。 */
 .dialog-divider-progress {
+  display: var(--dialog-wait-display, block);
   background: inherit;
-  background-color: rgb(34 211 238 / 28%);
-  background-image: linear-gradient(
-    90deg,
-    transparent,
-    #22d3ee 35%,
-    #ddfbff 50%,
-    #22d3ee 65%,
-    transparent
-  );
-  box-shadow: 0 0 3px rgb(34 211 238 / 48%);
-  transform: scaleY(2);
 }
 
 @keyframes dialog-divider-flow {
@@ -1181,6 +1175,20 @@ defineExpose({
 </style>
 
 <style>
+@reference "tailwindcss";
+
+/* 工具提示离场后恢复加速。右上角的执行状态只在宽屏可见。 */
+body:has(> [data-notification-source="tool-call"]) .dialog-divider-glow {
+  --dialog-wait-cycle: 3s;
+  --dialog-wait-display: none;
+}
+.main-box:has([data-tool-activity]) .dialog-divider-glow {
+  @variant xl {
+    --dialog-wait-cycle: 3s;
+    --dialog-wait-display: none;
+  }
+}
+
 /* 底部 Home 指示器安全区：对话框本体铺到屏幕底（其半透明底盖住背景条带），
      仅内容底部让出 env() 高度，输入框不被 Home 指示器遮挡（桌面/Android 桌面 env=0）。
      外观（渐变底色 / 圆角 / 文字色）固定于此，投屏窗口另有 !important 覆盖。 */
