@@ -8,7 +8,7 @@
     }"
     @wheel="handleWheelHistory"
   >
-    <div :style="{ width: containerWidth + '%' }" class="relative">
+    <div :style="{ width: containerWidth + '%' }" class="relative [--dialog-action-size:44px]">
       <div class="overflow-y-auto">
         <!-- 标题栏 -->
         <div class="mb-2 flex items-baseline">
@@ -222,7 +222,7 @@
 
         <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
         <div
-          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_44px)] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
+          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_var(--dialog-action-size))] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
           <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
           <div v-if="dockMode" class="h-30 w-full"></div>
@@ -273,17 +273,27 @@
             @paste="onPasteImage"
             :readonly="!inputEnabled"
           ></textarea>
+        </div>
+      </div>
 
-          <!-- 新分支：常驻输入框绝对定位贴底；生成中缓动收缩成半透明胶囊浮在回复文字上层 -->
+      <!-- 常驻输入框和操作按钮共用底部一行。 -->
+      <div
+        class="pointer-events-none absolute left-0 flex w-full items-center transition-[bottom] duration-300 ease-[ease] sm:w-[calc(100%_+_var(--dialog-action-size))]"
+        :class="[
+          dockMode ? 'mb-1.25 h-11' : 'h-(--dialog-action-size)',
+          isDocked ? 'bottom-3' : 'bottom-0',
+        ]"
+      >
+        <div class="relative h-full min-w-0 flex-1">
           <textarea
-            v-else
+            v-if="dockMode"
             id="inputMessage"
             ref="textareaRef"
-            class="dock-input absolute right-0 left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
+            class="dock-input pointer-events-auto absolute inset-x-0 bottom-0 z-10 w-full resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
             :class="
               isDocked
-                ? 'is-full bottom-3 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
-                : 'bottom-0 h-30 bg-transparent px-0 text-[max(1.25rem,16px)]'
+                ? 'is-full h-full bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'h-30 bg-transparent px-0 text-[max(1.25rem,16px)]'
             "
             :placeholder="isDocked ? '' : placeholderText"
             v-model="inputMessage"
@@ -295,31 +305,31 @@
           <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏 -->
           <div
             v-if="isDocked && inputMessage === ''"
-            class="capsule-hint pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
+            class="capsule-hint pointer-events-none absolute inset-0 z-20 flex items-center px-4 text-base text-white/50"
           >
             {{ t("game.dialog.preinputPlaceholder") }}
           </div>
         </div>
+        <button
+          id="sendButton"
+          type="button"
+          class="enabled:hover:text-brand focus-visible:outline-brand pointer-events-auto inline-flex size-(--dialog-action-size) shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none"
+          :title="actionLabel"
+          :aria-label="actionLabel"
+          :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
+          @click="sendOrContinue"
+        >
+          <Square
+            v-if="isSending"
+            :size="14"
+            class="text-brand"
+            fill="currentColor"
+            aria-hidden="true"
+          />
+          <ChevronDown v-else-if="currentStatus === 'responding'" :size="22" aria-hidden="true" />
+          <SendHorizontal v-else :size="20" aria-hidden="true" />
+        </button>
       </div>
-      <button
-        id="sendButton"
-        type="button"
-        class="enabled:hover:text-brand focus-visible:outline-brand absolute right-0 bottom-0 inline-flex size-[44px] cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none sm:translate-x-full"
-        :title="actionLabel"
-        :aria-label="actionLabel"
-        :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
-        @click="sendOrContinue"
-      >
-        <Square
-          v-if="isSending"
-          :size="14"
-          class="text-brand"
-          fill="currentColor"
-          aria-hidden="true"
-        />
-        <ChevronDown v-else-if="currentStatus === 'responding'" :size="22" aria-hidden="true" />
-        <SendHorizontal v-else :size="20" aria-hidden="true" />
-      </button>
     </div>
   </div>
 </template>
@@ -917,7 +927,6 @@ defineExpose({
   border-bottom-right-radius: 0;
   transition:
     height 0.3s ease,
-    bottom 0.3s ease,
     background-color 0.3s ease,
     padding 0.3s ease,
     font-size 0.3s ease,
