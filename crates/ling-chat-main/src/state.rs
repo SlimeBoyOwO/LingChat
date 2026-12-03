@@ -11,6 +11,7 @@ use sea_orm::DatabaseConnection;
 
 use crate::ai_service::god_agent::GodAgentCore;
 use crate::ai_service::llm::LlmSlot;
+use crate::ai_service::message_system::game_clock::GameClock;
 use crate::ai_service::message_system::processor::MessageProcessor;
 use crate::ai_service::screen_analyzer::ScreenAnalyzer;
 use crate::ai_service::service::SharedAIService;
@@ -48,6 +49,8 @@ pub struct InnerAppState {
     pub ai_service: SharedAIService,
     /// 聊天组件。
     pub chat: ChatComponents,
+    /// 游戏虚拟时钟：决定时间感知注入给 LLM 的时刻，与 processor 共享同一份状态。
+    pub game_clock: GameClock,
     /// 脚本引擎通道。
     pub script_channels: ai_service::game_system::script_engine::SharedScriptChannels,
     /// 生成锁，用于控制并发生成。

@@ -9,7 +9,7 @@
     <div class="flex px-1 py-2.5 align-baseline">
       <Toggle :checked="setting.value.toLowerCase() === 'true'" @change="handleCheckboxChange">
       </Toggle>
-      <p class="text-sm text-gray-300">
+      <p v-if="isDevMode" class="text-sm text-gray-300">
         {{ setting.key }}
       </p>
     </div>
@@ -22,7 +22,7 @@
       :for="setting.key"
       >{{ setting.description || $t("ui.settingItem.multilineHint") }}</label
     >
-    <p class="mt-1 mb-2 text-sm text-gray-300">
+    <p v-if="isDevMode" class="mt-1 mb-2 text-sm text-gray-300">
       {{ setting.key }}
     </p>
     <textarea
@@ -33,6 +33,34 @@
     ></textarea>
   </template>
 
+  <!-- Case: 选项按钮组（二选一，调用方传入 options 时优先于默认文本） -->
+  <template v-else-if="options && options.length">
+    <label
+      class="text-brand inline-flex cursor-pointer items-center font-medium"
+      :for="setting.key"
+      >{{ setting.description || "" }}</label
+    >
+    <p v-if="isDevMode" class="mt-1 mb-2 text-sm text-gray-300">
+      {{ setting.key }}
+    </p>
+    <div class="flex gap-2">
+      <button
+        v-for="opt in options"
+        :key="opt.value"
+        type="button"
+        class="cursor-pointer rounded-lg px-4 py-2.5 text-sm transition-colors duration-200"
+        :class="
+          setting.value === opt.value
+            ? 'bg-brand text-white'
+            : 'border border-white/10 bg-white/10 text-white hover:bg-white/20'
+        "
+        @click="selectOption(opt)"
+      >
+        {{ opt.label }}
+      </button>
+    </div>
+  </template>
+
   <!-- Case: 默认文本 (Text Input) -->
   <template v-else>
     <label
@@ -40,7 +68,7 @@
       :for="setting.key"
       >{{ setting.description || "" }}</label
     >
-    <p class="mt-1 mb-2 text-sm text-gray-300">
+    <p v-if="isDevMode" class="mt-1 mb-2 text-sm text-gray-300">
       {{ setting.key }}
     </p>
     <!-- 如果是 path 类型，添加文件选择按钮 -->
@@ -93,11 +121,20 @@ interface Setting {
   description?: string;
 }
 
+interface OptionItem {
+  label: string;
+  value: string;
+}
+
 interface Props {
   setting: Setting;
+  options?: OptionItem[];
 }
 
 const props = defineProps<Props>();
+
+// 模板里不能直接用 import.meta（按非 module 解析），这里提前取出；键名仅作调试便利只在 dev 显示
+const isDevMode = import.meta.env.DEV;
 
 const emit = defineEmits<{
   "update:value": [value: string];
@@ -123,6 +160,12 @@ const handleCheckboxChange = (checked: boolean) => {
   const newValue = checked ? "true" : "false";
   localValue.value = newValue;
   emit("update:value", newValue);
+};
+
+// 处理选项按钮组的选择
+const selectOption = (opt: OptionItem) => {
+  localValue.value = opt.value;
+  emit("update:value", opt.value);
 };
 
 const selectFile = async (setting: { key: string; value: string }) => {

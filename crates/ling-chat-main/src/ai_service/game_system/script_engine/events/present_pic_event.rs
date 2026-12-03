@@ -61,7 +61,7 @@ impl ScriptEvent for PresentPicEvent {
             scale: self.scale,
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_PRESENT_PIC, &payload);
+        emit(ctx.app, SCRIPT_PRESENT_PIC, &payload)?;
 
         Ok(None)
     }

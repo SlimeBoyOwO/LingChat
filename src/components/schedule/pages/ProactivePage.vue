@@ -5,30 +5,12 @@
     class="grid grid-cols-1 p-1 sm:grid-cols-1 lg:grid-cols-1"
   >
     <div v-for="setting in settings" :key="setting.key" class="mb-6">
-      <!-- 提醒方式是二选一，SettingItem 只支持 bool/text/textarea/path/number，这里单独渲染 -->
-      <template v-if="setting.key === 'TODO_REMINDER_STYLE'">
-        <label class="text-brand inline-flex items-center font-medium">
-          {{ $t("ui.proactivePage.todoReminderStyle") }}
-        </label>
-        <p class="mt-1 mb-2 text-sm text-gray-300">{{ setting.key }}</p>
-        <div class="flex gap-2">
-          <div
-            v-for="option in reminderStyleOptions"
-            :key="option.value"
-            @click="setting.value = option.value"
-            class="cursor-pointer rounded-lg px-4 py-2.5 text-sm transition-colors duration-200"
-            :class="
-              setting.value === option.value
-                ? 'bg-brand text-white'
-                : 'border border-white/10 bg-white/10 text-white hover:bg-white/20'
-            "
-          >
-            {{ option.label }}
-          </div>
-        </div>
-      </template>
       <!-- 使用 SettingItem 组件渲染不同类型的输入控件 -->
-      <SettingItem v-else :setting="setting" @update:value="(value) => (setting.value = value)" />
+      <SettingItem
+        :setting="setting"
+        :options="optionsFor(setting)"
+        @update:value="(value) => (setting.value = value)"
+      />
       <!-- 期望间隔是个抽象数字，这里回显它反推出来的兴趣增长范围 -->
       <p
         v-if="setting.key === 'PROACTIVE_EXPECTED_INTERVAL_MINUTES' && growthRange"
@@ -78,6 +60,10 @@ const reminderStyleOptions = computed(() => [
   { value: "role", label: t("ui.proactivePage.todoReminderStyleRole") },
   { value: "toast", label: t("ui.proactivePage.todoReminderStyleToast") },
 ]);
+
+// 二选一设置项：把选项按钮组的 options 传给 SettingItem
+const optionsFor = (setting: ConfigItem) =>
+  setting.key === "TODO_REMINDER_STYLE" ? reminderStyleOptions.value : undefined;
 
 const INTERVAL_KEY = "PROACTIVE_EXPECTED_INTERVAL_MINUTES";
 const growthRange = ref<[number, number] | null>(null);

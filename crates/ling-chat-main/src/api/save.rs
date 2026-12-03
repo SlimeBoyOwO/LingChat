@@ -194,6 +194,7 @@ pub async fn create_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<CreateSaveResponse, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -249,6 +250,14 @@ pub async fn create_save(
         // 存档是快照：先按当前会话同步笔记，再切换归属
         if let Err(e) = gs.rebind_save_notes(db, save_id).await {
             tracing::warn!("存档笔记同步失败: {e}");
+        }
+        if let Err(e) = gs.rebind_letters(db, save_id).await {
+            tracing::warn!("存档信纸同步失败: {e}");
+        }
+        if let Some(core) = &state.god_agent {
+            core.director
+                .copy_to_save(db, gs.active_save_id, save_id)
+                .await?;
         }
         gs.active_save_id = Some(save_id);
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
@@ -306,6 +315,7 @@ pub async fn create_save(
 
 #[tauri::command]
 pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -514,6 +524,7 @@ pub async fn update_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -542,6 +553,14 @@ pub async fn update_save(
         // 存档是快照：先按当前会话同步笔记，再切换归属
         if let Err(e) = gs.rebind_save_notes(db, save_id).await {
             tracing::warn!("存档笔记同步失败: {e}");
+        }
+        if let Err(e) = gs.rebind_letters(db, save_id).await {
+            tracing::warn!("存档信纸同步失败: {e}");
+        }
+        if let Some(core) = &state.god_agent {
+            core.director
+                .copy_to_save(db, gs.active_save_id, save_id)
+                .await?;
         }
         gs.active_save_id = Some(save_id);
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
@@ -604,6 +623,7 @@ pub async fn update_save(
 
 #[tauri::command]
 pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -644,6 +664,7 @@ pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
         if gs.active_save_id == Some(save_id) {
             gs.active_save_id = None;
             gs.save_notes.clear();
+            gs.letters.clear();
         }
     }
 

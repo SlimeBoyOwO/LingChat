@@ -1,9 +1,16 @@
-//! 导演会话与共享视图类型。
+//! 导演 Agent：上帝 Agent 的交互会话分支。
+//!
+//! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向，导演可调用剧本事件工具改动舞台。
+//! 与上帝 Agent 共用同一个 LLM 槽位，会话绑定当前存档（自由对话只在内存）。
+//!
+//! 层间单向依赖：界面 → 接口 → 状态/工具 → 循环 → 拼接。
 
 pub mod context;
 pub mod core;
-pub mod draft;
 pub mod event_tools;
+pub mod playback;
+pub mod run;
+pub mod session;
 pub mod tools;
 
 use serde::Serialize;
@@ -12,9 +19,9 @@ use crate::ai_service::types::ToolCall;
 
 pub use context::AssembledSystem;
 pub use core::{DirectorAgent, DirectorSession, TurnContext};
-pub use draft::{DirectorConfirmResult, DirectorDraftView, DirectorModeView};
+pub use tools::director_registry;
 
-/// 导演对话的流式事件。
+/// 一次导演对话请求的事件流，经 tauri::ipc::Channel 推送前端。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectorAgentEvent {
@@ -39,7 +46,7 @@ pub enum DirectorAgentEvent {
         output: String,
         error: Option<String>,
     },
-    /// message_id 为 0 表示没有落库。
+    /// 本轮结束。message_id 为 0 表示没有落库（自由对话或空回复）。
     Done {
         final_text: String,
         message_id: i32,
@@ -49,7 +56,6 @@ pub enum DirectorAgentEvent {
     },
 }
 
-/// id 为 0 表示尚未落库。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorMessage {
@@ -78,10 +84,12 @@ impl DirectorMessage {
 #[serde(rename_all = "camelCase")]
 pub struct DirectorState {
     pub available: bool,
+    /// 是否绑定存档（false 表示消息只在内存）。
     pub save_bound: bool,
     pub save_id: Option<i32>,
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
+    pub persistence_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,10 +120,10 @@ pub struct ContextStats {
     pub truncated: bool,
 }
 
-/// 上下文快照仅保存在内存。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorContext {
+    /// last_run（上次实际请求）或 rebuilt（按当前现场重新装配）
     pub source: String,
     pub built_at: String,
     pub provider: Option<String>,

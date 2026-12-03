@@ -5,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::game_system::player_identity::relation_ready_all;
 use crate::ai_service::game_system::status_ops::PromptLine;
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
@@ -37,25 +36,7 @@ pub async fn send_chat_message(
         return handle_debug_command(&app, &text).await;
     }
 
-    // 关系未就绪（角色侧或身份侧的关系栏为空）时拒绝玩家发言，前端据错误码弹引导
-    if !relation_ready_now(&app).await {
-        return Err("RELATION_NOT_READY".to_string());
-    }
-
     dispatch_chat_turn(app, Some(text), screenshot_base64, None).await
-}
-
-/// 当前阵容所有在场角色与当前身份的关系是否已就绪；尚未进入对话时不拦。
-async fn relation_ready_now(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
-    let svc = state.ai_service.lock().await;
-    let gs = svc.game_status.lock().await;
-    let role_ids = gs.onstage_role_ids.clone();
-    if role_ids.is_empty() {
-        return true;
-    }
-    let statuses = relation_ready_all(&gs, gs.player.player_role_id, &role_ids);
-    statuses.iter().all(|s| s.role_side && s.identity_side)
 }
 
 #[tauri::command]
@@ -141,6 +122,7 @@ async fn dispatch_chat_turn(
     preamble: Option<String>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
+    let generation = state.generation_lock.clone().lock_owned().await;
 
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm)
         .await
@@ -275,10 +257,9 @@ async fn dispatch_chat_turn(
     });
 
     let generator = MessageGenerator::new(deps);
-    let gen_lock = state.generation_lock.clone();
 
     tokio::spawn(async move {
-        let _lock = gen_lock.lock().await;
+        let _lock = generation;
 
         // 上一轮生成期间插件攒下的旁白先补进来，按发生顺序排在本轮输入之前。
         {
@@ -297,30 +278,10 @@ async fn dispatch_chat_turn(
             }
         }
 
-        let succeeded = match generator.process_message(text).await {
-            Ok(acc) => {
-                tracing::info!("消息生成完成，长度: {}", acc.len());
-                true
-            },
-            Err(e) => {
-                tracing::error!("消息生成失败: {:#}", e);
-                false
-            },
-        };
-        if !succeeded {
-            return;
+        match generator.process_message(text).await {
+            Ok(acc) => tracing::info!("消息生成完成，长度: {}", acc.len()),
+            Err(e) => tracing::error!("消息生成失败: {:#}", e),
         }
-
-        let cycle_app = app.clone();
-        tokio::spawn(async move {
-            let state = cycle_app.state::<AppState>();
-            let tools_enabled = super::director::director_tools_enabled(&state).await;
-            if let Some(core) = state.god_agent.clone() {
-                core.director
-                    .maybe_generate_draft(cycle_app.clone(), tools_enabled)
-                    .await;
-            }
-        });
     });
 
     Ok(())

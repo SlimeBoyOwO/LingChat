@@ -65,60 +65,6 @@
       </div>
     </MenuItem>
 
-    <MenuItem :title="$t('settings.background.animation.switchTitle')" size="large">
-      <template #header>
-        <Settings :size="20" />
-      </template>
-      <div class="flex flex-col gap-3">
-        <Toggle
-          :checked="mainMenuStarsEnabled"
-          @change="settingsStore.setMainMenuStarsEnabled($event)"
-        >
-          {{ $t("settings.background.animation.mainMenuStars") }}
-        </Toggle>
-        <Toggle
-          :checked="mainMenuMeteorsEnabled"
-          @change="settingsStore.setMainMenuMeteorsEnabled($event)"
-        >
-          {{ $t("settings.background.animation.mainMenuMeteors") }}
-        </Toggle>
-        <Toggle
-          :checked="globalMouseTrailEnabled"
-          @change="settingsStore.setGlobalMouseTrailEnabled($event)"
-        >
-          {{ $t("settings.background.animation.mouseTrail") }}
-        </Toggle>
-        <Toggle
-          :checked="clickAnimationEnabled"
-          @change="settingsStore.setClickAnimationEnabled($event)"
-        >
-          {{ $t("settings.background.animation.clickAnimation") }}
-        </Toggle>
-        <div class="flex items-center gap-2">
-          <Button
-            type="big"
-            :active="cursorEffectEngine === 'ba-click-fx'"
-            @click="settingsStore.setCursorEffectEngine('ba-click-fx')"
-          >
-            {{ $t("settings.background.animation.cursorEngine.ba") }}
-          </Button>
-          <Button
-            type="big"
-            :active="cursorEffectEngine === 'legacy'"
-            @click="settingsStore.setCursorEffectEngine('legacy')"
-          >
-            {{ $t("settings.background.animation.cursorEngine.legacy") }}
-          </Button>
-        </div>
-        <Toggle
-          :checked="sceneAwarenessEnabled"
-          @change="settingsStore.setSceneAwarenessEnabled($event)"
-        >
-          {{ $t("settings.background.animation.sceneAwareness") }}
-        </Toggle>
-      </div>
-    </MenuItem>
-
     <!-- HDR 模式（仅 Windows：WebView2 强制色彩配置在 HDR 下会发灰/发暗） -->
     <MenuItem v-if="isWindows()" :title="$t('settings.background.hdr.title')" size="large">
       <template #header>
@@ -138,69 +84,6 @@
         >
           {{ $t("settings.background.hdr.restartBtn") }}
         </button>
-      </div>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.background.animation.settingsTitle')" size="large">
-      <template #header>
-        <Sparkles :size="20" />
-      </template>
-      <div class="flex flex-col gap-4 p-2">
-        <div
-          class="flex items-center gap-4 max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:gap-2"
-        >
-          <span class="min-w-30 text-sm font-medium text-white/90">{{
-            $t("settings.background.animation.meteorFps")
-          }}</span>
-          <Slider
-            v-model="meteorFps"
-            :min="10"
-            :max="60"
-            :step="5"
-            accent-color="#8b5cf6"
-            @change="handleMeteorFpsChange"
-            class="flex-1"
-          >
-            <template #left>{{ meteorFps }} FPS</template>
-          </Slider>
-          <input
-            type="number"
-            v-model.number="meteorFpsInput"
-            @blur="handleInputBlur"
-            @keyup.enter="handleInputEnter"
-            min="10"
-            max="300"
-            class="w-20 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-medium text-white transition-all focus:border-transparent focus:ring-2 focus:ring-purple-500 focus:outline-none"
-          />
-        </div>
-
-        <div
-          class="flex items-center gap-4 max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:gap-2"
-        >
-          <span class="min-w-30 text-sm font-medium text-white/90">{{
-            $t("settings.background.animation.starsFps")
-          }}</span>
-          <Slider
-            v-model="starsFps"
-            :min="10"
-            :max="60"
-            :step="5"
-            accent-color="#fbbf24"
-            @change="handleStarsFpsChange"
-            class="flex-1"
-          >
-            <template #left>{{ starsFps }} FPS</template>
-          </Slider>
-          <input
-            type="number"
-            v-model.number="starsFpsInput"
-            @blur="handleStarsInputBlur"
-            @keyup.enter="handleStarsInputEnter"
-            min="10"
-            max="300"
-            class="w-20 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-medium text-white transition-all focus:border-transparent focus:ring-2 focus:ring-yellow-500 focus:outline-none"
-          />
-        </div>
       </div>
     </MenuItem>
 
@@ -329,10 +212,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch, computed, type Component } from "vue";
+import { ref, onMounted, computed, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { MenuPage, MenuItem } from "../../ui";
-import { Button, Toggle, Slider } from "../../base";
+import { Button, Toggle } from "../../base";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 import { useDialogStore } from "../../../stores/modules/ui/dialog";
 import { useSettingsStore } from "../../../stores/modules/settings";
@@ -421,12 +304,6 @@ const weatherOptions = computed(() => [
   })),
 ]);
 
-const mainMenuStarsEnabled = computed(() => settingsStore.mainMenuStarsEnabled);
-const mainMenuMeteorsEnabled = computed(() => settingsStore.mainMenuMeteorsEnabled);
-const globalMouseTrailEnabled = computed(() => settingsStore.globalMouseTrailEnabled);
-const clickAnimationEnabled = computed(() => settingsStore.clickAnimationEnabled);
-const cursorEffectEngine = computed(() => settingsStore.cursorEffectEngine);
-const sceneAwarenessEnabled = computed(() => settingsStore.sceneAwarenessEnabled);
 const hdrModeEnabled = computed(() => settingsStore.hdrModeEnabled);
 const currentParticle = computed(() => settingsStore.backgroundEffect);
 const currentWeather = computed(() => settingsStore.weatherEffect);
@@ -446,23 +323,6 @@ async function restartApp() {
     dialogStore.alert(t("settings.background.hdr.restartFailed"));
   }
 }
-const meteorFps = computed({
-  get: () => settingsStore.meteorFps,
-  set: (value: number) => {
-    const clampedValue = Math.max(10, Math.min(60, value));
-    settingsStore.setMeteorFps(clampedValue);
-  },
-});
-const meteorFpsInput = ref(settingsStore.meteorFps);
-
-const starsFps = computed({
-  get: () => settingsStore.starsFps,
-  set: (value: number) => {
-    const clampedValue = Math.max(10, Math.min(60, value));
-    settingsStore.setStarsFps(clampedValue);
-  },
-});
-const starsFpsInput = ref(settingsStore.starsFps);
 
 // ── 硬件性能检测（CPU + GPU） ──
 const cpuInfo = ref<CpuInfo | null>(null);
@@ -621,48 +481,4 @@ async function toggleWeatherSync(): Promise<void> {
     console.warn("setWeatherAutoSync 失败:", e);
   }
 }
-
-function handleMeteorFpsChange(value: number) {
-  const clampedValue = Math.max(10, Math.min(60, value));
-  meteorFpsInput.value = clampedValue;
-  settingsStore.setMeteorFps(clampedValue);
-}
-
-function handleInputBlur() {
-  let value = Number(meteorFpsInput.value);
-  if (isNaN(value) || value < 10) value = 10;
-  else if (value > 300) value = 300;
-  meteorFpsInput.value = value;
-  settingsStore.setMeteorFps(value);
-}
-
-function handleInputEnter() {
-  handleInputBlur();
-}
-
-watch(meteorFps, (newValue) => {
-  meteorFpsInput.value = newValue;
-});
-
-function handleStarsFpsChange(value: number) {
-  const clampedValue = Math.max(10, Math.min(60, value));
-  starsFpsInput.value = clampedValue;
-  settingsStore.setStarsFps(clampedValue);
-}
-
-function handleStarsInputBlur() {
-  let value = Number(starsFpsInput.value);
-  if (isNaN(value) || value < 10) value = 10;
-  else if (value > 300) value = 300;
-  starsFpsInput.value = value;
-  settingsStore.setStarsFps(value);
-}
-
-function handleStarsInputEnter() {
-  handleStarsInputBlur();
-}
-
-watch(starsFps, (newValue) => {
-  starsFpsInput.value = newValue;
-});
 </script>

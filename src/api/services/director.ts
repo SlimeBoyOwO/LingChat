@@ -1,12 +1,25 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 
+/**
+ * 导演 Agent 的后端接口（主聊天页右侧侧栏）。
+ *
+ * 只做 invoke 封装，不含业务逻辑。命令均为 director_*。
+ */
+
+// ============================================================
+// DTO
+// ============================================================
+
+/** OpenAI 格式的工具调用（assistant 消息携带）。 */
 export interface DirectorToolCall {
   id: string;
   type: string;
   function: { name: string; arguments: string };
 }
 
+/** 一条导演消息（user / assistant / tool）。 */
 export interface DirectorMessage {
+  /** 数据库 id；0 表示尚未落库（自由对话或本轮刚产生）。 */
   id: number;
   role: "user" | "assistant" | "tool" | "system";
   content: string;
@@ -16,14 +29,17 @@ export interface DirectorMessage {
   createdAt: string;
 }
 
+/** 侧栏打开 / 存档切换后拉取的整体状态。 */
 export interface DirectorState {
   available: boolean;
   saveBound: boolean;
   saveId: number | null;
   running: boolean;
   messages: DirectorMessage[];
+  persistenceError: string | null;
 }
 
+/** 装配后的上下文统计。 */
 export interface DirectorContextStats {
   systemChars: number;
   historyChars: number;
@@ -32,12 +48,15 @@ export interface DirectorContextStats {
   truncated: boolean;
 }
 
+/** system 的分段视图。 */
 export interface DirectorContextSection {
+  /** persona / scene / roles / recent / scripts */
   key: string;
   title: string;
   content: string;
 }
 
+/** 一次请求的上下文快照。 */
 export interface DirectorContext {
   source: "last_run" | "rebuilt";
   builtAt: string;
@@ -54,42 +73,12 @@ export interface DirectorContext {
   stats: DirectorContextStats;
 }
 
-export interface DirectorDraftEvent {
-  event: string;
-  params: Record<string, unknown>;
-}
-
-export interface DirectorDraft {
-  status: "idle" | "generating" | "pending" | "applying" | "failed";
-  events: DirectorDraftEvent[];
-  error: string | null;
-  createdSeq: number | null;
-}
-
-export interface DirectorMode {
-  enabled: boolean;
-  interval: number;
-  lastGeneratedSeq: number | null;
-  pendingDraft: DirectorDraft | null;
-  status: DirectorDraft["status"];
-}
-
-export interface DirectorConfirmResult {
-  ok: boolean;
-  applied: number;
-  error: string | null;
-}
-
+/** 后端流式事件（serde tag="type"，snake_case）。 */
 export type DirectorAgentEvent =
   | { type: "status"; content: string }
   | { type: "message_delta"; content: string }
   | { type: "reasoning"; content: string }
-  | {
-      type: "tool_call";
-      call_id: string;
-      tool: string;
-      args: Record<string, unknown>;
-    }
+  | { type: "tool_call"; call_id: string; tool: string; args: Record<string, unknown> }
   | {
       type: "tool_result";
       call_id: string;
@@ -101,24 +90,21 @@ export type DirectorAgentEvent =
   | { type: "done"; final_text: string; message_id: number }
   | { type: "error"; message: string };
 
+// ============================================================
+// 命令
+// ============================================================
+
 export const getDirectorState = () => invoke<DirectorState>("director_get_state");
 
+/** 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。 */
 export const startDirectorChat = (message: string, channel: Channel<DirectorAgentEvent>) =>
   invoke<number>("director_start_chat", { message, channel });
 
 export const stopDirectorChat = () => invoke<void>("director_stop_chat");
+
 export const clearDirector = () => invoke<void>("director_clear");
+
 export const getDirectorContext = (rebuild = false) =>
   invoke<DirectorContext>("director_get_context", { rebuild });
+
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
-export const getDirectorMode = () => invoke<DirectorMode>("director_get_mode");
-
-export const setDirectorMode = (enabled: boolean, intervalRounds?: number) =>
-  invoke<DirectorMode>("director_set_mode", {
-    enabled,
-    ...(intervalRounds !== undefined ? { intervalRounds } : {}),
-  });
-
-export const getDirectorDraft = () => invoke<DirectorDraft | null>("director_get_draft");
-export const confirmDirectorDraft = () => invoke<DirectorConfirmResult>("director_confirm_draft");
-export const discardDirectorDraft = () => invoke<DirectorDraft | null>("director_discard_draft");

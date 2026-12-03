@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::Mutex;
 
 use crate::ai_service::service::SharedAIService;
@@ -170,6 +170,10 @@ impl AutoSaveManager {
 
     /// Perform a save only when there is real dialogue whose content changed since last save.
     async fn perform_save(&mut self) -> Result<(), String> {
+        let _director_guard = match crate::api::director::lock_session_change(&self.app).await {
+            Ok(guard) => guard,
+            Err(_) => return Ok(()),
+        };
         // 0. 开关：关闭时定时与退出存档都跳过
         let cfg = AppConfig::load(&self.app).unwrap_or_default();
         if !cfg.auto_save_enabled {
@@ -247,6 +251,14 @@ impl AutoSaveManager {
             // 存档是快照：先按当前会话同步笔记，再切换归属
             if let Err(e) = gs.rebind_save_notes(&self.db, save_id).await {
                 tracing::warn!("[AutoSave] 存档笔记同步失败: {e}");
+            }
+            if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
+                tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
+            }
+            if let Some(core) = &self.app.state::<crate::AppState>().god_agent {
+                core.director
+                    .copy_to_save(&self.db, gs.active_save_id, save_id)
+                    .await?;
             }
             gs.active_save_id = Some(save_id);
             // 回填行 id：让后续锚点按 id 命中（重建人设行后仍能安全落档）。

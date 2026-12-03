@@ -1,27 +1,24 @@
-//! 导演 Agent 的命令层。
+//! 导演 Agent 的 Tauri 命令层（director_*）。
+//!
+//! 转接侧栏请求、会话切换保护与主窗口播放回执。
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
+use tauri::Manager;
 use tauri::State;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::director::context::assemble;
-use crate::ai_service::god_agent::director::draft::default_mode_view;
+use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{
-    DirectorAgentEvent, DirectorConfirmResult, DirectorContext, DirectorDraftView,
-    DirectorModeView, DirectorState,
+    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
 };
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
 async fn current_save_id(state: &AppState) -> Option<i32> {
-    let game_status = game_status_handle(state).await;
-    let save_id = game_status.lock().await.active_save_id;
-    save_id
+    game_status_handle(state).await.lock().await.active_save_id
 }
 
 async fn game_status_handle(state: &AppState) -> Arc<tokio::sync::Mutex<GameStatus>> {
@@ -29,31 +26,23 @@ async fn game_status_handle(state: &AppState) -> Arc<tokio::sync::Mutex<GameStat
     service.game_status.clone()
 }
 
-/// 固定剧本或编辑器试玩期间禁用导演工具。
-pub(crate) async fn director_tools_enabled(state: &AppState) -> bool {
-    let (script_running, game_status) = {
-        let service = state.ai_service.lock().await;
-        (
-            service.script_manager.is_running.load(Ordering::SeqCst),
-            service.game_status.clone(),
-        )
-    };
-    let in_script_mode = game_status.lock().await.script_status.is_some();
-    !script_running && !in_script_mode
+fn unavailable() -> DirectorState {
+    DirectorState {
+        available: false,
+        save_bound: false,
+        save_id: None,
+        running: false,
+        messages: Vec::new(),
+        persistence_error: None,
+    }
 }
 
 #[tauri::command]
 pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorState, String> {
     let Some(core) = state.god_agent.clone() else {
-        return Ok(DirectorState {
-            available: false,
-            save_bound: false,
-            save_id: None,
-            running: false,
-            messages: Vec::new(),
-        });
+        return Ok(unavailable());
     };
-
+    let _save_guard = core.director.save_gate.clone().lock_owned().await;
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
     let (save_id, running, messages) = core.director.state_snapshot().await;
@@ -63,13 +52,15 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
         save_id,
         running,
         messages,
+        persistence_error: core.director.persistence_error().await,
     })
 }
 
+/// 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。
 #[tauri::command]
 pub async fn director_start_chat(
-    app: AppHandle,
     state: State<'_, AppState>,
+    app: tauri::AppHandle,
     message: String,
     channel: Channel<DirectorAgentEvent>,
 ) -> Result<i32, String> {
@@ -81,6 +72,12 @@ pub async fn director_start_chat(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
+    let _save_guard = core
+        .director
+        .save_gate
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| "正在切换会话，请稍候".to_string())?;
     let llm = slot_snapshot(&core.llm)
         .await
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
@@ -88,36 +85,73 @@ pub async fn director_start_chat(
     let model = Some(llm.config().model.clone());
 
     let save_id = current_save_id(&state).await;
-    let tools_enabled = director_tools_enabled(&state).await;
     let turn = core
         .director
         .begin_turn(&state.db, save_id, message)
         .await?;
     let user_id = turn.user_id;
-    let turn_id = turn.id();
+    let turn_id = turn.turn_id;
 
     let window = core.config_snapshot().recent_window;
-    let assembled = {
-        let game_status = game_status_handle(&state).await;
-        let guard = game_status.lock().await;
-        assemble(&guard, window)
+    let (request, _context) = {
+        let gs = game_status_handle(&state).await;
+        let guard = gs.lock().await;
+        core.director
+            .build_request(&guard, window, provider, model)
+            .await
     };
-    let (request, _context) = core
-        .director
-        .build_request(assembled, "last_run", provider, model)
-        .await;
 
+    // 按当前模式供给工具，实际执行时再次检查。
+    let tools_enabled = gate_allows(&app).await;
     let db = state.db.clone();
     let core_for_task = core.clone();
+    let app_for_task = app.clone();
     let handle = tauri::async_runtime::spawn(async move {
         core_for_task
             .director
-            .run_chat(db, channel, request, turn, app, tools_enabled)
+            .run_chat(db, app_for_task, channel, request, turn, tools_enabled)
             .await;
     });
     core.director.set_task(turn_id, handle).await;
 
     Ok(user_id)
+}
+
+#[tauri::command]
+pub async fn director_stage_ack(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+    phase: String,
+    error: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以确认插播".to_string());
+    }
+    state
+        .god_agent
+        .as_ref()
+        .ok_or("导演服务不可用")?
+        .director
+        .playback
+        .acknowledge(&id, &phase, error)
+}
+
+pub(crate) async fn lock_session_change(
+    app: &tauri::AppHandle,
+) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, String> {
+    let state = app.state::<AppState>();
+    let Some(core) = state.god_agent.as_ref() else {
+        return Ok(None);
+    };
+    let guard = core
+        .director
+        .save_gate
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| "正在切换会话，请稍候".to_string())?;
+    core.director.assert_can_switch_save().await?;
+    Ok(Some(guard))
 }
 
 /// 请求停止：取消令牌在 chunk 之间中断，等已产出的正文落库后返回。
@@ -136,14 +170,14 @@ pub async fn director_stop_chat(state: State<'_, AppState>) -> Result<(), String
         Some(handle) => {
             let _ = handle.await;
         },
+        // 句柄尚未交给会话：等运行位清掉即可
         None if had_token => {
-            tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                while core.director.is_running().await {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            for _ in 0..60 {
+                if !core.director.is_running().await {
+                    break;
                 }
-            })
-            .await
-            .map_err(|_| "导演停止请求超时，请稍后重试".to_string())?;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
         },
         None => {},
     }
@@ -156,6 +190,7 @@ pub async fn director_clear(state: State<'_, AppState>) -> Result<(), String> {
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用".to_string())?;
+    let _save_guard = core.director.save_gate.clone().lock_owned().await;
     let save_id = current_save_id(&state).await;
     core.director.clear(&state.db, save_id).await
 }
@@ -170,21 +205,17 @@ pub async fn director_get_context(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
+    let _save_guard = core.director.save_gate.clone().lock_owned().await;
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
 
-    if !rebuild.unwrap_or(false) {
-        if let Some(context) = core.director.last_context().await {
-            return Ok(context);
-        }
+    if !rebuild.unwrap_or(false)
+        && let Some(context) = core.director.last_context().await
+    {
+        return Ok(context);
     }
 
     let window = core.config_snapshot().recent_window;
-    let assembled = {
-        let game_status = game_status_handle(&state).await;
-        let guard = game_status.lock().await;
-        assemble(&guard, window)
-    };
     let (provider, model) = match slot_snapshot(&core.llm).await {
         Some(llm) => (
             Some(llm.config().provider.clone()),
@@ -192,87 +223,24 @@ pub async fn director_get_context(
         ),
         None => (None, None),
     };
+    let gs = game_status_handle(&state).await;
+    let guard = gs.lock().await;
     Ok(core
         .director
-        .rebuild_context(assembled, provider, model)
+        .rebuild_context(&guard, window, provider, model)
         .await)
 }
 
 #[tauri::command]
 pub async fn director_get_tool_history(
     state: State<'_, AppState>,
-) -> Result<Vec<crate::ai_service::god_agent::director::DirectorMessage>, String> {
+) -> Result<Vec<DirectorMessage>, String> {
     let core = state
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
+    let _save_guard = core.director.save_gate.clone().lock_owned().await;
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
     Ok(core.director.tool_history().await)
-}
-
-#[tauri::command]
-pub async fn director_get_mode(state: State<'_, AppState>) -> Result<DirectorModeView, String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(default_mode_view());
-    };
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
-    Ok(core.director.mode_view().await)
-}
-
-/// 设置模式开关与间隔轮数；interval 省略时保留原值，关闭时作废当前草案。
-#[tauri::command]
-pub async fn director_set_mode(
-    state: State<'_, AppState>,
-    enabled: bool,
-    interval_rounds: Option<usize>,
-) -> Result<DirectorModeView, String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    core.director.set_mode(enabled, interval_rounds).await
-}
-
-#[tauri::command]
-pub async fn director_get_draft(
-    state: State<'_, AppState>,
-) -> Result<Option<DirectorDraftView>, String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(None);
-    };
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
-    let view = core.director.draft_view().await;
-    Ok((view.status != "idle" || !view.events.is_empty()).then_some(view))
-}
-
-#[tauri::command]
-pub async fn director_confirm_draft(app: AppHandle) -> Result<DirectorConfirmResult, String> {
-    let state = app.state::<AppState>();
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    // 固定剧本运行期间拒绝草案入队
-    if !director_tools_enabled(&state).await {
-        return Ok(DirectorConfirmResult {
-            ok: false,
-            applied: 0,
-            error: Some("当前正在运行固定剧本，导演草案不可用；请结束剧本后再确认".to_string()),
-        });
-    }
-    core.director.confirm_draft(app.clone()).await
-}
-
-#[tauri::command]
-pub async fn director_discard_draft(
-    state: State<'_, AppState>,
-) -> Result<Option<DirectorDraftView>, String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(None);
-    };
-    let view = core.director.discard_draft().await?;
-    Ok((view.status != "idle" || !view.events.is_empty()).then_some(view))
 }

@@ -13,11 +13,13 @@ use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
 use crate::ai_service::god_agent::config::resolve_god_agent_provider;
 use crate::ai_service::llm::LlmModelInfo;
+use crate::ai_service::llm::codex::model_config::{load_client_versions, set_client_version};
+use crate::ai_service::llm::codex::normalize_client_version;
 use crate::ai_service::llm::error::LlmErrorPayload;
 use crate::ai_service::llm::provider_config::{
-    LlmProviderConfig, LlmProvidersResponse, build_llm_client_from_provider, load_providers,
-    load_role_assignment, resolve_chat_provider, resolve_translate_provider, save_providers,
-    save_role_assignment,
+    LlmProviderConfig, build_llm_client_from_provider, build_llm_client_with_catalog_version,
+    load_providers, load_role_assignment, resolve_chat_provider, resolve_translate_provider,
+    save_providers, save_role_assignment,
 };
 use crate::config::app_config::{
     MAX_AUTO_SAVE_INTERVAL_SECS, MAX_LLM_TIMEOUT_SECS, MAX_MEMORY_RECENT_WINDOW,
@@ -204,21 +206,40 @@ pub fn select_file(app: AppHandle) -> Result<Option<String>, String> {
 
 // ========== LLM Multi-Provider Management ==========
 
+#[derive(serde::Serialize)]
+pub struct LlmProvidersResponse {
+    pub providers: Vec<LlmProviderConfig>,
+    pub chat_provider_id: Option<String>,
+    pub translate_provider_id: Option<String>,
+    pub god_agent_provider_id: Option<String>,
+    pub vision_provider_id: Option<String>,
+    pub codex_client_versions: BTreeMap<String, String>,
+}
+
 #[tauri::command]
 pub fn list_llm_providers(app: AppHandle) -> LlmProvidersResponse {
     let providers = load_providers(&app);
     let assignment = load_role_assignment(&app);
+    let codex_client_versions = config::settings_store(&app)
+        .map(|store| load_client_versions(&store))
+        .unwrap_or_default();
     LlmProvidersResponse {
         providers,
         chat_provider_id: assignment.chat_provider_id,
         translate_provider_id: assignment.translate_provider_id,
         god_agent_provider_id: assignment.god_agent_provider_id,
         vision_provider_id: assignment.vision_provider_id,
+        codex_client_versions,
     }
 }
 
 #[tauri::command]
-pub fn save_llm_provider(app: AppHandle, provider: LlmProviderConfig) -> Result<(), String> {
+pub fn save_llm_provider(
+    app: AppHandle,
+    provider: LlmProviderConfig,
+    codex_client_version: Option<String>,
+) -> Result<(), String> {
+    let store = config::settings_store(&app).map_err(|e| e.to_string())?;
     let mut providers = load_providers(&app);
 
     let id = if provider.id.is_empty() {
@@ -229,6 +250,15 @@ pub fn save_llm_provider(app: AppHandle, provider: LlmProviderConfig) -> Result<
 
     let mut updated = provider;
     updated.id = id.clone();
+    if updated.provider.eq_ignore_ascii_case("codex") {
+        if let Some(version) = codex_client_version.as_deref() {
+            let version =
+                normalize_client_version(Some(version)).map_err(|error| error.to_string())?;
+            set_client_version(&store, &id, version);
+        }
+    } else {
+        set_client_version(&store, &id, None);
+    }
 
     if let Some(pos) = providers.iter().position(|p| p.id == id) {
         providers[pos] = updated;
@@ -236,15 +266,16 @@ pub fn save_llm_provider(app: AppHandle, provider: LlmProviderConfig) -> Result<
         providers.push(updated);
     }
 
-    save_providers(&app, &providers).map_err(|e| e.to_string())?;
-    Ok(())
+    save_providers(&store, &providers).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn delete_llm_provider(app: AppHandle, id: String) -> Result<(), String> {
+    let store = config::settings_store(&app).map_err(|e| e.to_string())?;
     let mut providers = load_providers(&app);
     providers.retain(|p| p.id != id);
-    save_providers(&app, &providers).map_err(|e| e.to_string())?;
+    set_client_version(&store, &id, None);
+    save_providers(&store, &providers).map_err(|e| e.to_string())?;
 
     let mut assignment = load_role_assignment(&app);
     let mut changed = false;
@@ -370,8 +401,10 @@ pub async fn test_llm_provider(
 pub async fn list_llm_models(
     app: AppHandle,
     provider: LlmProviderConfig,
+    codex_client_version: Option<String>,
 ) -> Result<Vec<LlmModelInfo>, LlmErrorPayload> {
-    let Some(client) = build_llm_client_from_provider(&app, &provider) else {
+    let Some(client) = build_llm_client_with_catalog_version(&app, &provider, codex_client_version)
+    else {
         return Err(LlmErrorPayload::new(
             "invalid_config",
             "无法创建 LLM 客户端，请检查模型名称（API Key 可为空）",
@@ -405,4 +438,75 @@ pub fn set_hdr_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
     );
     store.save().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+// ========== 游戏虚拟时钟 ==========
+
+/// 前端下发的时钟更新；缺省字段表示不改。
+#[derive(serde::Deserialize)]
+pub struct GameClockPatch {
+    pub time_sense_enabled: Option<bool>,
+    pub use_real_time: Option<bool>,
+    pub fixed: Option<bool>,
+    /// 新基准时刻（epoch 毫秒），后端收到时同步刷新流逝锚点。
+    pub base_ms: Option<i64>,
+}
+
+fn clock_to_json(s: &crate::ai_service::message_system::game_clock::ClockState) -> JsonValue {
+    serde_json::json!({
+        "time_sense_enabled": s.time_sense_enabled,
+        "use_real_time": s.use_real_time,
+        "fixed": s.fixed,
+        "base_ms": s.base_ms,
+        "anchor_ms": s.anchor_ms,
+    })
+}
+
+#[tauri::command]
+pub fn get_game_clock(state: tauri::State<'_, AppState>) -> JsonValue {
+    clock_to_json(&state.game_clock.state())
+}
+
+#[tauri::command]
+pub fn set_game_clock(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    patch: GameClockPatch,
+) -> Result<JsonValue, String> {
+    use crate::ai_service::message_system::game_clock::ClockPatch;
+    let before = state.game_clock.state();
+    let next = state.game_clock.update(ClockPatch {
+        time_sense_enabled: patch.time_sense_enabled,
+        use_real_time: patch.use_real_time,
+        fixed: patch.fixed,
+        base_ms: patch.base_ms,
+    });
+    // 只有实际改动才触发下一条消息的强制提醒；重复开关窗口不会累加。
+    let changed = before.time_sense_enabled != next.time_sense_enabled
+        || before.use_real_time != next.use_real_time
+        || before.fixed != next.fixed
+        || before.base_ms != next.base_ms;
+    if changed {
+        state.game_clock.force_next_reminder();
+    }
+    let store = crate::config::settings_store(&app).map_err(|e| e.to_string())?;
+    store.set(
+        keys::ENABLE_TIME_SENSE.to_string(),
+        JsonValue::Bool(next.time_sense_enabled),
+    );
+    store.set(
+        keys::CLOCK_USE_REAL_TIME.to_string(),
+        JsonValue::Bool(next.use_real_time),
+    );
+    store.set(keys::CLOCK_FIXED.to_string(), JsonValue::Bool(next.fixed));
+    store.set(
+        keys::CLOCK_BASE_MS.to_string(),
+        JsonValue::Number(next.base_ms.into()),
+    );
+    store.set(
+        keys::CLOCK_ANCHOR_MS.to_string(),
+        JsonValue::Number(next.anchor_ms.into()),
+    );
+    store.save().map_err(|e| e.to_string())?;
+    Ok(clock_to_json(&next))
 }

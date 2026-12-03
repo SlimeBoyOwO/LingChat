@@ -1,9 +1,9 @@
 //! 插件宿主原生模块 `plugin_host`：注入给插件 Python 脚本的全部宿主能力。
 //!
 //! 按能力分文件：HTTP 在 `http`，角色/界面控制在 `character`，上下文在 `context`，
-//! 读素材在 `assets`，送消息/抓屏/主动开口在 `conversation`，WS 控制在 `websocket`。
-//! 本文件保留 `#[pymodule]` 导出面——20 个 `#[pyfunction]` 只做签名与转发，插件作者
-//! 看到的仍是一个 `plugin_host` 模块。
+//! 读素材在 `assets`，送消息/抓屏/主动开口在 `conversation`，WS 控制在 `websocket`，
+//! 导演后台任务在 `director_task`。本文件保留 `#[pymodule]` 导出面——每个
+//! `#[pyfunction]` 只做签名与转发，插件作者看到的仍是一个 `plugin_host` 模块。
 //!
 //! 新增宿主能力时：实现写进对应能力文件，在下面的 `plugin_host` 里挂一行转发。
 
@@ -11,8 +11,11 @@ mod assets;
 mod character;
 mod context;
 mod conversation;
+mod director_task;
 mod guard;
 mod http;
+pub(crate) mod script;
+pub(crate) mod view;
 mod websocket;
 
 use std::collections::HashMap;
@@ -23,7 +26,8 @@ use rustpython_vm::{PyObjectRef, VirtualMachine, builtins::PyListRef, function::
 
 pub(crate) use assets::check_relative_data_path;
 pub(crate) use guard::{
-    set_capture_allow, set_current_plugin, set_proactive_allow, set_read_allow, set_send_allow,
+    set_capture_allow, set_current_plugin, set_director_task_allow, set_plugin_view_allow,
+    set_proactive_allow, set_read_allow, set_script_run_allow, set_send_allow,
 };
 
 /// 插件脚本在独立线程执行，线程上无 tokio runtime 上下文；
@@ -323,6 +327,114 @@ mod plugin_host {
     #[pyfunction]
     fn compress_context(vm: &VirtualMachine) -> PyResult<PyObjectRef> {
         super::context::compress_context(vm)
+    }
+
+    /// 向导演 Agent 投递一个后台任务，立刻返回任务 id。
+    ///
+    /// 用法：`director_task_start("building", {"system_prompt": "...", "prompt": "...", "submit": {...}})`
+    ///
+    /// 任务说明、用户消息与提交工具定义都由插件提供，宿主不解释具体领域。
+    /// **需要 manifest 顶层声明 `director_task = true`**。任务在后台跑，不占角色
+    /// 这一轮对话；已有任务在跑时直接拒绝。任务进入终态后宿主派发 `director_task`
+    /// 信号，结果用 `director_task_take` 按 id 取。
+    ///
+    /// 返回：`{ "ok": true, "task_id": "..." }` 或 `{ "ok": false, "error": "..." }`。
+    #[pyfunction]
+    fn director_task_start(
+        kind: String,
+        request: PyObjectRef,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::director_task::director_task_start(kind, request, vm)
+    }
+
+    /// 查询导演任务进度。省略 `task_id` 时查当前插件最近一次任务。
+    ///
+    /// 用法：`director_task_status()` / `director_task_status(task_id="...")`
+    ///
+    /// 返回：`{ "ok": true, "task": {taskId, kind, status, summary, error, hasResult,
+    /// startedAt, finishedAt} }`；没有任务时 `task` 为 `null`。
+    #[pyfunction]
+    fn director_task_status(
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::director_task::director_task_status(kwargs, vm)
+    }
+
+    /// 取走导演任务的结果（结构由插件定义）。省略 `task_id` 时取当前插件最近一次任务。
+    ///
+    /// 用法：`director_task_take()` / `director_task_take(task_id="...")`
+    ///
+    /// 只能在任务状态为 `done` 时取；取走后 `hasResult` 变为 false。
+    /// 返回：`{ "ok": true, "taskId", "kind", "summary", "result" }` 或
+    /// `{ "ok": false, "error": "..." }`。
+    #[pyfunction]
+    fn director_task_take(
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::director_task::director_task_take(kwargs, vm)
+    }
+
+    /// 在插件目录内前台执行一个 Node 脚本。
+    ///
+    /// 用法：`script_run("scripts/probe.mjs", args=["--json"], files={"in.txt": "..."})`
+    ///
+    /// 需要 manifest 顶层声明 `script_run = true`。脚本路径必须是插件目录内的相对路径；
+    /// `files` 的键也是相对路径，值可以是字符串或 `{"base64": "..."}`，会先写进本次
+    /// 独立工作目录，脚本以该目录为 cwd 运行。返回 `{ok, exit_code, stdout, stderr,
+    /// files, workdir}`；`files` 里是输出文件的 base64。执行受 Node 权限模型限制：
+    /// 只读插件目录与工作目录、只写工作目录、禁网、禁子进程。
+    #[pyfunction]
+    fn script_run(
+        script: String,
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::script::script_run(script, kwargs, vm)
+    }
+
+    /// 在插件目录内启动一个常驻 Node 脚本，等待它输出 URL。
+    ///
+    /// 用法：`script_serve("scripts/view.mjs", args=["--port", "0"])`
+    ///
+    /// 需要 manifest 顶层声明 `script_run = true`。返回 `{ok, run_id, url, logs}`；
+    /// 服务会一直运行，直到 `script_stop`、视图窗口关闭、插件禁用或应用退出。
+    /// 这个接口跑的是插件自带的可信脚本，不受 script_run 的 Node 权限限制，
+    /// 但仍只允许插件目录内的脚本。
+    #[pyfunction]
+    fn script_serve(
+        script: String,
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::script::script_serve(script, kwargs, vm)
+    }
+
+    /// 停止一条由 `script_serve` 启动的常驻脚本。
+    ///
+    /// 用法：`script_stop("run-...")`
+    #[pyfunction]
+    fn script_stop(run_id: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        super::script::script_stop(run_id, vm)
+    }
+
+    /// 把插件自己的回环页面放进应用内的沙箱窗口。
+    ///
+    /// 用法：`open_plugin_view("http://127.0.0.1:5173/", run_id="run-...",
+    /// title="预览", width=1000, height=720)`
+    ///
+    /// 需要 manifest 顶层声明 `plugin_view = true`。只接受 127.0.0.1 / localhost /
+    /// ::1 的 http 页面；窗口不注入 LingChat 前端与 Tauri IPC。传入 `run_id` 时
+    /// 窗口关闭会自动停止对应的常驻脚本；页面来自 `script_serve` 就应当带上它。
+    #[pyfunction]
+    fn open_plugin_view(
+        url: String,
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::view::open_plugin_view(url, kwargs, vm)
     }
 
     /// 启用一个已在 manifest 声明的 WebSocket 连接。

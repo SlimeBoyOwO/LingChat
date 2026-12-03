@@ -15,6 +15,9 @@ pub const LLM_TRANSLATE_PROVIDER_ID: &str = "llm.translate_provider_id";
 pub const LLM_GOD_AGENT_PROVIDER_ID: &str = "llm.god_agent_provider_id";
 pub const LLM_VISION_PROVIDER_ID: &str = "llm.vision_provider_id";
 
+/// Codex 模型目录的固定客户端版本，按提供商 ID 保存。
+pub const CODEX_CLIENT_VERSIONS: &str = "codex.client_versions";
+
 // ========== LLM 生成参数（对应 TEMPERATURE / TOP_P / ENABLE_THINKING） ==========
 pub const LLM_TEMPERATURE: &str = "llm.temperature";
 pub const LLM_TOP_P: &str = "llm.top_p";
@@ -28,6 +31,10 @@ pub const LLM_TIMEOUT_SECS: &str = "llm.timeout_secs";
 /// 图片超过端点大小限制时是否自动压缩后再发送（作用于所有携带图片的 LLM 请求；
 /// 关闭后不再做该检查，超限图片将按原样直发，可能被服务端拒绝）。
 pub const LLM_AUTO_COMPRESS_IMAGE: &str = "llm.auto_compress_image";
+/// 是否在 LLM 请求体注入 `prompt_cache_key`（值为当前存档 ID），供网关侧提示缓存分组。
+pub const LLM_PROMPT_CACHE_KEY: &str = "llm.prompt_cache_key";
+/// 是否在 LLM 请求头注入 `X-Session-ID`（值为当前存档 ID），供网关侧会话亲和路由。
+pub const LLM_SESSION_HEADER: &str = "llm.session_header";
 
 // ========== 翻译（对应 TRANSLATE_LLM_PROVIDER / TRANSLATE_MODEL / TRANSLATE_API_KEY / TRANSLATE_BASE_URL） ==========
 pub const TRANSLATE_PROVIDER: &str = "translate.provider";
@@ -39,6 +46,14 @@ pub const TRANSLATE_ENABLE: &str = "translate.enable";
 // ========== 对话增强 ==========
 pub const ENABLE_TIME_SENSE: &str = "features.enable_time_sense";
 pub const ENABLE_EMOTION_CLASSIFIER: &str = "features.enable_emotion_classifier";
+/// 游戏虚拟时钟：是否跟随设备真实时间（关闭后才允许自定义基准/固定）。
+pub const CLOCK_USE_REAL_TIME: &str = "clock.use_real_time";
+/// 真实时间关闭时：时间是否钉死在基准值不流逝。
+pub const CLOCK_FIXED: &str = "clock.fixed";
+/// 自定义基准时刻（epoch 毫秒；0 = 未设，按当前时间）。
+pub const CLOCK_BASE_MS: &str = "clock.base_ms";
+/// 基准生效那一刻的真实时间（epoch 毫秒），用于不固定模式的流逝叠加。
+pub const CLOCK_ANCHOR_MS: &str = "clock.anchor_ms";
 /// 天气工具的手动城市（最高优先级；填写后 AI 即可感知该城市天气）
 pub const WEATHER_CITY: &str = "features.weather_city";
 /// 今日首次对话时是否注入天气提醒（剧本模式/编辑器试玩从不注入）。
@@ -47,11 +62,10 @@ pub const WEATHER_FIRST_TALK: &str = "features.weather_first_talk";
 /// 自动同步现实天气到天气特效层（需配合 WEATHER_CITY；手动或 AI 切换天气特效时自动关闭）。
 pub const WEATHER_AUTO_SYNC: &str = "features.weather_auto_sync";
 
-// ========== AI 自动切换（手动优先锁） ==========
-/// 是否允许 AI 自动切换服装（用户手动选装后自动关闭，设置页可重新打开）
-pub const AI_AUTO_CLOTHES: &str = "features.ai_auto_clothes";
-/// 是否允许 AI 自动切换粒子特效（用户手动选特效后自动关闭，设置页可重新打开）
-pub const AI_AUTO_EFFECT: &str = "features.ai_auto_effect";
+// ========== 自动切换（手动优先锁） ==========
+// 值语义：true = 允许 AI 自动切换；用户手动选定后由后端自动翻 false 落锁
+pub const CLOTHES_AUTO_SWITCH: &str = "features.clothes_auto_switch";
+pub const EFFECT_AUTO_SWITCH: &str = "features.effect_auto_switch";
 
 // ========== 自动存档 ==========
 pub const AUTO_SAVE_ENABLED: &str = "features.auto_save_enabled";
@@ -133,6 +147,10 @@ pub const GOD_AGENT_MAX_CONSECUTIVE_NPC: &str = "god_agent.max_consecutive_npc";
 pub const GOD_AGENT_RECENT_WINDOW: &str = "god_agent.recent_window";
 /// 好感度评估间隔（每累计多少段真实对话评估一次）。
 pub const GOD_AGENT_AFFECTION_EVAL_INTERVAL: &str = "god_agent.affection_eval_interval";
+/// 导演模式开关（小剧本自动生成）
+pub const DIRECTOR_DRAFT_ENABLED: &str = "director.draft_enabled";
+/// 导演小剧本生成间隔（玩家消息轮数）
+pub const DIRECTOR_DRAFT_INTERVAL: &str = "director.draft_interval";
 
 // ========== 好感度（Affection） ==========
 /// 好感度系统总开关（默认开启）：关闭后上帝 Agent 不再评估情感、不写情感状态旁白，

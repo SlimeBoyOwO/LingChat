@@ -145,17 +145,6 @@
         </Toggle>
       </MenuItem>
 
-      <!-- Vue DevTools 显示开关：仅开发模式（vite-plugin-vue-devtools 只在 serve 注入），
-           全局所有窗口（主窗 / 投屏 / 日志 / 桌宠）都生效 -->
-      <MenuItem v-if="isDevMode" :title="$t('settings.text.vueDevTools.title')" size="small">
-        <template #header>
-          <Bug :size="20" />
-        </template>
-        <Toggle :checked="settingsStore.text.vueDevToolsEnabled" @change="toggleVueDevTools">
-          {{ $t("settings.text.vueDevTools.desc") }}
-        </Toggle>
-      </MenuItem>
-
       <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
       <MenuItem v-if="isDevMode && !isMobileDevice" title="轻量模式（Dev）" size="small">
         <template #header>
@@ -169,7 +158,6 @@
 
       <MenuItem :title="$t('settings.text.memory.title')" size="small">
         <div v-for="setting in envSettings" :key="setting.key" class="">
-          <!-- 使用 SettingItem 组件渲染不同类型的输入控件 -->
           <Toggle
             :checked="setting.value.toLowerCase() === 'true'"
             @change="handleMemorySettingChange($event, setting)"
@@ -467,7 +455,6 @@ import {
   AlignJustify,
   ArrowBigLeft,
   BookOpen,
-  Bug,
   ClipboardList,
   Combine,
   Gauge,
@@ -1092,10 +1079,6 @@ const textSpeedChange = (data: number) => {
 
 const toggleSedentaryReminder = (data: boolean) => {
   settingsStore.update("text.sedentaryReminder", data);
-};
-
-const toggleVueDevTools = (data: boolean) => {
-  settingsStore.update("text.vueDevToolsEnabled", data);
 };
 
 const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {

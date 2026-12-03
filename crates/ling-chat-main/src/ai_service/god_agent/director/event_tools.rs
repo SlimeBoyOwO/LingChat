@@ -1,22 +1,21 @@
-//! 导演事件工具复用剧本事件定义，成功只表示事件已投递。
-
-use std::time::Duration;
+//! 导演事件工具定义与执行。
 
 use async_trait::async_trait;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager};
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::events::{ScriptContext, create_event};
-use crate::ai_service::game_system::script_engine::schema::{
-    EventSpec, FieldKind, FieldSpec, build_schema,
+use crate::ai_service::game_system::script_engine::schema::{EventSpec, FieldKind, build_schema};
+use crate::ai_service::game_system::script_engine::utils::media::{
+    MediaType, resolve_script_media,
 };
-use crate::ai_service::llm::slot_snapshot;
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
+use crate::ai_service::tools::game_status_handle;
 use crate::ai_service::types::ToolDefinition;
 
-/// 可执行事件白名单；对白依赖剧本角色空间，因此不在其中。
-pub const EXECUTABLE_EVENT_TYPES: &[&str] = &[
+pub const DIRECTOR_EVENT_TOOLS: [&str; 8] = [
     "narration",
     "player",
     "background",
@@ -27,224 +26,108 @@ pub const EXECUTABLE_EVENT_TYPES: &[&str] = &[
     "ambient",
 ];
 
-pub const EVENT_TOOL_PREFIX: &str = "director_";
-
-pub const DIRECTOR_SET_VARIABLE: &str = "director_set_variable";
-pub const DIRECTOR_DIALOGUE: &str = "director_dialogue";
-
-pub const SET_VARIABLE_REJECT_MESSAGE: &str = "该事件依赖剧本变量容器，自由对话暂不可用";
-pub const DIALOGUE_REJECT_MESSAGE: &str = "角色对白依赖剧本角色空间，自由对话暂不可用";
-
-pub fn event_tool_name(type_key: &str) -> String {
-    let prefix = EVENT_TOOL_PREFIX;
-    format!("{prefix}{type_key}")
-}
-
-pub fn executable_event_spec(type_key: &str) -> Option<EventSpec> {
-    if !EXECUTABLE_EVENT_TYPES.contains(&type_key) {
-        return None;
-    }
-    build_schema()
-        .events
-        .into_iter()
-        .find(|spec| spec.type_key == type_key)
-}
-
-pub fn event_tool_definition(type_key: &str) -> Option<ToolDefinition> {
-    let spec = executable_event_spec(type_key)?;
-    Some(build_definition(&spec))
-}
-
-fn field_schema_type(kind: FieldKind) -> &'static str {
-    match kind {
-        FieldKind::Text
-        | FieldKind::Textarea
-        | FieldKind::Select
-        | FieldKind::Asset
-        | FieldKind::Character
-        | FieldKind::Emotion
-        | FieldKind::Chapter => "string",
-        FieldKind::Number => "number",
-        FieldKind::Bool => "boolean",
-        _ => "string",
-    }
-}
-
-fn is_text_kind(kind: FieldKind) -> bool {
+pub fn is_environment_event(type_key: &str) -> bool {
     matches!(
-        kind,
-        FieldKind::Text
-            | FieldKind::Textarea
-            | FieldKind::Select
-            | FieldKind::Asset
-            | FieldKind::Character
-            | FieldKind::Emotion
-            | FieldKind::Chapter
+        type_key,
+        "background" | "background_effect" | "music" | "sound" | "ambient"
     )
 }
 
-fn field_description(field: &FieldSpec) -> String {
-    let mut parts = vec![field.label.to_string()];
-    if let Some(hint) = field.hint {
-        parts.push(hint.to_string());
+fn asset_media_type(kind: &str) -> Option<MediaType> {
+    match kind {
+        "background" => Some(MediaType::Background),
+        "pic" => Some(MediaType::Pic),
+        "music" => Some(MediaType::Music),
+        "sound" => Some(MediaType::Sound),
+        "ambient" => Some(MediaType::Ambient),
+        _ => None,
     }
-    if let Some(default_desc) = field.default_desc {
-        parts.push(format!("默认：{default_desc}"));
-    }
-    if let Some(placeholder) = field.placeholder {
-        parts.push(format!("示例：{placeholder}"));
-    }
-    parts.join("；")
 }
 
-fn build_definition(spec: &EventSpec) -> ToolDefinition {
-    let mut properties = serde_json::Map::new();
-    let mut required: Vec<&str> = Vec::new();
+fn spec_of(type_key: &str) -> Option<EventSpec> {
+    build_schema()
+        .events
+        .into_iter()
+        .find(|e| e.type_key == type_key)
+}
+
+/// 从剧本事件字典生成工具参数。
+fn parameters_of(spec: &EventSpec) -> Value {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
     for field in &spec.fields {
-        let mut schema = json!({
-            "type": field_schema_type(field.kind),
-            "description": field_description(field),
-        });
-        if matches!(field.kind, FieldKind::Select)
-            && !field.options.is_empty()
-            && let Some(object) = schema.as_object_mut()
-        {
-            object.insert("enum".to_string(), json!(field.options));
-        }
-        properties.insert(field.key.to_string(), schema);
-        if field.required {
-            required.push(field.key);
-        }
-    }
-    if let Some(field) = build_schema()
-        .common_fields
-        .iter()
-        .find(|field| field.key == "duration")
-    {
-        properties.insert(
-            field.key.to_string(),
-            json!({ "type": "number", "description": field_description(field) }),
+        let mut property = Map::new();
+        property.insert(
+            "type".into(),
+            json!(match field.kind {
+                FieldKind::Number => "number",
+                FieldKind::Bool => "boolean",
+                _ => "string",
+            }),
         );
+        if !field.label.is_empty() {
+            property.insert("description".into(), json!(field.label));
+        }
+        if !field.options.is_empty() {
+            property.insert("enum".into(), json!(field.options));
+        }
+        properties.insert(field.key.to_string(), Value::Object(property));
+        if field.required {
+            required.push(json!(field.key));
+        }
     }
-    let parameters = json!({
+    properties.insert(
+        "duration".into(),
+        json!({"type": "number", "description": "推进节奏：负数等点击，0 立即继续，正数等 N 秒（最多 60 秒）。留空时文字等点击，其他事件立即继续"}),
+    );
+    json!({
         "type": "object",
         "properties": properties,
         "required": required,
-        "additionalProperties": false,
-    });
-    let label = spec.label;
-    let type_key = spec.type_key;
-    let description = format!(
-        "安排一个「{label}」剧本事件（type={type_key}）。参数与剧本 YAML 事件一致；调用成功后事件即进入前端播放队列，不等待播放完成。"
-    );
-    ToolDefinition::new(event_tool_name(type_key), description, parameters)
+        "additionalProperties": false
+    })
 }
 
-/// 补齐执行器未覆盖的必填、类型与取值校验。
-pub fn validate_event_arguments(spec: &EventSpec, arguments: &Value) -> Result<(), String> {
-    let type_key = spec.type_key;
-    let object = arguments
-        .as_object()
-        .ok_or_else(|| format!("{type_key} 事件的参数必须是 JSON object"))?;
-    let schema = build_schema();
-    let fields = spec.fields.iter().chain(
-        schema
-            .common_fields
-            .iter()
-            .filter(|field| field.key == "duration"),
-    );
-    if let Some(key) = object
-        .keys()
-        .find(|key| !fields.clone().any(|field| field.key == key.as_str()))
-    {
-        return Err(format!("{type_key} 事件包含未知字段 {key}"));
-    }
-    for field in fields {
-        let key = field.key;
-        let value = object.get(key);
-        if field.required {
-            let Some(value) = value else {
-                return Err(format!("{type_key} 事件缺少必填字段 {key}"));
-            };
-            if value.is_null() {
-                return Err(format!("{type_key} 事件的必填字段 {key} 不能为 null"));
-            }
-            if is_text_kind(field.kind) {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| format!("{type_key} 事件的字段 {key} 必须是字符串"))?;
-                if text.trim().is_empty() {
-                    return Err(format!("{type_key} 事件的字段 {key} 不能为空"));
-                }
-            }
-        }
-        if let Some(value) = value.filter(|v| !v.is_null()) {
-            check_field_value(type_key, field, value)?;
-        }
-    }
-    if type_key == "ambient"
-        && object.get("stop").and_then(Value::as_bool) != Some(true)
-        && object
-            .get("ambientPath")
-            .and_then(Value::as_str)
-            .is_none_or(|path| path.trim().is_empty())
-    {
-        return Err("播放环境音时 ambientPath 不能为空".to_string());
-    }
-    Ok(())
+fn describe(spec: &EventSpec) -> String {
+    let keys: Vec<&str> = spec
+        .fields
+        .iter()
+        .filter(|f| f.required)
+        .map(|f| f.key)
+        .collect();
+    let required = if keys.is_empty() {
+        String::new()
+    } else {
+        format!("。必填：{}", keys.join("、"))
+    };
+    format!(
+        "导演事件「{}」（{}）{}。结果 delivered 表示已投递，played 表示主窗口已播放。已投递事件不要重复执行。",
+        spec.label, spec.category, required
+    )
 }
 
-fn check_field_value(type_key: &str, field: &FieldSpec, value: &Value) -> Result<(), String> {
-    let key = field.key;
-    if matches!(field.kind, FieldKind::Number) && !value.is_number() {
-        return Err(format!("{type_key} 事件的字段 {key} 必须是数字"));
-    }
-    if matches!(field.kind, FieldKind::Bool) && !value.is_boolean() {
-        return Err(format!("{type_key} 事件的字段 {key} 必须是布尔值"));
-    }
-    if is_text_kind(field.kind) && !value.is_string() {
-        return Err(format!("{type_key} 事件的字段 {key} 必须是字符串"));
-    }
-    if matches!(field.kind, FieldKind::Select) && !field.options.is_empty() {
-        let text = value.as_str().unwrap_or_default();
-        let allowed = field
-            .options
-            .iter()
-            .any(|option| option.eq_ignore_ascii_case(text));
-        if !allowed {
-            let options = field.options.join(" / ");
-            return Err(format!("{type_key} 事件的字段 {key} 只能是：{options}"));
-        }
-    }
-    Ok(())
-}
-
-pub struct DirectorEventTool {
+pub struct EventTool {
     type_key: &'static str,
-    spec: EventSpec,
-    definition: ToolDefinition,
 }
 
-impl DirectorEventTool {
-    pub fn new(type_key: &'static str) -> Option<Self> {
-        let spec = executable_event_spec(type_key)?;
-        let definition = build_definition(&spec);
-        Some(Self {
-            type_key,
-            spec,
-            definition,
-        })
+impl EventTool {
+    pub fn new(type_key: &'static str) -> Self {
+        Self { type_key }
     }
 }
 
 #[async_trait]
-impl Tool for DirectorEventTool {
-    fn definition(&self) -> ToolDefinition {
-        self.definition.clone()
+impl Tool for EventTool {
+    fn timeout_hint(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(60))
     }
-
-    fn timeout_hint(&self) -> Option<Duration> {
-        Some(Duration::from_secs(30))
+    fn definition(&self) -> ToolDefinition {
+        let spec = spec_of(self.type_key).expect("白名单里的事件必须在事件字典里存在");
+        ToolDefinition::new(
+            format!("director_{}", self.type_key),
+            describe(&spec),
+            parameters_of(&spec),
+        )
     }
 
     async fn execute(
@@ -252,126 +135,283 @@ impl Tool for DirectorEventTool {
         context: &ToolContext,
         arguments: Value,
     ) -> Result<ToolResult, ToolError> {
-        validate_event_arguments(&self.spec, &arguments).map_err(ToolError::InvalidArguments)?;
         let app = context.require_app()?;
-        execute_director_event(&app, self.type_key, arguments)
-            .await
-            .map_err(ToolError::Execution)?;
-
-        Ok(json!({
-            "ok": true,
-            "delivered": true,
-            "event": self.type_key,
-        }))
+        let allowed = gate_allows(&app).await;
+        execute_event(self.type_key, &arguments, &app, allowed, None, None).await
     }
 }
 
-/// 校验白名单和参数，再交给剧本事件处理器。
-pub async fn execute_director_event(
-    app: &AppHandle,
-    type_key: &str,
-    arguments: Value,
-) -> Result<(), String> {
-    if !EXECUTABLE_EVENT_TYPES.contains(&type_key) {
-        return Err(format!("事件 {type_key} 不在可执行白名单内"));
+/// 检查当前会话是否允许导演操作舞台。
+pub async fn gate_allows(app: &AppHandle) -> bool {
+    if app
+        .state::<AppState>()
+        .pending_preview_restore
+        .lock()
+        .await
+        .is_some()
+    {
+        return false;
     }
-    let spec = executable_event_spec(type_key)
-        .ok_or_else(|| format!("事件 {type_key} 在 schema 里没有可执行定义"))?;
-    validate_event_arguments(&spec, &arguments)?;
-
-    let state = app.state::<AppState>();
-    if !crate::api::director::director_tools_enabled(&state).await {
-        return Err("当前正在运行固定剧本，导演事件已关闭".to_string());
-    }
-    // 事件执行期间不持有服务锁
-    let (db, data_dir, config, game_status, channels) = {
+    let is_running = {
+        let state = app.state::<AppState>();
         let service = state.ai_service.lock().await;
+        service.script_manager.is_running.clone()
+    };
+    if is_running.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let gs = game_status_handle(app).await;
+    let free = gs.lock().await.script_status.is_none();
+    free
+}
+
+pub async fn execute_event(
+    type_key: &str,
+    arguments: &Value,
+    app: &AppHandle,
+    allowed: bool,
+    cancel: Option<&CancellationToken>,
+    immediate_environment: Option<&str>,
+) -> Result<ToolResult, ToolError> {
+    let reject = |code: &str, message: String| {
+        json!({
+            "ok": false,
+            "delivered": false,
+            "event": type_key,
+            "error": { "code": code, "message": message },
+        })
+    };
+    if !DIRECTOR_EVENT_TOOLS.contains(&type_key) {
+        return Ok(reject(
+            "event_not_available",
+            format!("事件类型 {type_key} 不在导演可执行白名单内"),
+        ));
+    }
+    if !allowed || !gate_allows(app).await {
+        return Ok(reject(
+            "gate_closed",
+            "当前正在运行固定剧本或编辑器试玩，导演不能改动舞台".to_string(),
+        ));
+    }
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
+        return Ok(reject("cancelled", "已取消，事件未执行".to_string()));
+    }
+    if !app
+        .state::<AppState>()
+        .god_agent
+        .as_ref()
+        .is_some_and(|core| core.director.playback.is_active())
+    {
+        return Ok(reject(
+            "stage_not_ready",
+            "主窗口尚未确认可以插播".to_string(),
+        ));
+    }
+
+    let data = match validate_event(type_key, arguments, app).await {
+        Ok(data) => data,
+        Err(error) => return Ok(reject("invalid_arguments", error.to_string())),
+    };
+    run_event(type_key, data, app, immediate_environment).await
+}
+
+/// 校验舞台事件参数与素材路径。
+async fn validate_event(
+    type_key: &str,
+    arguments: &Value,
+    app: &AppHandle,
+) -> Result<Value, ToolError> {
+    let spec = spec_of(type_key)
+        .ok_or_else(|| ToolError::InvalidArguments(format!("未知事件类型 {type_key}")))?;
+    crate::ai_service::tools::executor::validate_value(type_key, &parameters_of(&spec), arguments)
+        .map_err(ToolError::InvalidArguments)?;
+    let object = arguments
+        .as_object()
+        .ok_or_else(|| ToolError::InvalidArguments("参数必须是 JSON object".to_string()))?;
+    if type_key == "ambient"
+        && object.get("stop").and_then(Value::as_bool) != Some(true)
+        && object
+            .get("ambientPath")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(ToolError::InvalidArguments(
+            "播放环境音需要 ambientPath；停止全部轨道请传 stop=true".to_string(),
+        ));
+    }
+
+    let known: std::collections::HashSet<&str> = spec
+        .fields
+        .iter()
+        .map(|f| f.key)
+        .chain(["duration"])
+        .collect();
+    if let Some(extra) = object.keys().find(|k| !known.contains(k.as_str())) {
+        let allowed: Vec<&str> = known.iter().copied().collect();
+        return Err(ToolError::InvalidArguments(format!(
+            "参数里出现了 {type_key} 不认识的字段 {extra}；允许的字段：{}",
+            allowed.join("、")
+        )));
+    }
+
+    let mut out = Map::new();
+    out.insert("type".into(), json!(type_key));
+
+    for field in &spec.fields {
+        let value = object.get(field.key);
+        // 引擎用 none 表示「清空该轨」，这种写法对必填字段也合法
+        let clearing = value
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.eq_ignore_ascii_case("none"));
+        if field.required && !clearing {
+            match value {
+                None => {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "{type_key} 缺少必填字段 {}（{}）",
+                        field.key, field.label
+                    )));
+                },
+                Some(Value::String(s)) if s.trim().is_empty() => {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "{type_key} 的必填字段 {} 不能是空串",
+                        field.key
+                    )));
+                },
+                _ => {},
+            }
+        }
+        let Some(value) = value else { continue };
+
+        if let Some(text) = value.as_str()
+            && !field.options.is_empty()
+            && !field.options.iter().any(|o| o == text)
+        {
+            return Err(ToolError::InvalidArguments(format!(
+                "{type_key} 的 {} 只接受：{}；收到 {text}",
+                field.key,
+                field.options.join(" / ")
+            )));
+        }
+        if let Some(kind) = field.asset_kind
+            && let Some(text) = value.as_str()
+            && !text.trim().is_empty()
+            && !text.eq_ignore_ascii_case("none")
+        {
+            ensure_asset_exists(app, text, kind).await?;
+        }
+        out.insert(field.key.to_string(), value.clone());
+    }
+
+    match object.get("duration") {
+        Some(duration) if !duration.is_number() => {
+            return Err(ToolError::InvalidArguments(
+                "duration 必须是数字".to_string(),
+            ));
+        },
+        Some(duration) if duration.as_f64().is_some_and(|d| d > 60.0) => {
+            return Err(ToolError::InvalidArguments(
+                "单个事件的等待时间不能超过 60 秒".to_string(),
+            ));
+        },
+        Some(duration) => {
+            out.insert("duration".into(), duration.clone());
+        },
+        None => {
+            out.insert("duration".into(), json!(default_duration(type_key)));
+        },
+    }
+    Ok(Value::Object(out))
+}
+
+/// 文字默认等点击，舞台切换立即推进。
+fn default_duration(type_key: &str) -> f64 {
+    if matches!(type_key, "narration" | "player") {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
+async fn ensure_asset_exists(
+    app: &AppHandle,
+    file_path: &str,
+    kind: &str,
+) -> Result<(), ToolError> {
+    if std::path::Path::new(file_path).is_absolute()
+        || file_path.contains(':')
+        || file_path.split(['/', '\\']).any(|p| p == "..")
+    {
+        return Err(ToolError::InvalidArguments(
+            "素材必须使用目录内的相对文件名".to_string(),
+        ));
+    }
+    let Some(media) = asset_media_type(kind) else {
+        return Ok(());
+    };
+    let script_path = {
+        let gs = game_status_handle(app).await;
+        let guard = gs.lock().await;
+        guard.script_status.as_ref().map(|s| s.script_path.clone())
+    };
+    let found = resolve_script_media(
+        &crate::api::data_dir(),
+        script_path.as_deref(),
+        file_path,
+        media,
+    );
+    if found.is_some_and(|path| std::path::Path::new(&path).is_file()) {
+        return Ok(());
+    }
+    Err(ToolError::InvalidArguments(format!(
+        "找不到素材 {file_path}（类别 {kind}），换个真实存在的文件名重试"
+    )))
+}
+
+/// 在释放服务锁后执行剧本事件。
+async fn run_event(
+    type_key: &str,
+    data: Value,
+    app: &AppHandle,
+    immediate_environment: Option<&str>,
+) -> Result<ToolResult, ToolError> {
+    let state = app.state::<AppState>();
+    let (game_status, db, data_dir, config, channels, llm) = {
+        let service = state.ai_service.lock().await;
+        let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm).await;
         (
+            service.game_status.clone(),
             service.db.clone(),
             service.data_dir.clone(),
             service.config.clone(),
-            service.game_status.clone(),
             state.script_channels.clone(),
+            llm,
         )
     };
-    let llm = slot_snapshot(&state.chat.llm).await;
 
-    let mut event_data = arguments;
-    if let Some(object) = event_data.as_object_mut() {
-        object.insert("type".to_string(), json!(type_key));
-    }
-    let mut event = create_event(type_key, event_data)
-        .ok_or_else(|| format!("事件 {type_key} 没有注册处理器"))?;
-
+    let mut handler = create_event(type_key, data)
+        .ok_or_else(|| ToolError::Execution(format!("事件处理器未注册: {type_key}")))?;
     let mut ctx = ScriptContext {
         db: &db,
         data_dir: &data_dir,
         app,
-        game_status,
+        game_status: game_status.clone(),
         config: &config,
         llm: llm.as_ref(),
         channels,
         is_preview: false,
+        immediate_environment,
     };
-    event
-        .execute(&mut ctx)
-        .await
-        .map_err(|error| format!("事件 {type_key} 执行失败: {error}"))?;
-    Ok(())
-}
-
-/// 清单中不可执行的事件始终返回拒绝结果。
-pub struct RejectedEventTool {
-    type_key: &'static str,
-    tool_name: &'static str,
-    message: &'static str,
-}
-
-impl RejectedEventTool {
-    pub fn new(type_key: &'static str, tool_name: &'static str, message: &'static str) -> Self {
-        Self {
-            type_key,
-            tool_name,
-            message,
-        }
+    if let Err(error) = handler.execute(&mut ctx).await {
+        return Ok(json!({
+            "ok": false, "delivered": null, "event": type_key,
+            "error": { "code": "execution_uncertain", "message": format!("执行 {type_key} 失败，可能已有部分效果，请勿重复投放：{error}") },
+        }));
     }
 
-    pub fn set_variable() -> Self {
-        Self::new(
-            "set_variable",
-            DIRECTOR_SET_VARIABLE,
-            SET_VARIABLE_REJECT_MESSAGE,
-        )
-    }
-
-    pub fn dialogue() -> Self {
-        Self::new("dialogue", DIRECTOR_DIALOGUE, DIALOGUE_REJECT_MESSAGE)
-    }
-}
-
-#[async_trait]
-impl Tool for RejectedEventTool {
-    fn definition(&self) -> ToolDefinition {
-        let message = self.message;
-        ToolDefinition::new(
-            self.tool_name,
-            format!("占位工具：{message}。清单里能看到该事件，但请不要调用本工具。"),
-            json!({ "type": "object", "properties": {} }),
-        )
-    }
-
-    async fn execute(
-        &self,
-        _context: &ToolContext,
-        _arguments: Value,
-    ) -> Result<ToolResult, ToolError> {
-        Ok(json!({
-            "ok": false,
-            "event": self.type_key,
-            "error": {
-                "code": "event_unavailable",
-                "message": self.message,
-            }
-        }))
-    }
+    Ok(json!({
+        "ok": true,
+        "delivered": true,
+        "event": type_key,
+        "source": "director",
+    }))
 }

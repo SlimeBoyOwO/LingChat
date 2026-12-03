@@ -10,6 +10,7 @@ export default {
     auto: "自动",
     pet: "桌宠",
     menu: "菜单",
+    letter: "信纸",
   },
   mainMenu: {
     characterAlt: "人物",
@@ -51,8 +52,8 @@ export default {
     gameConfig: "游戏配置",
     credits: "致谢名单",
     exitGame: "退出游戏",
-    freeDialogue: "自由对话模式",
-    storyMode: "剧情模式（在自由模式进入）",
+    freeDialogue: "自由对话",
+    storyMode: "剧情模式",
     scriptEditor: "创意工坊",
     cloudWorkshop: "云·创意工坊",
     miniGame: "小游戏（开发中）",

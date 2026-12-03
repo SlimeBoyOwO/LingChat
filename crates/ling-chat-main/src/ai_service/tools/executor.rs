@@ -175,7 +175,7 @@ impl<'a> ToolExecutor<'a> {
 /// 校验当前工具定义使用到的 JSON Schema 子集。所有内置工具只依赖 object、
 /// string、integer、number、boolean、array/items、required 与
 /// additionalProperties；在执行器统一校验，避免每个工具各自静默忽略类型错误。
-fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), String> {
+pub(crate) fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), String> {
     let Some(expected) = schema.get("type").and_then(Value::as_str) else {
         return Ok(());
     };

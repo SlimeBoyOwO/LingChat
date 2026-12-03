@@ -241,7 +241,6 @@ export default {
     },
   },
   advanceOther: {
-    restartHint: "💡 Settings here take effect after restarting the app!",
     backToList: "Back to Settings List",
     subcategoryDesc: "Edit {name} related settings",
     ttsControl: {
@@ -255,6 +254,31 @@ export default {
       desc: "Heartbeat and red liquid wave animation toggles for the affection heart, applied instantly; with heartbeat off, the top-bar heart stays still while the one inside the affection panel keeps beating",
       heartbeat: "Enable heartbeat animation",
       wave: "Enable wave animation",
+    },
+    uiAppearance: {
+      title: "Interface & Appearance",
+      interfaceLabel: "Interface",
+      interfaceDesc: "Settings for various pages",
+      animationLabel: "Animations",
+      animationDesc: "Some animation settings",
+      navAuto: "Auto (top on desktop, bottom on mobile)",
+      navTop: "Top",
+      navBottom: "Bottom",
+      clickEffectBa: "Starglow",
+      clickEffectLegacy: "Classic",
+      fields: {
+        settingsNavPosition: "Settings panel navigation position",
+        vueDevToolsEnabled: "Vue DevTools panel (dev mode only)",
+        globalMouseTrailEnabled: "Mouse trail animation",
+        clickAnimationEnabled: "Click animation",
+        cursorEffectEngine: "Click effect style",
+        mainMenuStarsEnabled: "Main menu star twinkle",
+        mainMenuMeteorsEnabled: "Main menu meteors",
+        meteorFps: "Meteor frame rate",
+        starsFps: "Star frame rate",
+        affectionHeartbeatEnabled: "Affection heart heartbeat",
+        affectionWaveEnabled: "Affection heart wave",
+      },
     },
     saveButton: "Save",
     loadFailed: "Load Failed",
@@ -319,7 +343,6 @@ export default {
         enable: "Enable AI translation (translates Chinese dialogue into the second language)",
       },
       features: {
-        enable_time_sense: "Enable time awareness (adds system reminders based on contextual time)",
         enable_emotion_classifier:
           "Enable the emotion classifier (ONNX model, auto-tags dialogue emotions)",
         use_persistent_memory: "Auto-compress memory; restart after saving to apply",
@@ -937,19 +960,7 @@ export default {
       autoSync: "Real-weather Sync",
     },
     animation: {
-      switchTitle: "Animation Switches",
-      settingsTitle: "Animation Settings",
-      mainMenuStars: "Enable star particles on the main menu",
-      mainMenuMeteors: "Enable meteor animation on the main menu",
-      mouseTrail: "Enable global mouse trail animation",
-      clickAnimation: "Enable click animation",
-      cursorEngine: {
-        ba: "Starglow FX (New)",
-        legacy: "Classic FX",
-      },
       sceneAwareness: "Enable scene awareness (triggers narration when switching scenes)",
-      meteorFps: "Meteor FPS",
-      starsFps: "Star FPS",
     },
     hdr: {
       title: "HDR Display",
@@ -1020,10 +1031,6 @@ export default {
     sedentary: {
       title: "Sedentary & Hydration Reminder",
       desc: "When on, a reminder pops up every 40 minutes about sitting too long — just your little health buddy~",
-    },
-    vueDevTools: {
-      title: "Vue DevTools",
-      desc: "Dev mode only — controls the Vue DevTools floating panel in the main window (always hidden in secondary windows like log / cast / pet)",
     },
     memory: {
       title: "Enable Persistent Memory",
@@ -1283,6 +1290,11 @@ export default {
       switchFailed: "Switch failed: {error}",
     },
     codex: {
+      clientVersion: "Codex client version",
+      clientVersionAuto: "Auto (latest stable)",
+      clientVersionHint:
+        "Leave blank or enter auto to follow releases. Enter a three-part version to pin it.",
+      clientVersionInvalid: "Enter a three-part version (x.y.z) or auto.",
       account: "ChatGPT subscription account",
       loggedIn: "Signed in",
       notLoggedIn: "Not signed in",

@@ -30,34 +30,9 @@
     <div class="flex flex-1 flex-col gap-3 pb-4">
       <!-- 渲染设置项卡片 (复刻原图 1、2 号卡片风格) -->
       <template v-for="setting in settings" :key="setting.key">
-        <!-- 提醒方式是二选一，SettingItem 只支持 bool/text/textarea/path/number，这里单独渲染 -->
-        <div v-if="setting.key === 'TODO_REMINDER_STYLE'">
-          <label class="text-brand inline-flex items-center font-medium">{{
-            $t("ui.proactivePage.todoReminderStyle")
-          }}</label>
-          <p class="mt-1 mb-2 text-sm text-gray-300">{{ setting.key }}</p>
-          <div class="flex gap-2">
-            <div
-              v-for="option in reminderStyleOptions"
-              :key="option.value"
-              @click="setting.value = option.value"
-              class="cursor-pointer rounded-lg px-4 py-2.5 text-sm transition-colors duration-200"
-              :class="
-                setting.value === option.value
-                  ? 'bg-brand text-white'
-                  : isDarkMode
-                    ? 'border border-slate-700 bg-slate-700/50 text-slate-200 hover:bg-slate-700'
-                    : 'border border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
-              "
-            >
-              {{ option.label }}
-            </div>
-          </div>
-        </div>
         <SettingItem
-          v-else
           :setting="setting"
-          :is-dark-mode="isDarkMode"
+          :options="optionsFor(setting)"
           @update:value="(value) => (setting.value = value)"
         />
       </template>
@@ -128,6 +103,10 @@ const reminderStyleOptions = computed(() => [
   { value: "role", label: t("ui.proactivePage.todoReminderStyleRole") },
   { value: "toast", label: t("ui.proactivePage.todoReminderStyleToast") },
 ]);
+
+// 二选一设置项：把选项按钮组的 options 传给 SettingItem
+const optionsFor = (setting: ConfigItem) =>
+  setting.key === "TODO_REMINDER_STYLE" ? reminderStyleOptions.value : undefined;
 
 const saveSettings = async () => {
   const formData: Record<string, string> = {};

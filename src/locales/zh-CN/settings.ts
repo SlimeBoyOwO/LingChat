@@ -425,7 +425,6 @@ export default {
     },
   },
   advanceOther: {
-    restartHint: "💡 这里的设置重启软件生效哦！",
     backToList: "返回设置列表",
     subcategoryDesc: "修改 {name} 的相关配置",
     ttsControl: {
@@ -439,6 +438,31 @@ export default {
       desc: "好感度爱心的跳动与红色液体波浪动画开关，即时生效；关闭心跳后顶栏爱心静止，好感度面板内仍会跳动",
       heartbeat: "启用心跳动画",
       wave: "启用波浪动画",
+    },
+    uiAppearance: {
+      title: "界面与外观",
+      interfaceLabel: "界面",
+      interfaceDesc: "各种页面的设置",
+      animationLabel: "动画",
+      animationDesc: "一些动画的设置",
+      navAuto: "自动（电脑在上、手机在下）",
+      navTop: "顶部",
+      navBottom: "底部",
+      clickEffectBa: "星辉",
+      clickEffectLegacy: "原始",
+      fields: {
+        settingsNavPosition: "设置面板导航栏位置",
+        vueDevToolsEnabled: "Vue DevTools 调试面板（仅开发模式生效）",
+        globalMouseTrailEnabled: "鼠标滑动轨迹动画",
+        clickAnimationEnabled: "点击时的小动画",
+        cursorEffectEngine: "点击特效样式",
+        mainMenuStarsEnabled: "主菜单星星闪烁",
+        mainMenuMeteorsEnabled: "主菜单流星划过",
+        meteorFps: "流星帧率",
+        starsFps: "星星帧率",
+        affectionHeartbeatEnabled: "好感度爱心心跳",
+        affectionWaveEnabled: "好感度爱心波浪",
+      },
     },
     saveButton: "保存",
     loadFailed: "加载失败",
@@ -500,7 +524,6 @@ export default {
         enable: "启用 AI 翻译（将中文对话翻译为第二语言）",
       },
       features: {
-        enable_time_sense: "启用时间感知（根据上下文时间添加系统提醒）",
         enable_emotion_classifier: "启用情感分类器（ONNX 模型，用于自动标注对话 emotion）",
         use_persistent_memory: "开启后记忆会自动压缩，保存后需重启生效",
         memory_update_interval: "触发摘要的可见台词数（1–10000，默认 250）",
@@ -1181,19 +1204,7 @@ export default {
       autoSync: "天气同步",
     },
     animation: {
-      switchTitle: "动画开关",
-      settingsTitle: "动画设置",
-      mainMenuStars: "启用主界面星星粒子",
-      mainMenuMeteors: "启用主界面流星动画",
-      mouseTrail: "启用全局鼠标滑动动画",
-      clickAnimation: "启用点击动画",
-      cursorEngine: {
-        ba: "星辉特效（新）",
-        legacy: "经典特效",
-      },
       sceneAwareness: "启用场景感知（切换场景时触发旁白）",
-      meteorFps: "流星帧率 (FPS)",
-      starsFps: "星星帧率 (FPS)",
     },
     hdr: {
       title: "HDR 显示",
@@ -1273,10 +1284,6 @@ export default {
     sedentary: {
       title: "久坐喝水提醒",
       desc: "开启后每40分钟发送提醒一下久坐哦，只是健康小助手捏",
-    },
-    vueDevTools: {
-      title: "Vue DevTools 显示",
-      desc: "仅开发模式生效，控制主窗口的 Vue DevTools 悬浮面板显示（日志/投屏/桌宠等独立窗口始终隐藏）",
     },
     memory: {
       title: "启用永久记忆",
@@ -1533,6 +1540,10 @@ export default {
       switchFailed: "切换失败: {error}",
     },
     codex: {
+      clientVersion: "Codex 客户端版本",
+      clientVersionAuto: "自动跟随官方稳定版",
+      clientVersionHint: "留空或填 auto 即可自动跟随。填写三段版本号可固定版本。",
+      clientVersionInvalid: "请输入三段版本号（x.y.z）或 auto。",
       account: "ChatGPT 订阅账号",
       loggedIn: "已登录",
       notLoggedIn: "未登录",

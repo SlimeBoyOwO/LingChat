@@ -149,6 +149,7 @@ pub(crate) async fn spawn_script_execution(
             llm: llm.as_ref(),
             channels,
             is_preview: false,
+            immediate_environment: None,
         };
 
         match ScriptManager::execute_script(&script, &mut ctx, &is_running).await {
@@ -177,6 +178,7 @@ pub(crate) async fn spawn_script_execution(
 
 #[tauri::command]
 pub async fn start_script(app: AppHandle, script_name: String) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let script = {
         let state = app.state::<AppState>();
         let service = state.ai_service.lock().await;
