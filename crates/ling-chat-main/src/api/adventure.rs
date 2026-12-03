@@ -238,10 +238,7 @@ pub async fn check_adventure_unlocks(app: AppHandle) -> Result<Vec<UnlockedAdven
                             description: desc.to_string(),
                             ach_type: ach_type.to_string(),
                             target_progress: 1,
-                            hidden: false,
-                            img_url: None,
-                            audio_url: None,
-                            duration: None,
+                            ..Default::default()
                         },
                     );
                 }
@@ -335,10 +332,7 @@ pub(crate) async fn handle_adventure_completion(
                     description: desc.to_string(),
                     ach_type: ach_type.to_string(),
                     target_progress: 1,
-                    hidden: false,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
+                    ..Default::default()
                 },
             );
             if let Some(achievement) = ach_mgr.unlock(ach_id) {

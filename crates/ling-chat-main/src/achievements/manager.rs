@@ -2,81 +2,37 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use crate::achievements::types::{Achievement, AchievementDef, AchievementState};
+use crate::achievements::types::{
+    Achievement, AchievementCategoryView, AchievementDef, AchievementPageView, AchievementState,
+    CatalogCategory,
+};
 
-// ========== 默认成就定义 ==========
+// ========== 内置成就目录 ==========
 
-static DEFAULT_ACHIEVEMENTS: LazyLock<HashMap<&'static str, AchievementDef>> = LazyLock::new(
-    || {
-        HashMap::from([
-            (
-                "first_chat",
-                AchievementDef {
-                    title: "初次见面".into(),
-                    description: "与钦灵完成了第一次对话".into(),
-                    ach_type: "common".into(),
-                    target_progress: 1,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
-                    hidden: false,
-                },
-            ),
-            (
-                "chat_master",
-                AchievementDef {
-                    title: "话痨".into(),
-                    description: "与钦灵完成了 10 次对话".into(),
-                    ach_type: "common".into(),
-                    target_progress: 10,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
-                    hidden: false,
-                },
-            ),
-            (
-                "first_pomodoro",
-                AchievementDef {
-                    title: "专注时刻".into(),
-                    description: "第一次使用番茄钟".into(),
-                    ach_type: "common".into(),
-                    target_progress: 1,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
-                    hidden: false,
-                },
-            ),
-            (
-                "night_owl",
-                AchievementDef {
-                    title: "夜猫子".into(),
-                    description: "在深夜（23:00-04:00）与钦灵聊天".into(),
-                    ach_type: "rare".into(),
-                    target_progress: 1,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
-                    hidden: false,
-                },
-            ),
-            (
-                "see_through",
-                AchievementDef {
-                    title: "看穿一切".into(),
-                    description: "背景一透明，感觉整个人都被你看透了。……算了，就允许你看一会儿吧。\n（实验性透明，有bug也是很正常的）".into(),
-                    ach_type: "rare".into(),
-                    target_progress: 1,
-                    img_url: None,
-                    audio_url: None,
-                    duration: Some(6000),
-                    hidden: true,
-                },
-            ),
-        ])
-    },
-);
+#[derive(serde::Deserialize)]
+struct Catalog {
+    categories: Vec<CatalogCategory>,
+}
+
+/// 内置成就目录：分类 → 小分类页 → 成就，顺序即展示顺序。
+static CATALOG: LazyLock<Vec<CatalogCategory>> = LazyLock::new(|| {
+    serde_json::from_str::<Catalog>(include_str!("catalog.json"))
+        .expect("内置成就目录 catalog.json 解析失败")
+        .categories
+});
+
+/// 不在目录中的动态成就（剧本成就）归入的页
+const DYNAMIC_PAGE_ID: &str = "script";
+
+static DEFAULT_ACHIEVEMENTS: LazyLock<HashMap<&'static str, AchievementDef>> =
+    LazyLock::new(|| {
+        CATALOG
+            .iter()
+            .flat_map(|c| &c.pages)
+            .flat_map(|p| &p.achievements)
+            .map(|e| (e.id.as_str(), e.def.clone()))
+            .collect()
+    });
 
 // ========== AchievementManager ==========
 
@@ -143,36 +99,69 @@ impl AchievementManager {
 
     // ========== 公共 API ==========
 
-    pub fn get_all_achievements(&self) -> HashMap<String, Achievement> {
-        let mut result = HashMap::new();
-        for (id, def) in DEFAULT_ACHIEVEMENTS.iter() {
-            let state = self.state.get(*id).cloned().unwrap_or(AchievementState {
-                unlocked: false,
-                unlocked_at: None,
-                current_progress: 0,
-            });
+    /// 按目录顺序组装分类树；不在目录中的动态成就归入剧本成就页
+    pub fn get_tree(&self) -> Vec<AchievementCategoryView> {
+        let build = |id: &str, def: &AchievementDef| {
+            let state = self.state.get(id).cloned().unwrap_or_default();
             let mut ach = Achievement::from_parts(id.to_string(), def, &state);
             Self::mask_hidden(&mut ach, def, &state);
-            result.insert(id.to_string(), ach);
-        }
-        for (id, def) in &self.dynamic_achievements {
-            let state = self.state.get(id).cloned().unwrap_or(AchievementState {
-                unlocked: false,
-                unlocked_at: None,
-                current_progress: 0,
-            });
-            let mut ach = Achievement::from_parts(id.clone(), def, &state);
-            Self::mask_hidden(&mut ach, def, &state);
-            result.insert(id.clone(), ach);
-        }
-        result
+            ach
+        };
+
+        let mut dynamic: Vec<Achievement> = self
+            .dynamic_achievements
+            .iter()
+            .filter(|(id, _)| !DEFAULT_ACHIEVEMENTS.contains_key(id.as_str()))
+            .map(|(id, def)| build(id, def))
+            .collect();
+        dynamic.sort_by(|a, b| a.id.cmp(&b.id));
+
+        CATALOG
+            .iter()
+            .map(|category| AchievementCategoryView {
+                id: category.id.clone(),
+                name: category.name.clone(),
+                icon: category.icon.clone(),
+                pages: category
+                    .pages
+                    .iter()
+                    .map(|page| {
+                        let mut achievements: Vec<Achievement> = page
+                            .achievements
+                            .iter()
+                            .map(|e| build(&e.id, &e.def))
+                            .collect();
+                        if page.id == DYNAMIC_PAGE_ID {
+                            achievements.append(&mut dynamic);
+                        }
+                        AchievementPageView {
+                            id: page.id.clone(),
+                            name: page.name.clone(),
+                            icon: page.icon.clone(),
+                            achievements,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
-    /// 隐藏成就未解锁时，对其标题/描述脱敏
+    /// 把指定成就恢复为未解锁、进度归零并落盘
+    pub fn reset(&mut self, ids: &[String]) {
+        for id in ids {
+            if let Some(state) = self.state.get_mut(id) {
+                *state = AchievementState::default();
+            }
+        }
+        self.save();
+    }
+
+    /// 隐藏成就未解锁时，对其标题/描述/任务脱敏
     fn mask_hidden(ach: &mut Achievement, def: &AchievementDef, state: &AchievementState) {
         if def.hidden && !state.unlocked {
             ach.title = "???".to_string();
             ach.description = "达成特定条件后解锁".to_string();
+            ach.requirement = "???".to_string();
         }
     }
 

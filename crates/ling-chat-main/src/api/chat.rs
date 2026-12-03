@@ -142,7 +142,15 @@ async fn dispatch_chat_turn(
         svc.game_status.clone()
     };
 
-    let user_name = game_status.lock().await.player.user_name.clone();
+    let (user_name, is_first_user_line) = {
+        let gs = game_status.lock().await;
+        let first = gs.script_status.is_none()
+            && !gs
+                .line_list
+                .iter()
+                .any(|l| matches!(l.attribute(), LineAttribute::User));
+        (gs.player.user_name.clone(), first)
+    };
     // 捕获当前试玩代号（自由对话恒等，行为不变）
     let preview_generation = game_status.lock().await.preview_generation;
 
@@ -223,10 +231,19 @@ async fn dispatch_chat_turn(
     let trigger_text = text.clone().unwrap_or_default();
     tokio::spawn(async move {
         let mut mgr = achievement_manager.lock().await;
-        let unlocks = crate::achievements::triggers::AchievementTriggerHandler::handle_user_message(
-            &trigger_text,
-            &mut mgr,
-        );
+        let mut unlocks =
+            crate::achievements::triggers::AchievementTriggerHandler::handle_user_message(
+                &trigger_text,
+                &mut mgr,
+            );
+        if is_first_user_line {
+            unlocks.extend(
+                crate::achievements::triggers::AchievementTriggerHandler::handle_first_user_line(
+                    &trigger_text,
+                    &mut mgr,
+                ),
+            );
+        }
         for achievement in unlocks {
             if let Err(e) = app_handle.emit("achievement:unlocked", &achievement) {
                 tracing::error!("发送成就事件失败: {}", e);
@@ -348,6 +365,19 @@ async fn dispatch_chat_turn(
         match &result {
             Ok(acc) => tracing::info!("消息生成完成，长度: {}", acc.len()),
             Err(e) => tracing::error!("消息生成失败: {:#}", e),
+        }
+
+        if let (Ok(acc), None) = (&result, &rolled_back) {
+            let state = app.state::<AppState>();
+            let unlocked = {
+                let mut mgr = state.achievement_manager.lock().await;
+                crate::achievements::triggers::AchievementTriggerHandler::handle_ai_reply(
+                    acc, &mut mgr,
+                )
+            };
+            if let Some(achievement) = unlocked {
+                let _ = app.emit("achievement:unlocked", &achievement);
+            }
         }
 
         // 槽位里仍是本轮才清空，避免误删下一轮刚装上的句柄。

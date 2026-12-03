@@ -1066,9 +1066,11 @@ export const useEditorActions = (s: StateRefs, g: Getters) => {
   /** 拉取全局成就列表（id → 标题），供成就下拉选项；失败静默，下拉会变空 */
   async function loadAchievements() {
     try {
-      const list = await achievementApi.getAchievementList();
+      const tree = await achievementApi.getAchievementTree();
       s.achievements.value = Object.fromEntries(
-        Object.entries(list).map(([id, a]) => [id, a.title ?? id]),
+        tree.flatMap((c) =>
+          c.pages.flatMap((p) => p.achievements.map((a) => [a.id, a.title ?? a.id])),
+        ),
       );
     } catch (e) {
       console.warn("读取成就列表失败:", e);

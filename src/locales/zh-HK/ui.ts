@@ -34,8 +34,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "成就圖示",
-    rare: "稀有成就",
-    unlocked: "成就解鎖",
+    progress: "進度達成",
+    achievement: "成就達成",
+    challenge: "挑戰完成",
   },
   imageSourcePicker: {
     title: "揀圖片來源",

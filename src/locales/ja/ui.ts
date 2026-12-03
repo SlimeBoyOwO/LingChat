@@ -34,8 +34,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "実績アイコン",
-    rare: "レア実績",
-    unlocked: "実績解除",
+    progress: "進捗達成",
+    achievement: "実績解除",
+    challenge: "挑戦達成",
   },
   imageSourcePicker: {
     title: "画像の取得元を選択",

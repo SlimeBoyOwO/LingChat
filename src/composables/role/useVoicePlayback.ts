@@ -13,6 +13,7 @@ import { useUIStore } from "@/stores/modules/ui/ui";
 import { getVoiceAudio } from "@/api/services/game-info";
 import { isPluginVoicePlaybackActive } from "@/api/services/plugins";
 import { setVoicePlaying } from "@/composables/asr";
+import { unlockAchievement } from "@/api/services/achievement";
 
 export interface UseVoicePlaybackOptions {
   /** 模板里的 `<audio ref>` */
@@ -113,6 +114,7 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
             // 与 onStarted 同时置位：提前到 watch 入口会把网络等待期的前置锁误当成在播
             playing = true;
             onStarted?.();
+            if (!takenOver) unlockAchievement("first_voice").catch(console.error);
           })
           .catch((e) => {
             console.error("播放失败", e);

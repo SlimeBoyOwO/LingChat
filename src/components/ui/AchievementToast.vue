@@ -56,7 +56,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { useRoute } from "vue-router";
-import { useAchievementStore } from "../../stores/modules/ui/achievement";
+import { useAchievementStore, achievementKind } from "../../stores/modules/ui/achievement";
 import { achievementTitle, achievementDescription } from "@/utils/achievement-i18n";
 import { useUIStore } from "../../stores/modules/ui/ui";
 import { useI18n } from "vue-i18n";
@@ -69,15 +69,13 @@ const route = useRoute();
 // 桌宠模式下不显示成就弹窗（小窗空间有限，且会遮挡桌宠交互区）
 const isPetMode = computed(() => route.path === "/pet");
 
-const typeClass = computed(() => {
-  return store.current?.type === "rare" ? "achievement-gold" : "achievement-green";
-});
+const kind = computed(() => achievementKind(store.current?.type));
 
-const typeLabel = computed(() => {
-  return store.current?.type === "rare"
-    ? t("ui.achievementToast.rare")
-    : t("ui.achievementToast.unlocked");
-});
+const typeClass = computed(() =>
+  kind.value === "challenge" ? "achievement-gold" : "achievement-green",
+);
+
+const typeLabel = computed(() => t(`ui.achievementToast.${kind.value}`));
 
 // 内置成就显示本地化文案；剧本动态成就回退后端原文
 const currentTitle = computed(() => (store.current ? achievementTitle(store.current) : ""));
@@ -117,7 +115,7 @@ watch(
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-/* --- 绿色 (普通/common) 主题 --- */
+/* --- 绿色（进度/成就）主题 --- */
 .achievement-green {
   border: 1px solid rgba(74, 222, 128, 0.2);
   box-shadow:
@@ -150,7 +148,7 @@ watch(
   background-color: #40b681 !important;
 }
 
-/* --- 金色 (稀有/rare) 主题 --- */
+/* --- 金色（挑战）主题 --- */
 .achievement-gold {
   background:
     radial-gradient(circle at center, rgba(251, 191, 36, 0.08) 0%, transparent 50%),

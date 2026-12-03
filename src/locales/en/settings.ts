@@ -87,14 +87,17 @@ export default {
     emotionTitle: "Emotion: {tag}",
   },
   achievement: {
-    title: "Achievements (Experimental)",
-    rare: "Rare",
-    normal: "Normal",
+    title: "Achievements",
+    kinds: { progress: "Advancement", achievement: "Achievement", challenge: "Challenge" },
+    task: "Task",
+    reward: "Rewards",
+    noReward: "No rewards",
+    resetPage: "Reset page progress",
+    resetConfirm: "Reset progress for all achievements on this page?",
+    emptyPage: "No achievements here yet",
+    unlockedAt: "Completed {time}",
+    locked: "Not completed",
     items: {
-      first_chat: {
-        title: "First Meeting",
-        description: "Had your first conversation with Qinling",
-      },
       chat_master: { title: "Chatterbox", description: "Had 10 conversations with Qinling" },
       first_pomodoro: {
         title: "Focus Time",

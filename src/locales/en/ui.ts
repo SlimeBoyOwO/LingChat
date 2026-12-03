@@ -34,8 +34,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "Achievement icon",
-    rare: "Rare Achievement",
-    unlocked: "Achievement Unlocked",
+    progress: "Advancement Made",
+    achievement: "Achievement Get",
+    challenge: "Challenge Complete",
   },
   imageSourcePicker: {
     title: "Choose Image Source",

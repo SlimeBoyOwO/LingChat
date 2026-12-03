@@ -1,0 +1,171 @@
+{
+  "categories": [
+    {
+      "id": "basic",
+      "name": "LingChat 基础",
+      "icon": "sparkles",
+      "pages": [
+        {
+          "id": "lets_lingchat",
+          "name": "Let's LingChat！",
+          "icon": "message-circle",
+          "achievements": [
+            {
+              "id": "soul_loaded",
+              "type": "progress",
+              "title": "装入灵魂！",
+              "requirement": "进入高级界面配置首个聊天模型",
+              "description": "空荡荡的躯壳里亮起了一点微光。从这一刻起，她开始能听懂你说的话了。",
+              "icon": "brain",
+              "target_progress": 1,
+              "pos": [0, 1]
+            },
+            {
+              "id": "first_chat",
+              "type": "progress",
+              "title": "初与君语一席间",
+              "requirement": "收到来自 AI 的第一次回复",
+              "description": "第一句回应落下的时候，故事就已经开始了。",
+              "icon": "message-circle",
+              "target_progress": 1,
+              "pos": [1, 1],
+              "parents": ["soul_loaded"]
+            },
+            {
+              "id": "first_voice",
+              "type": "progress",
+              "title": "君の声音",
+              "requirement": "配置好语音模型，并成功触发 TTS 语音",
+              "description": "文字有了温度，也有了声音。下次说话的时候，记得把音量调大一点。",
+              "icon": "mic",
+              "target_progress": 1,
+              "pos": [2, 0],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "first_scene_switch",
+              "type": "progress",
+              "title": "超时空传送！",
+              "requirement": "第一次切换到不同的场景",
+              "description": "眨眼之间就换了个地方。她会注意到你们去了哪里，也许还会聊起新环境。",
+              "icon": "map",
+              "target_progress": 1,
+              "pos": [2, 1],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "first_pet_mode",
+              "type": "progress",
+              "title": "小小的也很可爱",
+              "requirement": "切换到桌宠模式",
+              "description": "缩小之后住进了你的桌面角落。工作的时候也能陪着你。",
+              "icon": "cat",
+              "target_progress": 1,
+              "pos": [2, 2],
+              "parents": ["first_chat"]
+            }
+          ]
+        },
+        {
+          "id": "proactive",
+          "name": "我会主动的哦",
+          "icon": "bell-ring",
+          "achievements": [
+            {
+              "id": "first_proactive",
+              "type": "progress",
+              "title": "要人家主动？讨厌啦！",
+              "requirement": "首次开启主动对话功能",
+              "description": "不用每次都等你先开口了。安静太久的话，她会自己来找你说话。",
+              "icon": "bell-ring",
+              "target_progress": 1
+            }
+          ]
+        },
+        {
+          "id": "challenges",
+          "name": "挑战成就",
+          "icon": "trophy",
+          "achievements": [
+            {
+              "id": "galgame_confession",
+              "type": "challenge",
+              "title": "旮旯给木不是这样的！",
+              "requirement": "新对话中的第一句台词是：「我喜欢你，做我的对象吧」",
+              "description": "好感度都还没刷，就直接冲向结局了吗？",
+              "icon": "heart",
+              "target_progress": 1
+            },
+            {
+              "id": "ai_swear",
+              "type": "challenge",
+              "title": "你怎么还骂人呢",
+              "requirement": "AI 的回复中出现了脏话",
+              "description": "一定是你先惹她生气的吧。",
+              "icon": "angry",
+              "target_progress": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "others",
+      "name": "其他",
+      "icon": "archive",
+      "pages": [
+        {
+          "id": "easter_eggs",
+          "name": "彩蛋",
+          "icon": "gift",
+          "achievements": [
+            {
+              "id": "chat_master",
+              "type": "achievement",
+              "title": "话痨",
+              "requirement": "完成 10 次对话",
+              "description": "与钦灵完成了 10 次对话",
+              "icon": "messages-square",
+              "target_progress": 10
+            },
+            {
+              "id": "first_pomodoro",
+              "type": "achievement",
+              "title": "专注时刻",
+              "requirement": "第一次使用番茄钟",
+              "description": "第一次使用番茄钟",
+              "icon": "timer",
+              "target_progress": 1
+            },
+            {
+              "id": "night_owl",
+              "type": "challenge",
+              "title": "夜猫子",
+              "requirement": "在深夜（23:00-04:00）聊天",
+              "description": "在深夜（23:00-04:00）与钦灵聊天",
+              "icon": "moon",
+              "target_progress": 1
+            },
+            {
+              "id": "see_through",
+              "type": "challenge",
+              "title": "看穿一切",
+              "requirement": "让背景变得透明",
+              "description": "背景一透明，感觉整个人都被你看透了。……算了，就允许你看一会儿吧。\n（实验性透明，有bug也是很正常的）",
+              "icon": "eye",
+              "target_progress": 1,
+              "hidden": true,
+              "duration": 6000
+            }
+          ]
+        },
+        {
+          "id": "script",
+          "name": "剧本成就",
+          "icon": "book-open",
+          "achievements": []
+        }
+      ]
+    }
+  ]
+}
