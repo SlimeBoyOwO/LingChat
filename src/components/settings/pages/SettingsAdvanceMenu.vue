@@ -148,7 +148,7 @@
           <Heart :size="20" />
         </template>
         <p class="mb-3 min-h-17 text-sm leading-relaxed text-white/50">
-          {{ $t("advance.menu.affectionDesc") }}
+          {{ $t("advance.menu.affectionDesc", { tab: $t("nav.text") }) }}
         </p>
         <Toggle
           :key="affectionMasterEpoch"
@@ -157,7 +157,6 @@
         >
           {{ $t("advance.menu.affectionMasterToggle") }}
         </Toggle>
-        <AffectionAppearanceSettings class="mt-4" />
       </MenuItem>
     </div>
 
@@ -196,7 +195,6 @@ import { useI18n } from "vue-i18n";
 import { MenuItem } from "../../ui";
 import { Button } from "../../base";
 import Toggle from "@/components/base/widget/Toggle.vue";
-import AffectionAppearanceSettings from "@/components/settings/AffectionAppearanceSettings.vue";
 import { SUPPORTED_LOCALES, setLocale, type AppLocale } from "@/locales";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { getEnvConfigByKey, saveEnvConfig } from "@/api/services/config";

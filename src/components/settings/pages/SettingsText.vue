@@ -136,6 +136,23 @@
         </p>
       </MenuItem>
 
+      <MenuItem :title="$t('ui.affection.journalTitle')" size="small">
+        <template #header>
+          <Heart :size="20" />
+        </template>
+        <label class="grid gap-1 text-sm text-white/85">
+          <span>{{ $t("ui.affection.colorModeLabel") }}</span>
+          <select
+            v-model="appearance.affectionColorMode"
+            class="glass-input select-dark cursor-pointer"
+          >
+            <option v-for="mode in affectionColorModes" :key="mode" :value="mode">
+              {{ $t(`ui.affection.colorModes.${mode}`, { mode: petColorModeLabel }) }}
+            </option>
+          </select>
+        </label>
+      </MenuItem>
+
       <MenuItem :title="$t('settings.text.sedentary.title')" size="small">
         <template #header>
           <GlassWater :size="20" />
@@ -460,6 +477,7 @@ import {
   Gauge,
   GlassWater,
   HardDrive,
+  Heart,
   Import,
   MessageSquareText,
   RefreshCw,
@@ -473,6 +491,7 @@ import {
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { affectionColorModes, useAppearanceStore } from "@/stores/modules/appearance";
 import { useRouter } from "vue-router";
 import { useGameStore } from "../../../stores/modules/game";
 import { useSettingsStore } from "../../../stores/modules/settings";
@@ -488,6 +507,10 @@ const { t } = useI18n();
 const isDevMode = import.meta.env.DEV;
 const isMobileDevice = isMobile();
 const uiStore = useUIStore();
+const appearance = useAppearanceStore();
+const petColorModeLabel = computed(() =>
+  t(appearance.petDarkMode ? "ui.affection.colorModes.dark" : "ui.affection.colorModes.light"),
+);
 const roleStore = useRoleArchiveStore();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();

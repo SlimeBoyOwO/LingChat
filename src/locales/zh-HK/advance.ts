@@ -38,7 +38,7 @@ export default {
     memoryDesc: "查看角色當前的記憶庫內容與真實上下文，用於排查記憶壓縮與注入問題",
     memoryButton: "進入記憶調試界面",
     affectionTitle: "好感度系統",
-    affectionDesc: "外觀選擇會自動儲存。關閉好感度後，面板會收起，好感評估亦會暫停。",
+    affectionDesc: "好感手記的明暗可在「{tab}」調整。關閉好感度會隱藏手記並暫停好感評估。",
     affectionMasterToggle: "啟用好感度系統",
     affectionToggleConfirm: "確定要切換好感度系統嗎？關閉後將立即停止好感度評估並隱藏好感度面板。",
     affectionToggleFailed: "切換好感度系統失敗，請稍後重試",

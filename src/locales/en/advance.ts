@@ -44,7 +44,7 @@ export default {
     memoryButton: "Open Memory Debug",
     affectionTitle: "Affection System",
     affectionDesc:
-      "Appearance changes are saved automatically. Turning affection off hides the panel and pauses evaluations.",
+      "Choose a color mode for the affection journal in {tab}. Turning affection off hides the journal and pauses evaluations.",
     affectionMasterToggle: "Enable affection system",
     affectionToggleConfirm:
       "Toggle the affection system? When disabled, affection evaluation stops and the affection panel is hidden immediately.",
