@@ -220,7 +220,7 @@
           {{ relationTipText }}
         </button>
 
-        <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
+        <!-- 常驻模式下为回复保留高度；关闭常驻时，输入与回复在这里切换。 -->
         <div
           class="relative my-1.25 flex min-h-10 w-[calc(100%_-_var(--dialog-action-size))] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
@@ -305,7 +305,7 @@
           <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏 -->
           <div
             v-if="isDocked && inputMessage === ''"
-            class="capsule-hint pointer-events-none absolute inset-0 z-20 flex items-center px-4 text-base text-white/50"
+            class="capsule-hint pointer-events-none absolute inset-0 z-20 flex items-center px-4 text-base font-bold text-white/50"
           >
             {{ t("game.dialog.preinputPlaceholder") }}
           </div>
