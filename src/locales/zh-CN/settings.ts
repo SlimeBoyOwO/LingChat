@@ -320,6 +320,9 @@ export default {
       delete: "删除",
       confirmDelete: "确认删除",
       close: "关闭",
+      details: "查看详情",
+      hideDetails: "收起详情",
+      noLines: "这张照片没有留下台词",
     },
     workshop: {
       title: "创意工坊",

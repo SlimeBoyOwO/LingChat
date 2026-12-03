@@ -52,13 +52,18 @@ export interface DirectorStoreState {
 
   /** 摄影：额外要求进 localStorage，其余为运行时状态 */
   photoExtra: string;
-  photoTags: string;
+  photoTags: api.PhotoTags;
   photoSubjects: PhotoSubject[];
   photoSelected: number[];
   photoPreview: string;
   photoBusy: "" | "compose" | "shoot" | "save";
   photoError: string;
   photoSaved: boolean;
+  photoTitle: string;
+  /** 摄影截图进行中，主界面据此隐藏界面层。 */
+  photoCapturing: boolean;
+  /** 收藏后自增，相册据此刷新。 */
+  albumVersion: number;
 }
 
 /** 本轮序号：停止 / 完成 / 出错后自增，迟到的流式事件按序号丢弃。 */
@@ -101,13 +106,16 @@ export const useDirectorStore = defineStore("director", {
     loadingTools: false,
 
     photoExtra: "",
-    photoTags: "",
+    photoTags: { scene: "", characters: [] },
     photoSubjects: [],
     photoSelected: [],
     photoPreview: "",
     photoBusy: "",
     photoError: "",
     photoSaved: false,
+    photoTitle: "",
+    photoCapturing: false,
+    albumVersion: 0,
   }),
 
   persist: {
@@ -134,10 +142,16 @@ export const useDirectorStore = defineStore("director", {
       "photoBusy",
       "photoError",
       "photoSaved",
+      "photoTitle",
+      "photoCapturing",
+      "albumVersion",
     ],
   },
 
   getters: {
+    hasPhotoTags: (state): boolean =>
+      !!state.photoTags.scene.trim() || state.photoTags.characters.some((c) => c.tags.trim()),
+
     /** 状态点：不可用 / 生成中 / 空闲。 */
     statusKind: (state): "unavailable" | "running" | "idle" => {
       if (!state.available) return "unavailable";
@@ -348,12 +362,13 @@ export const useDirectorStore = defineStore("director", {
       }
     },
 
-    async composePhoto() {
+    /** `screenshot` 为前端隐藏界面后拍下的主窗口截图路径。 */
+    async composePhoto(screenshot: string | null = null) {
       if (this.photoBusy) return;
       this.photoBusy = "compose";
       this.photoError = "";
       try {
-        this.photoTags = await api.composePhoto(this.photoExtra);
+        this.photoTags = await api.composePhoto(this.photoExtra, this.photoSelected, screenshot);
       } catch (err) {
         this.photoError = String(err);
       } finally {
@@ -361,18 +376,14 @@ export const useDirectorStore = defineStore("director", {
       }
     },
 
-    /** tags 为空时先自动构图再拍。 */
     async shootPhoto() {
-      if (this.photoBusy) return;
-      if (!this.photoTags.trim()) {
-        await this.composePhoto();
-        if (!this.photoTags.trim()) return;
-      }
+      if (this.photoBusy || !this.hasPhotoTags) return;
       this.photoBusy = "shoot";
       this.photoError = "";
       this.photoSaved = false;
       try {
         this.photoPreview = await api.shootPhoto(this.photoTags, this.photoSelected);
+        this.photoTitle = "";
       } catch (err) {
         this.photoError = String(err);
       } finally {
@@ -385,8 +396,9 @@ export const useDirectorStore = defineStore("director", {
       this.photoBusy = "save";
       this.photoError = "";
       try {
-        await api.savePhotoToAlbum();
+        await api.savePhotoToAlbum(this.photoTitle);
         this.photoSaved = true;
+        this.albumVersion++;
       } catch (err) {
         this.photoError = String(err);
       } finally {
@@ -397,7 +409,19 @@ export const useDirectorStore = defineStore("director", {
     async discardPhoto() {
       this.photoPreview = "";
       this.photoSaved = false;
+      this.photoTitle = "";
       await api.discardPhoto().catch(() => {});
+    },
+
+    /** 切换角色或存档时清空摄影内容并重新取在场角色。 */
+    async resetPhoto() {
+      this.photoExtra = "";
+      this.photoTags = { scene: "", characters: [] };
+      this.photoSubjects = [];
+      this.photoSelected = [];
+      this.photoError = "";
+      await this.discardPhoto();
+      await this.loadPhotoSubjects();
     },
   },
 });

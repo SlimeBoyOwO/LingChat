@@ -523,7 +523,10 @@ pub fn get_avatar_file(
 ) -> Result<String, String> {
     let allowed_extensions = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
-    let clothes_subdir = if clothes_name.is_empty() || clothes_name == "default" {
+    // 「默认」是根目录立绘的展示名，和 default 一样指向 avatar 根目录。
+    let clothes_subdir = if matches!(clothes_name.trim(), "" | "默认")
+        || clothes_name.trim().eq_ignore_ascii_case("default")
+    {
         String::new()
     } else {
         clothes_name.clone()

@@ -36,7 +36,7 @@ NovelAI 的模型编号从官方当前网页发布的模型定义中读取，不
 
 NovelAI 参数优先使用在线发现的协议信息，也可用附加 JSON 显式覆盖协议参数，适配自定义接口或后续扩展。当前功能每次只生成一张图片。
 
-选择 NovelAI 后，生成窗口提供正向 tags 和负向 tags（Undesired Content）。按英文逗号分隔标签，主体与重要特征靠前，再补充构图、环境和风格；输入中的权重语法原样传递，不强制改写或拼接预设 tags。负向内容同时发送到 negative_prompt 和 v4_negative_prompt 的基础描述。
+选择 NovelAI 后，生成窗口提供正向 tags 和负向 tags（Undesired Content）。按英文逗号分隔标签，主体与重要特征靠前，再补充构图、环境和风格；输入中的权重语法原样传递，不强制改写或拼接预设 tags。负向内容同时发送到 negative_prompt 和 v4_negative_prompt 的基础描述。宿主内部（目前只有导演摄影）可以附带逐角色提示词，写入 v4_prompt 与 v4_negative_prompt 的 char_captions 以及 characterPrompts，界面和聊天工具不能传入。新建的 NovelAI 配置预置一组常用负向 tags（低画质、伪影、多视图、水印、签名、文字、肢体错误等），已保存的配置保持原值。
 
 generate_image 的工具定义会随当前供应商更新：NovelAI 使用 tags 说明，并提供可选 negative_prompt。省略时使用保存的负向 tags；传空字符串可仅在本次清空，覆盖值不写回默认配置。其他供应商继续使用自然语言图片描述。
 

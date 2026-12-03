@@ -133,6 +133,9 @@ export default {
       delete: "削除",
       confirmDelete: "削除を確認",
       close: "閉じる",
+      details: "詳細",
+      hideDetails: "詳細を閉じる",
+      noLines: "この写真にはセリフが残っていません",
     },
     workshop: {
       title: "ワークショップ",

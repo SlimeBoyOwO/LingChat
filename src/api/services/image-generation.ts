@@ -18,6 +18,7 @@ export interface PhotographySettings {
   width: number;
   height: number;
   use_references: boolean;
+  use_screenshot: boolean;
 }
 export interface NovelAiSettings {
   api_key: string;
@@ -107,10 +108,14 @@ export interface AlbumPhoto {
   id: string;
   file: string;
   created_at: string;
+  title: string;
   characters: { folder: string; name: string }[];
   scene_name: string;
   prompt: string;
+  lines: { speaker: string; content: string }[];
   path: string;
 }
 export const listAlbum = () => invoke<AlbumPhoto[]>("album_list");
 export const deleteAlbumPhoto = (id: string) => invoke<void>("album_delete", { id });
+export const renameAlbumPhoto = (id: string, title: string) =>
+  invoke<void>("album_rename", { id, title });

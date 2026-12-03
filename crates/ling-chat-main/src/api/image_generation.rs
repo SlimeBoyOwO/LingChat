@@ -82,6 +82,15 @@ pub async fn album_list() -> Result<Vec<AlbumPhoto>, String> {
 }
 
 #[tauri::command]
+pub async fn album_rename(id: String, title: String) -> Result<(), String> {
+    let title: String = title.trim().chars().take(64).collect();
+    tauri::async_runtime::spawn_blocking(move || album::rename(&id, title))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn album_delete(id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || album::delete(&id))
         .await

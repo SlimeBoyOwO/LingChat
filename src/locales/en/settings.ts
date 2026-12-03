@@ -141,6 +141,9 @@ export default {
       delete: "Delete",
       confirmDelete: "Confirm delete",
       close: "Close",
+      details: "Details",
+      hideDetails: "Hide details",
+      noLines: "No dialogue was kept with this photo",
     },
     workshop: {
       title: "Workshop",

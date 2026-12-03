@@ -1,58 +1,113 @@
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pt-1 pb-3 text-[0.72rem]">
-      <section>
-        <div class="mb-1.5 flex items-center text-[0.66rem] text-white/40">
-          <span>{{ $t("game.director.photo.subjects") }}</span>
-          <button
-            class="ml-auto rounded-md p-1 text-white/45 transition-colors hover:bg-white/8 hover:text-white/80"
-            @click="store.loadPhotoSubjects()"
-          >
-            <RefreshCw :size="11" />
-          </button>
-        </div>
-        <p v-if="store.photoSubjects.length === 0" class="text-[0.68rem] text-white/30">
-          {{ $t("game.director.photo.noSubjects") }}
-        </p>
-        <div v-else class="flex flex-wrap gap-2">
-          <label
-            v-for="subject in store.photoSubjects"
-            :key="subject.role_id"
-            class="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 transition-colors"
-            :class="
-              store.photoSelected.includes(subject.role_id)
-                ? 'border-brand/50 bg-brand/10 text-white/90'
-                : 'border-white/10 text-white/50 hover:bg-white/5'
-            "
-          >
-            <input
-              v-model="store.photoSelected"
-              type="checkbox"
-              class="hidden"
-              :value="subject.role_id"
-            />
-            <img
-              v-if="subject.avatar"
-              :src="convertFileSrc(subject.avatar)"
-              class="h-6 w-6 rounded-full bg-black/30 object-cover object-top"
-            />
-            <span>{{ subject.name }}</span>
-          </label>
+    <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pt-1 pb-3 text-[0.72rem]">
+      <section class="rounded-lg border border-white/8">
+        <button :class="foldHeader" @click="toggle('subjects')">
+          <ChevronRight :size="12" :class="foldIcon('subjects')" />
+          {{ $t("game.director.photo.subjects") }}
+          <span class="ml-auto text-white/35">
+            {{ store.photoSelected.length }} / {{ store.photoSubjects.length }}
+          </span>
+        </button>
+        <div v-if="folds.subjects" class="px-2 pb-2">
+          <div class="mb-1.5 flex items-center text-[0.64rem] text-white/35">
+            <span>{{ $t("game.director.photo.subjectsHint") }}</span>
+            <button
+              class="ml-auto rounded-md p-1 text-white/45 transition-colors hover:bg-white/8 hover:text-white/80"
+              @click="store.loadPhotoSubjects()"
+            >
+              <RefreshCw :size="11" />
+            </button>
+          </div>
+          <p v-if="store.photoSubjects.length === 0" class="text-[0.68rem] text-white/30">
+            {{ $t("game.director.photo.noSubjects") }}
+          </p>
+          <div v-else class="flex flex-wrap gap-2">
+            <label
+              v-for="subject in store.photoSubjects"
+              :key="subject.role_id"
+              class="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 transition-colors"
+              :class="
+                store.photoSelected.includes(subject.role_id)
+                  ? 'border-brand/50 bg-brand/10 text-white/90'
+                  : 'border-white/10 text-white/50 hover:bg-white/5'
+              "
+            >
+              <input
+                v-model="store.photoSelected"
+                type="checkbox"
+                class="hidden"
+                :value="subject.role_id"
+              />
+              <img
+                v-if="subject.avatar"
+                :src="convertFileSrc(subject.avatar)"
+                class="h-6 w-6 rounded-full bg-black/30 object-cover object-top"
+              />
+              <span>{{ subject.name }}</span>
+            </label>
+          </div>
         </div>
       </section>
 
-      <section>
-        <p class="mb-1.5 text-[0.66rem] text-white/40">{{ $t("game.director.photo.extra") }}</p>
-        <textarea
-          v-model="store.photoExtra"
-          rows="2"
-          class="w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-white/85 outline-none placeholder:text-white/25 focus:border-white/25"
-          :placeholder="$t('game.director.photo.extraPlaceholder')"
-        ></textarea>
+      <section class="rounded-lg border border-white/8">
+        <button :class="foldHeader" @click="toggle('extra')">
+          <ChevronRight :size="12" :class="foldIcon('extra')" />
+          {{ $t("game.director.photo.extra") }}
+          <span class="ml-2 min-w-0 flex-1 truncate text-right text-white/35">
+            {{ folds.extra ? "" : store.photoExtra }}
+          </span>
+        </button>
+        <div v-if="folds.extra" class="px-2 pb-2">
+          <textarea
+            v-model="store.photoExtra"
+            rows="2"
+            class="w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-white/85 outline-none placeholder:text-white/25 focus:border-white/25"
+            :placeholder="$t('game.director.photo.extraPlaceholder')"
+          ></textarea>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-white/8">
+        <button :class="foldHeader" @click="toggle('tags')">
+          <ChevronRight :size="12" :class="foldIcon('tags')" />
+          {{ $t("game.director.photo.tags") }}
+          <span class="ml-auto text-white/35">
+            {{
+              tagCount
+                ? $t("game.director.photo.tagCount", { n: tagCount })
+                : $t("game.director.photo.noTags")
+            }}
+          </span>
+        </button>
+        <div v-if="folds.tags" class="space-y-1.5 px-2 pb-2">
+          <p class="text-[0.64rem] text-white/35">{{ $t("game.director.photo.sceneTags") }}</p>
+          <textarea
+            v-model="store.photoTags.scene"
+            rows="4"
+            spellcheck="false"
+            :class="tagArea"
+            :placeholder="$t('game.director.photo.tagsPlaceholder')"
+          ></textarea>
+          <template v-for="character in store.photoTags.characters" :key="character.role_id">
+            <p class="text-[0.64rem] text-white/35">
+              {{ $t("game.director.photo.characterTags", { name: character.name }) }}
+            </p>
+            <textarea
+              v-model="character.tags"
+              rows="3"
+              spellcheck="false"
+              :class="tagArea"
+            ></textarea>
+          </template>
+        </div>
+      </section>
+
+      <div class="grid grid-cols-3 gap-1.5 pt-1">
         <button
-          class="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || !store.available"
-          @click="store.composePhoto()"
+          class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!!store.photoBusy || focusing || !store.available"
+          @click="compose()"
         >
           <Sparkles :size="12" :class="{ 'animate-pulse': store.photoBusy === 'compose' }" />
           {{
@@ -61,20 +116,10 @@
               : $t("game.director.photo.compose")
           }}
         </button>
-      </section>
-
-      <section>
-        <p class="mb-1.5 text-[0.66rem] text-white/40">{{ $t("game.director.photo.tags") }}</p>
-        <textarea
-          v-model="store.photoTags"
-          rows="5"
-          spellcheck="false"
-          class="w-full resize-y rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 font-mono text-[0.66rem] text-white/80 outline-none placeholder:text-white/25 focus:border-white/25"
-          :placeholder="$t('game.director.photo.tagsPlaceholder')"
-        ></textarea>
         <button
-          class="bg-brand/80 hover:bg-brand mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy"
+          class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!!store.photoBusy || !store.hasPhotoTags"
+          :title="store.hasPhotoTags ? '' : $t('game.director.photo.noTags')"
           @click="store.shootPhoto()"
         >
           <Camera :size="12" :class="{ 'animate-pulse': store.photoBusy === 'shoot' }" />
@@ -84,43 +129,87 @@
               : $t("game.director.photo.shoot")
           }}
         </button>
-      </section>
+        <button
+          class="bg-brand/80 hover:bg-brand inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!!store.photoBusy || focusing || !store.available"
+          @click="composeAndShoot()"
+        >
+          <Wand2 :size="12" />
+          {{ $t("game.director.photo.composeAndShoot") }}
+        </button>
+      </div>
 
       <p v-if="store.photoError" class="text-[0.68rem] break-all text-red-300/90">
         {{ store.photoError }}
       </p>
 
-      <section v-if="store.photoPreview">
-        <img
-          :src="store.photoPreview"
-          class="w-full rounded-lg border border-white/10"
-          :alt="$t('game.director.photo.preview')"
-        />
-        <div class="mt-1.5 flex gap-2">
-          <button
-            class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-1.5 transition-colors disabled:cursor-not-allowed"
-            :class="
-              store.photoSaved
-                ? 'border-brand/40 text-brand'
-                : 'border-white/12 text-white/75 hover:bg-white/8'
-            "
-            :disabled="!!store.photoBusy || store.photoSaved"
-            @click="store.savePhoto()"
+      <section v-if="store.photoPreview || stage" class="space-y-1.5">
+        <div class="relative overflow-hidden rounded-lg border border-white/10">
+          <img
+            v-if="store.photoPreview"
+            :src="store.photoPreview"
+            class="block w-full transition-[filter] duration-500"
+            :class="stage ? 'blur-sm brightness-50' : 'cursor-zoom-in'"
+            :alt="$t('game.director.photo.preview')"
+            @click="stage || (viewing = true)"
+          />
+          <div v-else class="aspect-[3/2] w-full bg-white/[0.03]"></div>
+          <div
+            v-if="stage"
+            class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80"
           >
-            <Heart :size="12" :class="{ 'fill-current': store.photoSaved }" />
-            {{
-              store.photoSaved ? $t("game.director.photo.saved") : $t("game.director.photo.save")
-            }}
-          </button>
-          <button
-            class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/12 py-1.5 text-white/60 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="!!store.photoBusy"
-            @click="store.discardPhoto()"
-          >
-            <Trash2 :size="12" />
-            {{ $t("game.director.photo.discard") }}
-          </button>
+            <div
+              class="photo-shimmer absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent"
+            ></div>
+            <component
+              :is="stage === 'compose' ? Sparkles : Brush"
+              :size="18"
+              :class="stage === 'compose' ? 'animate-pulse' : 'animate-bounce'"
+            />
+            <span class="tracking-widest">
+              {{
+                stage === "compose"
+                  ? $t("game.director.photo.composing")
+                  : $t("game.director.photo.drawing")
+              }}
+            </span>
+          </div>
         </div>
+        <template v-if="store.photoPreview && !stage">
+          <input
+            v-model="store.photoTitle"
+            maxlength="64"
+            :disabled="store.photoSaved"
+            class="w-full rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-white/85 outline-none placeholder:text-white/30 focus:border-white/25 disabled:opacity-60"
+            :placeholder="defaultTitle || $t('game.director.photo.titlePlaceholder')"
+          />
+          <div class="flex gap-2">
+            <button
+              class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-1.5 transition-colors disabled:cursor-not-allowed"
+              :class="
+                store.photoSaved
+                  ? 'border-brand/40 text-brand'
+                  : 'border-white/12 text-white/75 hover:bg-white/8'
+              "
+              :disabled="!!store.photoBusy || store.photoSaved"
+              @click="store.savePhoto()"
+            >
+              <Heart :size="12" :class="{ 'fill-current': store.photoSaved }" />
+              {{
+                store.photoSaved ? $t("game.director.photo.saved") : $t("game.director.photo.save")
+              }}
+            </button>
+            <button
+              class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/12 py-1.5 text-white/60 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
+              :disabled="!!store.photoBusy"
+              @click="store.discardPhoto()"
+            >
+              <Trash2 :size="12" />
+              {{ $t("game.director.photo.discard") }}
+            </button>
+          </div>
+        </template>
+        <PhotoLightbox :src="viewing ? store.photoPreview : ''" @close="viewing = false" />
       </section>
 
       <section class="rounded-lg border border-white/8">
@@ -203,6 +292,10 @@
             <input v-model="photo.use_references" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useReferences") }}
           </label>
+          <label class="flex items-center gap-2 text-white/70">
+            <input v-model="photo.use_screenshot" type="checkbox" @change="save" />
+            {{ $t("game.director.photo.useScreenshot") }}
+          </label>
           <div v-if="photo.use_references && novelai" class="grid grid-cols-3 gap-2">
             <label class="block">
               <span class="text-[0.64rem] text-white/40">{{
@@ -271,16 +364,208 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Camera, ChevronDown, Heart, RefreshCw, Settings2, Sparkles, Trash2 } from "@lucide/vue";
+import {
+  Brush,
+  Camera,
+  ChevronDown,
+  ChevronRight,
+  Heart,
+  RefreshCw,
+  Settings2,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "@lucide/vue";
 import { useDirectorStore } from "@/stores/modules/director";
 import { useImageProvidersStore } from "@/stores/modules/image-providers";
+import { useGameStore } from "@/stores/modules/game";
+import { photoScreenshotEnabled } from "@/api/services/director";
+import PhotoLightbox from "./PhotoLightbox.vue";
 import type { PhotographySettings, NovelAiSettings } from "@/api/services/image-generation";
 
 const store = useDirectorStore();
 const providers = useImageProvidersStore();
+const gameStore = useGameStore();
 const showSettings = ref(false);
+const viewing = ref(false);
+const focusing = ref(false);
+
+/** 预览区的进度：构图中 / 绘图中。 */
+const stage = computed(() =>
+  store.photoBusy === "compose" || store.photoBusy === "shoot" ? store.photoBusy : "",
+);
+
+/** 快门：白闪 + 合成的机械快门声。 */
+function shutter() {
+  const flash = document.createElement("div");
+  flash.style.cssText = "position:fixed;inset:0;z-index:3000;background:#fff;pointer-events:none;";
+  document.body.appendChild(flash);
+  flash.animate([{ opacity: 0.85 }, { opacity: 0 }], {
+    duration: 450,
+    easing: "ease-out",
+  }).onfinish = () => flash.remove();
+  try {
+    const ctx = new AudioContext();
+    const click = (at: number, freq: number) => {
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.04), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = freq;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.35;
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start(ctx.currentTime + at);
+    };
+    click(0, 2400);
+    click(0.09, 1600);
+    setTimeout(() => void ctx.close(), 600);
+  } catch {
+    // 无法播放声音时只保留白闪
+  }
+}
+
+/** 四个 L 形角标，铺在容器四角。 */
+function corners(size: string, width: number) {
+  const base = `position:absolute;width:${size};height:${size};border:0 solid currentColor;`;
+  return [
+    `top:0;left:0;border-top-width:${width}px;border-left-width:${width}px;`,
+    `top:0;right:0;border-top-width:${width}px;border-right-width:${width}px;`,
+    `bottom:0;left:0;border-bottom-width:${width}px;border-left-width:${width}px;`,
+    `bottom:0;right:0;border-bottom-width:${width}px;border-right-width:${width}px;`,
+  ]
+    .map((pos) => `<span style="${base}${pos}"></span>`)
+    .join("");
+}
+
+/**
+ * 对焦：全屏由虚到实（带一次轻微拉风箱），中央对焦框收拢变绿，
+ * 随后屏幕四角的取景框合拢表示拍下；动画结束后移除，不进截图。
+ */
+async function focus() {
+  const layer = document.createElement("div");
+  layer.style.cssText = "position:fixed;inset:0;z-index:3000;pointer-events:none;";
+  const blur = document.createElement("div");
+  blur.style.cssText = "position:absolute;inset:0;";
+  const vignette = document.createElement("div");
+  vignette.style.cssText =
+    "position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(0,0,0,.55) 100%);";
+  const center = document.createElement("div");
+  center.style.cssText =
+    "position:absolute;left:50%;top:50%;width:min(30vw,300px);aspect-ratio:3/2;translate:-50% -50%;";
+  center.innerHTML = corners("20px", 2);
+  const viewfinder = document.createElement("div");
+  viewfinder.style.cssText = "position:absolute;inset:4vmin;color:rgba(255,255,255,.92);";
+  viewfinder.innerHTML = corners("9vmin", 3);
+  layer.append(blur, vignette, center, viewfinder);
+  document.body.appendChild(layer);
+
+  const ease = "cubic-bezier(0.22,1,0.36,1)";
+  blur.animate(
+    [
+      { backdropFilter: "blur(18px) brightness(.9)" },
+      { backdropFilter: "blur(2px) brightness(1)", offset: 0.45 },
+      { backdropFilter: "blur(7px) brightness(1)", offset: 0.6 },
+      { backdropFilter: "blur(0px) brightness(1)", offset: 0.85 },
+      { backdropFilter: "blur(0px) brightness(1)" },
+    ],
+    { duration: 800, easing: "ease-in-out", fill: "forwards" },
+  );
+  vignette.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: "forwards" });
+  center.animate(
+    [
+      { scale: 1.3, opacity: 0, color: "rgba(255,255,255,.9)" },
+      { scale: 0.94, opacity: 1, color: "rgba(255,255,255,.9)", offset: 0.55 },
+      { scale: 1.04, opacity: 1, color: "rgba(255,255,255,.9)", offset: 0.75 },
+      { scale: 1, opacity: 1, color: "rgb(134,239,172)" },
+    ],
+    { duration: 750, easing: ease, fill: "forwards" },
+  );
+  await viewfinder.animate(
+    [
+      { scale: 1.08, opacity: 0 },
+      { scale: 0.985, opacity: 1, offset: 0.7 },
+      { scale: 1, opacity: 1 },
+    ],
+    { duration: 320, delay: 700, easing: ease, fill: "both" },
+  ).finished;
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  await layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" })
+    .finished;
+  layer.remove();
+}
+
+/** 定格现场：需要识图时先隐藏界面并对焦，再截图、按快门；返回截图路径。 */
+async function capture(): Promise<string | null> {
+  const enabled = await photoScreenshotEnabled().catch(() => false);
+  if (!enabled) {
+    await focus();
+    shutter();
+    return null;
+  }
+  store.photoCapturing = true;
+  try {
+    await nextTick();
+    await focus();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return await gameStore.captureScreenshot();
+  } finally {
+    store.photoCapturing = false;
+    shutter();
+  }
+}
+
+async function compose() {
+  if (store.photoBusy || focusing.value) return;
+  focusing.value = true;
+  let screenshot: string | null;
+  try {
+    screenshot = await capture();
+  } finally {
+    focusing.value = false;
+  }
+  await store.composePhoto(screenshot);
+}
+
+async function composeAndShoot() {
+  await compose();
+  if (!store.photoError) await store.shootPhoto();
+}
+
+const folds = reactive({ subjects: false, extra: false, tags: false });
+type Fold = keyof typeof folds;
+const toggle = (key: Fold) => (folds[key] = !folds[key]);
+const foldHeader =
+  "flex w-full items-center gap-1.5 px-2 py-1.5 text-[0.66rem] text-white/50 hover:text-white/75";
+const foldIcon = (key: Fold) => ["shrink-0 transition-transform", { "rotate-90": folds[key] }];
+
+const tagArea =
+  "w-full resize-y rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 font-mono text-[0.66rem] text-white/80 outline-none placeholder:text-white/25 focus:border-white/25";
+
+const tagCount = computed(
+  () =>
+    [store.photoTags.scene, ...store.photoTags.characters.map((c) => c.tags)]
+      .join(",")
+      .split(/[,，]/)
+      .map((t) => t.trim())
+      .filter(Boolean).length,
+);
+
+/** 收藏时不填名称则用入镜角色名。 */
+const defaultTitle = computed(() =>
+  store.photoSubjects
+    .filter((s) => store.photoSelected.includes(s.role_id))
+    .map((s) => s.name)
+    .join("、"),
+);
 
 const photo = ref<PhotographySettings>();
 type ReferenceSettings = Pick<
@@ -388,3 +673,18 @@ onMounted(() => {
   void store.loadPhotoSubjects();
 });
 </script>
+
+<style>
+.photo-shimmer {
+  animation: photo-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes photo-shimmer {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 100% 0;
+  }
+}
+</style>

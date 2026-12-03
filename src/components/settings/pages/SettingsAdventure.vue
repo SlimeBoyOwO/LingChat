@@ -1,5 +1,12 @@
 <template>
   <MenuPage>
+    <MenuItem :title="$t('settings.adventure.album.title')">
+      <template #header>
+        <Images :size="20" />
+      </template>
+      <AlbumPanel />
+    </MenuItem>
+
     <!-- 独立剧本部分 -->
     <MenuItem :title="$t('settings.adventure.standalone.title')">
       <template #header>
@@ -118,13 +125,6 @@
           <AdventurePanel :character-folder="gameStore.mainRole.character_folder" />
         </div>
       </div>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.adventure.album.title')">
-      <template #header>
-        <Images :size="20" />
-      </template>
-      <AlbumPanel />
     </MenuItem>
 
     <MenuItem :title="$t('settings.adventure.workshop.title')" size="small">

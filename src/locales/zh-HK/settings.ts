@@ -132,6 +132,9 @@ export default {
       delete: "刪除",
       confirmDelete: "確認刪除",
       close: "關閉",
+      details: "查看詳情",
+      hideDetails: "收起詳情",
+      noLines: "呢張相冇留低對白",
     },
     workshop: {
       title: "創意工坊",
