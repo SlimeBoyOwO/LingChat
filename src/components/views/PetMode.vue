@@ -51,6 +51,7 @@ import DragArea from "../pet/DragArea.vue";
 import GameRolesStage from "../pet/GameRolesStage.vue";
 import { PET_ANIMATION_KEY, createPetAnimationController } from "../pet/animation/controller";
 import { eventQueue } from "@/core/events/event-queue";
+import { unlockAchievement } from "@/api/services/achievement";
 import { useFileDrop } from "../pet/useFileDrop";
 import {
   AVATAR_BAND_BASE,
@@ -419,6 +420,7 @@ const unlisteners: (() => void)[] = [];
 let hitTestInterval: number | undefined;
 
 onMounted(async () => {
+  unlockAchievement("first_pet_mode").catch(console.error);
   document.body.style.backgroundColor = "transparent";
   document.documentElement.style.backgroundColor = "transparent";
 

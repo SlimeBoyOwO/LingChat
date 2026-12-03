@@ -17,6 +17,7 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { dialogueMerge } from "@/core/events/dialogue-merge";
 import { eventQueue } from "@/core/events/event-queue";
+import { unlockAchievement } from "@/api/services/achievement";
 import { useGameStore } from "@/stores/modules/game";
 import { useSettingsStore } from "@/stores/modules/settings";
 import { useUIStore } from "@/stores/modules/ui/ui";
@@ -128,6 +129,7 @@ export function useAutoAdvance(o: UseAutoAdvanceOptions): UseAutoAdvanceApi {
 
   const toggleAutoMode = () => {
     uiStore.autoMode = !uiStore.autoMode;
+    if (uiStore.autoMode) unlockAchievement("first_auto").catch(console.error);
   };
 
   // 监听自动模式开关

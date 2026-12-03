@@ -28,12 +28,10 @@ use crate::db::managers::save_note_repo::SaveNoteRepo;
 
 /// 读取当前工具配置。
 #[tauri::command]
-pub async fn get_tool_settings(app: tauri::AppHandle) -> Result<ToolSettings, String> {
-    let state = app.state::<AppState>();
-    let mut settings = state.tool_settings.get();
-    // 旧配置没有工具级白名单，返回前按整组开关展开，前端拿到的永远是显式清单。
+pub async fn get_tool_settings(app: tauri::AppHandle) -> ToolSettings {
+    let mut settings = app.state::<AppState>().tool_settings.get();
     settings.fill_enabled_tools_from_groups();
-    Ok(settings)
+    settings
 }
 
 /// 收集注册表中由插件提供的工具名（内置聊天工具不计入）。
@@ -174,19 +172,19 @@ pub async fn get_tool_runtime_info(app: tauri::AppHandle) -> Result<ToolRuntimeI
 #[tauri::command]
 pub async fn save_tool_settings(
     app: tauri::AppHandle,
-    mut settings: ToolSettings,
+    settings: ToolSettings,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let data_dir = super::data_dir();
-    let previous_identity = state.tool_settings.get().embedding.vector_identity();
-    settings.normalize();
-    settings
-        .image_generation
-        .validate()
+    let previous_identity = state
+        .tool_settings
+        .update(&data_dir, |file| {
+            let previous = file.tools.embedding.vector_identity();
+            file.tools = settings;
+            Ok(previous)
+        })
         .map_err(|e| e.to_string())?;
-    settings.apply_platform_constraints();
-    settings.save(&data_dir).map_err(|e| e.to_string())?;
-    state.tool_settings.update(settings.clone());
+    let settings = state.tool_settings.get();
     // 激活缓存容量随设置热更新；缩小时会立即裁掉旧条目。
     state.tool_rag.set_capacity(settings.cache_capacity());
 

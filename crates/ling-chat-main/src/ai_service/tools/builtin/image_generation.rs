@@ -11,7 +11,12 @@ pub struct GenerateImage(pub SharedToolSettings);
 #[async_trait]
 impl Tool for GenerateImage {
     fn definition(&self) -> ToolDefinition {
-        let hints = image_generation::prompt_hints(&self.0.get().image_generation);
+        let hints = self.0.read(|file| {
+            file.image_generation
+                .settings_for(None)
+                .map(image_generation::prompt_hints)
+                .unwrap_or_default()
+        });
         let mut parameters = json!({
             "type": "object",
             "properties": {
@@ -34,9 +39,12 @@ impl Tool for GenerateImage {
     }
 
     fn timeout_hint(&self) -> Option<Duration> {
-        Some(Duration::from_secs(
-            self.0.get().image_generation.timeout_secs.clamp(30, 900) + 60,
-        ))
+        let timeout = self.0.read(|file| {
+            file.image_generation
+                .active()
+                .map_or(300, |profile| profile.settings.timeout_secs)
+        });
+        Some(Duration::from_secs(timeout.clamp(30, 900) + 60))
     }
 
     async fn execute(
@@ -46,7 +54,7 @@ impl Tool for GenerateImage {
     ) -> Result<ToolResult, ToolError> {
         let request: GenerateImageRequest = serde_json::from_value(arguments)
             .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-        let result = image_generation::generate(&context.require_app()?, request)
+        let result = image_generation::generate(&context.require_app()?, request, None)
             .await
             .map_err(|e| ToolError::Execution(e.to_string()))?;
         serde_json::to_value(result).map_err(|e| ToolError::Execution(e.to_string()))

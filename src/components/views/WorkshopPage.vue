@@ -281,6 +281,7 @@ import { ref, computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { fetchDiscussions, type Discussion } from "@/api/services/workshop";
+import { unlockAchievement } from "@/api/services/achievement";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cat, Clover, ExternalLink, ThumbsUp, User, Clock } from "@lucide/vue";
 import type { Component } from "vue";
@@ -446,6 +447,7 @@ async function load() {
 }
 
 onMounted(() => {
+  unlockAchievement("workshop_visit").catch(console.error);
   load();
 });
 </script>

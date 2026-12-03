@@ -74,6 +74,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from
 import { useI18n } from "vue-i18n";
 import { Brain, Camera, MessageSquare, PawPrint, Wrench, X } from "@lucide/vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
+import { useGameStore } from "@/stores/modules/game";
 import {
   DIRECTOR_MAX_WIDTH,
   DIRECTOR_MIN_WIDTH,
@@ -88,6 +89,7 @@ import DirectorToolHistoryTab from "./DirectorToolHistoryTab.vue";
 const { t } = useI18n();
 const store = useDirectorStore();
 const uiStore = useUIStore();
+const gameStore = useGameStore();
 
 const TABS: { key: DirectorTab; label: string; icon: Component }[] = [
   { key: "chat", label: "game.director.tabs.chat", icon: MessageSquare },
@@ -181,6 +183,11 @@ watch(
     }
     void store.loadState();
   },
+);
+
+watch(
+  () => [gameStore.mainRole?.character_folder, gameStore.currentSaveId],
+  () => void store.resetPhoto(),
 );
 </script>
 

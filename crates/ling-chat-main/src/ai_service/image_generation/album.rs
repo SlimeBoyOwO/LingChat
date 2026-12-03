@@ -17,17 +17,29 @@ pub struct AlbumCharacter {
     pub name: String,
 }
 
+/// 拍摄时的一句台词，供相册回看。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AlbumLine {
+    pub speaker: String,
+    pub content: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AlbumPhoto {
     pub id: String,
     pub file: String,
     pub created_at: String,
+    /// 照片名，收藏时可自定义，默认取入镜角色名。
+    #[serde(default)]
+    pub title: String,
     #[serde(default)]
     pub characters: Vec<AlbumCharacter>,
     #[serde(default)]
     pub scene_name: String,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default)]
+    pub lines: Vec<AlbumLine>,
     /// 图片绝对路径，仅在返回前端时填写。
     #[serde(default, skip_deserializing)]
     pub path: String,
@@ -70,9 +82,11 @@ pub fn list() -> Result<Vec<AlbumPhoto>> {
 /// 写入一张 PNG 并登记到索引。
 pub fn add(
     png: &[u8],
+    title: String,
     characters: Vec<AlbumCharacter>,
     scene_name: String,
     prompt: String,
+    lines: Vec<AlbumLine>,
 ) -> Result<AlbumPhoto> {
     let _guard = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let id = Uuid::new_v4().to_string();
@@ -83,9 +97,11 @@ pub fn add(
         id,
         file,
         created_at: chrono::Local::now().to_rfc3339(),
+        title,
         characters,
         scene_name,
         prompt,
+        lines,
         path: String::new(),
     };
     let mut photos = read_index()?;
@@ -95,6 +111,17 @@ pub fn add(
         return Err(e);
     }
     Ok(with_path(photo))
+}
+
+pub fn rename(id: &str, title: String) -> Result<()> {
+    let _guard = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut photos = read_index()?;
+    let photo = photos
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| anyhow::anyhow!("照片不存在"))?;
+    photo.title = title;
+    write_index(&photos)
 }
 
 pub fn delete(id: &str) -> Result<()> {

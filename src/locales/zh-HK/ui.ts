@@ -34,8 +34,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "成就圖示",
-    rare: "稀有成就",
-    unlocked: "成就解鎖",
+    progress: "進度達成",
+    achievement: "成就達成",
+    challenge: "挑戰完成",
   },
   imageSourcePicker: {
     title: "揀圖片來源",
@@ -655,6 +656,9 @@ export default {
   },
   affection: {
     title: "好感度",
+    journalTitle: "好感手記",
+    colorModeLabel: "明暗模式",
+    colorModes: { pet: "跟隨桌寵（{mode}）", light: "淺色", dark: "深色" },
     noData: "暫無數據",
     fondness: "好感",
     trust: "信賴",
@@ -668,12 +672,11 @@ export default {
     maxTier: "已抵達滿溢",
     introTitle: "關於好感度",
     introEval: "好感度由 AI 定期自動評估對話後調整，唔使手動操作。",
-    introPersist: "數值跟住角色保存，跨存檔共享，唔會隨存檔回滾。",
-    introOverflow:
-      "數值允許溢出：超過 100 為「滿溢」，雷達圖頂點發光；低過 0 為「疏離」，以冷色顯示。",
+    introPersist: "同一角色會分別記住同你唔同玩家身份嘅關係。",
+    introOverflow: "六維平均高過 100 時，關係會達到「滿溢」。低過 0 時，關係會進入「疏離」。",
     negativeTitle: "當前負面情緒",
-    radarAffection: "好感維度",
-    radarNegative: "負面情緒",
+    dimensionsTitle: "好感維度",
+    feelingsTitle: "負面情緒",
     introNegative:
       "負面情緒分六個維度，被冒犯或傷害時累積、安撫後消解；任何一維太強都會影響角色嘅態度同語氣。",
     tier: {
@@ -686,12 +689,12 @@ export default {
       overflow: "滿溢",
     },
     dimDesc: {
-      fondness: "整體鍾意程度，影響語氣甜度",
-      trust: "傾訴深度、講真心話嘅程度",
-      intimacy: "肢體接觸同近距離描寫嘅接受度",
-      rapport: "接梗、理解言外之意嘅程度",
-      interest: "對玩家話題嘅好奇心、主動提問嘅傾向",
-      longing: "久別重逢嘅反應強度",
+      fondness: "傾偈時自然流露嘅鍾意",
+      trust: "願意同你講幾多心底話",
+      intimacy: "同你靠近時有幾自在",
+      rapport: "聽唔聽得出你嘅言外之意",
+      interest: "對你講起嘅事有幾好奇",
+      longing: "分開一排之後，有幾想見你",
     },
     neg: {
       anger: "憤怒",
@@ -702,12 +705,12 @@ export default {
       estrangement: "疏遠",
     },
     negDesc: {
-      anger: "被冒犯時嘅怒氣強度",
-      hurt: "受傷害後嘅在意程度",
-      disappointment: "期待落空累積嘅失望",
-      indifference: "心灰意冷時嘅冷淡程度",
-      jealousy: "呷醋同占有欲被觸發嘅程度",
-      estrangement: "想疏遠玩家嘅傾向",
+      anger: "俾人冒犯之後仲未消嘅氣",
+      hurt: "受過嘅傷仲有幾在意",
+      disappointment: "期待落空之後嘅失落",
+      indifference: "對你嘅話有幾冷淡",
+      jealousy: "想獨佔你注意力嘅心情",
+      estrangement: "想同你保持幾遠距離",
     },
   },
   resourceSync: {

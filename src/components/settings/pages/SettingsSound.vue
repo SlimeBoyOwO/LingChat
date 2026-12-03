@@ -494,6 +494,7 @@ import { Button, Slider, Toggle } from "../../base";
 import { MenuItem, MenuPage } from "../../ui";
 import PluginTag from "@/components/ui/PluginTag.vue";
 import { musicDialogFilters } from "@/utils/dialogFilters";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   musicDelete,
   musicGetAll,
@@ -814,6 +815,7 @@ const addFileToTrack = (ambient: AmbientItem) => {
     loop: true,
     fade: true,
   });
+  unlockAchievement("first_ambient").catch(console.error);
 };
 
 // 从服务端删除环境音文件
@@ -1017,6 +1019,7 @@ const playPauseButtonText = computed(() =>
 
 const playMusic = async (music: MusicItem) => {
   let musicUrl = music.url;
+  unlockAchievement("first_bgm").catch(console.error);
 
   // 单曲循环的逻辑要更特殊一点
   // if (uiStore.bgMusicMode === 'loop-single') {

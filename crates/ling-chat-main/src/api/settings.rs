@@ -176,6 +176,14 @@ pub fn save_settings(
         }
     }
 
+    if values
+        .get(keys::ENABLE_PROACTIVE_SYSTEM)
+        .map(String::as_str)
+        == Some("true")
+    {
+        crate::achievements::spawn_unlock(&app, "first_proactive");
+    }
+
     if memory_settings_changed {
         Ok("配置已成功保存；记忆压缩相关设置将在重启 LingChat 后生效。".to_string())
     } else {
@@ -361,6 +369,10 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
         let mut guard = god.llm.write().await;
         *guard = new_god.clone();
         tracing::info!("[switch_llm] 上帝Agent LLM 槽位已热切换");
+    }
+
+    if new_chat.is_some() {
+        crate::achievements::unlock_by_id(&app, "soul_loaded").await;
     }
 
     // 4. 重建记忆压缩 LLM 槽位：跟随上帝 Agent，未解析到模型时回退聊天主模型

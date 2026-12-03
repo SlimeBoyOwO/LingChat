@@ -2,35 +2,30 @@
   <Teleport to="body">
     <Transition name="modal" appear>
       <div
+        v-if="ui.currentSettingsTab === 'background' && ui.showSettings"
         class="fixed inset-0 z-9999 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
         @click.self="close"
         @keydown.esc.stop.prevent="close"
       >
-        <SettingsModalLayout
-          :title="t('imageGeneration.title')"
-          :subtitle="t('imageGeneration.providerSettings')"
-          :busy="busy"
-          @close="close"
-        >
+        <SettingsModalLayout :title="t('imageGeneration.title')" :busy="busy" @close="close">
           <template #icon><ImagePlus :size="22" /></template>
-          <template #sidebar>
-            <SettingsSidebar
-              :model-value="settings?.provider ?? ''"
-              :tabs="providerTabs"
-              :label="t('imageGeneration.provider')"
-              :disabled="busy || !settings"
-              @update:model-value="changeProvider"
-            />
-          </template>
           <div class="space-y-4">
-            <ImageGenerationConfig
-              v-if="settings"
-              v-model="settings"
-              :disabled="busy"
-              :providers="providers"
-              hide-provider
-              hide-negative-tags
-            />
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4"
+            >
+              <div class="min-w-0">
+                <p class="text-xs text-white/60">{{ t("imageGeneration.defaultProvider") }}</p>
+                <p class="mt-1 text-sm break-words text-white">
+                  {{ active?.label ?? t("imageGeneration.noProvider") }}
+                  <span v-if="active?.settings.model" class="text-white/60">
+                    · {{ active.settings.model }}</span
+                  >
+                </p>
+              </div>
+              <ToolActionButton :disabled="busy" @click="ui.openImageProviders()">{{
+                t("imageGeneration.manage")
+              }}</ToolActionButton>
+            </div>
             <ToolField :label="t('imageGeneration.name')">
               <ToolInput v-model="name" :disabled="busy" />
             </ToolField>
@@ -70,12 +65,12 @@
               />
             </ToolField>
             <ToolField
-              v-if="isNovelAi && settings?.novelai"
+              v-if="isNovelAi"
               :label="t('imageGeneration.negativeTags')"
               :hint="t('imageGeneration.negativeTagsHint')"
             >
               <ToolTextarea
-                v-model="settings.novelai.negative_prompt"
+                v-model="negativePrompt"
                 :rows="3"
                 :disabled="busy"
                 :placeholder="t('imageGeneration.negativeTagsPlaceholder')"
@@ -102,12 +97,9 @@
           </div>
           <template #footer>
             <div class="flex flex-wrap justify-end gap-3">
-              <ToolActionButton :disabled="busy || !settings" @click="save">{{
-                t("imageGeneration.saveSettings")
-              }}</ToolActionButton>
               <button
                 class="btn-sm-primary rounded-full px-5 py-2.5 text-sm"
-                :disabled="busy || !settings || !prompt.trim()"
+                :disabled="busy || !active || !prompt.trim()"
                 @click="generate"
               >
                 {{ busy ? t("imageGeneration.generating") : t("imageGeneration.generate") }}
@@ -120,35 +112,38 @@
   </Teleport>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ImagePlus } from "@lucide/vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import SettingsModalLayout from "@/components/ui/SettingsModalLayout.vue";
-import SettingsSidebar from "@/components/ui/SettingsSidebar.vue";
 import ToolField from "@/components/settings/tools/fields/ToolField.vue";
 import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
 import ToolTextarea from "@/components/settings/tools/fields/ToolTextarea.vue";
 import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
 import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
-import { getToolSettings } from "@/api/services/tool-settings";
-import {
-  generateImage,
-  listImageProviders,
-  saveImageSettings,
-  type GeneratedImage,
-  type ImageGenerationSettings,
-  type ImageProviderInfo,
-} from "@/api/services/image-generation";
-import ImageGenerationConfig from "./ImageGenerationConfig.vue";
+import { generateImage, type GeneratedImage } from "@/api/services/image-generation";
+import { useImageProvidersStore } from "@/stores/modules/image-providers";
+import { useUIStore } from "@/stores/modules/ui/ui";
 const emit = defineEmits<{ close: []; generated: [result: GeneratedImage] }>();
 const { t } = useI18n();
-const settings = ref<ImageGenerationSettings | null>(null);
-const providers = ref<ImageProviderInfo[]>([]);
-const providerTabs = computed(() =>
-  providers.value.map((provider) => ({ id: provider.id, label: provider.label })),
+const ui = useUIStore();
+const providers = useImageProvidersStore();
+const active = computed(() => providers.active);
+const isNovelAi = computed(() => active.value?.settings.provider === "novelai");
+const negativeOverride = ref<string | null>(null);
+const negativePrompt = computed({
+  get: () => negativeOverride.value ?? active.value?.settings.novelai.negative_prompt ?? "",
+  set: (value: string) => {
+    negativeOverride.value = value;
+  },
+});
+watch(
+  () => active.value?.id,
+  () => {
+    negativeOverride.value = null;
+  },
 );
-const isNovelAi = computed(() => settings.value?.provider === "novelai");
 const name = ref("");
 const prompt = ref("");
 const applyBackground = ref(false);
@@ -158,12 +153,6 @@ const busy = ref(false);
 const referenceImage = ref<string | null>(null);
 function close() {
   if (!busy.value) emit("close");
-}
-function changeProvider(provider: string) {
-  if (!settings.value || busy.value || provider === settings.value.provider) return;
-  settings.value = { ...settings.value, provider, model: "", models_url: "" };
-  result.value = null;
-  error.value = "";
 }
 async function loadReference(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -189,38 +178,24 @@ async function loadReference(event: Event) {
 }
 onMounted(async () => {
   try {
-    const [tools, choices] = await Promise.all([getToolSettings(), listImageProviders()]);
-    settings.value = tools.image_generation;
-    providers.value = choices;
+    await providers.load();
   } catch (cause) {
     error.value = String(cause);
   }
 });
-async function save() {
-  if (!settings.value || busy.value) return;
-  error.value = "";
-  busy.value = true;
-  try {
-    await saveImageSettings({ ...settings.value });
-  } catch (cause) {
-    error.value = String(cause);
-  } finally {
-    busy.value = false;
-  }
-}
 async function generate() {
-  if (!settings.value || busy.value) return;
+  if (!active.value || busy.value) return;
   busy.value = true;
   error.value = "";
   result.value = null;
   try {
-    await saveImageSettings({ ...settings.value });
     result.value = await generateImage(
       prompt.value.trim(),
       name.value.trim(),
       applyBackground.value,
       referenceImage.value,
-      isNovelAi.value ? (settings.value.novelai?.negative_prompt ?? "") : null,
+      isNovelAi.value ? negativeOverride.value : null,
+      active.value.id,
     );
     emit("generated", result.value);
   } catch (cause) {

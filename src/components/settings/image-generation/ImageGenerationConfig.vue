@@ -1,10 +1,10 @@
 <template>
   <div class="space-y-4 text-sm">
-    <ToolField v-if="!hideProvider" :label="t('imageGeneration.provider')">
+    <ToolField :label="t('settings.llmProviders.form.providerType')">
       <ToolSelect
         :model-value="modelValue.provider"
         :disabled="disabled"
-        :aria-label="t('imageGeneration.provider')"
+        :aria-label="t('settings.llmProviders.form.providerType')"
         @update:model-value="changeProvider"
       >
         <option v-if="!selectedProvider" :value="modelValue.provider" disabled>
@@ -37,7 +37,6 @@
       v-if="isNovelAi && modelValue.novelai"
       :model-value="modelValue.novelai"
       :disabled="disabled"
-      :hide-negative-tags="hideNegativeTags"
       @update:model-value="update('novelai', $event)"
     />
     <ToolField :label="t('imageGeneration.model')" :hint="t('imageGeneration.modelHint')">
@@ -87,7 +86,7 @@
       </div>
     </ToolField>
     <ToolActionButton
-      v-if="catalog?.models.length"
+      v-if="selectedProvider"
       :disabled="disabled"
       @click="manualModel = !manualModel"
     >
@@ -151,7 +150,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ToolField from "@/components/settings/tools/fields/ToolField.vue";
 import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
@@ -160,7 +159,6 @@ import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
 import NovelAiConfig from "./NovelAiConfig.vue";
 import {
   listImageModels,
-  listImageProviders,
   type ImageGenerationSettings,
   type ImageModelCatalog,
   type ImageProviderInfo,
@@ -168,14 +166,12 @@ import {
 const props = defineProps<{
   modelValue: ImageGenerationSettings;
   disabled?: boolean;
-  hideNegativeTags?: boolean;
-  hideProvider?: boolean;
-  providers?: ImageProviderInfo[];
+  defaults: ImageGenerationSettings;
+  providers: ImageProviderInfo[];
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: ImageGenerationSettings] }>();
 const { t } = useI18n();
-const fetchedProviders = ref<ImageProviderInfo[]>([]);
-const providers = computed(() => props.providers ?? fetchedProviders.value);
+const providers = computed(() => props.providers);
 const catalog = ref<ImageModelCatalog | null>(null);
 const error = ref("");
 const loading = ref(false);
@@ -185,7 +181,6 @@ const selectedProvider = computed(() =>
 );
 const isNovelAi = computed(() => selectedProvider.value?.protocol === "novelai");
 let revision = 0;
-let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 function update<K extends keyof ImageGenerationSettings>(
   key: K,
   value: ImageGenerationSettings[K],
@@ -194,7 +189,11 @@ function update<K extends keyof ImageGenerationSettings>(
 }
 function changeProvider(provider: string) {
   manualModel.value = false;
-  emit("update:modelValue", { ...props.modelValue, provider, model: "", models_url: "" });
+  emit("update:modelValue", {
+    ...props.defaults,
+    provider,
+    novelai: { ...props.defaults.novelai },
+  });
 }
 function updateCatalogUrl(value: string) {
   if (isNovelAi.value && props.modelValue.novelai)
@@ -202,7 +201,6 @@ function updateCatalogUrl(value: string) {
   else update("models_url", value);
 }
 async function refreshModels(force: boolean) {
-  clearTimeout(refreshTimer);
   if (!selectedProvider.value) {
     error.value = t("imageGeneration.providerUnavailable");
     return;
@@ -238,12 +236,9 @@ watch(
     props.modelValue.novelai?.base_url,
     props.modelValue.novelai?.models_url,
     props.modelValue.novelai?.frontend_url,
-    selectedProvider.value?.id,
-    providers.value,
   ],
-  () => {
+  (_, previous) => {
     revision++;
-    clearTimeout(refreshTimer);
     catalog.value = null;
     error.value = "";
     loading.value = false;
@@ -253,11 +248,14 @@ watch(
       return;
     }
     if (
+      !previous &&
       selectedProvider.value &&
       (!selectedProvider.value.custom || props.modelValue.base_url.trim())
-    )
-      refreshTimer = setTimeout(() => void refreshModels(false), 400);
+    ) {
+      void refreshModels(false);
+    }
   },
+  { immediate: true },
 );
 watch(
   () => props.modelValue.provider,
@@ -265,20 +263,7 @@ watch(
     manualModel.value = false;
   },
 );
-onMounted(async () => {
-  try {
-    if (props.providers === undefined) fetchedProviders.value = await listImageProviders();
-    if (
-      selectedProvider.value &&
-      (!selectedProvider.value.custom || props.modelValue.base_url.trim())
-    )
-      await refreshModels(false);
-  } catch (cause) {
-    error.value = String(cause);
-  }
-});
 onBeforeUnmount(() => {
   revision++;
-  clearTimeout(refreshTimer);
 });
 </script>

@@ -142,7 +142,15 @@ async fn dispatch_chat_turn(
         svc.game_status.clone()
     };
 
-    let user_name = game_status.lock().await.player.user_name.clone();
+    let (user_name, is_first_user_line) = {
+        let gs = game_status.lock().await;
+        let first = gs.script_status.is_none()
+            && !gs
+                .line_list
+                .iter()
+                .any(|l| matches!(l.attribute(), LineAttribute::User));
+        (gs.player.user_name.clone(), first)
+    };
     // 捕获当前试玩代号（自由对话恒等，行为不变）
     let preview_generation = game_status.lock().await.preview_generation;
 
@@ -164,6 +172,7 @@ async fn dispatch_chat_turn(
     // 截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白台词。
     // 旁白推迟到回滚锚点之后写入，停止或失败时才能连同本轮一起撤销。
     let mut screenshot_narration: Option<String> = None;
+    let mut image_recognized = false;
     if let Some(ref b64) = screenshot_base64
         && let Ok(image_bytes) = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64)
     {
@@ -181,6 +190,7 @@ async fn dispatch_chat_turn(
             .await
         };
 
+        image_recognized = delivery.attach.is_some() || delivery.text.is_some();
         transient_image = delivery.attach;
         screenshot_narration = delivery.text;
     }
@@ -223,10 +233,19 @@ async fn dispatch_chat_turn(
     let trigger_text = text.clone().unwrap_or_default();
     tokio::spawn(async move {
         let mut mgr = achievement_manager.lock().await;
-        let unlocks = crate::achievements::triggers::AchievementTriggerHandler::handle_user_message(
-            &trigger_text,
-            &mut mgr,
-        );
+        let mut unlocks =
+            crate::achievements::triggers::AchievementTriggerHandler::handle_user_message(
+                &trigger_text,
+                &mut mgr,
+            );
+        if is_first_user_line {
+            unlocks.extend(
+                crate::achievements::triggers::AchievementTriggerHandler::handle_first_user_line(
+                    &trigger_text,
+                    &mut mgr,
+                ),
+            );
+        }
         for achievement in unlocks {
             if let Err(e) = app_handle.emit("achievement:unlocked", &achievement) {
                 tracing::error!("发送成就事件失败: {}", e);
@@ -348,6 +367,22 @@ async fn dispatch_chat_turn(
         match &result {
             Ok(acc) => tracing::info!("消息生成完成，长度: {}", acc.len()),
             Err(e) => tracing::error!("消息生成失败: {:#}", e),
+        }
+
+        if let (Ok(acc), None) = (&result, &rolled_back) {
+            let state = app.state::<AppState>();
+            let unlocked = {
+                let mut mgr = state.achievement_manager.lock().await;
+                crate::achievements::triggers::AchievementTriggerHandler::handle_ai_reply(
+                    acc, &mut mgr,
+                )
+            };
+            if let Some(achievement) = unlocked {
+                let _ = app.emit("achievement:unlocked", &achievement);
+            }
+            if image_recognized {
+                crate::achievements::unlock_by_id(&app, "first_vision").await;
+            }
         }
 
         // 槽位里仍是本轮才清空，避免误删下一轮刚装上的句柄。
@@ -888,6 +923,7 @@ pub async fn generate_line_voice(app: AppHandle, line_seq: u32) -> Result<String
 pub async fn trigger_ai_response(
     app: AppHandle,
     transient_image: Option<String>,
+    image_recognized: bool,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm)
@@ -926,7 +962,10 @@ pub async fn trigger_ai_response(
     let gen_lock = state.generation_lock.clone();
     tokio::spawn(async move {
         let _lock = gen_lock.lock().await;
-        let _ = MessageGenerator::new(deps).process_message(None).await;
+        let result = MessageGenerator::new(deps).process_message(None).await;
+        if image_recognized && result.is_ok_and(|acc| !acc.trim().is_empty()) {
+            crate::achievements::unlock_by_id(&app, "first_vision").await;
+        }
     });
     tracing::info!("[chat] 触发 AI 回复");
 
@@ -967,6 +1006,7 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
         },
     };
 
+    let image_recognized = delivery.attach.is_some() || delivery.text.is_some();
     if let Some(text) = delivery.text {
         let mut gs = game_status.lock().await;
         gs.add_line(
@@ -979,7 +1019,7 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
     }
 
     events::emit_thinking(&app, false);
-    let _ = trigger_ai_response(app, delivery.attach).await;
+    let _ = trigger_ai_response(app, delivery.attach, image_recognized).await;
 
     Ok(())
 }
@@ -1027,7 +1067,7 @@ pub async fn feed_text(app: AppHandle, text: String) -> Result<(), String> {
     .map_err(|e| format!("添加投喂文本台词失败: {}", e))?;
     tracing::info!("[FileFeed] 文本投喂已注入上下文, 长度: {}", truncated.len());
 
-    let _ = trigger_ai_response(app, None).await;
+    let _ = trigger_ai_response(app, None, false).await;
 
     Ok(())
 }

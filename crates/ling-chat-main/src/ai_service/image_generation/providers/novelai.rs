@@ -21,7 +21,7 @@ use super::super::{GenerateImageRequest, ImageGenerationSettings};
 const API_BASE: &str = "https://image.novelai.net";
 const FRONTEND: &str = "https://novelai.net/image";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NovelAiSettings {
     pub api_key: String,
@@ -44,6 +44,8 @@ pub struct NovelAiSettings {
     pub reference_fidelity: f64,
 }
 
+const DEFAULT_NEGATIVE_PROMPT: &str = "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, multiple views, logo, too many watermarks, negative space, blank page, bad anatomy, bad hands, extra limbs, extra arms, extra legs, malformed limbs, watermark, signature, text, username";
+
 impl Default for NovelAiSettings {
     fn default() -> Self {
         Self {
@@ -57,7 +59,7 @@ impl Default for NovelAiSettings {
             scale: 5.0,
             sampler: "k_euler_ancestral".into(),
             seed: None,
-            negative_prompt: String::new(),
+            negative_prompt: DEFAULT_NEGATIVE_PROMPT.into(),
             strength: 0.7,
             noise: 0.0,
             transport: "auto".into(),
@@ -202,6 +204,7 @@ impl ImageProvider for NovelAiProvider {
             request.prompt.trim(),
             reference,
             &request.character_references,
+            &request.character_prompts,
         )
         .await
     }
@@ -446,12 +449,20 @@ fn parse_frontend_models(script: &str) -> Result<(Vec<String>, NovelAiMetadata)>
     ))
 }
 
+/// 第 index 个角色的横向中心：均匀排开后吸附到官方 5×5 网格（0.1 ~ 0.9）。
+fn character_x(index: usize, count: usize) -> f64 {
+    let x = (index as f64 + 0.5) / count.max(1) as f64;
+    let cell = ((x - 0.1) / 0.2).round().clamp(0.0, 4.0);
+    (cell * 2.0 + 1.0) / 10.0
+}
+
 fn payload(
     settings: &NovelAiSettings,
     model: &str,
     prompt: &str,
     reference: Option<&[u8]>,
     characters: &[Vec<u8>],
+    character_prompts: &[String],
     metadata: Option<&NovelAiMetadata>,
 ) -> Result<(Value, bool)> {
     settings.validate()?;
@@ -468,6 +479,47 @@ fn payload(
         "v4_prompt": {"caption":{"base_caption": prompt, "char_captions":[]}, "use_coords":false, "use_order":true},
         "v4_negative_prompt": {"caption":{"base_caption":settings.negative_prompt, "char_captions":[]}, "legacy_uc":false}
     });
+    // 与官方前端一致：角色提示词写进 char_captions，负向按同样条数补空。
+    // 单人位置交给模型；多人按顺序从左到右排开并开启坐标，避免人物叠在画面中央。
+    let mut input = prompt.to_string();
+    if !character_prompts.is_empty() {
+        if model.starts_with("nai-diffusion-4") || model.starts_with("nai-diffusion-5") {
+            let limit = if model.starts_with("nai-diffusion-5") {
+                32
+            } else {
+                6
+            };
+            let prompts = &character_prompts[..character_prompts.len().min(limit)];
+            let count = prompts.len();
+            let centers: Vec<Value> = (0..count)
+                .map(|i| json!({"x": character_x(i, count), "y": 0.5}))
+                .collect();
+            parameters["v4_prompt"]["use_coords"] = json!(count > 1);
+            parameters["v4_prompt"]["caption"]["char_captions"] = json!(
+                prompts
+                    .iter()
+                    .zip(&centers)
+                    .map(|(p, c)| json!({"char_caption": p, "centers": [c]}))
+                    .collect::<Vec<_>>()
+            );
+            parameters["v4_negative_prompt"]["caption"]["char_captions"] = json!(
+                centers
+                    .iter()
+                    .map(|c| json!({"char_caption": "", "centers": [c]}))
+                    .collect::<Vec<_>>()
+            );
+            parameters["characterPrompts"] = json!(
+                prompts
+                    .iter()
+                    .zip(&centers)
+                    .map(|(p, c)| json!({"prompt": p, "uc": "", "center": c, "enabled": true}))
+                    .collect::<Vec<_>>()
+            );
+        } else {
+            input = format!("{prompt}, {}", character_prompts.join(", "));
+            parameters["v4_prompt"]["caption"]["base_caption"] = json!(input);
+        }
+    }
     if !characters.is_empty() {
         let count = characters.len();
         let engine = base64::engine::general_purpose::STANDARD;
@@ -512,7 +564,7 @@ fn payload(
         parameters["stream"] = json!("sse");
     }
     Ok((
-        json!({"input":prompt, "model":model, "action":action, "parameters":parameters}),
+        json!({"input":input, "model":model, "action":action, "parameters":parameters}),
         streaming,
     ))
 }
@@ -524,6 +576,7 @@ async fn generate(
     prompt: &str,
     reference: Option<&[u8]>,
     characters: &[Vec<u8>],
+    character_prompts: &[String],
 ) -> Result<String> {
     ensure!(
         !settings.api_key.is_empty(),
@@ -548,7 +601,18 @@ async fn generate(
     .context("处理 NovelAI 角色参考图失败")??;
     let catalog = list_models(http, settings, false).await.ok();
     let metadata = catalog.as_ref().and_then(|c| c.novelai_metadata.as_ref());
-    let (mut body, streaming) = payload(settings, model, prompt, reference, &characters, metadata)?;
+    let (mut body, streaming) = payload(
+        settings,
+        model,
+        prompt,
+        reference,
+        &characters,
+        character_prompts,
+        metadata,
+    )?;
+    if !character_prompts.is_empty() {
+        tracing::info!("[NovelAI] 角色提示词：{character_prompts:?}");
+    }
     if !characters.is_empty() {
         let p = &body["parameters"];
         let sizes = characters

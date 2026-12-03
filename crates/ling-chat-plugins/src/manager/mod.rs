@@ -77,14 +77,18 @@ impl PluginManager {
             ws: WsHub::new(),
             voice_blocked: RwLock::new(HashSet::new()),
         };
-        manager.store.sync_state_file();
-        manager.reload();
+        manager.reload_records();
         manager
     }
 
-    /// 重新扫描目录，重建记录；已启用插件的工具重新注册。
-    /// 先同步集中状态文件（补存在、删不存在），再加载。
+    /// 重新加载插件记录，并按新的启用状态重建连接。
     pub fn reload(&self) {
+        if self.reload_records() {
+            self.restart_websockets();
+        }
+    }
+
+    fn reload_records(&self) -> bool {
         self.store.sync_state_file();
         let mut records = self.store.blocking_lock();
         // 先注销旧记录中已启用插件的工具，避免重扫注册时触发 DuplicateName
@@ -96,7 +100,7 @@ impl PluginManager {
         records.clear();
         let states = self.store.load_states();
         let Some(scanned) = self.store.scan(&states) else {
-            return;
+            return false;
         };
         for (id, mut record) in scanned {
             if record.state.enabled && record.error.is_none() {
@@ -110,25 +114,28 @@ impl PluginManager {
         self.rebuild_signal_index(&records);
         // 重扫会重建记录：取消令牌对齐到新的启用集合。旧令牌一律作废，
         // 让重扫前还在跑的启动重试立刻停下来。
-        let inputs: Vec<(String, websocket::WsOpenInput)> = {
-            let mut cancels = self.cancels.blocking_lock();
-            for token in cancels.values() {
-                token.cancel();
+        let mut cancels = self.cancels.blocking_lock();
+        for token in cancels.values() {
+            token.cancel();
+        }
+        cancels.clear();
+        for record in records.values() {
+            if record.state.enabled && record.error.is_none() {
+                cancels.insert(record.manifest.id.clone(), CancellationToken::new());
             }
-            cancels.clear();
-            let mut inputs = Vec::new();
-            for record in records.values() {
-                if record.state.enabled && record.error.is_none() {
-                    cancels.insert(record.manifest.id.clone(), CancellationToken::new());
-                    if !record.manifest.ws.is_empty() {
-                        inputs.push((record.manifest.id.clone(), ws_open_input(record)));
-                    }
-                }
-            }
-            inputs
-        };
-        // 记录已重建：WS 连接先全部断开，再按新的启用集合重建。
-        drop(records);
+        }
+        true
+    }
+
+    /// 按已加载的记录重建连接。首次调用须在宿主状态就绪之后。
+    pub fn restart_websockets(&self) {
+        let inputs: Vec<_> = self
+            .store
+            .blocking_lock()
+            .values()
+            .filter(|r| r.state.enabled && r.error.is_none() && !r.manifest.ws.is_empty())
+            .map(|r| (r.manifest.id.clone(), ws_open_input(r)))
+            .collect();
         self.ws.close_all();
         for (id, input) in &inputs {
             if let Err(e) = self.ws.spawn(id, input, None, None) {

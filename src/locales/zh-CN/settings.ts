@@ -271,12 +271,18 @@ export default {
     emotionTitle: "情感: {tag}",
   },
   achievement: {
-    title: "成就列表（实验）",
-    rare: "稀有",
-    normal: "普通",
+    title: "游戏成就",
+    kinds: { progress: "进度", achievement: "成就", challenge: "挑战" },
+    task: "任务",
+    reward: "奖励",
+    noReward: "没有奖励",
+    resetPage: "重置本页进度",
+    resetConfirm: "确定重置本页所有游戏成就的进度吗？",
+    emptyPage: "这里还没有游戏成就",
+    unlockedAt: "达成于 {time}",
+    locked: "未达成",
     // 内置成就文案（按成就 id 索引；剧本动态成就回退后端原文）
     items: {
-      first_chat: { title: "初次见面", description: "与钦灵完成了第一次对话" },
       chat_master: { title: "话痨", description: "与钦灵完成了 10 次对话" },
       first_pomodoro: { title: "专注时刻", description: "第一次使用番茄钟" },
       night_owl: { title: "夜猫子", description: "在深夜（23:00-04:00）与钦灵聊天" },
@@ -314,6 +320,9 @@ export default {
       delete: "删除",
       confirmDelete: "确认删除",
       close: "关闭",
+      details: "查看详情",
+      hideDetails: "收起详情",
+      noLines: "这张照片没有留下台词",
     },
     workshop: {
       title: "创意工坊",

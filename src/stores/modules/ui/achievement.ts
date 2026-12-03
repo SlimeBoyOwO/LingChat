@@ -1,15 +1,22 @@
 import { defineStore } from "pinia";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getAchievementList } from "@/api/services/achievement";
+import { getAchievementTree } from "@/api/services/achievement";
 
-export type AchievementType = "common" | "rare";
+/** 后端类型；剧本成就可能是 adventure 或旧的 common/rare */
+export type AchievementType = string;
+export type AchievementKind = "progress" | "achievement" | "challenge";
 
 export interface Achievement {
   id: string;
   title: string;
   description: string;
   type: AchievementType;
+  requirement?: string;
+  icon?: string;
+  pos?: [number, number];
+  parents?: string[];
+  rewards?: string[];
   imgUrl?: string;
   audioUrl?: string;
   duration?: number;
@@ -20,11 +27,32 @@ export interface Achievement {
   hidden?: boolean;
 }
 
+export interface AchievementPage {
+  id: string;
+  name: string;
+  icon?: string;
+  achievements: Achievement[];
+}
+
+export interface AchievementCategory {
+  id: string;
+  name: string;
+  icon?: string;
+  pages: AchievementPage[];
+}
+
+/** 统一为三种展示类型 */
+export function achievementKind(type?: string): AchievementKind {
+  if (type === "progress" || type === "challenge") return type;
+  if (type === "rare") return "challenge";
+  return "achievement";
+}
+
 interface AchievementState {
   queue: Achievement[];
   current: Achievement | null;
   isVisible: boolean;
-  allAchievements: Record<string, Achievement>;
+  tree: AchievementCategory[];
 }
 
 const DEFAULT_DURATION = 3500;
@@ -34,8 +62,20 @@ export const useAchievementStore = defineStore("achievement", {
     queue: [],
     current: null,
     isVisible: false,
-    allAchievements: {},
+    tree: [],
   }),
+
+  getters: {
+    findAchievement: (state) => (id: string) => {
+      for (const category of state.tree) {
+        for (const page of category.pages) {
+          const found = page.achievements.find((a) => a.id === id);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    },
+  },
 
   actions: {
     addAchievement(achievement: Omit<Achievement, "id">) {
@@ -58,9 +98,9 @@ export const useAchievementStore = defineStore("achievement", {
         this.current.duration = this.current.duration || DEFAULT_DURATION;
         this.current.audioUrl =
           this.current.audioUrl ||
-          (this.current.type === "common"
-            ? "/audio_effects/achievement_common.wav"
-            : "/audio_effects/achievement_rare.wav");
+          (achievementKind(this.current.type) === "challenge"
+            ? "/audio_effects/achievement_rare.wav"
+            : "/audio_effects/achievement_common.wav");
         this.isVisible = true;
 
         setTimeout(() => {
@@ -87,15 +127,10 @@ export const useAchievementStore = defineStore("achievement", {
       }
     },
 
-    /**
-     * 获取所有成就列表
-     */
+    /** 获取成就分类树 */
     async fetchAchievements() {
       try {
-        const data = await getAchievementList();
-        if (data) {
-          this.allAchievements = data;
-        }
+        this.tree = await getAchievementTree();
       } catch (error) {
         console.error("获取成就列表失败:", error);
       }
@@ -111,14 +146,15 @@ export const useAchievementStore = defineStore("achievement", {
 
         const { id, title, description, type, imgUrl, audioUrl, duration } = data;
 
-        // 更新列表中的状态
-        if (id && this.allAchievements[id]) {
-          this.allAchievements[id].unlocked = true;
-          this.allAchievements[id].unlocked_at = new Date().toISOString();
-          this.allAchievements[id].current_progress = this.allAchievements[id].target_progress;
-          // 隐藏成就解锁时同步真实标题/描述
-          if (title) this.allAchievements[id].title = title;
-          if (description) this.allAchievements[id].description = description;
+        // 更新分类树中的状态；隐藏成就解锁时同步真实文案
+        const node = id ? this.findAchievement(id) : undefined;
+        if (node) {
+          node.unlocked = true;
+          node.unlocked_at = data.unlocked_at ?? new Date().toISOString();
+          node.current_progress = node.target_progress;
+          if (title) node.title = title;
+          if (description) node.description = description;
+          if (data.requirement) node.requirement = data.requirement;
         }
 
         this.queue.push({

@@ -1,16 +1,14 @@
-use std::collections::HashMap;
-
 use tauri::AppHandle;
 
 use crate::AppState;
-use crate::achievements::types::Achievement;
+use crate::achievements::types::AchievementCategoryView;
 
 #[tauri::command]
-pub async fn get_achievement_list(
+pub async fn get_achievement_tree(
     state: tauri::State<'_, AppState>,
-) -> Result<HashMap<String, Achievement>, String> {
+) -> Result<Vec<AchievementCategoryView>, String> {
     let mgr = state.achievement_manager.lock().await;
-    Ok(mgr.get_all_achievements())
+    Ok(mgr.get_tree())
 }
 
 #[tauri::command]
@@ -22,5 +20,15 @@ pub async fn unlock_achievement(
     // 与剧本事件的成就解锁共用 unlock_and_emit，行为一致（落盘 + 推送）
     crate::achievements::unlock_and_emit(&app, state.achievement_manager.as_ref(), &achievement_id)
         .await?;
+    Ok(())
+}
+
+/// 重置指定成就的进度（成就页的测试入口）
+#[tauri::command]
+pub async fn reset_achievements(
+    state: tauri::State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    state.achievement_manager.lock().await.reset(&ids);
     Ok(())
 }

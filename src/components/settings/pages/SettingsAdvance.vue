@@ -3,86 +3,25 @@
     <div
       class="flex h-[85dvh] w-full flex-1 flex-col overflow-hidden rounded-lg bg-white/10 p-0 md:p-4"
     >
-      <!-- 顶部 Tab 切换栏：左 / 中 / 右 -->
-      <div class="mb-5 flex shrink-0 items-center justify-between select-none">
+      <nav
+        class="mb-5 flex shrink-0 items-center justify-between gap-1 overflow-x-auto select-none"
+      >
         <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          :aria-pressed="advanceTab === tab.id"
+          class="shrink-0 rounded-md px-4 py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-200"
           :class="
-            advanceTab === 'menu'
+            advanceTab === tab.id
               ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
               : 'text-white/60 hover:text-white/80'
           "
-          @click="advanceTab = 'menu'"
+          @click="advanceTab = tab.id"
         >
-          {{ $t("advance.tabs.menu") }}
+          {{ $t(tab.label) }}
         </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'llm'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'llm'"
-        >
-          {{ $t("advance.tabs.llm") }}
-        </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'tts'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'tts'"
-        >
-          {{ $t("advance.tabs.tts") }}
-        </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'asr'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'asr'"
-        >
-          {{ $t("advance.tabs.asr") }}
-        </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'tools'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'tools'"
-        >
-          {{ $t("advance.tabs.tools") }}
-        </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'cast'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'cast'"
-        >
-          {{ $t("advance.tabs.cast") }}
-        </button>
-        <button
-          class="rounded-md px-4 py-1.5 text-sm font-medium transition-all duration-200"
-          :class="
-            advanceTab === 'other'
-              ? 'bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.3)]'
-              : 'text-white/60 hover:text-white/80'
-          "
-          @click="advanceTab = 'other'"
-        >
-          {{ $t("advance.tabs.other") }}
-        </button>
-      </div>
+      </nav>
 
       <!-- ====== 主菜单 ====== -->
       <div v-if="advanceTab === 'menu'" class="min-h-0 flex-1 overflow-y-auto">
@@ -92,6 +31,9 @@
       <!-- ====== 大模型管理 ====== -->
       <div v-else-if="advanceTab === 'llm'" class="min-h-0 flex-1">
         <SettingsLlmProviders />
+      </div>
+      <div v-else-if="advanceTab === 'image'" class="min-h-0 flex-1">
+        <SettingsImageProviders />
       </div>
 
       <!-- ====== 本地 TTS ====== -->
@@ -134,6 +76,7 @@
 import { ref, computed } from "vue";
 import { MenuPage } from "../../ui";
 import SettingsLlmProviders from "./SettingsLlmProviders.vue";
+import SettingsImageProviders from "./SettingsImageProviders.vue";
 import SettingsAdvanceMenu from "./SettingsAdvanceMenu.vue";
 import SettingsTts from "./SettingsTts.vue";
 import SettingsAsr from "./SettingsAsr.vue";
@@ -144,6 +87,16 @@ import { useUIStore } from "@/stores/modules/ui/ui";
 import SettingsCast from "./SettingsCast.vue";
 
 const uiStore = useUIStore();
+const tabs = [
+  { id: "menu", label: "advance.tabs.menu" },
+  { id: "llm", label: "advance.tabs.llm" },
+  { id: "image", label: "imageGeneration.provider" },
+  { id: "tts", label: "advance.tabs.tts" },
+  { id: "asr", label: "advance.tabs.asr" },
+  { id: "tools", label: "advance.tabs.tools" },
+  { id: "cast", label: "advance.tabs.cast" },
+  { id: "other", label: "advance.tabs.other" },
+] as const;
 
 // 子标签状态放在 ui store，供「日程 → 工具调用」等入口直接跳转定位
 const advanceTab = computed({

@@ -523,7 +523,10 @@ pub fn get_avatar_file(
 ) -> Result<String, String> {
     let allowed_extensions = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
-    let clothes_subdir = if clothes_name.is_empty() || clothes_name == "default" {
+    // 「默认」是根目录立绘的展示名，和 default 一样指向 avatar 根目录。
+    let clothes_subdir = if matches!(clothes_name.trim(), "" | "默认")
+        || clothes_name.trim().eq_ignore_ascii_case("default")
+    {
         String::new()
     } else {
         clothes_name.clone()
@@ -646,6 +649,7 @@ pub async fn select_clothes(
     }
     // 手动优先：用户手动选装后，关闭 AI 自动换装（设置页可重新打开）
     crate::config::AppConfig::lock_auto_switch(&app, config::keys::CLOTHES_AUTO_SWITCH);
+    crate::achievements::unlock_by_id(&app, "first_costume").await;
     Ok(result)
 }
 

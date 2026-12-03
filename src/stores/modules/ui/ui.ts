@@ -256,6 +256,11 @@ export const useUIStore = defineStore("ui", {
     setSettingsTab(tab: string) {
       this.currentSettingsTab = tab;
     },
+    openImageProviders() {
+      this.advanceTab = "image";
+      this.setSettingsTab("advance");
+      this.toggleSettings(true);
+    },
 
     setPendingRelationGuide(guide: UIState["pendingRelationGuide"]) {
       this.pendingRelationGuide = guide;

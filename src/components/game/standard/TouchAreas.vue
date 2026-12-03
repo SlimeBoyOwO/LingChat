@@ -35,6 +35,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { loadImageAspect } from "@/composables/role/useRoleAvatar";
 import { useGameStore } from "@/stores/modules/game";
+import { unlockAchievement } from "@/api/services/achievement";
 import type { GameRole } from "@/stores/modules/game/state";
 import {
   fitFromObjectFit,
@@ -136,6 +137,7 @@ function handleClick(event: MouseEvent) {
   const now = Date.now();
   if (now - lastClickAt < CLICK_DEBOUNCE_MS) return;
   lastClickAt = now;
+  unlockAchievement("first_touch").catch(console.error);
 
   const message = touchRegionMessage(regions.value[part]?.message, gameStore.userName);
   gameStore.currentStatus = "thinking";

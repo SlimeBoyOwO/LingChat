@@ -70,10 +70,7 @@ impl ScriptEvent for UnlockAchievementEvent {
                         description: description.to_string(),
                         ach_type: "adventure".into(),
                         target_progress: 1,
-                        hidden: false,
-                        img_url: None,
-                        audio_url: None,
-                        duration: None,
+                        ..Default::default()
                     },
                 );
             }
@@ -86,10 +83,7 @@ impl ScriptEvent for UnlockAchievementEvent {
                 unlocked_at: None,
                 current_progress: 1,
                 target_progress: 1,
-                hidden: false,
-                img_url: None,
-                audio_url: None,
-                duration: None,
+                ..Default::default()
             };
             ctx.app
                 .emit("achievement:unlocked", &simulated)
@@ -109,10 +103,7 @@ impl ScriptEvent for UnlockAchievementEvent {
                     description: description.to_string(),
                     ach_type: "adventure".into(),
                     target_progress: 1,
-                    hidden: false,
-                    img_url: None,
-                    audio_url: None,
-                    duration: None,
+                    ..Default::default()
                 },
             );
             mgr.unlock(id)

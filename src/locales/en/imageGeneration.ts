@@ -1,5 +1,17 @@
 export default {
-  providerSettings: "Select a provider on the left to configure its model and generation settings",
+  nextDefault: "“{name}” will become the default provider.",
+  manage: "Manage image providers",
+  manageHint:
+    "Configure image models, endpoints and keys, and choose the default for backgrounds and chat tools.",
+  configured: "Configured image providers",
+  addProvider: "Add provider",
+  editProvider: "Edit provider",
+  defaultProvider: "Default image provider",
+  defaultBadge: "Default",
+  noProvider: "No image provider configured",
+  deleteConfirm: "Delete the image provider “{name}”?",
+  catalogTest: "Model catalog test · {name}",
+  catalogCount: "Fetched {count} models",
   positiveTags: "Positive tags",
   negativeTags: "Negative tags (Undesired Content)",
   positiveTagsHint: "For example: scenery, library, wooden shelves, warm lighting, no humans",
@@ -7,7 +19,7 @@ export default {
   tagsHint:
     "Separate tags with English commas. Start with the subject and key features, then composition, setting, and style. Weight syntax is preserved.",
   negativeTagsHint:
-    "Describe what to avoid. The UI uses this default; an LLM tool call can override it for one generation without changing this setting.",
+    "Describe what to avoid. Each image request can override the provider’s default negative prompt.",
   providerUnavailable: "Please select an image generation provider",
   enterModel: "Enter a model ID manually",
   chooseModel: "Choose from the online list",
@@ -60,7 +72,6 @@ export default {
   applyBackground: "Switch to the generated background",
   close: "Close",
   saved: "Saved to the background and scene library: {name}",
-  saveSettings: "Save image settings",
   generate: "Generate image",
   generating: "Generating…",
   toolName: "Image generation",

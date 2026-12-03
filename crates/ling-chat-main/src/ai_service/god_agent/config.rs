@@ -6,7 +6,8 @@ use tauri_plugin_store::StoreExt;
 
 use crate::ai_service::llm::LlmClient;
 use crate::ai_service::llm::provider_config::{
-    build_llm_client_from_provider, load_providers, load_role_assignment,
+    LlmProviderConfig, build_llm_client_from_provider, load_providers, load_role_assignment,
+    resolve_vision_provider,
 };
 use crate::config::{self, keys};
 
@@ -105,42 +106,41 @@ impl GodAgentConfig {
 
 /// 解析上帝 Agent 使用的 LLM provider，fallback 到聊天主 LLM。
 pub fn resolve_god_agent_provider(app: &AppHandle) -> Option<LlmClient> {
+    let Some(provider) = resolve_god_agent_provider_config(app) else {
+        tracing::warn!("上帝Agent 未找到可用 LLM，多人对话功能将禁用");
+        return None;
+    };
+    build_llm_client_from_provider(app, &provider)
+}
+
+/// 上帝 Agent 模型能直接看图时返回其 provider：原生多模态端点，且标记支持识图或同时被指派为识图模型。
+pub fn god_agent_vision_provider(app: &AppHandle) -> Option<LlmProviderConfig> {
+    resolve_god_agent_provider_config(app).filter(|p| {
+        p.is_native_multimodal_capable()
+            && (p.support_vision || resolve_vision_provider(app).is_some_and(|v| v.id == p.id))
+    })
+}
+
+/// 按「专用配置 → 角色分配 → 聊天主 LLM → 任一可用」的顺序选出上帝 Agent 的 provider。
+pub fn resolve_god_agent_provider_config(app: &AppHandle) -> Option<LlmProviderConfig> {
     let config = GodAgentConfig::load(app);
     let assignment = load_role_assignment(app);
-
-    // 1. 显式指定的 God Agent provider
-    if let Some(ref id) = config.provider_id {
-        let providers = load_providers(app);
-        if let Some(p) = providers.iter().find(|p| &p.id == id && p.is_usable()) {
-            tracing::info!("上帝Agent 使用专用 LLM: {} ({})", p.label, p.id);
-            return build_llm_client_from_provider(app, p);
-        }
-    }
-
-    // 2. LLM 角色分配中的 god_agent_provider_id
-    if let Some(ref id) = assignment.god_agent_provider_id {
-        let providers = load_providers(app);
-        if let Some(p) = providers.iter().find(|p| &p.id == id && p.is_usable()) {
-            tracing::info!("上帝Agent 使用角色分配的 LLM: {} ({})", p.label, p.id);
-            return build_llm_client_from_provider(app, p);
-        }
-    }
-
-    // 3. Fallback：聊天主 LLM
     let providers = load_providers(app);
-    if let Some(ref id) = assignment.chat_provider_id
-        && let Some(p) = providers.iter().find(|p| &p.id == id && p.is_usable())
-    {
+    let find = |id: &String| providers.iter().find(|p| &p.id == id && p.is_usable());
+
+    if let Some(p) = config.provider_id.as_ref().and_then(find) {
+        tracing::info!("上帝Agent 使用专用 LLM: {} ({})", p.label, p.id);
+        return Some(p.clone());
+    }
+    if let Some(p) = assignment.god_agent_provider_id.as_ref().and_then(find) {
+        tracing::info!("上帝Agent 使用角色分配的 LLM: {} ({})", p.label, p.id);
+        return Some(p.clone());
+    }
+    if let Some(p) = assignment.chat_provider_id.as_ref().and_then(find) {
         tracing::info!("上帝Agent fallback 到聊天 LLM: {} ({})", p.label, p.id);
-        return build_llm_client_from_provider(app, p);
+        return Some(p.clone());
     }
-
-    // 4. 任何可用的 provider
-    if let Some(p) = providers.iter().find(|p| p.is_usable()) {
-        tracing::info!("上帝Agent 使用第一个可用 LLM: {} ({})", p.label, p.id);
-        return build_llm_client_from_provider(app, p);
-    }
-
-    tracing::warn!("上帝Agent 未找到可用 LLM，多人对话功能将禁用");
-    None
+    let p = providers.iter().find(|p| p.is_usable())?;
+    tracing::info!("上帝Agent 使用第一个可用 LLM: {} ({})", p.label, p.id);
+    Some(p.clone())
 }

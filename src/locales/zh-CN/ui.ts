@@ -33,8 +33,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "成就图标",
-    rare: "稀有成就",
-    unlocked: "成就解锁",
+    progress: "进度达成",
+    achievement: "成就达成",
+    challenge: "挑战完成",
   },
   imageSourcePicker: {
     title: "选择图片来源",
@@ -664,6 +665,9 @@ export default {
   },
   affection: {
     title: "好感度",
+    journalTitle: "好感手记",
+    colorModeLabel: "明暗模式",
+    colorModes: { pet: "跟随桌宠（{mode}）", light: "明亮", dark: "暗色" },
     noData: "暂无数据",
     fondness: "好感",
     trust: "信赖",
@@ -677,12 +681,11 @@ export default {
     maxTier: "已抵达满溢",
     introTitle: "关于好感度",
     introEval: "好感度由 AI 定期自动评估对话后调整，无需手动操作。",
-    introPersist: "数值跟随角色保存，跨存档共享，不随存档回滚。",
-    introOverflow:
-      "数值允许溢出：超过 100 为「满溢」，雷达图顶点发光；低于 0 为「疏离」，以冷色显示。",
+    introPersist: "同一角色会分别记住与你不同玩家身份的关系。",
+    introOverflow: "六维平均高于 100 时，关系达到「满溢」。低于 0 时，关系进入「疏离」。",
     negativeTitle: "当前负面情绪",
-    radarAffection: "好感维度",
-    radarNegative: "负面情绪",
+    dimensionsTitle: "好感维度",
+    feelingsTitle: "负面情绪",
     introNegative:
       "负面情绪分六个维度，被冒犯或伤害时累积、安抚后消解；任一维度过强都会影响角色的态度与语气。",
     tier: {
@@ -695,12 +698,12 @@ export default {
       overflow: "满溢",
     },
     dimDesc: {
-      fondness: "整体喜欢程度，影响语气甜度",
-      trust: "倾诉深度、说真心话的程度",
-      intimacy: "肢体接触与近距离描写的接受度",
-      rapport: "接梗、理解言外之意的程度",
-      interest: "对玩家话题的好奇心、主动提问的倾向",
-      longing: "久别重逢的反应强度",
+      fondness: "说话时自然流露的喜欢",
+      trust: "愿意跟你说多少心里话",
+      intimacy: "和你靠近时有多自在",
+      rapport: "能不能听懂你的言外之意",
+      interest: "对你聊起的事情有多好奇",
+      longing: "分别一阵后，有多想见你",
     },
     neg: {
       anger: "愤怒",
@@ -711,12 +714,12 @@ export default {
       estrangement: "疏远",
     },
     negDesc: {
-      anger: "被冒犯时的怒气强度",
-      hurt: "被伤害后的在意程度",
-      disappointment: "期待落空累积的失望",
-      indifference: "心灰意冷时的冷淡程度",
-      jealousy: "吃醋与占有欲被触发的程度",
-      estrangement: "想要疏远玩家的倾向",
+      anger: "被冒犯后还没消下去的气",
+      hurt: "受过的伤还有多在意",
+      disappointment: "期盼落空后留下的失落",
+      indifference: "聊天时有多提不起兴致",
+      jealousy: "想独占你关注的心情",
+      estrangement: "想和你拉开多少距离",
     },
   },
   resourceSync: {

@@ -1,20 +1,24 @@
-//! 摄影 Agent：读最近台词与当前场景，产出描述构图与氛围的 NovelAI tags，
-//! 拼上固有画风前缀并以在场角色立绘作准确参考出图。手动触发，结果先暂存，收藏才入相册。
+//! 摄影 Agent：读最近台词、当前场景与入镜角色的服装描述（模型支持识图时附主窗口截图），
+//! 产出人物与构图的 NovelAI tags，拼上固有画风前缀并以角色立绘作准确参考出图。
+//! 手动触发，结果先暂存，收藏才入相册。
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine;
-use serde::Serialize;
-use tauri::AppHandle;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
+use super::super::config::god_agent_vision_provider;
 use super::super::core::{GodAgentCore, tail_lines};
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::scene_store::SceneStore;
-use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumPhoto};
+use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumLine, AlbumPhoto};
 use crate::ai_service::image_generation::{self, GenerateImageRequest};
 use crate::ai_service::llm::slot_snapshot;
+use crate::ai_service::screen_analyzer::image_bytes_to_native_data_url;
 use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
 
@@ -23,12 +27,17 @@ const MAX_REFERENCES: usize = 4;
 
 const SYSTEM_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场景中，输出 AI Tag 描绘出当前场景的图片，其中：
 
-1. 不要输出人物的服饰，性别，或者任何有关人物的提示词
-2. 主要输出内容为当前场景的描述，构图，人物动作，表情，摄影视角，氛围等
-   以下是参考：
-   sitting beneath a blooming cherry tree in a quiet courtyard, portrait composition, cowboy shot from head to ankles, slightly left of center, head in the upper third, sitting with her knees drawn together and both hands resting in her lap, looking directly at the viewer with a light smile, gentle expression, the cherry tree above her with pale blossoms that spill across the upper frame, loose petals drift down and settle on her shoulders and lap, a low stone wall and weathered bench sit behind her, soft grass and fallen petals cover the ground, diffused spring light, pale pink and cream palette, delicate and still, from side
+1. 按行输出，格式固定：第一行以「画面:」开头，写人数（如 1girl, 2girls, 1boy, solo）以及整体的场景、构图、摄影视角、光线与氛围；之后每个入镜角色单独一行，以「角色名:」开头（角色名与入镜角色列表完全一致，按列表顺序输出，列表顺序就是画面中从左到右的站位），写该角色的体型与形态（如 girl, loli, petite, cute）、发型发色、瞳色、服饰、动作、表情和视线。每个角色的外观只依据该角色自己的服装描述与立绘，不得套用其他角色的外观；既没有服装描述也没有立绘的角色不写发色、瞳色与服饰。服饰依据提供的角色服装描述转写成 tag；如果最近对话内容表明角色已经换了衣服、与服装描述不符，以对话内容为准。tag 一律使用英文。没有入镜角色时只输出「画面:」一行，不写人物 tag。
+2. 画面行写当前场景的描述，构图，摄影视角，氛围等；人物的动作与表情写在对应的角色行
+3. 如果附带了入镜角色的立绘，以立绘确认每个角色的长相（发型、发色、瞳色、服装）。如果附带了当前游戏画面截图，可参考其中的场景与氛围；截图里的角色可能不全，不能据此给其他角色套用外观；对话框、按钮、侧栏等界面元素不要写进 tag。
+   以下是参考（假设入镜角色名为「小雪」）：
+画面: 1girl, solo, sitting beneath a blooming cherry tree in a quiet courtyard, portrait composition, cowboy shot from head to ankles, slightly left of center, head in the upper third, the cherry tree above with pale blossoms that spill across the upper frame, loose petals drift down, a low stone wall and weathered bench in background, soft grass and fallen petals cover the ground, diffused spring light, pale pink and cream palette, delicate and still, from side
+小雪: girl, petite, cute, white sundress, straw hat, sitting with knees drawn together, both hands resting in lap, petals on shoulders and lap, looking at viewer, light smile, gentle expression
 
-参考这里的ai tags，描绘其他类似场景的有意思的构图。只输出AI Tag，不要输出任何其他内容。无特殊需求不要用广视角，突出人物主体，如果人物在和主角对话则加个 looking at viewer,
+人物的动作和表情不要参考参考图中的，要符合当前对话内容。参考图仅参考人物服装，此刻的表情（仅供参考，允许根据实际对话内容使用更贴合的表情），和背景氛围。
+参考这里的ai tags，描绘其他类似场景的有意思的构图。只按上述格式输出 AI Tag，不要输出任何其他内容。无特殊需求不要用广视角，突出人物主体，如果人物在和主角对话则加个 looking at viewer,
+注意，如果你的拍摄角度不包含某些服饰（比如如果只拍脸，上半身之类的）则提示词不要包含拍不到的服饰内容（比如upper body且 standing 则不描述脚部服饰比如鞋子或者袜子。
+给出的tags要符合场景且有灵动感，比如在和她一起看星星则场景应该是她在我的旁边近距离拍摄仰望天空。要代入角色，摄影师的视角。作图要符合当前内容，而不是从插画的构图思想出发。
 竟可能多用短词而不是句子类型的 tag， 贴合当前聊天内容。";
 
 /// 可入镜的在场角色。
@@ -38,6 +47,9 @@ pub struct PhotoSubject {
     pub name: String,
     pub folder: String,
     pub clothes: String,
+    /// 角色卡里当前服装的文字描述。
+    #[serde(skip)]
+    pub outfit: String,
 }
 
 /// 构图所需的现场快照，在 GameStatus 锁内采集。
@@ -52,6 +64,7 @@ impl PhotoView {
     pub fn capture(gs: &GameStatus, window: usize) -> Self {
         let lines = tail_lines(gs, window)
             .iter()
+            .filter(|line| !matches!(line.attribute(), LineAttribute::Tool))
             .map(|line| (speaker_name(gs, line), line.base.content.trim().to_string()))
             .filter(|(_, content)| !content.is_empty())
             .collect();
@@ -62,6 +75,38 @@ impl PhotoView {
             lines,
         }
     }
+
+    /// 最近 n 句台词，随照片存入相册；去掉 {} 包裹的系统提醒与旁白注入，剩下为空的整句跳过。
+    pub fn recent_lines(&self, n: usize) -> Vec<AlbumLine> {
+        let lines: Vec<AlbumLine> = self
+            .lines
+            .iter()
+            .filter_map(|(speaker, content)| {
+                let content = strip_braced(content);
+                (!content.is_empty()).then(|| AlbumLine {
+                    speaker: speaker.clone(),
+                    content,
+                })
+            })
+            .collect();
+        let skip = lines.len().saturating_sub(n);
+        lines.into_iter().skip(skip).collect()
+    }
+}
+
+/// 删除 {} 包裹的片段（可嵌套），保留其余文字。
+fn strip_braced(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for ch in text.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {},
+        }
+    }
+    out.trim().to_string()
 }
 
 fn speaker_name(gs: &GameStatus, line: &GameLine) -> String {
@@ -105,14 +150,31 @@ fn subjects(gs: &GameStatus) -> Vec<PhotoSubject> {
                     .unwrap_or_else(|| role.settings.ai_name.clone()),
                 folder,
                 clothes: role.current_clothes.clone(),
+                outfit: outfit_description(role.settings.clothes.as_ref(), &role.current_clothes),
             })
         })
         .collect()
 }
 
-/// 摄影请求载荷：场景名称、场景描述（含天气与时间）、最近对话与额外要求。
+/// 按服装名在角色卡的服装列表里找描述；默认服装的几种写法视为同一套。
+fn outfit_description(list: Option<&Vec<HashMap<String, String>>>, current: &str) -> String {
+    let is_default = |name: &str| matches!(name.trim(), "" | "default" | "默认");
+    list.into_iter()
+        .flatten()
+        .find(|item| {
+            item.get("name").is_some_and(|name| {
+                name.trim() == current.trim() || (is_default(name) && is_default(current))
+            })
+        })
+        .and_then(|item| item.get("prompt"))
+        .map(|prompt| prompt.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 摄影请求载荷：场景名称、场景描述（含天气与时间）、入镜角色服装、最近对话与额外要求。
 fn build_payload(
     view: &PhotoView,
+    cast: &[&PhotoSubject],
     scene_name: &str,
     scene_description: &str,
     time: Option<&str>,
@@ -143,8 +205,23 @@ fn build_payload(
     } else {
         scene_name
     };
+    let cast = if cast.is_empty() {
+        "（无，只拍场景）".to_string()
+    } else {
+        cast.iter()
+            .map(|s| {
+                let outfit = if s.outfit.is_empty() {
+                    "暂无服装描述"
+                } else {
+                    &s.outfit
+                };
+                format!("- {}（当前服装：{}）：{outfit}", s.name, s.clothes)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     let mut payload = format!(
-        "当前场景名称：{scene_name}\n当前场景描述：{}\n最近对话内容：\n{dialog}",
+        "当前场景名称：{scene_name}\n当前场景描述：{}\n入镜角色（按画面中从左到右的站位）：\n{cast}\n最近对话内容：\n{dialog}",
         description.join("，")
     );
     let extra = extra.trim();
@@ -165,6 +242,82 @@ fn clean_tags(output: &str) -> String {
     inner.trim().to_string()
 }
 
+/// 画面 tags 与逐角色 tags；角色 tags 进 NovelAI 的角色提示词。
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct PhotoTags {
+    pub scene: String,
+    pub characters: Vec<CharacterTags>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CharacterTags {
+    pub role_id: i32,
+    pub name: String,
+    pub tags: String,
+}
+
+impl PhotoTags {
+    fn is_empty(&self) -> bool {
+        self.scene.trim().is_empty() && self.characters.iter().all(|c| c.tags.trim().is_empty())
+    }
+
+    /// 存进相册的文本：画面一行，每个角色一行。
+    fn describe(&self, prompt: &str) -> String {
+        let mut text = prompt.to_string();
+        for c in self.characters.iter().filter(|c| !c.tags.trim().is_empty()) {
+            text.push_str(&format!("\n{}: {}", c.name, c.tags.trim()));
+        }
+        text
+    }
+}
+
+/// 按「画面: …」「角色名: …」逐行解析；没有行首标记的内容接到上一段，全无标记时整体视为画面。
+fn parse_tags(output: &str, cast: &[&PhotoSubject]) -> PhotoTags {
+    let mut tags = PhotoTags {
+        scene: String::new(),
+        characters: cast
+            .iter()
+            .map(|s| CharacterTags {
+                role_id: s.role_id,
+                name: s.name.clone(),
+                tags: String::new(),
+            })
+            .collect(),
+    };
+    let mut current: Option<usize> = None;
+    for line in output.lines() {
+        let line = line.trim().trim_start_matches(['-', '*']).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let split = line
+            .split_once([':', '：'])
+            .map(|(key, rest)| (key.trim().trim_matches(['「', '」', '*']), rest.trim()));
+        let body = match split {
+            Some(("画面", rest)) => {
+                current = None;
+                rest
+            },
+            Some((key, rest))
+                if let Some(i) = tags.characters.iter().position(|c| c.name == key) =>
+            {
+                current = Some(i);
+                rest
+            },
+            _ => line,
+        };
+        let target = match current {
+            Some(i) => &mut tags.characters[i].tags,
+            None => &mut tags.scene,
+        };
+        if !target.is_empty() && !body.is_empty() {
+            target.push_str(", ");
+        }
+        target.push_str(body);
+    }
+    tags
+}
+
 fn join_prompt(prefix: &str, tags: &str) -> String {
     let prefix = prefix.trim().trim_end_matches([',', '，']).trim_end();
     if prefix.is_empty() {
@@ -174,13 +327,77 @@ fn join_prompt(prefix: &str, tags: &str) -> String {
     }
 }
 
-/// 调上帝 Agent 模型为当前现场构图。
+/// 构图是否附带截图：开启了截图选项且上帝 Agent 模型支持识图（截图目前仅 Windows 可用）。
+pub fn screenshot_enabled(app: &AppHandle) -> bool {
+    cfg!(target_os = "windows")
+        && app
+            .state::<crate::AppState>()
+            .tool_settings
+            .read(|file| file.image_generation.photography.use_screenshot)
+        && god_agent_vision_provider(app).is_some()
+}
+
+/// 按上帝 Agent 模型的压缩设置把图片转成 data URL；模型不支持识图时返回 None。
+async fn vision_data_url(app: &AppHandle, bytes: Vec<u8>) -> Option<String> {
+    let provider = god_agent_vision_provider(app)?;
+    let compress = provider.native_image_compress();
+    let auto_compress = crate::config::app_config::AppConfig::load(app)
+        .map(|c| c.auto_compress_image)
+        .unwrap_or(true);
+    tokio::task::spawn_blocking(move || {
+        image_bytes_to_native_data_url(&bytes, compress, auto_compress)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// 前端拍下的截图；读不到则本次构图不附截图。
+async fn screenshot_data_url(app: &AppHandle, path: &str) -> Option<String> {
+    let bytes = tokio::fs::read(path)
+        .await
+        .inspect_err(|e| tracing::warn!("[摄影] 读取截图失败，本次构图不附截图：{e}"))
+        .ok()?;
+    vision_data_url(app, bytes).await
+}
+
+/// 入镜角色的正常立绘，让识图模型分清每个人的长相；按入镜顺序，取不到的角色跳过。
+async fn portrait_messages(app: &AppHandle, cast: &[&PhotoSubject]) -> Vec<LlmMessage> {
+    if god_agent_vision_provider(app).is_none() {
+        return Vec::new();
+    }
+    let mut messages = Vec::new();
+    for subject in cast {
+        let Ok(path) = crate::api::character::get_avatar_file(
+            subject.folder.clone(),
+            "正常".into(),
+            subject.clothes.clone(),
+        ) else {
+            continue;
+        };
+        let Ok(bytes) = tokio::fs::read(&path).await else {
+            continue;
+        };
+        if let Some(url) = vision_data_url(app, bytes).await {
+            messages.push(LlmMessage::user_with_image(
+                format!("入镜角色「{}」的立绘：", subject.name),
+                url,
+            ));
+        }
+    }
+    messages
+}
+
+/// 调上帝 Agent 模型为当前现场构图；`role_ids` 为入镜角色，`screenshot` 为截图路径。
 pub async fn compose(
+    app: &AppHandle,
     core: &GodAgentCore,
     view: &PhotoView,
+    role_ids: &[i32],
     time: Option<String>,
     extra: &str,
-) -> Result<String> {
+    screenshot: Option<String>,
+) -> Result<PhotoTags> {
     let llm = slot_snapshot(&core.llm)
         .await
         .ok_or_else(|| anyhow!("上帝Agent LLM 未配置"))?;
@@ -194,17 +411,39 @@ pub async fn compose(
     let (scene_name, scene_description) = scene
         .map(|s| (s.name, s.description.trim().to_string()))
         .unwrap_or_default();
+    let cast: Vec<&PhotoSubject> = view
+        .subjects
+        .iter()
+        .filter(|s| role_ids.contains(&s.role_id))
+        .collect();
     let payload = build_payload(
         view,
+        &cast,
         &scene_name,
         &scene_description,
         time.as_deref(),
         extra,
     );
-    let messages = [LlmMessage::system(SYSTEM_PROMPT), LlmMessage::user(payload)];
-    let tags = clean_tags(&llm.complete(&messages).await?);
-    ensure!(!tags.is_empty(), "摄影 Agent 没有输出 tags");
-    Ok(tags)
+    let screenshot = match screenshot {
+        Some(path) => screenshot_data_url(app, &path).await,
+        None => None,
+    };
+    let mut messages = vec![LlmMessage::system(SYSTEM_PROMPT)];
+    messages.extend(portrait_messages(app, &cast).await);
+    tracing::info!(
+        "[摄影] 构图：入镜 {} 人，附立绘 {} 张，附截图={}",
+        cast.len(),
+        messages.len() - 1,
+        screenshot.is_some()
+    );
+    messages.push(match screenshot {
+        Some(url) => LlmMessage::user_with_image(payload, url),
+        None => LlmMessage::user(payload),
+    });
+    let output = clean_tags(&llm.complete(&messages).await?);
+    ensure!(!output.is_empty(), "摄影 Agent 没有输出 tags");
+    tracing::info!("[摄影] 构图结果：{output}");
+    Ok(parse_tags(&output, &cast))
 }
 
 struct PendingPhoto {
@@ -212,6 +451,7 @@ struct PendingPhoto {
     characters: Vec<AlbumCharacter>,
     scene_name: String,
     prompt: String,
+    lines: Vec<AlbumLine>,
 }
 
 static PENDING: LazyLock<Mutex<Option<PendingPhoto>>> = LazyLock::new(|| Mutex::new(None));
@@ -219,22 +459,40 @@ static PENDING: LazyLock<Mutex<Option<PendingPhoto>>> = LazyLock::new(|| Mutex::
 /// 拍摄：前缀 + tags 出图，暂存为待收藏照片，返回 PNG 的 data URL。
 pub async fn shoot(
     app: &AppHandle,
-    tags: &str,
+    tags: &PhotoTags,
     subjects: &[PhotoSubject],
     scene_name: String,
+    lines: Vec<AlbumLine>,
 ) -> Result<String> {
-    ensure!(!tags.trim().is_empty(), "请先构图或填写 tags");
-    let mut settings = image_generation::current_settings(app);
+    ensure!(!tags.is_empty(), "请先构图或填写 tags");
+    let (mut settings, photo) = app.state::<crate::AppState>().tool_settings.read(|file| {
+        let profiles = &file.image_generation;
+        profiles
+            .settings_for(None)
+            .map(|settings| (settings.clone(), profiles.photography.clone()))
+    })?;
     ensure!(
         settings.provider == "novelai",
         "摄影目前仅支持 NovelAI，请在生图设置中切换供应商"
     );
-    let photo = settings.photography.clone();
     settings.novelai.width = photo.width;
     settings.novelai.height = photo.height;
+    // 角色提示词与参考图同序（即画面从左到右）：参考图按角色提示词的顺序排，未构图的角色排最后。
+    let prompted: Vec<&CharacterTags> = tags
+        .characters
+        .iter()
+        .filter(|c| !c.tags.trim().is_empty())
+        .collect();
+    let mut ordered: Vec<&PhotoSubject> = subjects.iter().collect();
+    ordered.sort_by_key(|s| {
+        prompted
+            .iter()
+            .position(|c| c.role_id == s.role_id)
+            .unwrap_or(usize::MAX)
+    });
     let mut references = Vec::new();
     if photo.use_references {
-        for subject in subjects.iter().take(MAX_REFERENCES) {
+        for subject in ordered.iter().take(MAX_REFERENCES) {
             let path = crate::api::character::get_avatar_file(
                 subject.folder.clone(),
                 "正常".into(),
@@ -247,9 +505,11 @@ pub async fn shoot(
             references.push(bytes);
         }
     }
-    let prompt = join_prompt(&photo.prefix_tags, tags);
+    let prompt = join_prompt(&photo.prefix_tags, &tags.scene);
+    let character_prompts = prompted.iter().map(|c| c.tags.trim().to_string()).collect();
     let request = GenerateImageRequest {
         prompt: prompt.clone(),
+        character_prompts,
         negative_prompt: None,
         name: String::new(),
         apply_background: false,
@@ -271,20 +531,41 @@ pub async fn shoot(
             })
             .collect(),
         scene_name,
-        prompt,
+        prompt: tags.describe(&prompt),
+        lines,
     });
     Ok(url)
 }
 
-/// 把待收藏照片写入相册。
-pub async fn save_pending() -> Result<AlbumPhoto> {
+/// 把待收藏照片写入相册；`title` 为空时用入镜角色名，没有角色则用场景名。
+pub async fn save_pending(title: &str) -> Result<AlbumPhoto> {
     let pending = PENDING.lock().await.take().context("没有可收藏的照片")?;
     let png = pending.png;
     let characters = pending.characters;
-    let (scene_name, prompt) = (pending.scene_name, pending.prompt);
-    tokio::task::spawn_blocking(move || album::add(&png, characters, scene_name, prompt))
-        .await
-        .context("写入相册失败")?
+    let (scene_name, prompt, lines) = (pending.scene_name, pending.prompt, pending.lines);
+    let title = default_title(title, &characters, &scene_name);
+    tokio::task::spawn_blocking(move || {
+        album::add(&png, title, characters, scene_name, prompt, lines)
+    })
+    .await
+    .context("写入相册失败")?
+}
+
+fn default_title(title: &str, characters: &[AlbumCharacter], scene_name: &str) -> String {
+    let title: String = title.trim().chars().take(64).collect();
+    if !title.is_empty() {
+        return title;
+    }
+    let names = characters
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect::<Vec<_>>()
+        .join("、");
+    if names.is_empty() {
+        scene_name.to_string()
+    } else {
+        names
+    }
 }
 
 pub async fn discard_pending() {

@@ -1,12 +1,15 @@
 <template>
   <div class="main-box">
     <!-- 主界面始终渲染，加载动画期间在后台初始化 -->
-    <FreeModeTools />
-    <div class="main-status-panel">
-      <div class="main-status-row">
-        <StatusInfoBar />
+    <!-- 摄影截图瞬间隐藏界面层，只留背景与角色；display: contents 不影响布局 -->
+    <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
+      <FreeModeTools />
+      <div class="main-status-panel">
+        <div class="main-status-row">
+          <StatusInfoBar />
+        </div>
+        <FullAccessWarning />
       </div>
-      <FullAccessWarning />
     </div>
     <GameBackground></GameBackground>
     <!-- <GameAvatar ref="gameAvatarRef" @audio-ended="handleAudioFinished" />  -->
@@ -20,59 +23,63 @@
       @audio-ended="handleAudioFinished"
       @audio-started="handleAudioStarted"
     />
-    <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
+    <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
+      <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
 
-    <LetterPaper v-if="letterReady" />
+      <LetterPaper v-if="letterReady" />
 
-    <RelationGuardModal
-      :visible="relationModalVisible"
-      :roles="blockedRoleList"
-      :me-name="meName"
-      @close="closeRelationModal"
-      @goto-edit="gotoRelationEdit"
-    />
+      <RelationGuardModal
+        :visible="relationModalVisible"
+        :roles="blockedRoleList"
+        :me-name="meName"
+        @close="closeRelationModal"
+        @goto-edit="gotoRelationEdit"
+      />
 
-    <!-- 菜单按钮 -->
-    <div id="menu-panel" ref="menuPanelRef">
-      <ToolActivityStatus v-if="!(gameStore.runningScript && gameStore.runningScript.isRunning)" />
-      <Button
-        type="nav"
-        icon="play"
-        @click="switchAutoMode"
-        :active="uiStore.autoMode"
-        v-show="uiStore.showSettings !== true"
-      >
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.auto") }}</h3>
-      </Button>
-      <!-- 桌宠模式依赖 Windows 透明置顶窗口，移动端不可用 -->
-      <Button
-        v-if="!isMobile()"
-        type="nav"
-        icon="character"
-        @click="goToPetMode"
-        v-show="uiStore.showSettings !== true"
-      >
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.pet") }}</h3>
-      </Button>
-      <Button
-        type="nav"
-        icon="edit"
-        @click="letterStore.visible ? letterStore.hide() : letterStore.open()"
-        v-show="uiStore.showSettings !== true"
-      >
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.letter") }}</h3>
-      </Button>
-      <Button type="nav" icon="text" @click="openSettings" v-show="uiStore.showSettings !== true">
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
-      </Button>
+      <!-- 菜单按钮 -->
+      <div id="menu-panel" ref="menuPanelRef">
+        <ToolActivityStatus
+          v-if="!(gameStore.runningScript && gameStore.runningScript.isRunning)"
+        />
+        <Button
+          type="nav"
+          icon="play"
+          @click="switchAutoMode"
+          :active="uiStore.autoMode"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.auto") }}</h3>
+        </Button>
+        <!-- 桌宠模式依赖 Windows 透明置顶窗口，移动端不可用 -->
+        <Button
+          v-if="!isMobile()"
+          type="nav"
+          icon="character"
+          @click="goToPetMode"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.pet") }}</h3>
+        </Button>
+        <Button
+          type="nav"
+          icon="edit"
+          @click="letterStore.visible ? letterStore.hide() : letterStore.open()"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.letter") }}</h3>
+        </Button>
+        <Button type="nav" icon="text" @click="openSettings" v-show="uiStore.showSettings !== true">
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
+        </Button>
+      </div>
+      <GameExtraUI />
+
+      <!-- 导演 Agent 侧栏：右边缘把手 / 可拖拽面板，自由对话与剧本模式都可用 -->
+      <DirectorSidebar />
+
+      <!-- Android 拍照 / 相册来源选择 sheet，仅 chat 路由可见 -->
+      <ImageSourcePicker />
     </div>
-    <GameExtraUI />
-
-    <!-- 导演 Agent 侧栏：右边缘把手 / 可拖拽面板，自由对话与剧本模式都可用 -->
-    <DirectorSidebar />
-
-    <!-- Android 拍照 / 相册来源选择 sheet，仅 chat 路由可见 -->
-    <ImageSourcePicker />
 
     <!-- 首次加载过渡动画 -->
     <LoadingTransition v-if="showLoading" @complete="onLoadingComplete" />
@@ -102,6 +109,7 @@ import { useAutoAdvance } from "@/composables/chat/useAutoAdvance";
 import { useRelationGuard } from "@/composables/chat/useRelationGuard";
 import GameExtraUI from "../game/standard/GameExtraUI.vue";
 import DirectorSidebar from "../director/DirectorSidebar.vue";
+import { useDirectorStore } from "@/stores/modules/director";
 
 // 公式与代码高亮库较大，信纸按需加载
 const LetterPaper = defineAsyncComponent(() => import("../game/standard/LetterPaper.vue"));
@@ -114,6 +122,7 @@ const router = useRouter();
 const uiStore = useUIStore();
 const gameStore = useGameStore();
 const letterStore = useLetterStore();
+const directorStore = useDirectorStore();
 
 // 第一次用到信纸时才加载组件，之后保持挂载，收起动画才能播完
 const letterReady = ref(false);

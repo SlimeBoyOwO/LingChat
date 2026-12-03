@@ -5,6 +5,7 @@ pub mod album;
 mod catalog;
 mod factory;
 mod http;
+pub mod profiles;
 mod provider;
 mod providers;
 
@@ -42,7 +43,6 @@ pub struct ImageGenerationSettings {
     pub quality: String,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
-    pub photography: PhotographySettings,
 }
 
 /// 摄影 Agent 的拍摄配置；拍摄时覆盖到生图配置副本上，不回写。
@@ -54,6 +54,8 @@ pub struct PhotographySettings {
     pub width: u32,
     pub height: u32,
     pub use_references: bool,
+    /// 摄影 Agent 模型支持识图时，构图附带当前主窗口截图。
+    pub use_screenshot: bool,
 }
 
 const DEFAULT_PHOTO_PREFIX: &str = r"0.5::artist:chen_bin::, year 2025, year 2026, 0.5::artist:tyomimas::, 0.5::blue_archive::, 0.6::artist:ominaeshi \(takenoko\)::, flat color, very aesthetic, best quality, masterpiece, absurdres,0.65::artist:ningenmame::, 0.2::artist:un_nm5sy::, 2::clean lineart::, cute, loli, kawaii, 0.3::zhibuji_loom, fuyukawa_kagari::, 0.44::chibi::, [[[[futaba969649]]]],阳光，丁达尔光效，电影级光效,high complexity,0.6::artist:umehara_sei::,amazing quality, 可爱,1.1::artist:yusano::,0.3::artist:sousouman::,";
@@ -66,6 +68,7 @@ impl Default for PhotographySettings {
             width: 832,
             height: 1216,
             use_references: true,
+            use_screenshot: true,
         }
     }
 }
@@ -89,7 +92,6 @@ impl Default for ImageGenerationSettings {
             quality: String::new(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
-            photography: PhotographySettings::default(),
         }
     }
 }
@@ -107,7 +109,6 @@ impl ImageGenerationSettings {
         self.quality = self.quality.trim().to_string();
         self.timeout_secs = self.timeout_secs.clamp(30, 900);
         self.novelai.normalize();
-        self.photography.normalize();
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -146,6 +147,9 @@ pub struct GenerateImageRequest {
     /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
+    /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
+    #[serde(skip)]
+    pub character_prompts: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -156,15 +160,15 @@ pub struct GeneratedImage {
     pub scene: SceneInfo,
 }
 
-/// 读取当前保存的生图配置（已规范化）。
-pub fn current_settings(app: &AppHandle) -> ImageGenerationSettings {
-    let mut settings = app.state::<AppState>().tool_settings.get().image_generation;
-    settings.normalize();
-    settings
-}
-
-pub async fn generate(app: &AppHandle, request: GenerateImageRequest) -> Result<GeneratedImage> {
-    let settings = current_settings(app);
+pub async fn generate(
+    app: &AppHandle,
+    request: GenerateImageRequest,
+    expected_id: Option<&str>,
+) -> Result<GeneratedImage> {
+    let settings = app
+        .state::<AppState>()
+        .tool_settings
+        .read(|file| file.image_generation.settings_for(expected_id).cloned())?;
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;
     let file = format!("{}.png", Uuid::new_v4());

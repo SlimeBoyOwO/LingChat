@@ -213,7 +213,7 @@ pub(super) fn build_service_graph(
         &db,
     ))?;
     let tool_settings = ai_service::tools::settings::SharedToolSettings::new(
-        ai_service::tools::settings::ToolSettings::load_or_create(
+        ai_service::tools::settings::ToolSettingsFile::load_or_create(
             ling_chat_main::data_dir::get_data_dir(),
         )?,
     );

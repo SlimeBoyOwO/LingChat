@@ -34,8 +34,9 @@ export default {
   },
   achievementToast: {
     iconAlt: "Achievement icon",
-    rare: "Rare Achievement",
-    unlocked: "Achievement Unlocked",
+    progress: "Advancement Made",
+    achievement: "Achievement Get",
+    challenge: "Challenge Complete",
   },
   imageSourcePicker: {
     title: "Choose Image Source",
@@ -685,6 +686,9 @@ export default {
   },
   affection: {
     title: "Affection",
+    journalTitle: "Affection journal",
+    colorModeLabel: "Color mode",
+    colorModes: { pet: "Match desktop pet ({mode})", light: "Light", dark: "Dark" },
     noData: "No data yet",
     fondness: "Fondness",
     trust: "Trust",
@@ -699,12 +703,13 @@ export default {
     introTitle: "About affection",
     introEval:
       "Affection is adjusted automatically by periodic AI evaluations of your conversations.",
-    introPersist: "Values are saved with the character, shared across saves and not rolled back.",
+    introPersist:
+      "Each character remembers their relationship with each of your player identities separately.",
     introOverflow:
-      'Values may overflow: above 100 is "Overflowing" (vertex glows on the radar); below 0 is "Estranged" (shown in cold colors).',
+      "An average above 100 reaches the Overflowing stage. An average below zero enters the Estranged stage.",
     negativeTitle: "Negative feelings",
-    radarAffection: "Affection",
-    radarNegative: "Negative",
+    dimensionsTitle: "Affection",
+    feelingsTitle: "Negative feelings",
     introNegative:
       "Negative feelings are tracked on six axes: they build up when the character is offended or hurt and fade when soothed; any strong axis affects attitude and tone.",
     tier: {
@@ -717,12 +722,12 @@ export default {
       overflow: "Overflowing",
     },
     dimDesc: {
-      fondness: "Overall liking; sweetens the tone of voice",
-      trust: "Depth of confiding and honest talk",
-      intimacy: "Acceptance of close distance and physical contact",
-      rapport: "Catching jokes and reading between the lines",
-      interest: "Curiosity about your topics; asks questions first",
-      longing: "Reaction strength when reunited after long apart",
+      fondness: "The warmth you hear in their voice",
+      trust: "How easily they confide in you",
+      intimacy: "How comfortable they feel close to you",
+      rapport: "How well they catch what goes unsaid",
+      interest: "How curious they are about your stories",
+      longing: "How much they miss you while you’re apart",
     },
     neg: {
       anger: "Anger",
@@ -733,12 +738,12 @@ export default {
       estrangement: "Estrangement",
     },
     negDesc: {
-      anger: "Anger when offended",
-      hurt: "Hurt accumulated from being wounded",
-      disappointment: "Disappointment from broken expectations",
-      indifference: "Coldness when disheartened",
-      jealousy: "Jealousy and possessiveness triggered",
-      estrangement: "Tendency to distance from you",
+      anger: "Anger that lingers after an offense",
+      hurt: "Hurt they still carry",
+      disappointment: "How let down they feel",
+      indifference: "How distant their replies feel",
+      jealousy: "Wanting your attention for themselves",
+      estrangement: "Wanting more distance from you",
     },
   },
   resourceSync: {

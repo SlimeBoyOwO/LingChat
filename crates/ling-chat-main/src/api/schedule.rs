@@ -28,6 +28,8 @@ pub async fn save_schedules(app: AppHandle, data: UserScheduleSettings) -> Resul
         .join("game_data")
         .join("schedules.json");
 
+    let mut before = (0, 0);
+
     // Read-merge-write: only overwrite fields the frontend actually sent.
     // None means "not provided" — preserve the existing value on disk.
     let merged = if schedules_path.exists() {
@@ -35,6 +37,7 @@ pub async fn save_schedules(app: AppHandle, data: UserScheduleSettings) -> Resul
             .map_err(|e| format!("Failed to read schedules.json: {}", e))?;
         let mut existing: UserScheduleSettings =
             serde_json::from_str(&existing_content).unwrap_or_default();
+        before = entry_counts(&existing);
         if data.schedule_groups.is_some() {
             existing.schedule_groups = data.schedule_groups;
         }
@@ -49,11 +52,20 @@ pub async fn save_schedules(app: AppHandle, data: UserScheduleSettings) -> Resul
         data
     };
 
+    let after = entry_counts(&merged);
     let content = serde_json::to_string_pretty(&merged)
         .map_err(|e| format!("Failed to serialize schedules data: {}", e))?;
 
     std::fs::write(&schedules_path, content)
         .map_err(|e| format!("Failed to write schedules.json: {}", e))?;
+
+    // 只有用户编辑走这里（AI 工具直接写文件），条目数增加即视为玩家新写入
+    if after.0 > before.0 {
+        crate::achievements::unlock_by_id(&app, "first_schedule").await;
+    }
+    if after.1 > before.1 {
+        crate::achievements::unlock_by_id(&app, "first_todo").await;
+    }
 
     tracing::info!(
         "[ScheduleAPI] Schedules saved successfully at {:?}",
@@ -88,4 +100,17 @@ pub async fn reload_proactive_system(app: AppHandle) -> Result<String, String> {
     } else {
         Err("主动对话系统未运行！".to_string())
     }
+}
+
+/// (日程条目数, 待办条目数)
+fn entry_counts(data: &UserScheduleSettings) -> (usize, usize) {
+    let schedules = data
+        .schedule_groups
+        .as_ref()
+        .map_or(0, |g| g.values().map(|group| group.items.len()).sum());
+    let todos = data
+        .todo_groups
+        .as_ref()
+        .map_or(0, |g| g.values().map(|group| group.todos.len()).sum());
+    (schedules, todos)
 }
