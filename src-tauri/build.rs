@@ -1,6 +1,10 @@
 fn main() {
     stage_onnxruntime_dlls();
     specify_linux_runtime_lib_path();
+    if std::env::var("TARGET").as_deref() == Ok("aarch64-apple-darwin") {
+        // CoreML 的预编译对象使用 Clang 运行库中的 __isPlatformVersionAtLeast。
+        println!("cargo:rustc-link-arg=-fapple-link-rtlib");
+    }
     tauri_build::build();
 }
 
