@@ -47,6 +47,13 @@ export interface UseChatInputApi {
   isSending: ComputedRef<boolean>;
   /** 是否有草稿（桌宠用它决定失焦后是否保留输入框） */
   hasDraft: () => boolean;
+  /**
+   * 常驻模式输入框文字不透明度：异常终止 / 停止时驱动「淡出预输入 → 淡入旧输入 →
+   * 下轮收缩完毕淡入恢复草稿」的过渡；非常驻恒为 1。
+   */
+  capsuleOpacity: Ref<number>;
+  /** 常驻模式暂存的预输入草稿：异常终止时保存，下一轮胶囊收缩到位后恢复；手动停止则不保存 */
+  stashDraft: Ref<string | null>;
   send: () => void;
   /** 停止本轮生成：整轮回滚台词表，并把本轮输入回填输入框 */
   stop: () => Promise<void>;
@@ -74,6 +81,19 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   const isSending = computed(() => gameStore.currentStatus === "thinking" && hasActiveTurn.value);
   const hasDraft = () => text.value.trim() !== "" || isComposing.value;
 
+  // --- 常驻模式（dock）草稿淡入淡出 ---
+  // 与 .dock-input 的 height/bottom 过渡（0.3s）对齐：展开/收缩动画时长、文字淡出时长
+  const DOCK_SETTLE_MS = 300;
+  const DOCK_FADE_MS = 200;
+  /** 输入框文字不透明度，仅常驻模式下会被改动 */
+  const capsuleOpacity = ref(1);
+  /** 异常终止时暂存的预输入，等下一轮胶囊收缩到位再恢复 */
+  const stashDraft = ref<string | null>(null);
+  /** 递增序列号：新一轮终止/重发生成会作废上一轮还没跑完的淡入淡出计时器 */
+  let restoreSeq = 0;
+
+  const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
   /** 用后端回滚后的台词表替换本地历史，并复位展示状态 */
   function applyRolledBackLines(lines: GameLineInit[]) {
     gameStore.setGameMessages(convertInitLines(lines));
@@ -85,15 +105,39 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     gameStore.thinkingLength = 0;
   }
 
-  /** 把本轮发送的文字与截图写回输入框 */
+  /**
+   * 把本轮发送的文字与截图写回输入框。
+   *
+   * - 非常驻：立即回填（旧行为）。
+   * - 常驻：先淡出框里残留的预输入并暂存（异常终止 / 手动停止都恢复它），胶囊展开
+   *   动画结束后淡入本轮原文；用户重发、下一轮胶囊收缩到位后再淡入恢复这份预输入。
+   *   发送请求秒失败时框已被 send() 清空，无预输入可暂存，仅淡入回填原文。
+   */
   function restoreLastSent() {
     const sent = lastSent.value;
     if (!sent) return;
-    // 常驻模式下若已预输入了下一句，用户草稿优先，不被本轮原文覆盖
-    if (toValue(o?.keepDraft) && text.value.trim() !== "") return;
-    text.value = sent.text;
-    screenshotBase64.value = sent.screenshot;
-    hasScreenshot.value = Boolean(sent.screenshot);
+    if (!toValue(o?.keepDraft)) {
+      text.value = sent.text;
+      screenshotBase64.value = sent.screenshot;
+      hasScreenshot.value = Boolean(sent.screenshot);
+      return;
+    }
+    // 回填前框里剩下的就是用户的预输入，暂存供下一轮恢复；为空则不暂存
+    stashDraft.value = text.value.trim() !== "" ? text.value : null;
+    const seq = ++restoreSeq;
+    capsuleOpacity.value = 0;
+    // 淡出预输入到位后换成旧输入（此刻文字透明，换值不可见）
+    window.setTimeout(() => {
+      if (seq !== restoreSeq) return;
+      text.value = sent.text;
+      screenshotBase64.value = sent.screenshot;
+      hasScreenshot.value = Boolean(sent.screenshot);
+    }, DOCK_FADE_MS);
+    // 胶囊展开动画结束，淡入本轮原文
+    window.setTimeout(() => {
+      if (seq !== restoreSeq) return;
+      capsuleOpacity.value = 1;
+    }, DOCK_SETTLE_MS);
   }
 
   // 输入框内容变化 → 通知 can_deliver 追踪（主动搭话的门控之一）
@@ -113,6 +157,26 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       const backToInput = newStatus === "input" && oldStatus !== "input";
       const lineArrived = newStatus === "responding" && Boolean(newLine) && newLine !== oldLine;
       if (backToInput || lineArrived) text.value = "";
+    },
+  );
+
+  // 常驻模式：异常终止把预输入暂存后，用户重发进入新一轮生成（胶囊收缩），
+  // 等收缩动画到位再把暂存的草稿淡入恢复。手动停止时 stashDraft 为 null，不会触发。
+  watch(
+    () => gameStore.currentStatus,
+    async (status, prev) => {
+      if (!toValue(o?.keepDraft) || !stashDraft.value) return;
+      if (prev !== "input" || status === "input") return;
+      const draft = stashDraft.value;
+      const seq = ++restoreSeq;
+      await sleep(DOCK_SETTLE_MS); // 等胶囊收缩到位
+      if (seq !== restoreSeq) return;
+      capsuleOpacity.value = 0; // 淡出（此刻输入框为空）
+      await sleep(DOCK_FADE_MS);
+      if (seq !== restoreSeq) return;
+      stashDraft.value = null;
+      text.value = draft;
+      capsuleOpacity.value = 1; // 淡入恢复的草稿
     },
   );
 
@@ -278,5 +342,14 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     unlistenTurnFailed?.();
   });
 
-  return { text, isComposing, isSending, hasDraft, send, stop };
+  return {
+    text,
+    isComposing,
+    isSending,
+    hasDraft,
+    capsuleOpacity,
+    stashDraft,
+    send,
+    stop,
+  };
 }

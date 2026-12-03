@@ -225,7 +225,7 @@
           class="relative my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
         >
           <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
-          <div v-if="dockMode" class="h-30 w-full"></div>
+          <div v-if="dockMode" class="h-36 w-full"></div>
 
           <!-- AI 回复显示区：常驻模式铺满固定容器并用透明度过渡显隐；旧布局保持流式互斥显隐。
                两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。 -->
@@ -237,7 +237,7 @@
               dockMode
                 ? [
                     'absolute inset-0 overflow-y-auto transition-opacity duration-300 ease-out',
-                    { 'pointer-events-none opacity-0': !showDisplay, 'pb-16': isDocked },
+                    { 'pointer-events-none opacity-0': !showDisplay, 'pb-13': isDocked },
                   ]
                 : [
                     'my-1.25 max-h-[50dvh] min-h-30 flex-1 overflow-y-auto',
@@ -282,20 +282,21 @@
             class="dock-input absolute right-0 left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
             :class="
               isDocked
-                ? 'is-full bottom-3 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
-                : 'bottom-0 h-30 bg-transparent px-0 text-[max(1.25rem,16px)]'
+                ? 'is-full bottom-1 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'bottom-0 h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
             "
             :placeholder="isDocked ? '' : placeholderText"
+            :style="{ opacity: capsuleOpacity }"
             v-model="inputMessage"
-            @keydown.enter.exact.prevent="onEnter"
+            @keydown.enter.exact.prevent="sendOrContinue"
             @paste="onPasteImage"
             :readonly="!inputEnabled"
           ></textarea>
 
-          <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏 -->
+          <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏；有待恢复草稿时让位 -->
           <div
-            v-if="isDocked && inputMessage === ''"
-            class="capsule-hint pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
+            v-if="isDocked && inputMessage === '' && !stashDraft"
+            class="capsule-hint pointer-events-none absolute right-0 bottom-1 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
           >
             {{ t("game.dialog.preinputPlaceholder") }}
           </div>
@@ -613,6 +614,8 @@ const {
   isSending,
   send,
   stop,
+  capsuleOpacity,
+  stashDraft,
 } = useChatInput({
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
@@ -862,13 +865,6 @@ function onPasteImage(event: ClipboardEvent) {
   }
 }
 
-/** 输入框常驻模式下的回车语义：生成中（胶囊态）直接吞掉，不发送、不停止、不推进台词 */
-function onEnter() {
-  // 非输入态（思考/回复/展示）一律吞掉回车：不发送、不停止、不推进台词
-  if (gameStore.currentStatus !== "input") return;
-  sendOrContinue();
-}
-
 function sendOrContinue() {
   if (gameStore.currentStatus === "input") {
     send();
@@ -915,6 +911,7 @@ defineExpose({
     font-size 0.3s ease,
     line-height 0.3s ease,
     backdrop-filter 0.3s ease,
+    opacity 0.2s ease,
     border-bottom-left-radius 0.3s ease,
     border-bottom-right-radius 0.3s ease,
     border-top-left-radius 0s ease 0.075s,
