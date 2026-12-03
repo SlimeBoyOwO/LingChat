@@ -274,16 +274,17 @@
             :readonly="!inputEnabled"
           ></textarea>
 
-          <!-- 新分支：常驻输入框绝对定位贴底；生成中缓动收缩成半透明胶囊浮在回复文字上层 -->
+          <!-- 新分支：常驻输入框绝对定位贴底；生成中缓动收缩成半透明胶囊浮在回复文字上层。
+               胶囊态右侧留出一段间距，避免与发送按钮及其加载环贴太近 -->
           <textarea
             v-else
             id="inputMessage"
             ref="textareaRef"
-            class="dock-input absolute right-0 left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
+            class="dock-input absolute left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
             :class="
               isDocked
-                ? 'is-full bottom-1 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
-                : 'bottom-0 h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
+                ? 'is-full right-4 bottom-1 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'right-0 bottom-0 h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
             "
             :placeholder="isDocked ? '' : placeholderText"
             :style="{ opacity: capsuleOpacity }"
@@ -296,30 +297,50 @@
           <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏；有待恢复草稿时让位 -->
           <div
             v-if="isDocked && inputMessage === '' && !stashDraft"
-            class="capsule-hint pointer-events-none absolute right-0 bottom-1 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
+            class="capsule-hint pointer-events-none absolute right-4 bottom-1 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
           >
             {{ t("game.dialog.preinputPlaceholder") }}
           </div>
         </div>
       </div>
-      <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈转圈 -->
+      <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈动态弧长加载环。
+           发送态与停止态用 Transition(out-in) 整块切换：边框随旧内容一起淡出，新内容再淡入 -->
       <button
         id="sendButton"
-        class="absolute right-0 bottom-0 flex size-13 translate-x-full cursor-pointer items-center justify-center rounded-[5px] bg-transparent font-[inherit] text-lg font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
-        :class="{
-          'border-2 border-[#04bcff]/20 shadow-[inset_0_0_8px_rgba(4,188,255,0.06)] hover:border-[rgba(136,255,251,0.25)] hover:shadow-[inset_0_0_8px_rgba(136,255,251,0.1)]':
-            !isSending,
-        }"
+        class="group absolute right-0 bottom-0 flex size-13 translate-x-full cursor-pointer items-center justify-center rounded-[5px] bg-transparent font-[inherit] text-lg font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
         :title="isSending ? t('game.dialog.stop') : undefined"
         :disabled="gameStore.currentStatus === 'thinking' && !isSending"
         @click="sendOrContinue"
       >
-        <span
-          v-if="isSending"
-          class="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-[#04bcff]/30 border-t-[#04bcff]"
-        ></span>
-        <Square v-if="isSending" :size="18" fill="currentColor" />
-        <span v-else>▼</span>
+        <Transition name="send-state" mode="out-in">
+          <span v-if="isSending" key="stop" class="flex items-center justify-center">
+            <svg
+              class="send-spinner pointer-events-none absolute -inset-1"
+              viewBox="0 0 60 60"
+              fill="none"
+            >
+              <circle cx="30" cy="30" r="28" stroke="rgba(4, 188, 255, 0.3)" stroke-width="2" />
+              <circle
+                class="send-spinner-arc"
+                cx="30"
+                cy="30"
+                r="28"
+                pathLength="100"
+                stroke="#04bcff"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+            <Square :size="18" fill="currentColor" />
+          </span>
+          <span
+            v-else
+            key="send"
+            class="absolute inset-0 flex items-center justify-center rounded-[5px] border-2 border-[#04bcff]/20 shadow-[inset_0_0_8px_rgba(4,188,255,0.06)] group-hover:border-[rgba(136,255,251,0.25)] group-hover:shadow-[inset_0_0_8px_rgba(136,255,251,0.1)]"
+          >
+            ▼
+          </span>
+        </Transition>
       </button>
     </div>
   </div>
@@ -897,7 +918,8 @@ defineExpose({
 </script>
 
 <style scoped>
-/* 常驻输入框：底部两角平滑变方（0.3s）；左上/右上在动画 25%（75ms）处突变为直角 */
+/* 常驻输入框：底部两角平滑变方（0.3s）；左上/右上在动画 25%（75ms）处突变为直角。
+   right 一并过渡，保证胶囊态右侧留白随收缩/展开动画同步滑入滑出，而不是瞬间跳变 */
 .dock-input {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
@@ -906,6 +928,7 @@ defineExpose({
   transition:
     height 0.3s ease,
     bottom 0.3s ease,
+    right 0.3s ease,
     background-color 0.3s ease,
     padding 0.3s ease,
     font-size 0.3s ease,
@@ -948,6 +971,46 @@ defineExpose({
   100% {
     transform: translateX(400%);
   }
+}
+
+/* 发送中的动态弧长加载环：整圈匀速旋转，弧段自身随时间伸长再缩短，
+   视觉上像一条追赶自己尾巴的蛇（Material 不定进度环做法）。
+   pathLength=100 把圆周归一化成 100，dasharray/dashoffset 直接按百分比写，
+   100% 处弧长收回到起始长度，避免循环衔接时弧长突变。 */
+.send-spinner {
+  animation: send-spinner-rotate 2s linear infinite;
+}
+.send-spinner-arc {
+  animation: send-spinner-dash 1.5s ease-in-out infinite;
+}
+@keyframes send-spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes send-spinner-dash {
+  0% {
+    stroke-dasharray: 1, 100;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 80, 100;
+    stroke-dashoffset: -12;
+  }
+  100% {
+    stroke-dasharray: 1, 100;
+    stroke-dashoffset: -99;
+  }
+}
+
+/* 发送/停止切换：mode=out-in 保证旧内容（含边框）先淡出，新内容再淡入 */
+.send-state-enter-active,
+.send-state-leave-active {
+  transition: opacity 0.18s ease;
+}
+.send-state-enter-from,
+.send-state-leave-to {
+  opacity: 0;
 }
 
 /* AI 回复显示区。颜色由两个子容器决定（台词区白、动作区灰），
