@@ -24,6 +24,10 @@ impl OpenAiImageProvider {
 
 #[async_trait]
 impl ImageProvider for OpenAiImageProvider {
+    fn validate(&self) -> Result<()> {
+        validate_base_url(&self.settings.base_url)
+    }
+
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
         let settings = &self.settings;
         validate_base_url(&settings.base_url)?;

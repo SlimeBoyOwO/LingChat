@@ -5,6 +5,7 @@ pub mod album;
 mod catalog;
 mod factory;
 mod http;
+pub mod profiles;
 mod provider;
 mod providers;
 
@@ -42,7 +43,6 @@ pub struct ImageGenerationSettings {
     pub quality: String,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
-    pub photography: PhotographySettings,
 }
 
 /// 摄影 Agent 的拍摄配置；拍摄时覆盖到生图配置副本上，不回写。
@@ -89,7 +89,6 @@ impl Default for ImageGenerationSettings {
             quality: String::new(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
-            photography: PhotographySettings::default(),
         }
     }
 }
@@ -107,7 +106,6 @@ impl ImageGenerationSettings {
         self.quality = self.quality.trim().to_string();
         self.timeout_secs = self.timeout_secs.clamp(30, 900);
         self.novelai.normalize();
-        self.photography.normalize();
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -156,15 +154,15 @@ pub struct GeneratedImage {
     pub scene: SceneInfo,
 }
 
-/// 读取当前保存的生图配置（已规范化）。
-pub fn current_settings(app: &AppHandle) -> ImageGenerationSettings {
-    let mut settings = app.state::<AppState>().tool_settings.get().image_generation;
-    settings.normalize();
-    settings
-}
-
-pub async fn generate(app: &AppHandle, request: GenerateImageRequest) -> Result<GeneratedImage> {
-    let settings = current_settings(app);
+pub async fn generate(
+    app: &AppHandle,
+    request: GenerateImageRequest,
+    expected_id: Option<&str>,
+) -> Result<GeneratedImage> {
+    let settings = app
+        .state::<AppState>()
+        .tool_settings
+        .read(|file| file.image_generation.settings_for(expected_id).cloned())?;
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;
     let file = format!("{}.png", Uuid::new_v4());

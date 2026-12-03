@@ -136,7 +136,7 @@
             :class="{ 'rotate-180': showSettings }"
           />
         </button>
-        <div v-if="showSettings && photo && novelai" class="space-y-2 px-2 pb-2">
+        <div v-if="showSettings && photo" class="space-y-2 px-2 pb-2">
           <label class="block">
             <span class="text-[0.64rem] text-white/40">{{
               $t("game.director.photo.prefixTags")
@@ -203,15 +203,20 @@
             <input v-model="photo.use_references" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useReferences") }}
           </label>
-          <div v-if="photo.use_references" class="grid grid-cols-3 gap-2">
+          <div v-if="photo.use_references && novelai" class="grid grid-cols-3 gap-2">
             <label class="block">
               <span class="text-[0.64rem] text-white/40">{{
                 $t("imageGeneration.referenceType")
               }}</span>
               <select
-                v-model="novelai.reference_type"
+                :value="novelai.reference_type"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-1 py-1 text-white/80 outline-none"
-                @change="save"
+                @change="
+                  saveReferences({
+                    reference_type: ($event.target as HTMLSelectElement)
+                      .value as NovelAiSettings['reference_type'],
+                  })
+                "
               >
                 <option value="character&style">
                   {{ $t("imageGeneration.referenceCharacterStyle") }}
@@ -224,13 +229,17 @@
                 $t("imageGeneration.referenceStrength")
               }}</span>
               <input
-                v-model.number="novelai.reference_strength"
+                :value="novelai.reference_strength"
                 type="number"
                 min="0"
                 max="5"
                 step="0.05"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-2 py-1 text-white/80 outline-none focus:border-white/25"
-                @change="save"
+                @change="
+                  saveReferences({
+                    reference_strength: ($event.target as HTMLInputElement).valueAsNumber,
+                  })
+                "
               />
             </label>
             <label class="block">
@@ -238,13 +247,17 @@
                 $t("imageGeneration.referenceFidelity")
               }}</span>
               <input
-                v-model.number="novelai.reference_fidelity"
+                :value="novelai.reference_fidelity"
                 type="number"
                 min="0"
                 max="1"
                 step="0.05"
                 class="mt-0.5 w-full rounded-md border border-white/10 bg-black/25 px-2 py-1 text-white/80 outline-none focus:border-white/25"
-                @change="save"
+                @change="
+                  saveReferences({
+                    reference_fidelity: ($event.target as HTMLInputElement).valueAsNumber,
+                  })
+                "
               />
             </label>
           </div>
@@ -262,14 +275,21 @@ import { computed, onMounted, ref } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Camera, ChevronDown, Heart, RefreshCw, Settings2, Sparkles, Trash2 } from "@lucide/vue";
 import { useDirectorStore } from "@/stores/modules/director";
-import { useToolSettingsStore } from "@/stores/modules/settings/tools";
+import { useImageProvidersStore } from "@/stores/modules/image-providers";
+import type { PhotographySettings, NovelAiSettings } from "@/api/services/image-generation";
 
 const store = useDirectorStore();
-const toolStore = useToolSettingsStore();
+const providers = useImageProvidersStore();
 const showSettings = ref(false);
 
-const photo = computed(() => toolStore.settings.image_generation.photography);
-const novelai = computed(() => toolStore.settings.image_generation.novelai);
+const photo = ref<PhotographySettings>();
+type ReferenceSettings = Pick<
+  NovelAiSettings,
+  "reference_type" | "reference_strength" | "reference_fidelity"
+>;
+const novelai = computed(() =>
+  providers.active?.settings.provider === "novelai" ? providers.active.settings.novelai : null,
+);
 
 /** 与 NovelAI 官方 V5 分辨率预设一致：竖、横、方。 */
 const SIZE_GROUPS: { key: string; sizes: [number, number][] }[] = [
@@ -336,13 +356,32 @@ function pickGroup(key: string) {
 async function toggleSettings() {
   showSettings.value = !showSettings.value;
   if (showSettings.value) {
-    await toolStore.load();
-    sizeGroup.value = groupOfCurrent();
+    try {
+      await providers.load();
+      photo.value = { ...providers.data!.library.photography };
+      sizeGroup.value = groupOfCurrent();
+    } catch (error) {
+      store.photoError = String(error);
+    }
   }
 }
 
 function save() {
-  void toolStore.saveNow();
+  if (photo.value)
+    void providers
+      .change({ action: "photography", settings: { ...photo.value } })
+      .catch((error) => {
+        store.photoError = String(error);
+      });
+}
+
+function saveReferences(fields: Partial<ReferenceSettings>) {
+  if (providers.active && novelai.value)
+    void providers
+      .change({ action: "photo_references", id: providers.active.id, ...fields })
+      .catch((error) => {
+        store.photoError = String(error);
+      });
 }
 
 onMounted(() => {

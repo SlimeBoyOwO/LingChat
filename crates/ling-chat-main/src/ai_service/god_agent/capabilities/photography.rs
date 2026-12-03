@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine;
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
 use super::super::core::{GodAgentCore, tail_lines};
@@ -224,12 +224,16 @@ pub async fn shoot(
     scene_name: String,
 ) -> Result<String> {
     ensure!(!tags.trim().is_empty(), "请先构图或填写 tags");
-    let mut settings = image_generation::current_settings(app);
+    let (mut settings, photo) = app.state::<crate::AppState>().tool_settings.read(|file| {
+        let profiles = &file.image_generation;
+        profiles
+            .settings_for(None)
+            .map(|settings| (settings.clone(), profiles.photography.clone()))
+    })?;
     ensure!(
         settings.provider == "novelai",
         "摄影目前仅支持 NovelAI，请在生图设置中切换供应商"
     );
-    let photo = settings.photography.clone();
     settings.novelai.width = photo.width;
     settings.novelai.height = photo.height;
     let mut references = Vec::new();

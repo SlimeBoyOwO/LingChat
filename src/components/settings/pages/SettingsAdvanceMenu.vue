@@ -174,6 +174,21 @@
         </Button>
       </MenuItem>
     </div>
+
+    <div
+      class="h-full cursor-pointer transition-all duration-300"
+      @click="emit('navigate', 'image')"
+    >
+      <MenuItem :title="$t('imageGeneration.provider')" size="large">
+        <template #header><ImagePlus :size="20" /></template>
+        <p class="mb-3 min-h-17 text-sm leading-relaxed text-white/50">
+          {{ $t("imageGeneration.manageHint") }}
+        </p>
+        <Button type="big" icon="setting" :icon_size="18">{{
+          $t("imageGeneration.manage")
+        }}</Button>
+      </MenuItem>
+    </div>
   </div>
 </template>
 
@@ -185,6 +200,7 @@ import {
   Cpu,
   Database,
   Heart,
+  ImagePlus,
   Mic,
   SlidersHorizontal,
   Languages,
@@ -236,7 +252,7 @@ async function onAffectionMasterToggle(enabled: boolean) {
 }
 
 const emit = defineEmits<{
-  navigate: [tab: "llm" | "tts" | "asr" | "other" | "tools" | "cast" | "memory"];
+  navigate: [tab: "llm" | "image" | "tts" | "asr" | "other" | "tools" | "cast" | "memory"];
 }>();
 
 // 内置 TTS 官方教程（LingBlog）
