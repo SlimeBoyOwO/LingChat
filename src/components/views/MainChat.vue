@@ -260,6 +260,8 @@ const {
 </script>
 
 <style>
+@reference "tailwindcss";
+
 .main-box {
   position: absolute;
   height: 100%;
@@ -269,6 +271,17 @@ const {
   justify-content: flex-end;
   align-items: center;
   overflow: hidden;
+}
+
+/* 提示离场后恢复进度条；右上角的工具状态只在 xl 宽度显示。 */
+body:has(> [data-notification-source="tool-call"]) .dialogue-generation-progress {
+  display: none;
+}
+
+.main-box:has([data-tool-activity]) .dialogue-generation-progress {
+  @variant xl {
+    display: none;
+  }
 }
 
 .dialogue-generation-progress::before,
