@@ -201,10 +201,7 @@ pub async fn director_get_tool_history(
 async fn photo_view(state: &AppState) -> PhotoView {
     let window = state
         .tool_settings
-        .get()
-        .image_generation
-        .photography
-        .recent_window;
+        .read(|file| file.image_generation.photography.recent_window);
     let game_status = game_status_handle(state).await;
     let guard = game_status.lock().await;
     PhotoView::capture(&guard, window)

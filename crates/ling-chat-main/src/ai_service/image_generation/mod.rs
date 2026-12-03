@@ -162,7 +162,7 @@ pub async fn generate(
     let settings = app
         .state::<AppState>()
         .tool_settings
-        .active_image_settings(expected_id)?;
+        .read(|file| file.image_generation.settings_for(expected_id).cloned())?;
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;
     let file = format!("{}.png", Uuid::new_v4());

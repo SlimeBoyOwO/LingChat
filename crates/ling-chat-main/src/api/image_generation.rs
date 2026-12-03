@@ -18,7 +18,10 @@ pub struct ImageProviderSettings {
 #[tauri::command]
 pub fn get_image_provider_settings(app: AppHandle) -> ImageProviderSettings {
     ImageProviderSettings {
-        library: app.state::<AppState>().tool_settings.get().image_generation,
+        library: app
+            .state::<AppState>()
+            .tool_settings
+            .read(|file| file.image_generation.clone()),
         providers: image_generation::list_providers(),
         defaults: ImageGenerationSettings::default(),
     }
@@ -28,16 +31,15 @@ fn edit_profiles(
     app: &AppHandle,
     edit: impl FnOnce(&mut ImageProfiles) -> anyhow::Result<()>,
 ) -> Result<ImageProfiles, String> {
-    let result = app
-        .state::<AppState>()
+    let state = app.state::<AppState>();
+    state
         .tool_settings
-        .edit_and_save(&super::data_dir(), |tools| {
-            edit(&mut tools.image_generation)?;
-            Ok(tools.image_generation.clone())
-        })
+        .update(&super::data_dir(), |file| edit(&mut file.image_generation))
         .map_err(|e| e.to_string())?;
     let _ = app.emit("image-generation:settings-changed", ());
-    Ok(result)
+    Ok(state
+        .tool_settings
+        .read(|file| file.image_generation.clone()))
 }
 
 #[tauri::command]

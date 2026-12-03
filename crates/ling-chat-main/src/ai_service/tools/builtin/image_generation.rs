@@ -11,12 +11,12 @@ pub struct GenerateImage(pub SharedToolSettings);
 #[async_trait]
 impl Tool for GenerateImage {
     fn definition(&self) -> ToolDefinition {
-        let hints = self
-            .0
-            .active_image_settings(None)
-            .as_ref()
-            .map(image_generation::prompt_hints)
-            .unwrap_or_default();
+        let hints = self.0.read(|file| {
+            file.image_generation
+                .settings_for(None)
+                .map(image_generation::prompt_hints)
+                .unwrap_or_default()
+        });
         let mut parameters = json!({
             "type": "object",
             "properties": {
@@ -39,13 +39,12 @@ impl Tool for GenerateImage {
     }
 
     fn timeout_hint(&self) -> Option<Duration> {
-        Some(Duration::from_secs(
-            self.0
-                .active_image_settings(None)
-                .map_or(300, |settings| settings.timeout_secs)
-                .clamp(30, 900)
-                + 60,
-        ))
+        let timeout = self.0.read(|file| {
+            file.image_generation
+                .active()
+                .map_or(300, |profile| profile.settings.timeout_secs)
+        });
+        Some(Duration::from_secs(timeout.clamp(30, 900) + 60))
     }
 
     async fn execute(
