@@ -172,6 +172,7 @@ async fn dispatch_chat_turn(
     // 截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白台词。
     // 旁白推迟到回滚锚点之后写入，停止或失败时才能连同本轮一起撤销。
     let mut screenshot_narration: Option<String> = None;
+    let mut image_recognized = false;
     if let Some(ref b64) = screenshot_base64
         && let Ok(image_bytes) = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64)
     {
@@ -189,6 +190,7 @@ async fn dispatch_chat_turn(
             .await
         };
 
+        image_recognized = delivery.attach.is_some() || delivery.text.is_some();
         transient_image = delivery.attach;
         screenshot_narration = delivery.text;
     }
@@ -377,6 +379,9 @@ async fn dispatch_chat_turn(
             };
             if let Some(achievement) = unlocked {
                 let _ = app.emit("achievement:unlocked", &achievement);
+            }
+            if image_recognized {
+                crate::achievements::unlock_by_id(&app, "first_vision").await;
             }
         }
 
@@ -918,6 +923,7 @@ pub async fn generate_line_voice(app: AppHandle, line_seq: u32) -> Result<String
 pub async fn trigger_ai_response(
     app: AppHandle,
     transient_image: Option<String>,
+    image_recognized: bool,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm)
@@ -956,7 +962,10 @@ pub async fn trigger_ai_response(
     let gen_lock = state.generation_lock.clone();
     tokio::spawn(async move {
         let _lock = gen_lock.lock().await;
-        let _ = MessageGenerator::new(deps).process_message(None).await;
+        let result = MessageGenerator::new(deps).process_message(None).await;
+        if image_recognized && result.is_ok_and(|acc| !acc.trim().is_empty()) {
+            crate::achievements::unlock_by_id(&app, "first_vision").await;
+        }
     });
     tracing::info!("[chat] 触发 AI 回复");
 
@@ -997,6 +1006,7 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
         },
     };
 
+    let image_recognized = delivery.attach.is_some() || delivery.text.is_some();
     if let Some(text) = delivery.text {
         let mut gs = game_status.lock().await;
         gs.add_line(
@@ -1009,7 +1019,7 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
     }
 
     events::emit_thinking(&app, false);
-    let _ = trigger_ai_response(app, delivery.attach).await;
+    let _ = trigger_ai_response(app, delivery.attach, image_recognized).await;
 
     Ok(())
 }
@@ -1057,7 +1067,7 @@ pub async fn feed_text(app: AppHandle, text: String) -> Result<(), String> {
     .map_err(|e| format!("添加投喂文本台词失败: {}", e))?;
     tracing::info!("[FileFeed] 文本投喂已注入上下文, 长度: {}", truncated.len());
 
-    let _ = trigger_ai_response(app, None).await;
+    let _ = trigger_ai_response(app, None, false).await;
 
     Ok(())
 }

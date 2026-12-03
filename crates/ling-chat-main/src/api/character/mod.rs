@@ -646,6 +646,7 @@ pub async fn select_clothes(
     }
     // 手动优先：用户手动选装后，关闭 AI 自动换装（设置页可重新打开）
     crate::config::AppConfig::lock_auto_switch(&app, config::keys::CLOTHES_AUTO_SWITCH);
+    crate::achievements::unlock_by_id(&app, "first_costume").await;
     Ok(result)
 }
 

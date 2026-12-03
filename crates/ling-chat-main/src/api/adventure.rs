@@ -200,6 +200,7 @@ pub async fn start_adventure(app: AppHandle, adventure_folder: String) -> Result
             .clone()
     };
 
+    crate::achievements::unlock_by_id(&app, "first_adventure").await;
     crate::api::script::spawn_script_execution(app, script).await;
 
     Ok(())

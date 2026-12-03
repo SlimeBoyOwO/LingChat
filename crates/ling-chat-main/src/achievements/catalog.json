@@ -18,7 +18,7 @@
               "description": "空荡荡的躯壳里亮起了一点微光。从这一刻起，她开始能听懂你说的话了。",
               "icon": "brain",
               "target_progress": 1,
-              "pos": [0, 1]
+              "pos": [0, 3]
             },
             {
               "id": "first_chat",
@@ -28,8 +28,30 @@
               "description": "第一句回应落下的时候，故事就已经开始了。",
               "icon": "message-circle",
               "target_progress": 1,
-              "pos": [1, 1],
+              "pos": [1, 3],
               "parents": ["soul_loaded"]
+            },
+            {
+              "id": "chat_familiar",
+              "type": "achievement",
+              "title": "聊着聊着就熟了呢",
+              "requirement": "累计聊天 30 次",
+              "description": "话题一个接一个，不知不觉就聊到了很晚。",
+              "icon": "messages-square",
+              "target_progress": 30,
+              "pos": [2, 0],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "old_couple",
+              "type": "challenge",
+              "title": "老夫老妻",
+              "requirement": "累计聊天 300 次",
+              "description": "不用开口也知道对方想说什么，大概就是这种感觉吧。",
+              "icon": "heart-handshake",
+              "target_progress": 300,
+              "pos": [3, 0],
+              "parents": ["chat_familiar"]
             },
             {
               "id": "first_voice",
@@ -39,7 +61,7 @@
               "description": "文字有了温度，也有了声音。下次说话的时候，记得把音量调大一点。",
               "icon": "mic",
               "target_progress": 1,
-              "pos": [2, 0],
+              "pos": [2, 1],
               "parents": ["first_chat"]
             },
             {
@@ -50,8 +72,96 @@
               "description": "眨眼之间就换了个地方。她会注意到你们去了哪里，也许还会聊起新环境。",
               "icon": "map",
               "target_progress": 1,
-              "pos": [2, 1],
+              "pos": [2, 2],
               "parents": ["first_chat"]
+            },
+            {
+              "id": "first_particle",
+              "type": "progress",
+              "title": "魔法少女",
+              "requirement": "第一次切换粒子效果",
+              "description": "挥一挥手，周围就飘起了光点。",
+              "icon": "wand-sparkles",
+              "target_progress": 1,
+              "pos": [3, 2],
+              "parents": ["first_scene_switch"]
+            },
+            {
+              "id": "first_weather",
+              "type": "progress",
+              "title": "天气之子",
+              "requirement": "第一次切换天气效果",
+              "description": "想要晴天就是晴天，想听雨声就下一场雨。",
+              "icon": "cloud-rain",
+              "target_progress": 1,
+              "pos": [4, 2],
+              "parents": ["first_particle"]
+            },
+            {
+              "id": "first_bgm",
+              "type": "progress",
+              "title": "This is true Music",
+              "requirement": "第一次播放背景音乐",
+              "description": "有了音乐，聊天也变得有节奏了。",
+              "icon": "music",
+              "target_progress": 1,
+              "pos": [2, 3],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "spectrum_on",
+              "type": "progress",
+              "title": "Turn on the beat!",
+              "requirement": "打开音频频谱",
+              "description": "跟着节拍跳动的光柱，看得见的音乐。",
+              "icon": "audio-lines",
+              "target_progress": 1,
+              "pos": [3, 3],
+              "parents": ["first_bgm"]
+            },
+            {
+              "id": "first_ambient",
+              "type": "progress",
+              "title": "自然的音律",
+              "requirement": "首次打开环境音",
+              "description": "风声、雨声、虫鸣，世界一下子安静又热闹。",
+              "icon": "trees",
+              "target_progress": 1,
+              "pos": [4, 3],
+              "parents": ["spectrum_on"]
+            },
+            {
+              "id": "first_vision",
+              "type": "progress",
+              "title": "让我康康！",
+              "requirement": "首次给 AI 发送图片，并成功识别回复",
+              "description": "她看到了你想给她看的东西。",
+              "icon": "image",
+              "target_progress": 1,
+              "pos": [2, 4],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "first_touch",
+              "type": "progress",
+              "title": "摸哪里呢！",
+              "requirement": "首次触发触摸互动",
+              "description": "手不要乱放啦！……不过，也不是不可以。",
+              "icon": "hand",
+              "target_progress": 1,
+              "pos": [2, 5],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "first_costume",
+              "type": "progress",
+              "title": "网上穿什么由不得你",
+              "requirement": "首次手动更换服装",
+              "description": "今天就穿这件吧。",
+              "icon": "shirt",
+              "target_progress": 1,
+              "pos": [3, 5],
+              "parents": ["first_touch"]
             },
             {
               "id": "first_pet_mode",
@@ -61,8 +171,19 @@
               "description": "缩小之后住进了你的桌面角落。工作的时候也能陪着你。",
               "icon": "cat",
               "target_progress": 1,
-              "pos": [2, 2],
+              "pos": [2, 6],
               "parents": ["first_chat"]
+            },
+            {
+              "id": "first_auto",
+              "type": "progress",
+              "title": "自动化",
+              "requirement": "首次打开自动播放",
+              "description": "对话会自己往下走，你只需要静静看着就好。",
+              "icon": "fast-forward",
+              "target_progress": 1,
+              "pos": [3, 6],
+              "parents": ["first_pet_mode"]
             }
           ]
         },
@@ -78,6 +199,152 @@
               "requirement": "首次开启主动对话功能",
               "description": "不用每次都等你先开口了。安静太久的话，她会自己来找你说话。",
               "icon": "bell-ring",
+              "target_progress": 1,
+              "pos": [0, 1]
+            },
+            {
+              "id": "proactive_peek",
+              "type": "progress",
+              "title": "我会一直视奸你...",
+              "requirement": "主动对话时 AI 首次偷看了你的屏幕",
+              "description": "在干什么呢？让我看看。",
+              "icon": "scan-eye",
+              "target_progress": 1,
+              "pos": [1, 0],
+              "parents": ["first_proactive"]
+            },
+            {
+              "id": "random_topic",
+              "type": "progress",
+              "title": "想找你寒暄",
+              "requirement": "AI 首次主动发起随机话题",
+              "description": "没什么特别的事，就是想和你说说话。",
+              "icon": "coffee",
+              "target_progress": 1,
+              "pos": [1, 1],
+              "parents": ["first_proactive"]
+            },
+            {
+              "id": "important_day",
+              "type": "progress",
+              "title": "这是个重大日子！",
+              "requirement": "AI 首次提醒你重要的日子",
+              "description": "这种日子，她可比你记得清楚。",
+              "icon": "calendar-heart",
+              "target_progress": 1,
+              "pos": [1, 2],
+              "parents": ["first_proactive"]
+            },
+            {
+              "id": "first_schedule",
+              "type": "progress",
+              "title": "做我的小闹钟！",
+              "requirement": "第一次写入自己的日程",
+              "description": "把你的一天交给她，她会替你记着。",
+              "icon": "alarm-clock",
+              "target_progress": 1,
+              "pos": [0, 3]
+            },
+            {
+              "id": "schedule_reminder",
+              "type": "progress",
+              "title": "日程小助手！",
+              "requirement": "AI 首次提醒你的日程",
+              "description": "时间到了哦，别忘了要做的事。",
+              "icon": "calendar-clock",
+              "target_progress": 1,
+              "pos": [1, 3],
+              "parents": ["first_schedule"]
+            },
+            {
+              "id": "first_todo",
+              "type": "progress",
+              "title": "还有待办？",
+              "requirement": "第一次写入自己的待办",
+              "description": "一件一件来，做完了记得告诉她。",
+              "icon": "list-todo",
+              "target_progress": 1,
+              "pos": [0, 4]
+            },
+            {
+              "id": "todo_reminder",
+              "type": "progress",
+              "title": "催事员",
+              "requirement": "AI 首次提醒你的待办",
+              "description": "那件事做了吗？没做的话现在还来得及。",
+              "icon": "bell",
+              "target_progress": 1,
+              "pos": [1, 4],
+              "parents": ["first_todo"]
+            },
+            {
+              "id": "todo_widget",
+              "type": "progress",
+              "title": "随身日程表",
+              "requirement": "首次打开 TODO 小组件",
+              "description": "把待办钉在桌面上，抬头就能看见。",
+              "icon": "sticky-note",
+              "target_progress": 1,
+              "pos": [1, 5],
+              "parents": ["first_todo"]
+            }
+          ]
+        },
+        {
+          "id": "bond",
+          "name": "与君の羁绊剧情",
+          "icon": "book-heart",
+          "achievements": [
+            {
+              "id": "first_adventure",
+              "type": "progress",
+              "title": "Galgame",
+              "requirement": "首次进入任意羁绊剧情",
+              "description": "属于你们两个人的故事，从这里开始。",
+              "icon": "book-heart",
+              "target_progress": 1
+            }
+          ]
+        },
+        {
+          "id": "custom_world",
+          "name": "踏入自定义の世界",
+          "icon": "compass",
+          "achievements": [
+            {
+              "id": "custom_character",
+              "type": "progress",
+              "title": "新的冒险者加入！",
+              "requirement": "首次添加官方角色以外的自定义角色",
+              "description": "又有新面孔加入了这个世界。",
+              "icon": "user-plus",
+              "target_progress": 1
+            },
+            {
+              "id": "custom_identity",
+              "type": "progress",
+              "title": "身份在外是自己给的",
+              "requirement": "首次新增自定义的玩家身份",
+              "description": "在这里，你想成为谁都可以。",
+              "icon": "contact",
+              "target_progress": 1
+            },
+            {
+              "id": "customize",
+              "type": "progress",
+              "title": "定制化",
+              "requirement": "修改并保存某个角色的设置",
+              "description": "按照你的想法，一点点调整她的模样。",
+              "icon": "sliders-horizontal",
+              "target_progress": 1
+            },
+            {
+              "id": "workshop_visit",
+              "type": "progress",
+              "title": "欢迎来到创意工坊",
+              "requirement": "首次打开创意工坊",
+              "description": "看看大家都创造了些什么吧。",
+              "icon": "store",
               "target_progress": 1
             }
           ]

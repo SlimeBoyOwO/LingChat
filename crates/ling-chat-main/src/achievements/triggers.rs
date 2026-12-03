@@ -60,8 +60,10 @@ impl AchievementTriggerHandler {
         if let Some(a) = manager.increment_progress("first_chat", 1) {
             unlocked.push(a);
         }
-        if let Some(a) = manager.increment_progress("chat_master", 1) {
-            unlocked.push(a);
+        for id in ["chat_master", "chat_familiar", "old_couple"] {
+            if let Some(a) = manager.increment_progress(id, 1) {
+                unlocked.push(a);
+            }
         }
         unlocked
     }

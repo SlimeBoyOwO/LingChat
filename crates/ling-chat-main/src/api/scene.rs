@@ -939,6 +939,9 @@ pub async fn select_background_effect(app: AppHandle, effect: String) -> Result<
 
     // payload 带 source=manual：前端回声只更新对应层，不清另一层
     apply_effect(&app, EffectOrigin::Manual, &effect, None).await;
+    if !matches!(effect.as_str(), "None" | "none" | "") {
+        crate::achievements::unlock_by_id(&app, "first_particle").await;
+    }
 
     // 手动优先：用户手动选特效后，关闭 AI 自动切特效（设置页可重新打开）
     crate::config::AppConfig::lock_auto_switch(&app, crate::config::keys::EFFECT_AUTO_SWITCH);
@@ -955,6 +958,9 @@ pub async fn select_weather_effect(app: AppHandle, effect: String) -> Result<(),
     use crate::ai_service::game_system::world_actions::{EffectOrigin, apply_effect};
 
     apply_effect(&app, EffectOrigin::ManualWeather, &effect, None).await;
+    if !matches!(effect.as_str(), "None" | "none" | "") {
+        crate::achievements::unlock_by_id(&app, "first_weather").await;
+    }
     Ok(())
 }
 

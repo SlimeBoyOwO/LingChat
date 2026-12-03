@@ -260,6 +260,7 @@ pub(super) async fn do_import(
 
     // 11. 查询新角色 ID。
     let role_id = find_role_id_by_folder(&db, &resolution.final_name).await?;
+    crate::achievements::check_custom_character(app).await;
 
     let warnings = summary.warnings;
 

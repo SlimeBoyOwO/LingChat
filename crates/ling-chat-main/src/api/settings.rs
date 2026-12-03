@@ -181,11 +181,7 @@ pub fn save_settings(
         .map(String::as_str)
         == Some("true")
     {
-        let manager = state.achievement_manager.clone();
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::achievements::unlock_and_emit(&app, &manager, "first_proactive").await;
-        });
+        crate::achievements::spawn_unlock(&app, "first_proactive");
     }
 
     if memory_settings_changed {
@@ -376,12 +372,7 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
     }
 
     if new_chat.is_some() {
-        let _ = crate::achievements::unlock_and_emit(
-            &app,
-            state.achievement_manager.as_ref(),
-            "soul_loaded",
-        )
-        .await;
+        crate::achievements::unlock_by_id(&app, "soul_loaded").await;
     }
 
     // 4. 重建记忆压缩 LLM 槽位：跟随上帝 Agent，未解析到模型时回退聊天主模型

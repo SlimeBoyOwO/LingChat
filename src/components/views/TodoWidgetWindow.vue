@@ -121,6 +121,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CalendarClock, CheckCircle2, Layers, Pin, PinOff, X } from "@lucide/vue";
 import { getSchedules, saveSchedules } from "@/api/services/schedule";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   closeTodoWidget,
   isTodoWidgetOnTop,
@@ -346,6 +347,7 @@ let unlistenClose: UnlistenFn | null = null;
 let stopTrackingGeometry: (() => void) | null = null;
 
 onMounted(async () => {
+  unlockAchievement("todo_widget").catch(console.error);
   await loadData();
   ticker = setInterval(() => {
     nowMs.value = Date.now();

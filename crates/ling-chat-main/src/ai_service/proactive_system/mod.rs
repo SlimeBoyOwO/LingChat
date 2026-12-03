@@ -470,6 +470,11 @@ impl ProactiveSystem {
                     self.pending_intents.len()
                 );
                 self.deliver(intent.prompt, intent.transient_image).await?;
+                crate::achievements::unlock_by_id(
+                    &self.app,
+                    intent_achievement(intent.intent_type),
+                )
+                .await;
                 return Ok(true);
             }
         }
@@ -516,6 +521,7 @@ impl ProactiveSystem {
             tracing::info!("[ProactiveSystem] Schedule alarm delivering immediately");
             let formatted = PromptRole::System.build_prompt(&raw_prompt);
             sys.deliver(formatted, None).await?;
+            crate::achievements::unlock_by_id(&sys.app, "schedule_reminder").await;
             return Ok(true);
         }
 
@@ -538,6 +544,7 @@ impl ProactiveSystem {
                 let formatted = PromptRole::System.build_prompt(&raw_prompt);
                 sys.deliver(formatted, None).await?;
             }
+            crate::achievements::unlock_by_id(&sys.app, "todo_reminder").await;
             return Ok(true);
         }
 
@@ -631,6 +638,7 @@ impl ProactiveSystem {
             );
             let formatted = PromptRole::System.build_prompt(&raw_prompt);
             sys.deliver(formatted, transient_image).await?;
+            crate::achievements::unlock_by_id(&sys.app, intent_achievement(intent_type)).await;
         } else {
             let formatted = PromptRole::System.build_prompt(&raw_prompt);
             tracing::info!(
@@ -786,5 +794,16 @@ impl PreparedDelivery {
     /// 把这一轮说完。调用方是后台任务，没人接错误，失败只记日志。
     async fn run(self) {
         let _ = self.generator.process_message(None).await;
+    }
+}
+
+/// 主动对话各类意图首次投放对应的成就
+fn intent_achievement(intent_type: IntentType) -> &'static str {
+    match intent_type {
+        IntentType::Topic => "random_topic",
+        IntentType::Screen => "proactive_peek",
+        IntentType::Todo => "todo_reminder",
+        IntentType::ImportantDay => "important_day",
+        IntentType::Alarm => "schedule_reminder",
     }
 }

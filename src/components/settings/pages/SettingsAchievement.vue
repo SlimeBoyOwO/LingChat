@@ -80,17 +80,34 @@
                 :width="graphSize.width"
                 :height="graphSize.height"
               >
-                <line
-                  v-for="edge in graphEdges"
-                  :key="edge.key"
-                  :x1="edge.x1"
-                  :y1="edge.y1"
-                  :x2="edge.x2"
-                  :y2="edge.y2"
-                  :stroke="edge.done ? 'rgba(110,231,183,0.8)' : 'rgba(255,255,255,0.25)'"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                />
+                <g v-for="edge in graphEdges" :key="edge.key" fill="none">
+                  <path
+                    :d="edge.d"
+                    stroke="rgba(0,0,0,0.45)"
+                    stroke-width="8"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    :d="edge.d"
+                    :stroke="edge.done ? 'rgba(110,231,183,0.85)' : 'rgba(255,255,255,0.3)'"
+                    stroke-width="4"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    :d="edge.d"
+                    stroke="rgba(0,0,0,0.4)"
+                    stroke-width="4"
+                    stroke-dasharray="2 6"
+                  />
+                  <circle
+                    v-for="(pt, i) in edge.ends"
+                    :key="i"
+                    :cx="pt[0]"
+                    :cy="pt[1]"
+                    r="3.5"
+                    :fill="edge.done ? 'rgb(110,231,183)' : 'rgba(255,255,255,0.45)'"
+                  />
+                </g>
               </svg>
               <AchievementNode
                 v-for="ach in currentPage.achievements"
@@ -172,11 +189,13 @@ function selectPage(id: string) {
 
 const unlockedCount = (page: AchievementPage) => page.achievements.filter((a) => a.unlocked).length;
 
-// 图布局：节点按网格坐标绝对定位，连线连接图标中心
+// 图布局：节点按网格坐标绝对定位，连线在图标外缘之间以曲线相连
 const CELL_X = 140;
 const CELL_Y = 130;
 const NODE_HALF_W = 48;
 const ICON_CENTER_Y = 32;
+const ICON_RADIUS = 32;
+const EDGE_GAP = 6;
 const PAD = 16;
 
 const isGraph = computed(() => !!currentPage.value?.achievements.some((a) => a.pos));
@@ -201,6 +220,33 @@ const nodeStyle = (a: Achievement) => {
   return { left: left + "px", top: top + "px" };
 };
 
+/** 子节点在右侧时从右缘连到左缘，否则从下缘连到上缘 */
+function edgePath(parent: Achievement, child: Achievement) {
+  const p = origin(parent);
+  const c = origin(child);
+  const px = p.left + NODE_HALF_W;
+  const py = p.top + ICON_CENTER_Y;
+  const cx = c.left + NODE_HALF_W;
+  const cy = c.top + ICON_CENTER_Y;
+  const r = ICON_RADIUS + EDGE_GAP;
+  let start: [number, number];
+  let end: [number, number];
+  let d: string;
+  if (cx > px) {
+    start = [px + r, py];
+    end = [cx - r, cy];
+    const k = (end[0] - start[0]) / 2;
+    d = `M ${start[0]} ${start[1]} C ${start[0] + k} ${start[1]}, ${end[0] - k} ${end[1]}, ${end[0]} ${end[1]}`;
+  } else {
+    const down = cy >= py ? 1 : -1;
+    start = [px, py + r * down];
+    end = [cx, cy - r * down];
+    const k = (end[1] - start[1]) / 2;
+    d = `M ${start[0]} ${start[1]} C ${start[0]} ${start[1] + k}, ${end[0]} ${end[1] - k}, ${end[0]} ${end[1]}`;
+  }
+  return { d, ends: [start, end] };
+}
+
 const graphEdges = computed(() => {
   const list = currentPage.value?.achievements ?? [];
   const byId = new Map(list.map((a) => [a.id, a]));
@@ -208,15 +254,10 @@ const graphEdges = computed(() => {
     (child.parents ?? []).flatMap((pid) => {
       const parent = byId.get(pid);
       if (!parent) return [];
-      const p = origin(parent);
-      const c = origin(child);
       return [
         {
           key: `${pid}-${child.id}`,
-          x1: p.left + NODE_HALF_W,
-          y1: p.top + ICON_CENTER_Y,
-          x2: c.left + NODE_HALF_W,
-          y2: c.top + ICON_CENTER_Y,
+          ...edgePath(parent, child),
           done: !!parent.unlocked && !!child.unlocked,
         },
       ];

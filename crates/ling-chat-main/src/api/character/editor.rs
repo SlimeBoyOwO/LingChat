@@ -711,5 +711,6 @@ pub async fn commit_character_edit(
     }
     let _ = app.emit("character:avatars-updated", role_id);
     let _ = app.emit("role:list-updated", ());
+    crate::achievements::unlock_by_id(&app, "customize").await;
     Ok(())
 }

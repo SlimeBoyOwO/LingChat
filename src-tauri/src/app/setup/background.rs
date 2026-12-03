@@ -88,6 +88,12 @@ pub(super) fn run(
         ai_service::game_system::auto_save::AutoSaveManager::run_periodic(auto_save_manager).await;
     });
 
+    // 补发已有自定义角色的成就（老数据或手动放入的角色目录）
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        ling_chat_main::achievements::check_custom_character(&handle).await;
+    });
+
     // 天气缓存后台刷新：每 5 分钟检查一次，配置了手动城市且缓存过期才拉取
     //（没有自动定位），供 generator 注入"用户所在地天气"提醒与 query_weather 工具复用
     tauri::async_runtime::spawn(ai_service::tools::builtin::weather::run_refresh_loop(
