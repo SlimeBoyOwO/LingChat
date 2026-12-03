@@ -1,4 +1,4 @@
-//! 导演事件工具：参数定义从剧本事件字典生成，执行走唯一入口。
+//! 导演事件工具定义与执行。
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -51,7 +51,7 @@ fn spec_of(type_key: &str) -> Option<EventSpec> {
         .find(|e| e.type_key == type_key)
 }
 
-/// 从事件字典生成参数 Schema，不手抄第二份字段表。
+/// 从剧本事件字典生成工具参数。
 fn parameters_of(spec: &EventSpec) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
@@ -141,7 +141,7 @@ impl Tool for EventTool {
     }
 }
 
-/// 闸门：固定剧本运行期间导演不许动手。唯一实现，工具执行与草案投放共用。
+/// 检查当前会话是否允许导演操作舞台。
 pub async fn gate_allows(app: &AppHandle) -> bool {
     if app
         .state::<AppState>()
@@ -215,7 +215,7 @@ pub async fn execute_event(
     run_event(type_key, data, app, immediate_environment).await
 }
 
-/// 手动工具与草案共用类型、必填、枚举和素材校验。
+/// 校验舞台事件参数与素材路径。
 async fn validate_event(
     type_key: &str,
     arguments: &Value,
@@ -282,7 +282,6 @@ async fn validate_event(
         }
         let Some(value) = value else { continue };
 
-        // 执行器那层不校验枚举，必须自己兜
         if let Some(text) = value.as_str()
             && !field.options.is_empty()
             && !field.options.iter().any(|o| o == text)
@@ -333,7 +332,6 @@ fn default_duration(type_key: &str) -> f64 {
     }
 }
 
-/// 找不到素材必须报错，不能静默降级成空路径——否则模型以为自己成功了。
 async fn ensure_asset_exists(
     app: &AppHandle,
     file_path: &str,
@@ -369,7 +367,7 @@ async fn ensure_asset_exists(
     )))
 }
 
-/// 分发给剧本事件处理器。ctx 在各锁外构造，避免与事件处理器抢锁。
+/// 在释放服务锁后执行剧本事件。
 async fn run_event(
     type_key: &str,
     data: Value,

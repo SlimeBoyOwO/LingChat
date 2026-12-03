@@ -1,7 +1,4 @@
-//! 导演工具注册表与只读工具。
-//!
-//! 导演有独立注册表，不并入聊天工具注册表——聊天工具走权限矩阵、出现在设置页，
-//! 导演工具由导演自己的 LLM 驱动，没有用户侧权限语义。
+//! 导演专用工具注册表。
 
 use std::sync::Arc;
 
@@ -15,7 +12,7 @@ use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResul
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::types::ToolDefinition;
 
-/// 查现场：当前正在播什么，不是磁盘上有什么。
+/// 读取当前舞台状态。
 pub struct DirectorSceneLookup;
 
 #[async_trait]
@@ -59,7 +56,6 @@ impl Tool for DirectorSceneLookup {
     }
 }
 
-/// 不注册占位工具——不可用的类型在这里标 available=false，模型一开始就知道别调。
 pub struct DirectorListEvents;
 
 pub struct DirectorListAssets;

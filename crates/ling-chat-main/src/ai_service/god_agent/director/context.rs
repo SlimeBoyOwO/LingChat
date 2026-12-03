@@ -1,6 +1,4 @@
-//! 导演拼接层：把「这一轮模型能看到什么」拼成一份请求与一份可视化快照。
-//!
-//! 只做纯计算，不碰 IO、不写库、不调工具；快照与请求是同一份数据的不同视图。
+//! 导演请求与上下文快照。
 
 use chrono::Local;
 
@@ -85,7 +83,7 @@ pub fn assemble(gs: &GameStatus, window: usize, prior_scripts: &[LlmMessage]) ->
     }
 }
 
-/// 先配对清洗再预算裁剪，顺序不可反。
+/// 按完整工具调用组裁剪上下文。
 pub fn compose_request(
     messages: &[DirectorMessage],
     assembled: AssembledSystem,
@@ -490,8 +488,6 @@ mod tests {
 
     #[test]
     fn 导演插播的旁白不算真实对话() {
-        // 播完再聊一句时旁白必须留在台词表里（A6），但它不能把周期判定的
-        // 玩家轮数推快（6.1-⑥）：旁白走 PromptLine 信封，is_real_dialogue 认这个前缀。
         let line = crate::ai_service::game_system::status_ops::PromptLine::new(
             crate::utils::prompt::PromptRole::Narrator,
             "雨点砸在遮阳棚上",

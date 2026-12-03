@@ -1,7 +1,4 @@
-//! 导演会话、模型运行与持久化编排。
-//!
-//! 这一层只做编排，不内联采集（调拼接层）、不内联工具实现（调工具层）、
-//! 不写循环细节（调循环层）。
+//! 导演会话与持久化。
 
 use std::sync::Arc;
 
@@ -310,8 +307,7 @@ impl DirectorAgent {
         )
         .await;
 
-        // 先落库、清运行位，再发终态事件：前端收到 done 就允许再次发送，
-        // 若运行位还没清，紧接着的一条消息会被 running 挡住
+        // 终态通知前清除运行状态，允许立即发送下一轮。
         let message_id = self.finish_turn(&db, &turn, &outcome).await;
         if outcome.cancelled {
             let _ = channel.send(DirectorAgentEvent::Status {
