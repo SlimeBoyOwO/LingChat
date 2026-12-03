@@ -202,6 +202,8 @@ data/plugins/*
 !data/plugins/tavily/
 !data/plugins/keenable/
 !data/plugins/keenable/**
+!data/plugins/specstream/
+!data/plugins/specstream/**
 !data/plugins/mc_maid_bridge/
 !data/plugins/mc_maid_bridge/**
 
