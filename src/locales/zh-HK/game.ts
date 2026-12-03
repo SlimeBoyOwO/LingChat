@@ -17,6 +17,7 @@ export default {
     moreActions: "更多操作",
     listening: "聽緊你講...",
     inputPlaceholder: "喺度輸入訊息...",
+    preinputPlaceholder: "可以諗定下一句先…",
     waitingResponse: "等緊回應...",
     thinkingDepth: "（已經深入諗咗 {count} 字）",
     screenshotFailed: "截圖功能初始化搞唔掂，唔該再試過",

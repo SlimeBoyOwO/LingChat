@@ -16,6 +16,7 @@ export default {
     moreActions: "その他の操作",
     listening: "聞き取り中...",
     inputPlaceholder: "ここにメッセージを入力...",
+    preinputPlaceholder: "次のセリフを先に考えておけます…",
     waitingResponse: "応答を待っています...",
     thinkingDepth: "（{count} 文字の深い思考が完了）",
     screenshotFailed: "スクリーンショット機能の初期化に失敗しました。もう一度お試しください。",

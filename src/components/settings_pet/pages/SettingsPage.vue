@@ -74,6 +74,8 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { storeToRefs } from "pinia";
+import { useAppearanceStore } from "@/stores/modules/appearance";
 // 替换为你项目中实际存在的 store 路径
 import {
   DEFAULT_SETTINGS,
@@ -100,7 +102,6 @@ const PET_LIVE2D_FPS_EVENT = "pet-live2d-fps-changed";
 const PET_JELLY_EVENT = "pet-jelly-changed";
 const PET_BUBBLE_SIDE_EVENT = "pet-bubble-side-changed";
 const DIALOG_HISTORY_EVENT = "dialog-history-changed";
-const DARK_MODE_KEY = "lingchat-dark-mode";
 const appWindow = getCurrentWindow();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
@@ -109,26 +110,9 @@ const { t } = useI18n();
 const isMaximized = ref(false);
 const activeTab = ref<"pet" | "interaction" | "window" | "todo">("pet");
 
-// 深色模式状态与切换方法
-const isDarkMode = ref(false);
-
-// 从 localStorage 加载深色模式设置
-const loadDarkModeFromStorage = () => {
-  const savedDarkMode = localStorage.getItem(DARK_MODE_KEY);
-  if (savedDarkMode !== null) {
-    isDarkMode.value = savedDarkMode === "true";
-  }
-};
-
-// 将深色模式设置保存到 localStorage
-const saveDarkModeToStorage = () => {
-  localStorage.setItem(DARK_MODE_KEY, String(isDarkMode.value));
-};
-
-const toggleTheme = () => {
-  isDarkMode.value = !isDarkMode.value;
-  saveDarkModeToStorage();
-};
+const appearance = useAppearanceStore();
+const { petDarkMode: isDarkMode } = storeToRefs(appearance);
+const toggleTheme = appearance.togglePetTheme;
 
 type TabItem = {
   key: "pet" | "interaction" | "window" | "todo";
@@ -234,9 +218,6 @@ const closeWindow = async () => {
 
 onMounted(async () => {
   await syncMaximizedState();
-
-  // 从 localStorage 加载深色模式设置
-  loadDarkModeFromStorage();
 
   // 先注册监听，再请求数据（避免响应在监听就绪前到达而被丢弃）
   const unlisten = await appWindow.listen<{ dialogHistory: any[] }>(

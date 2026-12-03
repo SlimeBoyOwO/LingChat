@@ -44,7 +44,7 @@ export default {
     memoryButton: "Open Memory Debug",
     affectionTitle: "Affection System",
     affectionDesc:
-      "Master switch for the affection system (applies immediately); heartbeat and wave animation toggles are under Other Advanced Settings",
+      "Choose a color mode for the affection journal in {tab}. Turning affection off hides the journal and pauses evaluations.",
     affectionMasterToggle: "Enable affection system",
     affectionToggleConfirm:
       "Toggle the affection system? When disabled, affection evaluation stops and the affection panel is hidden immediately.",

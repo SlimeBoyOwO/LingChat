@@ -1042,6 +1042,10 @@ export default {
       title: "Sedentary & Hydration Reminder",
       desc: "When on, a reminder pops up every 40 minutes about sitting too long — just your little health buddy~",
     },
+    inputDock: {
+      title: "Docked Input Box",
+      desc: "While AI is thinking or replying, the input box smoothly shrinks into a capsule pinned to the dialog bottom, letting you pre-type the next line without losing focus; turn off to keep the old mutually-exclusive input/reply layout",
+    },
     memory: {
       title: "Enable Persistent Memory",
       desc: "When on, memory is automatically compressed; restart LingChat after saving to apply",

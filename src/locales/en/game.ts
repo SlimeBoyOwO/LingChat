@@ -17,6 +17,7 @@ export default {
     moreActions: "More Actions",
     listening: "Listening...",
     inputPlaceholder: "Type your message here...",
+    preinputPlaceholder: "You can plan your next line here…",
     waitingResponse: "Waiting for a reply...",
     thinkingDepth: "(Thought deeply for {count} characters)",
     screenshotFailed: "Screenshot failed to initialize. Please try again.",

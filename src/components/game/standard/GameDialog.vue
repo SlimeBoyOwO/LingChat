@@ -220,29 +220,49 @@
           {{ relationTipText }}
         </button>
 
-        <!-- 输入区 -->
+        <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
         <div
-          class="my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
+          class="relative my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
         >
-          <!-- AI 回复显示区（仅回应状态可见，逐字符淡入+上浮）。
-               两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。
-               动作文本与台词同时显示，各由一个打字机并行打字 -->
+          <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
+          <div v-if="dockMode" class="h-30 w-full"></div>
+
+          <!-- AI 回复显示区：常驻模式铺满固定容器并用透明度过渡显隐；旧布局保持流式互斥显隐。
+               两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。 -->
           <div
-            v-show="currentStatus === 'responding'"
             ref="inlineDisplayRef"
             tabindex="0"
-            class="response-display my-1.25 max-h-[50dvh] min-h-30 flex-1 resize-none overflow-y-auto border-none bg-transparent font-[inherit] text-xl font-bold break-all whitespace-pre-line outline-none text-shadow-[inherit]"
+            class="response-display resize-none border-none bg-transparent font-[inherit] text-xl font-bold break-all whitespace-pre-line outline-none text-shadow-[inherit]"
+            :class="
+              dockMode
+                ? [
+                    'absolute inset-0 overflow-y-auto transition-opacity duration-300 ease-out',
+                    { 'pointer-events-none opacity-0': !showDisplay, 'pb-16': isDocked },
+                  ]
+                : [
+                    'my-1.25 max-h-[50dvh] min-h-30 flex-1 overflow-y-auto',
+                    { hidden: currentStatus !== 'responding' },
+                  ]
+            "
             @keydown.enter.exact.prevent="sendOrContinue"
             @click="sendOrContinue"
           >
+            <!-- 思考提示：常驻模式下思考时由输出框兜底显示 -->
+            <div
+              v-if="dockMode && currentStatus === 'thinking'"
+              class="whitespace-pre-line text-white/70"
+            >
+              {{ thinkingHint }}
+            </div>
             <!-- 台词区：白字 -->
             <div ref="dialogueLineRef" class="whitespace-pre-line text-white"></div>
             <!-- 动作区：灰字（独立打字机，与台词并行） -->
             <div ref="motionLineRef" class="whitespace-pre-line text-[#9ca3af]"></div>
           </div>
 
-          <!-- 输入框 textarea（非回应状态：思考/输入/展示阶段） -->
+          <!-- 旧分支：输入/回复互斥切换（输入框常驻模式关闭时） -->
           <textarea
+            v-if="!dockMode"
             v-show="currentStatus !== 'responding'"
             id="inputMessage"
             ref="textareaRef"
@@ -253,6 +273,32 @@
             @paste="onPasteImage"
             :readonly="!inputEnabled"
           ></textarea>
+
+          <!-- 新分支：常驻输入框绝对定位贴底；生成中缓动收缩成半透明胶囊浮在回复文字上层 -->
+          <textarea
+            v-else
+            id="inputMessage"
+            ref="textareaRef"
+            class="dock-input absolute right-0 left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
+            :class="
+              isDocked
+                ? 'is-full bottom-3 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'bottom-0 h-30 bg-transparent px-0 text-[max(1.25rem,16px)]'
+            "
+            :placeholder="isDocked ? '' : placeholderText"
+            v-model="inputMessage"
+            @keydown.enter.exact.prevent="onEnter"
+            @paste="onPasteImage"
+            :readonly="!inputEnabled"
+          ></textarea>
+
+          <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏 -->
+          <div
+            v-if="isDocked && inputMessage === ''"
+            class="capsule-hint pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
+          >
+            {{ t("game.dialog.preinputPlaceholder") }}
+          </div>
         </div>
       </div>
       <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈转圈 -->
@@ -279,7 +325,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { Square, X } from "@lucide/vue";
@@ -311,6 +357,17 @@ const gameStore = useGameStore();
 const uiStore = useUIStore();
 const dialogStore = useDialogStore();
 const settingsStore = useSettingsStore();
+
+// 输入框常驻模式（设置-文本）：思考/回复/展示等非输入态都收缩成底部胶囊，
+// 「正在思考中」的提示改由上方输出框承载，避免输入区塌成一条后无从可输入
+const dockMode = computed(() => settingsStore.text.inputDock);
+const isDocked = computed(() => dockMode.value && gameStore.currentStatus !== "input");
+// 回复区是否展开：回应态展开；常驻模式下思考态也展开，用思考提示占位
+const showDisplay = computed(
+  () =>
+    gameStore.currentStatus === "responding" ||
+    (dockMode.value && gameStore.currentStatus === "thinking"),
+);
 
 // 隐藏状态与滚轮/空格交互由 composable 管理
 const { isHidden, hide, handleWheelHistory } = useDialogInteraction({
@@ -559,6 +616,7 @@ const {
 } = useChatInput({
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
+  keepDraft: dockMode,
 });
 
 const emit = defineEmits(["player-continued", "dialog-proceed"]);
@@ -600,6 +658,7 @@ const exitTouchMode = () => {
 
 // 状态判定与 input 可用性来自共享实现；主界面独有的副作用在 onStatusChange 里补齐
 const { placeholderState, isInputEnabled } = useDialogStatus({
+  allowPreinput: dockMode,
   onStatusChange: (status) => {
     // 离开回应状态（input/presenting/error 等）→ 取消未消费的合并武装
     if (status !== "responding") dialogueMerge.armed = false;
@@ -633,6 +692,17 @@ const relationTipText = computed(() => {
     return t("game.relationGuard.tipBar", { name: uiStore.showCharacterTitle });
   }
   return t("game.relationGuard.tipBarMulti", { names: names.join("、") });
+});
+
+// 输出框内的思考提示：常驻模式下思考态由输出框承载「正在思考中」，胶囊输入框只提示预输入
+const thinkingHint = computed(() => {
+  const s = placeholderState.value;
+  if (s.kind === "thinking") {
+    return s.length > 0
+      ? `${s.message}${t("game.dialog.thinkingDepth", { count: s.length })}`
+      : s.message;
+  }
+  return t("game.dialog.waitingResponse");
 });
 
 // 占位符：状态判定来自共享的 useDialogStatus，这里只负责主界面自己的文案
@@ -722,8 +792,15 @@ watch(isTyping, (t) => {
   dialogueMerge.isTyping = t;
 });
 
-// 回复 div 可见时自动聚焦，确保 Enter 键能推进对话（textarea 隐藏后这是唯一 Enter 入口）
+// 回复 div 可见时自动聚焦，确保 Enter 键能推进对话（textarea 隐藏后这是唯一 Enter 入口）。
+// 常驻模式下不抢焦点：输入框常驻可一直打字，回 input 态时把焦点还给输入框
 watch(currentStatus, (status) => {
+  if (dockMode.value) {
+    if (status === "input" && !isHidden.value && document.activeElement !== textareaRef.value) {
+      nextTick(() => textareaRef.value?.focus());
+    }
+    return;
+  }
   if (status === "responding") {
     // setTimeout 确保 v-show 已生效、DOM 已渲染
     setTimeout(() => inlineDisplayRef.value?.focus(), 0);
@@ -785,6 +862,13 @@ function onPasteImage(event: ClipboardEvent) {
   }
 }
 
+/** 输入框常驻模式下的回车语义：生成中（胶囊态）直接吞掉，不发送、不停止、不推进台词 */
+function onEnter() {
+  // 非输入态（思考/回复/展示）一律吞掉回车：不发送、不停止、不推进台词
+  if (gameStore.currentStatus !== "input") return;
+  sendOrContinue();
+}
+
 function sendOrContinue() {
   if (gameStore.currentStatus === "input") {
     send();
@@ -817,6 +901,45 @@ defineExpose({
 </script>
 
 <style scoped>
+/* 常驻输入框：底部两角平滑变方（0.3s）；左上/右上在动画 25%（75ms）处突变为直角 */
+.dock-input {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  transition:
+    height 0.3s ease,
+    bottom 0.3s ease,
+    background-color 0.3s ease,
+    padding 0.3s ease,
+    font-size 0.3s ease,
+    line-height 0.3s ease,
+    backdrop-filter 0.3s ease,
+    border-bottom-left-radius 0.3s ease,
+    border-bottom-right-radius 0.3s ease,
+    border-top-left-radius 0s ease 0.075s,
+    border-top-right-radius 0s ease 0.075s;
+}
+.dock-input.is-full {
+  border-top-left-radius: 9999px;
+  border-top-right-radius: 9999px;
+  border-bottom-left-radius: 9999px;
+  border-bottom-right-radius: 9999px;
+}
+
+/* 胶囊预输入提示：延迟淡入，等胶囊收缩到位后再出现，避免与上方思考提示扫过重叠 */
+.capsule-hint {
+  animation: capsule-hint-in 0.3s ease 0.3s both;
+}
+@keyframes capsule-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* 粘贴图片读取进度条：不定长亮段往复滑动 */
 .paste-progress-bar {
   animation: paste-progress-slide 1.1s ease-in-out infinite;
