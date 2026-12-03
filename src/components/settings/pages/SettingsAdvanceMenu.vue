@@ -148,7 +148,7 @@
           <Heart :size="20" />
         </template>
         <p class="mb-3 min-h-17 text-sm leading-relaxed text-white/50">
-          {{ $t("advance.menu.affectionDesc") }}
+          {{ $t("advance.menu.affectionDesc", { tab: $t("nav.text") }) }}
         </p>
         <Toggle
           :key="affectionMasterEpoch"
