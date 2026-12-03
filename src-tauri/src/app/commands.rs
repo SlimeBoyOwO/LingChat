@@ -244,7 +244,6 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::image_generation::get_image_provider_settings,
         api::image_generation::update_image_provider_settings,
         api::image_generation::list_image_generation_models,
-        api::image_generation::save_image_generation_settings,
         api::image_generation::generate_image,
         api::image_generation::album_list,
         api::image_generation::album_delete,

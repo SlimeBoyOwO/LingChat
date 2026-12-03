@@ -14,7 +14,6 @@ use ling_chat_notes::{Note, NotesStore};
 
 use crate::AppState;
 use crate::ai_service::embedding_remote::{WarmingProgress, emit_warming};
-use crate::ai_service::image_generation::profiles::LegacySettings;
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::skill_agent::command_executor;
 use crate::ai_service::tools::builtin::memory::save_note_owner;
@@ -27,29 +26,12 @@ use crate::api::character::read_character_settings;
 use crate::db::managers::role_repo::RoleRepo;
 use crate::db::managers::save_note_repo::SaveNoteRepo;
 
-#[derive(Serialize)]
-pub struct ToolSettingsResponse {
-    #[serde(flatten)]
-    settings: ToolSettings,
-    /// 旧客户端在工具配置中读取当前生图供应商。
-    image_generation: Option<LegacySettings>,
-}
-
 /// 读取当前工具配置。
 #[tauri::command]
-pub async fn get_tool_settings(app: tauri::AppHandle) -> ToolSettingsResponse {
-    app.state::<AppState>().tool_settings.read(|file| {
-        let mut settings = file.tools.clone();
-        settings.fill_enabled_tools_from_groups();
-        let images = &file.image_generation;
-        ToolSettingsResponse {
-            settings,
-            image_generation: images.active().map(|profile| LegacySettings {
-                settings: profile.settings.clone(),
-                photography: Some(images.photography.clone()),
-            }),
-        }
-    })
+pub async fn get_tool_settings(app: tauri::AppHandle) -> ToolSettings {
+    let mut settings = app.state::<AppState>().tool_settings.get();
+    settings.fill_enabled_tools_from_groups();
+    settings
 }
 
 /// 收集注册表中由插件提供的工具名（内置聊天工具不计入）。

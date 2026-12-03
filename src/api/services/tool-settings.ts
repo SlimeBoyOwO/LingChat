@@ -328,9 +328,7 @@ export function clearToolCallRecords() {
 }
 
 export async function getToolSettings(): Promise<ToolSettings> {
-  const { image_generation: _image, ...settings } = await invoke<
-    ToolSettings & { image_generation?: unknown }
-  >("get_tool_settings");
+  const settings = await invoke<ToolSettings>("get_tool_settings");
   currentToolAccessMode.value = settings.access_mode ?? "manual";
   return settings;
 }

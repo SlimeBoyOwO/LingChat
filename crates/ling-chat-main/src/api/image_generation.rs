@@ -4,7 +4,7 @@ use crate::ai_service::image_generation::{
     self, GenerateImageRequest, GeneratedImage, ImageGenerationSettings, ImageModelCatalog,
     ImageProviderInfo,
 };
-use image_generation::profiles::{ImageProfiles, LegacySettings, ProfileChange};
+use image_generation::profiles::{ImageProfiles, ProfileChange};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -27,27 +27,22 @@ pub fn get_image_provider_settings(app: AppHandle) -> ImageProviderSettings {
     }
 }
 
-fn edit_profiles(
-    app: &AppHandle,
-    edit: impl FnOnce(&mut ImageProfiles) -> anyhow::Result<()>,
-) -> Result<ImageProfiles, String> {
-    let state = app.state::<AppState>();
-    state
-        .tool_settings
-        .update(&super::data_dir(), |file| edit(&mut file.image_generation))
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit("image-generation:settings-changed", ());
-    Ok(state
-        .tool_settings
-        .read(|file| file.image_generation.clone()))
-}
-
 #[tauri::command]
 pub fn update_image_provider_settings(
     app: AppHandle,
     change: ProfileChange,
 ) -> Result<ImageProfiles, String> {
-    edit_profiles(&app, |library| library.change(change))
+    let state = app.state::<AppState>();
+    state
+        .tool_settings
+        .update(&super::data_dir(), |file| {
+            file.image_generation.change(change)
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("image-generation:settings-changed", ());
+    Ok(state
+        .tool_settings
+        .read(|file| file.image_generation.clone()))
 }
 
 #[tauri::command]
@@ -65,29 +60,6 @@ pub async fn list_image_generation_models(
     image_generation::list_models(&app, &settings, refresh)
         .await
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn save_image_generation_settings(
-    app: AppHandle,
-    settings: LegacySettings,
-) -> Result<(), String> {
-    edit_profiles(&app, |library| {
-        let label = library
-            .active()
-            .map(|p| p.label.clone())
-            .unwrap_or_else(|| settings.settings.provider.clone());
-        library.change(ProfileChange::Save {
-            id: library.active_id.clone(),
-            label,
-            settings: settings.settings,
-        })?;
-        if let Some(photo) = settings.photography {
-            library.change(ProfileChange::Photography { settings: photo })?;
-        }
-        Ok(())
-    })
-    .map(|_| ())
 }
 
 #[tauri::command]

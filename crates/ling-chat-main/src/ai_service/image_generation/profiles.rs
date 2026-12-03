@@ -20,11 +20,11 @@ pub struct ImageProfiles {
     pub photography: PhotographySettings,
 }
 
-#[derive(Deserialize, Serialize)]
-pub struct LegacySettings {
+#[derive(Deserialize)]
+struct LegacySettings {
     #[serde(flatten)]
-    pub settings: ImageGenerationSettings,
-    pub photography: Option<PhotographySettings>,
+    settings: ImageGenerationSettings,
+    photography: Option<PhotographySettings>,
 }
 
 impl<'de> Deserialize<'de> for ImageProfiles {
@@ -36,13 +36,7 @@ impl<'de> Deserialize<'de> for ImageProfiles {
             #[serde(flatten)]
             legacy: LegacySettings,
         }
-        let Some(stored) = Option::<Stored>::deserialize(deserializer)? else {
-            return Ok(Self {
-                profiles: Vec::new(),
-                active_id: None,
-                photography: Default::default(),
-            });
-        };
+        let stored = Stored::deserialize(deserializer)?;
         Ok(match stored.profiles {
             Some(profiles) => Self {
                 profiles,
