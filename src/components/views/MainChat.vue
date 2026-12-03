@@ -2,19 +2,6 @@
   <div class="main-box">
     <!-- 主界面始终渲染，加载动画期间在后台初始化 -->
     <FreeModeTools />
-    <Transition
-      enter-active-class="transition-opacity duration-150 motion-reduce:transition-none"
-      leave-active-class="transition-opacity duration-150 motion-reduce:transition-none"
-      enter-from-class="opacity-0"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="gameDialogRef?.showGenerationProgress && !uiStore.showSettings"
-        class="dialogue-generation-progress bg-brand/15 pointer-events-none absolute inset-x-0 top-0 z-[1001] h-[3px] overflow-hidden"
-        role="progressbar"
-        :aria-label="$t('game.dialog.waitingResponse')"
-      ></div>
-    </Transition>
     <div class="main-status-panel">
       <div class="main-status-row">
         <StatusInfoBar />
@@ -260,8 +247,6 @@ const {
 </script>
 
 <style>
-@reference "tailwindcss";
-
 .main-box {
   position: absolute;
   height: 100%;
@@ -271,72 +256,6 @@ const {
   justify-content: flex-end;
   align-items: center;
   overflow: hidden;
-}
-
-/* 提示离场后恢复进度条；右上角的工具状态只在 xl 宽度显示。 */
-body:has(> [data-notification-source="tool-call"]) .dialogue-generation-progress {
-  display: none;
-}
-
-.main-box:has([data-tool-activity]) .dialogue-generation-progress {
-  @variant xl {
-    display: none;
-  }
-}
-
-.dialogue-generation-progress::before,
-.dialogue-generation-progress::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--accent-color);
-  transform-origin: left;
-  animation: dialogue-scan-first 1.75s linear infinite;
-}
-
-.dialogue-generation-progress::after {
-  animation-name: dialogue-scan-second;
-}
-
-@keyframes dialogue-scan-first {
-  0% {
-    transform: translateX(0) scaleX(0);
-  }
-  14.29% {
-    transform: translateX(0) scaleX(0.25);
-  }
-  57.14% {
-    transform: translateX(75%) scaleX(0.25);
-  }
-  71.43%,
-  100% {
-    transform: translateX(100%) scaleX(0);
-  }
-}
-
-@keyframes dialogue-scan-second {
-  0%,
-  37.14% {
-    transform: translateX(0) scaleX(0);
-  }
-  51.43% {
-    transform: translateX(0) scaleX(0.2941);
-  }
-  85.71% {
-    transform: translateX(70.59%) scaleX(0.2941);
-  }
-  100% {
-    transform: translateX(100%) scaleX(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dialogue-generation-progress::before {
-    animation: none;
-  }
-  .dialogue-generation-progress::after {
-    display: none;
-  }
 }
 
 .main-status-panel {

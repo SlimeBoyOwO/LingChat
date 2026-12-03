@@ -208,7 +208,14 @@
         </Transition>
 
         <!-- 分割线：青蓝色发光线条，亮段从左向右流动（同源桌宠外框 sweep-glow-ring） -->
-        <div class="dialog-divider-glow my-1.5"></div>
+        <div class="dialog-divider-glow relative my-1.5">
+          <span
+            v-if="isSending && !isHidden && !uiStore.showSettings"
+            class="dialog-divider-progress absolute inset-0 rounded-full in-[body:has(>_[data-notification-source=tool-call])]:hidden xl:in-[.main-box:has([data-tool-activity])]:hidden"
+            role="progressbar"
+            :aria-label="t('game.dialog.waitingResponse')"
+          ></span>
+        </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
              背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。 -->
@@ -914,7 +921,6 @@ function removeDialog(_e: Event) {
 defineExpose({
   continueDialog,
   isTyping,
-  showGenerationProgress: computed(() => isSending.value && !isHidden.value),
 });
 </script>
 
@@ -998,12 +1004,36 @@ defineExpose({
   box-shadow: 0 0 2px rgba(110, 187, 199, 0.01);
   animation: dialog-divider-flow 3s linear infinite;
 }
+
+/* 等待时沿用分割线的亮段位置，加宽高光而不挤动正文。 */
+.dialog-divider-progress {
+  background: inherit;
+  background-color: rgb(34 211 238 / 28%);
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    #22d3ee 35%,
+    #ddfbff 50%,
+    #22d3ee 65%,
+    transparent
+  );
+  box-shadow: 0 0 3px rgb(34 211 238 / 48%);
+  transform: scaleY(2);
+}
+
 @keyframes dialog-divider-flow {
   from {
     background-position: -30% 0;
   }
   to {
     background-position: 130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-divider-glow {
+    animation: none;
+    background-position: center;
   }
 }
 
