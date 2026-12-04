@@ -144,13 +144,19 @@
         </Transition>
 
         <!-- 分割线：青蓝色发光线条，亮段从左向右流动（同源桌宠外框 sweep-glow-ring） -->
-        <div class="dialog-divider-glow relative my-1.5">
+        <div class="dialog-divider-glow relative my-1.5" @animationstart.self="syncDividerSpeed">
           <span
-            v-if="isSending && !isHidden && !uiStore.showSettings"
+            ref="dividerHighlight"
             class="dialog-divider-progress absolute inset-0 rounded-full"
-            role="progressbar"
-            :aria-label="t('game.dialog.waitingResponse')"
-          ></span>
+            @transitionrun.self="syncDividerSpeed"
+          >
+            <span
+              v-if="isSending && !isHidden && !uiStore.showSettings"
+              class="sr-only"
+              role="progressbar"
+              :aria-label="t('game.dialog.waitingResponse')"
+            ></span>
+          </span>
         </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
@@ -310,6 +316,24 @@ import ScreenshotButton from "./ScreenshotButton.vue";
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const inlineDisplayRef = ref<HTMLDivElement | null>(null);
+const dividerHighlight = ref<HTMLSpanElement | null>(null);
+let dividerSpeedFrame = 0;
+
+// 渐变期间让流速跟随亮度，沿用当前动画的播放位置。
+function syncDividerSpeed() {
+  cancelAnimationFrame(dividerSpeedFrame);
+  const highlight = dividerHighlight.value;
+  const sweep = highlight?.parentElement?.getAnimations()[0];
+  if (!highlight || !sweep) return;
+
+  const update = () => {
+    const opacity = Number(getComputedStyle(highlight).opacity);
+    sweep.updatePlaybackRate(1 + 1.5 * opacity);
+    if (highlight.getAnimations().length) dividerSpeedFrame = requestAnimationFrame(update);
+  };
+  update();
+}
+
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const dialogStore = useDialogStore();
@@ -851,6 +875,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  cancelAnimationFrame(dividerSpeedFrame);
   // 卸载时清掉打字状态：避免返回主界面后首条回复被当成「续打合并」
   dialogueMerge.isTyping = false;
   // 动作打字机停止并释放（否则 setTimeout 循环可能继续跑）
@@ -1012,13 +1037,17 @@ defineExpose({
   animation: dialog-divider-flow 3s linear infinite;
 }
 
-.dialog-divider-glow:has(> .dialog-divider-progress) {
-  animation-duration: var(--dialog-wait-cycle, 1.2s);
+.dialog-divider-progress:has(> [role="progressbar"]) {
+  opacity: var(--dialog-wait-opacity, 1);
+}
+.dialog-divider-progress > [role="progressbar"] {
+  display: var(--dialog-wait-display, block);
 }
 
 /* 实色底线和白色亮段沿同一条轨迹流动。 */
 .dialog-divider-progress {
-  display: var(--dialog-wait-display, block);
+  opacity: 0;
+  transition: opacity 240ms ease-in-out;
   background: inherit;
   background-color: #16b5d6;
   background-image: linear-gradient(
@@ -1045,7 +1074,8 @@ defineExpose({
 
 @media (prefers-reduced-motion: reduce) {
   .send-state-enter-active,
-  .send-state-leave-active {
+  .send-state-leave-active,
+  .dialog-divider-progress {
     transition: none;
   }
 
@@ -1191,12 +1221,12 @@ defineExpose({
 
 /* 工具提示离场后恢复加速。右上角的执行状态只在宽屏可见。 */
 body:has(> [data-notification-source="tool-call"]) .dialog-divider-glow {
-  --dialog-wait-cycle: 3s;
+  --dialog-wait-opacity: 0;
   --dialog-wait-display: none;
 }
 .main-box:has([data-tool-activity]) .dialog-divider-glow {
   @variant xl {
-    --dialog-wait-cycle: 3s;
+    --dialog-wait-opacity: 0;
     --dialog-wait-display: none;
   }
 }
