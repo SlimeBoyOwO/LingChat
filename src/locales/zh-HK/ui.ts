@@ -658,6 +658,8 @@ export default {
     title: "好感度",
     journalTitle: "好感手記",
     openJournal: "打開好感手記",
+    enterFullscreen: "全螢幕檢視",
+    exitFullscreen: "退出全螢幕",
     bondStories: "羈絆劇情",
     colorModeLabel: "明暗模式",
     colorModes: { pet: "跟隨桌寵（{mode}）", light: "淺色", dark: "深色" },

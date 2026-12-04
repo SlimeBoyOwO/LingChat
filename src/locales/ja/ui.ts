@@ -688,6 +688,8 @@ export default {
     title: "好感度",
     journalTitle: "好感度ノート",
     openJournal: "好感度ノートを開く",
+    enterFullscreen: "全画面で表示",
+    exitFullscreen: "全画面表示を終了",
     bondStories: "絆ストーリー",
     colorModeLabel: "明暗モード",
     colorModes: { pet: "デスクトップペットに合わせる（{mode}）", light: "ライト", dark: "ダーク" },
