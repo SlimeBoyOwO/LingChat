@@ -203,10 +203,10 @@ pub async fn director_get_tool_history(
 /// 每张照片随存的台词条数。
 const ALBUM_LINES: usize = 10;
 
-async fn photo_view(state: &AppState) -> PhotoView {
-    let window = state
-        .tool_settings
-        .read(|file| file.image_generation.photography.recent_window);
+async fn photo_view(app: &AppHandle, state: &AppState) -> PhotoView {
+    let window = crate::ai_service::image_generation::profiles::load(app)
+        .photography
+        .recent_window;
     let game_status = game_status_handle(state).await;
     let guard = game_status.lock().await;
     PhotoView::capture(&guard, window)
@@ -222,9 +222,10 @@ pub struct PhotoSubjectInfo {
 
 #[tauri::command]
 pub async fn photography_get_subjects(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<PhotoSubjectInfo>, String> {
-    let view = photo_view(&state).await;
+    let view = photo_view(&app, &state).await;
     Ok(view
         .subjects
         .into_iter()
@@ -252,7 +253,7 @@ pub async fn photography_compose(
         .god_agent
         .clone()
         .ok_or_else(|| "摄影服务不可用：未配置可用的对话模型".to_string())?;
-    let view = photo_view(&state).await;
+    let view = photo_view(&app, &state).await;
     let time = state.game_clock.sense_string();
     photography::compose(&app, &core, &view, &role_ids, time, &extra, screenshot)
         .await
@@ -267,7 +268,7 @@ pub async fn photography_shoot(
     tags: PhotoTags,
     role_ids: Vec<i32>,
 ) -> Result<String, String> {
-    let view = photo_view(&state).await;
+    let view = photo_view(&app, &state).await;
     let lines = view.recent_lines(ALBUM_LINES);
     let scene_name = photography::scene_name(view.scene_id.as_deref());
     let subjects: Vec<PhotoSubject> = view

@@ -15,11 +15,10 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, ensure};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::ai_service::game_system::world_actions;
 use crate::ai_service::tools::atomic_replace;
 use crate::api::scene::{CreateSceneRequest, SceneInfo, create_scene};
@@ -165,10 +164,7 @@ pub async fn generate(
     request: GenerateImageRequest,
     expected_id: Option<&str>,
 ) -> Result<GeneratedImage> {
-    let settings = app
-        .state::<AppState>()
-        .tool_settings
-        .read(|file| file.image_generation.settings_for(expected_id).cloned())?;
+    let settings = profiles::load(app).settings_for(expected_id)?.clone();
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;
     let file = format!("{}.png", Uuid::new_v4());

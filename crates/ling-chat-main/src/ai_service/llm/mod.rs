@@ -139,7 +139,7 @@ pub struct ConversationTag {
 
 /// 把入参渲染成日志的 `request` 段。
 ///
-/// 图片 data URL 只留体积：单张图就上百 KB，原样进日志会把文件撑爆。
+/// 图片/音频 data URL 只留体积：单个附件就上百 KB，原样进日志会把文件撑爆。
 /// tools 完整序列化，与 provider 收到的工具定义一致（`rag_examples` 已被 `#[serde(skip)]` 剔除）。
 fn render_request(messages: &[LlmMessage], tools: Option<&[ToolDefinition]>) -> Value {
     let mut msgs = serde_json::to_value(messages).unwrap_or_else(|_| json!([]));
@@ -152,7 +152,7 @@ fn render_request(messages: &[LlmMessage], tools: Option<&[ToolDefinition]>) -> 
             else {
                 continue;
             };
-            msg["image_data_url"] = json!(format!("<图片数据 {size} 字节>"));
+            msg["image_data_url"] = json!(format!("<附件数据 {size} 字节>"));
         }
     }
     json!({

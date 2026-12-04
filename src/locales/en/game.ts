@@ -30,6 +30,16 @@ export default {
     // Shown when the script engine rejects free-form input
     choiceRequired: "Please pick an option",
     inputNotAllowed: "Input isn't allowed right now",
+    attach: "Upload file",
+    attachDropHint: "Click to choose files, or drop them here",
+    attachTypes: "Images, audio (≤30MB) and text files, up to 3",
+    attachLimit: "Up to 3 files per message, including at most 1 image",
+    attachUnsupported: "Unsupported file type: {name}",
+    attachedCount: "{count} file(s) attached",
+    sentFiles: "(Sent files: {names})",
+    videoNotSupported: "Video recognition isn't supported yet",
+    audioModelMissing:
+      'No audio recognition model yet: assign one in Model Management, or enable "Supports Audio Input" on the chat model',
   },
   avatar: {
     live2dUnavailable: "Live2D unavailable",

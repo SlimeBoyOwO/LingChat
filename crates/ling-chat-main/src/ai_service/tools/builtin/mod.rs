@@ -50,14 +50,13 @@ use web_search::WebSearchTool;
 
 /// 创建并注册所有内置聊天工具。
 pub fn built_in_registry(
+    app: tauri::AppHandle,
     role_names: impl IntoIterator<Item = (String, String)>,
     tool_settings: SharedToolSettings,
 ) -> Result<ToolRegistry> {
     let data_dir = crate::api::data_dir();
     let registry = ToolRegistry::new();
-    registry.register(Arc::new(image_generation::GenerateImage(
-        tool_settings.clone(),
-    )))?;
+    registry.register(Arc::new(image_generation::GenerateImage(app)))?;
     registry.register(Arc::new(CurrentTimeTool))?;
     registry.register(Arc::new(WebSearchTool::new(tool_settings.clone())))?;
     // Tool RAG 的检索入口：常驻下发（且不归任何设置分组，语义就是「总是可用」），

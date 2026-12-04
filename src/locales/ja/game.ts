@@ -29,6 +29,16 @@ export default {
     // スクリプトが自由入力を拒否したときの通知
     choiceRequired: "選択肢をクリックしてください",
     inputNotAllowed: "現在は入力できません",
+    attach: "ファイルをアップロード",
+    attachDropHint: "クリックしてファイルを選ぶか、ここにドロップしてください",
+    attachTypes: "画像・音声（30MB以下）・テキストファイルに対応、最大3件",
+    attachLimit: "1メッセージにつき最大3ファイル、画像は1枚まで",
+    attachUnsupported: "未対応のファイル形式：{name}",
+    attachedCount: "{count} 件のファイルを添付",
+    sentFiles: "（ファイルを送信：{names}）",
+    videoNotSupported: "動画認識はまだ対応していません",
+    audioModelMissing:
+      "音声認識モデルが未設定です。モデル管理で「音声認識モデル」を指定するか、会話モデルの「音声入力に対応」を有効にしてください",
   },
   avatar: {
     live2dUnavailable: "Live2D を利用できません",

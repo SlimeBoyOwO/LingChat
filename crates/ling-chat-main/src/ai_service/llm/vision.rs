@@ -261,6 +261,108 @@ pub async fn analyze_video(
     })
 }
 
+/// 音频识别：OpenAI 兼容 `input_audio`，裸 reqwest 流式请求（Qwen-Omni 等全模态模型只接受流式）。
+/// DashScope 要求 data 带 `data:;base64,` 前缀，其余端点按 OpenAI 规范发纯 base64。
+/// 阿里云百炼（dashscope.aliyuncs.com 及专属的 *.maas.aliyuncs.com）的 input_audio.data
+/// 只收带 MIME 的 Data URL，纯 base64 会被判为非法 URL；其余 OpenAI 兼容端收纯 base64
+pub fn audio_needs_data_url(base_url: &str) -> bool {
+    base_url.to_lowercase().contains("aliyuncs.com")
+}
+
+pub async fn analyze_audio(
+    http: &Client,
+    target: &VisionTarget,
+    prompt: &str,
+    audio_bytes: &[u8],
+    format: &str,
+    max_tokens: u32,
+) -> Result<VisionResult> {
+    let VisionTarget::OpenAiCompatible {
+        api_key,
+        base_url,
+        model,
+    } = target
+    else {
+        return Err(anyhow!(
+            "Codex 订阅通道不接收音频输入，请改用支持音频的模型"
+        ));
+    };
+    let encoded = base64::prelude::BASE64_STANDARD.encode(audio_bytes);
+    let data = if audio_needs_data_url(base_url) {
+        format!("data:audio/{format};base64,{encoded}")
+    } else {
+        encoded
+    };
+    let payload = serde_json::json!({
+        "model": model,
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "input_audio", "input_audio": {"data": data, "format": format}},
+                {"type": "text", "text": prompt}
+            ]
+        }],
+        "modalities": ["text"],
+        "max_tokens": max_tokens,
+        "stream": true,
+        "stream_options": {"include_usage": true},
+    });
+
+    let endpoint = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let response = http
+        .post(endpoint)
+        .bearer_auth(api_key)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| anyhow!("音频模型请求失败: {e}"))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|e| anyhow!("读取音频模型响应失败: {e}"))?;
+    if !status.is_success() {
+        let code = status.as_u16();
+        let detail: String = body.chars().take(2000).collect();
+        return Err(anyhow!("音频模型返回 HTTP {code}: {detail}"));
+    }
+
+    let mut text = String::new();
+    let mut usage = None;
+    for line in body.lines() {
+        let Some(data) = line.trim().strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
+        if data == "[DONE]" {
+            break;
+        }
+        let Ok(chunk) = serde_json::from_str::<Value>(data) else {
+            continue;
+        };
+        if let Some(delta) = chunk["choices"][0]["delta"]["content"].as_str() {
+            text.push_str(delta);
+        }
+        if chunk["usage"].is_object() {
+            usage = Some(chunk["usage"].clone());
+        }
+    }
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err(anyhow!("音频模型响应中没有可用的文本识别结果"));
+    }
+    let tokens = |key: &str| {
+        usage
+            .as_ref()
+            .and_then(|u| u[key].as_u64())
+            .map(|n| n as u32)
+    };
+    Ok(VisionResult {
+        text,
+        input_tokens: tokens("prompt_tokens"),
+        output_tokens: tokens("completion_tokens"),
+    })
+}
+
 /// 取原始 stop reason 字串，用于「响应无文本」时的报错（endpoint 原样返回，比枚举更贴日志）。
 fn stop_reason_text(response: &ChatResponse) -> String {
     response

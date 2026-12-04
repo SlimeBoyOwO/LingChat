@@ -80,7 +80,7 @@ fn capture_screen_impl(app: &AppHandle, window: &str) -> serde_json::Value {
 /// 生成回复，该有的记忆与工具都会生效。生成在后台跑，这里不等它——插件 handler
 /// 不该被一轮回复卡住。
 async fn send_user_message_impl(app: AppHandle, text: String) -> serde_json::Value {
-    match ling_chat_main::api::chat::send_chat_message(app, text, None).await {
+    match ling_chat_main::api::chat::send_chat_message(app, text, None, None).await {
         Ok(()) => serde_json::json!({ "ok": true }),
         Err(e) => serde_json::json!({ "ok": false, "error": e }),
     }

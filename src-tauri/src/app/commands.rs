@@ -35,6 +35,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         #[cfg(target_os = "windows")]
         api::settings::set_hdr_mode,
         api::settings::set_llm_role,
+        api::settings::set_god_agent_thinking,
         api::settings::switch_llm,
         api::settings::test_llm_provider,
         api::settings::list_llm_models,

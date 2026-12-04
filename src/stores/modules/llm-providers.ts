@@ -4,66 +4,51 @@ import {
   saveLlmProvider,
   deleteLlmProvider,
   setLlmRole,
+  setGodAgentThinking,
   switchLlm,
+  type GodTier,
   type LlmProviderConfig,
+  type LlmRole,
 } from "@/api/services/llm-providers";
+
+const ROLES: LlmRole[] = [
+  "chat",
+  "translate",
+  "god_agent_basic",
+  "god_agent_medium",
+  "god_agent",
+  "vision",
+  "audio",
+];
+
+const emptyRoles = () =>
+  Object.fromEntries(ROLES.map((r) => [r, null])) as Record<LlmRole, string | null>;
 
 export const useLlmProvidersStore = defineStore("llm-providers", {
   state: () => ({
     providers: [] as LlmProviderConfig[],
-    chatProviderId: null as string | null,
-    translateProviderId: null as string | null,
-    godAgentProviderId: null as string | null,
-    visionProviderId: null as string | null,
+    roles: emptyRoles(),
+    godAgentThinking: { basic: false, medium: false, advanced: true } as Record<GodTier, boolean>,
     codexClientVersions: {} as Record<string, string>,
     loaded: false,
   }),
   getters: {
-    chatProvider: (state) => state.providers.find((p) => p.id === state.chatProviderId) ?? null,
-    translateProvider: (state) =>
-      state.providers.find((p) => p.id === state.translateProviderId) ?? null,
-    godAgentProvider: (state) =>
-      state.providers.find((p) => p.id === state.godAgentProviderId) ?? null,
-    visionProvider: (state) => state.providers.find((p) => p.id === state.visionProviderId) ?? null,
-    effectiveGodAgentProvider: (state) => {
-      if (state.godAgentProviderId) {
-        return state.providers.find((p) => p.id === state.godAgentProviderId) ?? null;
-      }
-      return state.providers.find((p) => p.id === state.chatProviderId) ?? null;
+    chatProvider: (state) => state.providers.find((p) => p.id === state.roles.chat) ?? null,
+    /** 发送的音频能否被处理：对话模型原生支持，或已指定音频识别模型。 */
+    canHandleAudio(state): boolean {
+      const chat = state.providers.find((p) => p.id === state.roles.chat);
+      const native =
+        !!chat?.support_audio && ["openai", "lmstudio", "gemini"].includes(chat.provider);
+      return native || state.providers.some((p) => p.id === state.roles.audio);
     },
-    effectiveTranslateProvider: (state) => {
-      if (state.translateProviderId) {
-        return state.providers.find((p) => p.id === state.translateProviderId) ?? null;
-      }
-      return state.providers.find((p) => p.id === state.chatProviderId) ?? null;
-    },
-    emptyProvider: () => (): LlmProviderConfig => ({
-      id: "",
-      label: "",
-      provider: "openai",
-      model: "",
-      api_key: "",
-      base_url: "https://api.deepseek.com",
-      temperature: null,
-      top_p: null,
-      enable_thinking: false,
-      reasoning_effort: null,
-      fast_mode: false,
-      support_vision: false,
-      vision_compress: false,
-      vision_max_edge: 2048,
-      vision_jpeg_quality: 85,
-    }),
   },
   actions: {
     async load() {
       try {
         const data = await listLlmProviders();
         this.providers = data.providers;
-        this.chatProviderId = data.chat_provider_id;
-        this.translateProviderId = data.translate_provider_id;
-        this.godAgentProviderId = data.god_agent_provider_id;
-        this.visionProviderId = data.vision_provider_id;
+        for (const role of ROLES) this.roles[role] = data[`${role}_provider_id`];
+        this.godAgentThinking = data.god_agent_thinking;
         this.codexClientVersions = data.codex_client_versions;
         this.loaded = true;
       } catch (e) {
@@ -82,13 +67,15 @@ export const useLlmProvidersStore = defineStore("llm-providers", {
       // 删除后触发热切换（可能删除了正在使用的模型）
       await switchLlm();
     },
-    async assignRole(
-      role: "chat" | "translate" | "god_agent" | "vision",
-      providerId: string | null,
-    ) {
+    async assignRole(role: LlmRole, providerId: string | null) {
       await setLlmRole(role, providerId);
       await this.load();
       // 角色分配变更后触发热切换
+      await switchLlm();
+    },
+    async setThinking(tier: GodTier, enabled: boolean) {
+      await setGodAgentThinking(tier, enabled);
+      await this.load();
       await switchLlm();
     },
   },

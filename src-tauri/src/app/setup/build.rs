@@ -25,7 +25,7 @@ use tokio::sync::Mutex;
 use ling_chat_main::ai_service::emotion::EmotionClassifier;
 use ling_chat_main::ai_service::game_system::memory::persistent::MemorySectionLimits;
 use ling_chat_main::ai_service::god_agent::GodAgentCore;
-use ling_chat_main::ai_service::god_agent::config::resolve_god_agent_provider;
+use ling_chat_main::ai_service::god_agent::config::{GodTier, resolve_god_agent_provider};
 use ling_chat_main::ai_service::llm::LlmSlot;
 use ling_chat_main::ai_service::llm::provider_config::{
     build_llm_client_from_provider, resolve_chat_provider, resolve_translate_provider,
@@ -79,12 +79,13 @@ pub(super) fn build_service_graph(
         .map(Arc::new);
     let llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(chat_client.clone()));
 
-    // 上帝 Agent 与记忆压缩的模型在此一次解析，避免重复选路。记忆压缩绑定上帝 Agent
-    // 的模型（摘要不占主对话额度）；上帝 Agent 未解析到模型时回退聊天主模型，
+    // 三档上帝 Agent 与记忆压缩的模型在此一次解析。记忆压缩绑定中级上帝 Agent
+    // 的模型（摘要不占主对话额度）；中级未解析到模型时回退聊天主模型，
     // 保证摘要不会静默停摆。槽位独立于上帝 Agent 自己的槽位，互不牵连降级。
-    let god_client = resolve_god_agent_provider(app.handle()).map(Arc::new);
+    let [basic_client, medium_client, god_client] =
+        GodTier::ALL.map(|tier| resolve_god_agent_provider(app.handle(), tier).map(Arc::new));
     let memory_llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(
-        god_client.clone().or_else(|| chat_client.clone()),
+        medium_client.clone().or_else(|| chat_client.clone()),
     ));
 
     // AIService 内部的 GameRoleManager 使用记忆压缩专用 LLM 槽位
@@ -218,6 +219,7 @@ pub(super) fn build_service_graph(
         )?,
     );
     let tool_registry = Arc::new(ai_service::tools::builtin::built_in_registry(
+        app.handle().clone(),
         role_names,
         tool_settings.clone(),
     )?);
@@ -310,10 +312,15 @@ pub(super) fn build_service_graph(
     ));
 
     // 构建上帝 Agent（多人对话编排器）—— 使用独立槽位以支持热切换
-    let god_agent = god_client.map(|client| {
+    let god_agent = god_client.is_some().then(|| {
         let config = ai_service::god_agent::config::GodAgentConfig::load(app.handle());
-        let slot: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(Some(client)));
-        Arc::new(GodAgentCore::new(slot, config))
+        let slot = |client| -> LlmSlot { Arc::new(tokio::sync::RwLock::new(client)) };
+        Arc::new(GodAgentCore::new(
+            slot(basic_client),
+            slot(medium_client),
+            slot(god_client),
+            config,
+        ))
     });
 
     // Skill Agent：确保技能库目录存在（兜底，不阻断启动）

@@ -9,7 +9,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use crate::ai_service::image_generation::profiles::ImageProfiles;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -541,20 +540,18 @@ impl ToolSettings {
     }
 }
 
-/// 工具选项与生图供应商共享同一份配置文件，各自编辑所属字段。
+/// 工具选项配置文件。
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ToolSettingsFile {
     #[serde(flatten)]
     pub tools: ToolSettings,
-    pub image_generation: ImageProfiles,
 }
 
 impl ToolSettingsFile {
     fn normalize(&mut self) {
         self.tools.normalize();
         self.tools.apply_platform_constraints();
-        self.image_generation.normalize();
     }
 
     /// 加载配置；文件不存在时写入一份默认配置。

@@ -12,8 +12,25 @@ pub const LLM_BASE_URL: &str = "llm.base_url";
 pub const LLM_PROVIDERS: &str = "llm.providers";
 pub const LLM_CHAT_PROVIDER_ID: &str = "llm.chat_provider_id";
 pub const LLM_TRANSLATE_PROVIDER_ID: &str = "llm.translate_provider_id";
+/// 高级上帝 Agent（导演侧栏、后台导演任务）。
 pub const LLM_GOD_AGENT_PROVIDER_ID: &str = "llm.god_agent_provider_id";
+/// 初级上帝 Agent（多人选人、工具推荐）。
+pub const LLM_GOD_AGENT_BASIC_PROVIDER_ID: &str = "llm.god_agent_basic_provider_id";
+/// 中级上帝 Agent（好感度评估、记忆压缩、拍照构图）。
+pub const LLM_GOD_AGENT_MEDIUM_PROVIDER_ID: &str = "llm.god_agent_medium_provider_id";
 pub const LLM_VISION_PROVIDER_ID: &str = "llm.vision_provider_id";
+pub const LLM_AUDIO_PROVIDER_ID: &str = "llm.audio_provider_id";
+/// 默认生图供应商（指向 `IMAGE_PROVIDERS` 里的条目）。
+pub const LLM_IMAGE_PROVIDER_ID: &str = "llm.image_provider_id";
+
+// ========== 生图供应商 ==========
+pub const IMAGE_PROVIDERS: &str = "image.providers";
+pub const IMAGE_PHOTOGRAPHY: &str = "image.photography";
+
+// ========== 上帝 Agent 分级深度思考 ==========
+pub const GOD_AGENT_BASIC_THINKING: &str = "god_agent.basic_thinking";
+pub const GOD_AGENT_MEDIUM_THINKING: &str = "god_agent.medium_thinking";
+pub const GOD_AGENT_ADVANCED_THINKING: &str = "god_agent.advanced_thinking";
 
 /// Codex 模型目录的固定客户端版本，按提供商 ID 保存。
 pub const CODEX_CLIENT_VERSIONS: &str = "codex.client_versions";

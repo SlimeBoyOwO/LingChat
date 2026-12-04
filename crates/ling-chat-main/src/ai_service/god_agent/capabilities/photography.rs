@@ -8,10 +8,10 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::sync::Mutex;
 
-use super::super::config::god_agent_vision_provider;
+use super::super::config::{GodTier, god_agent_vision_provider};
 use super::super::core::{GodAgentCore, tail_lines};
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::scene_store::SceneStore;
@@ -29,12 +29,12 @@ const SYSTEM_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场�
 
 1. 按行输出，格式固定：第一行以「画面:」开头，写人数（如 1girl, 2girls, 1boy, solo）以及整体的场景、构图、摄影视角、光线与氛围；之后每个入镜角色单独一行，以「角色名:」开头（角色名与入镜角色列表完全一致，按列表顺序输出，列表顺序就是画面中从左到右的站位），写该角色的体型与形态（如 girl, loli, petite, cute）、发型发色、瞳色、服饰、动作、表情和视线。每个角色的外观只依据该角色自己的服装描述与立绘，不得套用其他角色的外观；既没有服装描述也没有立绘的角色不写发色、瞳色与服饰。服饰依据提供的角色服装描述转写成 tag；如果最近对话内容表明角色已经换了衣服、与服装描述不符，以对话内容为准。tag 一律使用英文。没有入镜角色时只输出「画面:」一行，不写人物 tag。
 2. 画面行写当前场景的描述，构图，摄影视角，氛围等；人物的动作与表情写在对应的角色行
-3. 如果附带了入镜角色的立绘，以立绘确认每个角色的长相（发型、发色、瞳色、服装）。如果附带了当前游戏画面截图，可参考其中的场景与氛围；截图里的角色可能不全，不能据此给其他角色套用外观；对话框、按钮、侧栏等界面元素不要写进 tag。
+3. 如果附带了入镜角色的立绘，以立绘确认每个角色的长相（发型、发色、瞳色、服装颜色和种类）。如果附带了当前游戏画面截图，可参考其中的场景与氛围；
    以下是参考（假设入镜角色名为「小雪」）：
 画面: 1girl, solo, sitting beneath a blooming cherry tree in a quiet courtyard, portrait composition, cowboy shot from head to ankles, slightly left of center, head in the upper third, the cherry tree above with pale blossoms that spill across the upper frame, loose petals drift down, a low stone wall and weathered bench in background, soft grass and fallen petals cover the ground, diffused spring light, pale pink and cream palette, delicate and still, from side
-小雪: girl, petite, cute, white sundress, straw hat, sitting with knees drawn together, both hands resting in lap, petals on shoulders and lap, looking at viewer, light smile, gentle expression
+小雪: girl, petite, cute, white sundress, black and gold straw hat, sitting with knees drawn together, both hands resting in lap, petals on shoulders and lap, looking at viewer, light smile
 
-人物的动作和表情不要参考参考图中的，要符合当前对话内容。参考图仅参考人物服装，此刻的表情（仅供参考，允许根据实际对话内容使用更贴合的表情），和背景氛围。
+人物的动作和表情不要参考参考图中的，要符合当前对话内容。参考图仅参考人物服装，此刻的表情（仅供参考，允许根据实际对话内容使用更贴合的表情，表情只用一个词描述，不要太多），和背景氛围。
 参考这里的ai tags，描绘其他类似场景的有意思的构图。只按上述格式输出 AI Tag，不要输出任何其他内容。无特殊需求不要用广视角，突出人物主体，如果人物在和主角对话则加个 looking at viewer,
 注意，如果你的拍摄角度不包含某些服饰（比如如果只拍脸，上半身之类的）则提示词不要包含拍不到的服饰内容（比如upper body且 standing 则不描述脚部服饰比如鞋子或者袜子。
 给出的tags要符合场景且有灵动感，比如在和她一起看星星则场景应该是她在我的旁边近距离拍摄仰望天空。要代入角色，摄影师的视角。作图要符合当前内容，而不是从插画的构图思想出发。
@@ -330,10 +330,9 @@ fn join_prompt(prefix: &str, tags: &str) -> String {
 /// 构图是否附带截图：开启了截图选项且上帝 Agent 模型支持识图（截图目前仅 Windows 可用）。
 pub fn screenshot_enabled(app: &AppHandle) -> bool {
     cfg!(target_os = "windows")
-        && app
-            .state::<crate::AppState>()
-            .tool_settings
-            .read(|file| file.image_generation.photography.use_screenshot)
+        && image_generation::profiles::load(app)
+            .photography
+            .use_screenshot
         && god_agent_vision_provider(app).is_some()
 }
 
@@ -398,7 +397,7 @@ pub async fn compose(
     extra: &str,
     screenshot: Option<String>,
 ) -> Result<PhotoTags> {
-    let llm = slot_snapshot(&core.llm)
+    let llm = slot_snapshot(core.slot(GodTier::Medium))
         .await
         .ok_or_else(|| anyhow!("上帝Agent LLM 未配置"))?;
     let scene = match view.scene_id.as_deref() {
@@ -465,12 +464,9 @@ pub async fn shoot(
     lines: Vec<AlbumLine>,
 ) -> Result<String> {
     ensure!(!tags.is_empty(), "请先构图或填写 tags");
-    let (mut settings, photo) = app.state::<crate::AppState>().tool_settings.read(|file| {
-        let profiles = &file.image_generation;
-        profiles
-            .settings_for(None)
-            .map(|settings| (settings.clone(), profiles.photography.clone()))
-    })?;
+    let library = image_generation::profiles::load(app);
+    let mut settings = library.settings_for(None)?.clone();
+    let photo = library.photography;
     ensure!(
         settings.provider == "novelai",
         "摄影目前仅支持 NovelAI，请在生图设置中切换供应商"

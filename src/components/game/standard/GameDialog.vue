@@ -63,6 +63,7 @@
                       @start="action.onClick?.()"
                       @clear="action.onClear?.()"
                     />
+                    <AttachmentButton v-else-if="action.isAttachment" :disabled="action.disabled" />
                     <Button
                       v-else
                       type="nav"
@@ -91,6 +92,20 @@
                   <button
                     class="shrink-0 cursor-pointer border-none bg-transparent p-0.5 text-white/50 transition-colors hover:text-white"
                     @click="clearScreenshot"
+                  >
+                    <X :size="14" />
+                  </button>
+                </div>
+                <div
+                  v-if="attachments.length"
+                  class="mt-1.5 flex items-center gap-2 rounded-md bg-white/8 px-2.5 py-1 text-xs text-white/70"
+                >
+                  <span class="min-w-0 flex-1 truncate">{{
+                    $t("game.dialog.attachedCount", { count: attachments.length })
+                  }}</span>
+                  <button
+                    class="shrink-0 cursor-pointer border-none bg-transparent p-0.5 text-white/50 transition-colors hover:text-white"
+                    @click="clearAttachments"
                   >
                     <X :size="14" />
                   </button>
@@ -128,6 +143,7 @@
                   @start="onMobileMenuAction(() => action.onClick?.())"
                   @clear="onMobileMenuAction(() => action.onClear?.())"
                 />
+                <AttachmentButton v-else-if="action.isAttachment" :disabled="action.disabled" />
                 <Button
                   v-else
                   type="nav"
@@ -293,7 +309,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, SendHorizontal, Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
-import { useChatInput } from "../../../composables/chat/useChatInput";
+import { useChatAttachments, useChatInput } from "../../../composables/chat/useChatInput";
 import { useRelationGuard } from "../../../composables/chat/useRelationGuard";
 import { useDialogAdvance } from "../../../composables/chat/useDialogAdvance";
 import { useDialogStatus } from "../../../composables/chat/useDialogStatus";
@@ -312,6 +328,8 @@ import { TypeWriter } from "../../../utils/typewriter/TypeWriter";
 import { Button } from "../../base";
 import type { IconType } from "../../base/widget/Icon.vue";
 import ScreenshotButton from "./ScreenshotButton.vue";
+import AttachmentButton from "./AttachmentButton.vue";
+import { isMobile as isMobilePlatform } from "../../../utils/platform";
 
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -389,6 +407,7 @@ const {
   start: startScreenshotRaw,
   clear: clearScreenshot,
 } = useScreenshot();
+const { attachments, clear: clearAttachments } = useChatAttachments();
 
 // 粘贴图片读取中（进度条显隐）
 const pasteLoading = ref(false);
@@ -652,6 +671,8 @@ type DialogAction = {
   onClear?: () => void;
   /** 是否用 ScreenshotButton 渲染，而非普通 nav Button */
   isScreenshot?: boolean;
+  /** 是否用 AttachmentButton（上传文件弹窗）渲染 */
+  isAttachment?: boolean;
   disabled?: boolean;
   className?: Record<string, boolean>;
   /** 右键触发：目前只有触摸模式按钮需要，右键直接退出触摸模式 */
@@ -681,6 +702,10 @@ const dialogActions = computed<DialogAction[]>(() => [
     onClick: toggleRecording,
   },
   { key: "screenshot", isScreenshot: true, onClick: startScreenshot, onClear: clearScreenshot },
+  // 移动端选择器返回的是 content URI，后端无法按路径读取，本期只在桌面端提供
+  ...(isMobilePlatform()
+    ? []
+    : [{ key: "attach", isAttachment: true, disabled: Boolean(gameStore.runningScript) }]),
   { key: "quickSave", icon: "download", title: t("game.dialog.quickSave"), onClick: quickSave },
   {
     key: "quickLoad",

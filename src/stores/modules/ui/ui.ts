@@ -257,7 +257,7 @@ export const useUIStore = defineStore("ui", {
       this.currentSettingsTab = tab;
     },
     openImageProviders() {
-      this.advanceTab = "image";
+      this.advanceTab = "llm";
       this.setSettingsTab("advance");
       this.toggleSettings(true);
     },

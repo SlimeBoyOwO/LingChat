@@ -17,6 +17,7 @@ use genai::resolver::{AuthData, Endpoint};
 use reqwest::Client;
 
 use crate::ai_service::llm::provider::{LlmProvider, LlmResponseWithTools};
+use crate::ai_service::llm::vision::audio_needs_data_url;
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
 use crate::ai_service::types::{LlmMessage, ToolDefinition};
 
@@ -32,19 +33,12 @@ pub struct GenaiProvider {
     top_p: Option<f64>,
     enable_thinking: bool,
     reasoning_effort: Option<String>,
-    /// 是否 MiniMax 兼容接口（base_url 或模型名含 minimax）。
-    /// MiniMax 的 OpenAI 兼容 API 只接受 thinking.type = "adaptive" / "disabled"，
-    /// 传 "enabled" 会直接 400 报错（invalid thinking.type），需单独映射。
     is_minimax: bool,
+    /// 见 vision::audio_needs_data_url
+    audio_as_data_url: bool,
 }
 
 /// 规范化 base_url：确保以 `/` 结尾。
-///
-/// genai 的 OpenAI 兼容 adapter 用 `Url::join("chat/completions")` 拼接路径
-/// （不是字符串拼接）。若 base_url 不以 `/` 结尾（如 `https://api.deepseek.com/v1`），
-/// `v1` 会被当作"文件"替换掉，拼出 `https://api.deepseek.com/chat/completions` → 404。
-///
-/// 修复：在传给 genai 前补上尾斜杠（`https://api.deepseek.com/v1/`）。
 pub(crate) fn normalize_base_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -54,7 +48,6 @@ pub(crate) fn normalize_base_url(raw: &str) -> String {
 }
 
 /// 从 `data:image/<type>;base64,<data>` 的 data URL 前缀解析 MIME 类型，
-/// 供 genai 的 Binary content part 使用（`is_image()` 依赖 `image/` 前缀）。
 fn infer_image_mime(data_url: &str) -> String {
     let lower = data_url.trim();
     if let Some(rest) = lower.strip_prefix("data:")
@@ -160,6 +153,7 @@ impl GenaiProvider {
             reasoning_effort: cfg.reasoning_effort.clone(),
             is_minimax: cfg.base_url.to_lowercase().contains("minimax")
                 || cfg.model.to_lowercase().contains("minimax"),
+            audio_as_data_url: audio_needs_data_url(&cfg.base_url),
         })
     }
 
@@ -213,18 +207,34 @@ impl GenaiProvider {
                     let role = match msg.role.as_str() {
                         "assistant" => ChatMessage::assistant(&msg.content),
                         _ => {
-                            // 原生多模态：当该用户消息携带图片时，把文本与图片拼成
-                            // 多 part 内容（OpenAI 兼容 image_url / Gemini inline_data）。
+                            // 原生多模态：当该用户消息携带图片或音频时，把文本与附件拼成
+                            // 多 part 内容（OpenAI 兼容 image_url / input_audio，Gemini inline_data）。
                             if let Some(data_url) = msg.image_data_url.as_deref() {
                                 let mut content = MessageContent::from_parts(Vec::new());
                                 if !msg.content.is_empty() {
                                     content.push(ContentPart::Text(msg.content.clone()));
                                 }
-                                content.push(ContentPart::from_binary_url(
-                                    infer_image_mime(data_url),
-                                    data_url.to_string(),
-                                    None,
-                                ));
+                                // 音频必须以 base64 形式交给 genai，URL 形式会被适配器丢弃；
+                                // genai 把这段内容原样写进 input_audio.data，百炼需要整段 Data URL
+                                let audio = data_url
+                                    .strip_prefix("data:")
+                                    .and_then(|rest| rest.split_once(";base64,"))
+                                    .filter(|(mime, _)| mime.starts_with("audio/"));
+                                content.push(match audio {
+                                    Some((mime, data)) => {
+                                        let data = if self.audio_as_data_url {
+                                            data_url
+                                        } else {
+                                            data
+                                        };
+                                        ContentPart::from_binary_base64(mime, data, None)
+                                    },
+                                    None => ContentPart::from_binary_url(
+                                        infer_image_mime(data_url),
+                                        data_url.to_string(),
+                                        None,
+                                    ),
+                                });
                                 ChatMessage::user(content)
                             } else {
                                 ChatMessage::user(&msg.content)

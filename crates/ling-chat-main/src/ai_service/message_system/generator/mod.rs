@@ -343,20 +343,22 @@ impl MessageGenerator {
                 .display_name
                 .clone()
         };
-        // 原生多模态识图：把当轮图片作为一条独立的用户消息拼进 LLM 上下文，
+        // 原生多模态：把当轮图片或音频作为一条独立的用户消息拼进 LLM 上下文，
         // 仅本次请求可见，不回写记忆。放在末尾
         let context = if let Some(image) = self.deps.transient_image.clone() {
             let mut ctx = context;
             let gs_guard = self.deps.game_status.lock().await;
             let user_name = gs_guard.player.user_name.clone();
             drop(gs_guard);
-            let marker = if user_message.trim().is_empty() {
-                format!("（用户「{}」发来一张图片，请查看图片内容。）", user_name)
+            let kind = if image.starts_with("data:audio/") {
+                "一段音频"
             } else {
-                format!(
-                    "【图片】用户「{}」发来一张图片，请结合图片内容回复。",
-                    user_name
-                )
+                "一张图片"
+            };
+            let marker = if user_message.trim().is_empty() {
+                format!("（用户「{user_name}」发来{kind}，请查看其内容。）")
+            } else {
+                format!("【附件】用户「{user_name}」发来{kind}，请结合其内容回复。")
             };
             let message = LlmMessage::user_with_image(marker, image);
             recall.append_context(message.clone());

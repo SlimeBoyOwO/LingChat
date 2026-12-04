@@ -1,10 +1,14 @@
-//! 生图供应商的命名配置、默认选择与旧版单配置的读取。
+//! 生图供应商的命名配置与默认选择，和 LLM 供应商同存于 settings.json。
 
 use anyhow::{Result, anyhow, ensure};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
+use tauri::AppHandle;
 use uuid::Uuid;
 
-use super::{ImageGenerationSettings, NovelAiSettings, PhotographySettings, list_providers};
+use super::{ImageGenerationSettings, PhotographySettings};
+use crate::ai_service::llm::provider_config::{load_role_assignment, save_role_assignment};
+use crate::config::{self, keys};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ImageProfile {
@@ -13,97 +17,74 @@ pub struct ImageProfile {
     pub settings: ImageGenerationSettings,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct ImageProfiles {
     pub profiles: Vec<ImageProfile>,
+    /// 默认生图供应商，持久化在 LLM 角色 `image` 上。
     pub active_id: Option<String>,
     pub photography: PhotographySettings,
 }
 
-#[derive(Deserialize)]
-struct LegacySettings {
-    #[serde(flatten)]
-    settings: ImageGenerationSettings,
-    photography: Option<PhotographySettings>,
+/// 从 settings.json 读取生图供应商列表、摄影配置与默认供应商角色。
+pub fn load(app: &AppHandle) -> ImageProfiles {
+    let Ok(store) = config::settings_store(app) else {
+        return ImageProfiles::default();
+    };
+    let profiles = match store.get(keys::IMAGE_PROVIDERS) {
+        Some(JsonValue::Array(items)) => items
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let photography = store
+        .get(keys::IMAGE_PHOTOGRAPHY)
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let mut library = ImageProfiles {
+        profiles,
+        active_id: load_role_assignment(app).image_provider_id,
+        photography,
+    };
+    library.normalize();
+    library
 }
 
-impl<'de> Deserialize<'de> for ImageProfiles {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Stored {
-            profiles: Option<Vec<ImageProfile>>,
-            active_id: Option<String>,
-            #[serde(flatten)]
-            legacy: LegacySettings,
-        }
-        let stored = Stored::deserialize(deserializer)?;
-        Ok(match stored.profiles {
-            Some(profiles) => Self {
-                profiles,
-                active_id: stored.active_id,
-                photography: stored.legacy.photography.unwrap_or_default(),
-            },
-            None => Self::from_legacy(stored.legacy),
-        })
+/// 写回 settings.json；默认供应商与角色分配同步。
+pub fn save(app: &AppHandle, library: &ImageProfiles) -> Result<()> {
+    let store = config::settings_store(app)?;
+    store.set(
+        keys::IMAGE_PROVIDERS.to_string(),
+        serde_json::to_value(&library.profiles)?,
+    );
+    store.set(
+        keys::IMAGE_PHOTOGRAPHY.to_string(),
+        serde_json::to_value(&library.photography)?,
+    );
+    store.save()?;
+    let mut assignment = load_role_assignment(app);
+    if assignment.image_provider_id != library.active_id {
+        assignment.image_provider_id = library.active_id.clone();
+        save_role_assignment(app, &assignment)?;
     }
+    Ok(())
 }
 
-impl Default for ImageProfiles {
-    fn default() -> Self {
-        Self::from_legacy(LegacySettings {
-            settings: Default::default(),
-            photography: None,
-        })
-    }
+/// 读取后修改并写回，供命令层使用。
+pub fn update(app: &AppHandle, change: ProfileChange) -> Result<ImageProfiles> {
+    let mut library = load(app);
+    library.change(change)?;
+    save(app, &library)?;
+    Ok(library)
 }
 
 impl ImageProfiles {
-    fn from_legacy(legacy: LegacySettings) -> Self {
-        let mut current = legacy.settings;
-        current.normalize();
-        let mut profiles = Vec::new();
-        // 旧表单切换协议后仍保留另一套端点、令牌和 NovelAI 参数。
-        if matches!(current.provider.as_str(), "codex" | "novelai")
-            && (!current.base_url.is_empty() || !current.api_key.is_empty())
-        {
-            profiles.push(ImageProfile::imported(
-                "legacy-openai",
-                ImageGenerationSettings {
-                    provider: "openai-compatible".into(),
-                    base_url: std::mem::take(&mut current.base_url),
-                    api_key: std::mem::take(&mut current.api_key),
-                    timeout_secs: current.timeout_secs,
-                    size: current.size.clone(),
-                    quality: current.quality.clone(),
-                    ..Default::default()
-                },
-            ));
-        }
-        if current.provider != "novelai" && current.novelai != NovelAiSettings::default() {
-            profiles.push(ImageProfile::imported(
-                "legacy-novelai",
-                ImageGenerationSettings {
-                    provider: "novelai".into(),
-                    novelai: std::mem::take(&mut current.novelai),
-                    timeout_secs: current.timeout_secs,
-                    ..Default::default()
-                },
-            ));
-        }
-        profiles.insert(0, ImageProfile::imported("default", current));
-        Self {
-            profiles,
-            active_id: Some("default".into()),
-            photography: legacy.photography.unwrap_or_default(),
-        }
-    }
-
     pub fn active(&self) -> Option<&ImageProfile> {
         let id = self.active_id.as_ref()?;
         self.profiles.iter().find(|profile| &profile.id == id)
     }
 
-    pub fn normalize(&mut self) {
+    fn normalize(&mut self) {
         for profile in &mut self.profiles {
             profile.settings.normalize();
         }
@@ -200,21 +181,6 @@ impl ImageProfiles {
             },
         }
         Ok(())
-    }
-}
-
-impl ImageProfile {
-    fn imported(id: &str, settings: ImageGenerationSettings) -> Self {
-        let label = list_providers()
-            .into_iter()
-            .find(|p| p.id == settings.provider)
-            .map(|p| p.label.to_owned())
-            .unwrap_or_else(|| settings.provider.clone());
-        Self {
-            id: id.into(),
-            label,
-            settings,
-        }
     }
 }
 

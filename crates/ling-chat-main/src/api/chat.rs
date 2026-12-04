@@ -10,12 +10,15 @@ use crate::AppState;
 use crate::ChatCancelHandle;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::llm::provider_config::{native_audio_enabled, resolve_audio_provider};
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
 use crate::ai_service::message_system::processor::EmotionSegment;
-use crate::ai_service::screen_analyzer::{ImageDelivery, ImageIntent, deliver_image};
+use crate::ai_service::screen_analyzer::{
+    ImageDelivery, ImageIntent, deliver_audio, deliver_image,
+};
 use crate::ai_service::tts::local::LocalTtsState;
 use crate::ai_service::types::GameLine;
 use crate::api::game::{GameLineInit, compute_user_message_seqs};
@@ -24,24 +27,49 @@ use crate::db::entities::line::LineAttribute;
 use crate::db::managers::save_repo::SaveRepo;
 use crate::utils::prompt::{PromptRole, REPLY_LENGTH_VAR_KEY, ReplyLengthMode};
 
-/// 发送玩家消息，进入正常对话生成流程。
+/// 发送玩家消息，进入正常对话生成流程。`attachments` 为本地文件路径（图片 / 音频 / 文本）。
 #[tauri::command]
 pub async fn send_chat_message(
     app: AppHandle,
     text: String,
     screenshot_base64: Option<String>,
+    attachments: Option<Vec<String>>,
 ) -> Result<(), String> {
-    let text = text.trim().to_string();
-    if text.is_empty() {
-        return Err("消息内容不能为空".to_string());
-    }
+    let paths = attachments.unwrap_or_default();
+    let mut text = text.trim().to_string();
 
     // --- 调试指令处理 ---
-    if text.starts_with('/') {
+    if paths.is_empty() && text.starts_with('/') {
         return handle_debug_command(&app, &text).await;
     }
 
-    dispatch_chat_turn(app, Some(text), screenshot_base64, None).await
+    let mut image = decode_screenshot(screenshot_base64);
+    let mut files = load_attachments(&paths)?;
+    if let Some(pos) = files
+        .iter()
+        .position(|f| matches!(f, Attachment::Image { .. }))
+    {
+        if image.is_some() {
+            return Err("每条消息最多附带 1 张图片".to_string());
+        }
+        if let Attachment::Image { bytes } = files.remove(pos) {
+            image = Some(bytes);
+        }
+    }
+    let has_audio = files.iter().any(|f| matches!(f, Attachment::Audio { .. }));
+    let native_audio = image.is_none() && native_audio_enabled(&app);
+    if has_audio && !native_audio && resolve_audio_provider(&app).is_none() {
+        return Err("未配置音频识别模型，请在大模型管理中指定「音频识别」角色".to_string());
+    }
+
+    if text.is_empty() {
+        if paths.is_empty() {
+            return Err("消息内容不能为空".to_string());
+        }
+        text = format!("（发送了文件：{}）", attachment_names(&paths).join("、"));
+    }
+
+    dispatch_chat_turn(app, Some(text), image, files, None).await
 }
 
 #[tauri::command]
@@ -55,7 +83,119 @@ pub async fn send_system_message(
         return Err("消息内容不能为空".to_string());
     }
 
-    dispatch_chat_turn(app, None, screenshot_base64, Some(text)).await
+    dispatch_chat_turn(
+        app,
+        None,
+        decode_screenshot(screenshot_base64),
+        Vec::new(),
+        Some(text),
+    )
+    .await
+}
+
+fn decode_screenshot(screenshot_base64: Option<String>) -> Option<Vec<u8>> {
+    screenshot_base64
+        .and_then(|b64| base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64).ok())
+}
+
+/// 聊天附件：图片走识图投递，音频走音频投递，文本直接作为旁白。
+enum Attachment {
+    Image {
+        bytes: Vec<u8>,
+    },
+    Audio {
+        name: String,
+        bytes: Vec<u8>,
+        format: String,
+    },
+    Text {
+        name: String,
+        content: String,
+    },
+}
+
+const MAX_ATTACHMENTS: usize = 3;
+const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_AUDIO_BYTES: u64 = 30 * 1024 * 1024;
+const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_TEXT_CHARS: usize = 2000;
+
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
+const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "amr"];
+const TEXT_EXTS: &[&str] = &[
+    "txt", "md", "json", "csv", "log", "yaml", "yml", "toml", "xml", "ini",
+];
+const VIDEO_EXTS: &[&str] = &["mp4", "mov", "webm", "mkv", "avi"];
+
+fn attachment_names(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|p| {
+            std::path::Path::new(p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.clone())
+        })
+        .collect()
+}
+
+/// 按扩展名读取并校验附件；任何一个不合规都整体拒绝，避免半途发出。
+fn load_attachments(paths: &[String]) -> Result<Vec<Attachment>, String> {
+    if paths.len() > MAX_ATTACHMENTS {
+        return Err(format!("每条消息最多附带 {MAX_ATTACHMENTS} 个文件"));
+    }
+    let mut out = Vec::with_capacity(paths.len());
+    for (path, name) in paths.iter().zip(attachment_names(paths)) {
+        let ext = std::path::Path::new(path)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let ext = ext.as_str();
+        if VIDEO_EXTS.contains(&ext) {
+            return Err("暂不支持视频识别".to_string());
+        }
+        let (limit, label) = if IMAGE_EXTS.contains(&ext) {
+            (MAX_IMAGE_BYTES, "图片")
+        } else if AUDIO_EXTS.contains(&ext) {
+            (MAX_AUDIO_BYTES, "音频")
+        } else if TEXT_EXTS.contains(&ext) {
+            (MAX_TEXT_BYTES, "文本")
+        } else {
+            return Err(format!("不支持的文件类型「{name}」"));
+        };
+        let size = std::fs::metadata(path)
+            .map_err(|e| format!("无法读取文件「{name}」：{e}"))?
+            .len();
+        if size > limit {
+            let limit_mb = limit / 1024 / 1024;
+            return Err(format!("{label}「{name}」超过 {limit_mb} MB 上限"));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("无法读取文件「{name}」：{e}"))?;
+        out.push(match label {
+            "图片" => Attachment::Image { bytes },
+            "音频" => Attachment::Audio {
+                name,
+                bytes,
+                format: ext.to_string(),
+            },
+            _ => {
+                let text = String::from_utf8_lossy(&bytes);
+                let mut content: String = text.chars().take(MAX_TEXT_CHARS).collect();
+                if text.chars().nth(MAX_TEXT_CHARS).is_some() {
+                    content.push_str("……（后文已截断）");
+                }
+                Attachment::Text { name, content }
+            },
+        });
+    }
+    let images = out
+        .iter()
+        .filter(|a| matches!(a, Attachment::Image { .. }))
+        .count();
+    if images > 1 {
+        return Err("每条消息最多附带 1 张图片".to_string());
+    }
+    Ok(out)
 }
 
 fn reply_length_adjustable(gs: &GameStatus) -> bool {
@@ -123,7 +263,8 @@ pub async fn set_reply_length_mode(app: AppHandle, mode: String) -> Result<Strin
 async fn dispatch_chat_turn(
     app: AppHandle,
     text: Option<String>,
-    screenshot_base64: Option<String>,
+    image: Option<Vec<u8>>,
+    attachments: Vec<Attachment>,
     preamble: Option<String>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
@@ -169,13 +310,11 @@ async fn dispatch_chat_turn(
     // 发送思考事件
     events::emit_thinking(&app, true);
 
-    // 截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白台词。
+    // 图片交给识图投递决定：原生识图当轮直发（不写记忆），否则转述成旁白台词。
     // 旁白推迟到回滚锚点之后写入，停止或失败时才能连同本轮一起撤销。
-    let mut screenshot_narration: Option<String> = None;
+    let mut narrations: Vec<String> = Vec::new();
     let mut image_recognized = false;
-    if let Some(ref b64) = screenshot_base64
-        && let Ok(image_bytes) = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64)
-    {
+    if let Some(image_bytes) = image {
         let delivery = {
             let mut sa = state.screen_analyzer.lock().await;
             deliver_image(
@@ -192,7 +331,44 @@ async fn dispatch_chat_turn(
 
         image_recognized = delivery.attach.is_some() || delivery.text.is_some();
         transient_image = delivery.attach;
-        screenshot_narration = delivery.text;
+        narrations.extend(delivery.text);
+    }
+
+    // 音频在原生附件槽位空着时可直发，否则转述；文本直接成为旁白
+    for attachment in attachments {
+        match attachment {
+            Attachment::Audio {
+                name,
+                bytes,
+                format,
+            } => {
+                let delivery = deliver_audio(
+                    &app,
+                    &bytes,
+                    &format,
+                    &name,
+                    &user_name,
+                    text.as_deref().unwrap_or_default(),
+                    transient_image.is_none(),
+                )
+                .await;
+                match delivery {
+                    Ok(delivery) => {
+                        if delivery.attach.is_some() {
+                            transient_image = delivery.attach;
+                        }
+                        narrations.extend(delivery.text);
+                    },
+                    Err(e) => tracing::error!("音频附件「{name}」投递失败: {e}"),
+                }
+            },
+            Attachment::Text { name, content } => {
+                narrations.push(format!(
+                    "{user_name} 发来了文件「{name}」，内容如下：\n{content}"
+                ));
+            },
+            Attachment::Image { .. } => {},
+        }
     }
 
     // game_status / db 随后会被移入 deps，系统台词落库要用，先留一份句柄
@@ -313,8 +489,8 @@ async fn dispatch_chat_turn(
             return;
         }
 
-        // 截图识图旁白：锚点之后写入，停止或失败回滚时一并撤销
-        if let Some(narration) = screenshot_narration {
+        // 识图与附件旁白：锚点之后写入，停止或失败回滚时一并撤销
+        for narration in narrations {
             let mut gs = preamble_gs.lock().await;
             if let Err(e) = gs
                 .add_line(
@@ -323,7 +499,7 @@ async fn dispatch_chat_turn(
                 )
                 .await
             {
-                tracing::error!("写入截图旁白失败: {e:#}");
+                tracing::error!("写入附件旁白失败: {e:#}");
             }
         }
 

@@ -59,6 +59,19 @@ pub struct LlmProviderConfig {
     /// 压缩时 JPEG 编码质量（0-100）。默认 85。
     #[serde(default = "default_vision_jpeg_quality")]
     pub vision_jpeg_quality: u8,
+    /// 列表分组：`llm` 为大模型，`media` 为视觉和音频模型。
+    #[serde(default = "default_category")]
+    pub category: String,
+    /// 是否支持原生音频输入（音频直接附在对话请求里，不经音频模型转述）。
+    #[serde(default)]
+    pub support_audio: bool,
+}
+
+pub const CATEGORY_LLM: &str = "llm";
+pub const CATEGORY_MEDIA: &str = "media";
+
+fn default_category() -> String {
+    CATEGORY_LLM.to_string()
 }
 
 /// 压缩设置默认值（防旧配置反序列化时字段缺失）。
@@ -83,6 +96,14 @@ impl LlmProviderConfig {
         matches!(
             self.provider.to_lowercase().as_str(),
             "openai" | "deepseek" | "lmstudio" | "gemini" | "codex"
+        )
+    }
+
+    /// 对话协议能否承载音频输入：只有走 genai OpenAI 兼容 / Gemini 适配的类型。
+    pub fn is_native_audio_capable(&self) -> bool {
+        matches!(
+            self.provider.to_lowercase().as_str(),
+            "openai" | "lmstudio" | "gemini"
         )
     }
 
@@ -131,7 +152,64 @@ pub struct LlmRoleAssignment {
     #[serde(default)]
     pub god_agent_provider_id: Option<String>,
     #[serde(default)]
+    pub god_agent_basic_provider_id: Option<String>,
+    #[serde(default)]
+    pub god_agent_medium_provider_id: Option<String>,
+    #[serde(default)]
     pub vision_provider_id: Option<String>,
+    #[serde(default)]
+    pub audio_provider_id: Option<String>,
+    /// 默认生图供应商，指向生图列表而非 LLM 列表。
+    #[serde(default)]
+    pub image_provider_id: Option<String>,
+}
+
+impl LlmRoleAssignment {
+    /// 清掉所有指向该 LLM provider 的角色，返回是否有改动（生图角色不在此列）。
+    pub fn clear_llm_provider(&mut self, id: &str) -> bool {
+        let mut changed = false;
+        for slot in [
+            &mut self.chat_provider_id,
+            &mut self.translate_provider_id,
+            &mut self.god_agent_provider_id,
+            &mut self.god_agent_basic_provider_id,
+            &mut self.god_agent_medium_provider_id,
+            &mut self.vision_provider_id,
+            &mut self.audio_provider_id,
+        ] {
+            if slot.as_deref() == Some(id) {
+                *slot = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 与 settings.json 键一一对应的角色字段，load/save 共用。
+    fn fields_mut(&mut self) -> [(&'static str, &mut Option<String>); 8] {
+        [
+            (keys::LLM_CHAT_PROVIDER_ID, &mut self.chat_provider_id),
+            (
+                keys::LLM_TRANSLATE_PROVIDER_ID,
+                &mut self.translate_provider_id,
+            ),
+            (
+                keys::LLM_GOD_AGENT_PROVIDER_ID,
+                &mut self.god_agent_provider_id,
+            ),
+            (
+                keys::LLM_GOD_AGENT_BASIC_PROVIDER_ID,
+                &mut self.god_agent_basic_provider_id,
+            ),
+            (
+                keys::LLM_GOD_AGENT_MEDIUM_PROVIDER_ID,
+                &mut self.god_agent_medium_provider_id,
+            ),
+            (keys::LLM_VISION_PROVIDER_ID, &mut self.vision_provider_id),
+            (keys::LLM_AUDIO_PROVIDER_ID, &mut self.audio_provider_id),
+            (keys::LLM_IMAGE_PROVIDER_ID, &mut self.image_provider_id),
+        ]
+    }
 }
 
 // ============================================================
@@ -162,37 +240,24 @@ pub fn save_providers(store: &Store<Wry>, providers: &[LlmProviderConfig]) -> an
 }
 
 pub fn load_role_assignment(app: &AppHandle) -> LlmRoleAssignment {
+    let mut assignment = LlmRoleAssignment::default();
     let Some(store) = app.store(config::STORE_FILE).ok() else {
-        return LlmRoleAssignment::default();
+        return assignment;
     };
-    LlmRoleAssignment {
-        chat_provider_id: get_string_opt(&store, keys::LLM_CHAT_PROVIDER_ID),
-        translate_provider_id: get_string_opt(&store, keys::LLM_TRANSLATE_PROVIDER_ID),
-        god_agent_provider_id: get_string_opt(&store, keys::LLM_GOD_AGENT_PROVIDER_ID),
-        vision_provider_id: get_string_opt(&store, keys::LLM_VISION_PROVIDER_ID),
+    for (key, slot) in assignment.fields_mut() {
+        *slot = get_string_opt(&store, key);
     }
+    assignment
 }
 
 pub fn save_role_assignment(app: &AppHandle, assignment: &LlmRoleAssignment) -> anyhow::Result<()> {
     let store = app
         .store(config::STORE_FILE)
         .context("Failed to open settings store")?;
-    store.set(
-        keys::LLM_CHAT_PROVIDER_ID.to_string(),
-        json_string_opt(assignment.chat_provider_id.as_deref()),
-    );
-    store.set(
-        keys::LLM_TRANSLATE_PROVIDER_ID.to_string(),
-        json_string_opt(assignment.translate_provider_id.as_deref()),
-    );
-    store.set(
-        keys::LLM_GOD_AGENT_PROVIDER_ID.to_string(),
-        json_string_opt(assignment.god_agent_provider_id.as_deref()),
-    );
-    store.set(
-        keys::LLM_VISION_PROVIDER_ID.to_string(),
-        json_string_opt(assignment.vision_provider_id.as_deref()),
-    );
+    let mut assignment = assignment.clone();
+    for (key, slot) in assignment.fields_mut() {
+        store.set(key.to_string(), json_string_opt(slot.as_deref()));
+    }
     store.save().context("Failed to save settings store")?;
     Ok(())
 }
@@ -280,6 +345,19 @@ pub fn native_vision_enabled(app: &AppHandle) -> bool {
         return false;
     }
     chat.support_vision || resolve_vision_provider(app).is_some_and(|v| v.id == chat.id)
+}
+
+/// 音频识别使用的 provider：只认显式指定，不回退（视觉模型通常听不懂音频）。
+pub fn resolve_audio_provider(app: &AppHandle) -> Option<LlmProviderConfig> {
+    let id = load_role_assignment(app).audio_provider_id?;
+    load_providers(app)
+        .into_iter()
+        .find(|p| p.id == id && p.is_usable())
+}
+
+/// 本轮音频是否直接附在对话请求里（对话模型开启了原生音频输入）。
+pub fn native_audio_enabled(app: &AppHandle) -> bool {
+    resolve_chat_provider(app).is_some_and(|c| c.support_audio && c.is_native_audio_capable())
 }
 
 pub fn build_llm_client_from_provider(

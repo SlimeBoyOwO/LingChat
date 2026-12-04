@@ -1,22 +1,19 @@
-use crate::ai_service::image_generation::{self, GenerateImageRequest};
+use crate::ai_service::image_generation::{self, GenerateImageRequest, profiles};
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
-use crate::ai_service::tools::settings::SharedToolSettings;
 use crate::ai_service::types::ToolDefinition;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-pub struct GenerateImage(pub SharedToolSettings);
+pub struct GenerateImage(pub tauri::AppHandle);
 
 #[async_trait]
 impl Tool for GenerateImage {
     fn definition(&self) -> ToolDefinition {
-        let hints = self.0.read(|file| {
-            file.image_generation
-                .settings_for(None)
-                .map(image_generation::prompt_hints)
-                .unwrap_or_default()
-        });
+        let hints = profiles::load(&self.0)
+            .settings_for(None)
+            .map(image_generation::prompt_hints)
+            .unwrap_or_default();
         let mut parameters = json!({
             "type": "object",
             "properties": {
@@ -39,11 +36,9 @@ impl Tool for GenerateImage {
     }
 
     fn timeout_hint(&self) -> Option<Duration> {
-        let timeout = self.0.read(|file| {
-            file.image_generation
-                .active()
-                .map_or(300, |profile| profile.settings.timeout_secs)
-        });
+        let timeout = profiles::load(&self.0)
+            .active()
+            .map_or(300, |profile| profile.settings.timeout_secs);
         Some(Duration::from_secs(timeout.clamp(30, 900) + 60))
     }
 

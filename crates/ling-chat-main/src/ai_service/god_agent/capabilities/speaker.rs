@@ -3,6 +3,7 @@
 //! 发言权的实际切换由 `tools::builtin::god_agent::SelectNextSpeaker` 在执行时完成，
 //! 所以这里的产物只有「谁被选中」这一条信息。
 
+use crate::ai_service::god_agent::config::GodTier;
 use std::collections::HashMap;
 
 use anyhow::{Result, anyhow};
@@ -161,7 +162,7 @@ pub async fn decide_next_speaker(
     }
 
     let task = build_task(view);
-    let output = core.run_task(&task, app).await?;
+    let output = core.run_task(GodTier::Basic, &task, app).await?;
     parse_output(&output)
 }
 

@@ -1,12 +1,11 @@
-use crate::AppState;
 use crate::ai_service::image_generation::album::{self, AlbumPhoto};
 use crate::ai_service::image_generation::{
     self, GenerateImageRequest, GeneratedImage, ImageGenerationSettings, ImageModelCatalog,
     ImageProviderInfo,
 };
-use image_generation::profiles::{ImageProfiles, ProfileChange};
+use image_generation::profiles::{self, ImageProfiles, ProfileChange};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize)]
 pub struct ImageProviderSettings {
@@ -18,10 +17,7 @@ pub struct ImageProviderSettings {
 #[tauri::command]
 pub fn get_image_provider_settings(app: AppHandle) -> ImageProviderSettings {
     ImageProviderSettings {
-        library: app
-            .state::<AppState>()
-            .tool_settings
-            .read(|file| file.image_generation.clone()),
+        library: profiles::load(&app),
         providers: image_generation::list_providers(),
         defaults: ImageGenerationSettings::default(),
     }
@@ -32,17 +28,9 @@ pub fn update_image_provider_settings(
     app: AppHandle,
     change: ProfileChange,
 ) -> Result<ImageProfiles, String> {
-    let state = app.state::<AppState>();
-    state
-        .tool_settings
-        .update(&super::data_dir(), |file| {
-            file.image_generation.change(change)
-        })
-        .map_err(|e| e.to_string())?;
+    let library = profiles::update(&app, change).map_err(|e| e.to_string())?;
     let _ = app.emit("image-generation:settings-changed", ());
-    Ok(state
-        .tool_settings
-        .read(|file| file.image_generation.clone()))
+    Ok(library)
 }
 
 #[tauri::command]

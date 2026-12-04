@@ -29,6 +29,84 @@ import {
   useAsrAutoSend,
 } from "@/composables/asr";
 
+export type AttachmentKind = "image" | "audio" | "text";
+
+export interface ChatAttachment {
+  path: string;
+  name: string;
+  kind: AttachmentKind;
+}
+
+const MAX_ATTACHMENTS = 3;
+const EXT_KINDS: Record<string, AttachmentKind> = Object.fromEntries([
+  ...["png", "jpg", "jpeg", "webp", "gif", "bmp"].map((e) => [e, "image"]),
+  ...["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "amr"].map((e) => [e, "audio"]),
+  ...["txt", "md", "json", "csv", "log", "yaml", "yml", "toml", "xml", "ini"].map((e) => [
+    e,
+    "text",
+  ]),
+]);
+const VIDEO_EXTS = ["mp4", "mov", "webm", "mkv", "avi"];
+/** 文件选择框的扩展名过滤，与 EXT_KINDS 一致 */
+export const ATTACHMENT_EXTENSIONS = Object.keys(EXT_KINDS);
+
+/** 主界面输入框的附件（本地路径），模块级单例：上传弹窗与发送逻辑共用 */
+const attachments = ref<ChatAttachment[]>([]);
+
+/** 附件的增删；加入时校验数量、图片张数、类型与音频模型配置，不合规的给出提示并跳过 */
+export function useChatAttachments() {
+  const { t } = useI18n();
+  const uiStore = useUIStore();
+  const llmStore = useLlmProvidersStore();
+  const { hasScreenshot } = useScreenshot();
+
+  const warn = (message: string) =>
+    uiStore.showNotification({
+      type: "warning",
+      title: t("game.dialog.attach"),
+      message,
+      skipTipsCheck: true,
+    });
+
+  function add(paths: string[]) {
+    for (const path of paths) {
+      if (attachments.value.some((a) => a.path === path)) continue;
+      const name = path.split(/[\\/]/).pop() ?? path;
+      const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+      const kind = EXT_KINDS[ext];
+      if (VIDEO_EXTS.includes(ext)) {
+        warn(t("game.dialog.videoNotSupported"));
+        continue;
+      }
+      if (!kind) {
+        warn(t("game.dialog.attachUnsupported", { name }));
+        continue;
+      }
+      const images =
+        attachments.value.filter((a) => a.kind === "image").length + (hasScreenshot.value ? 1 : 0);
+      if (attachments.value.length >= MAX_ATTACHMENTS || (kind === "image" && images >= 1)) {
+        warn(t("game.dialog.attachLimit"));
+        continue;
+      }
+      if (kind === "audio" && !llmStore.canHandleAudio) {
+        warn(t("game.dialog.audioModelMissing"));
+        continue;
+      }
+      attachments.value.push({ path, name, kind });
+    }
+  }
+
+  function remove(path: string) {
+    attachments.value = attachments.value.filter((a) => a.path !== path);
+  }
+
+  function clear() {
+    attachments.value = [];
+  }
+
+  return { attachments, add, remove, clear };
+}
+
 export interface UseChatInputOptions {
   /** 未选择对话模型时的提示标题词条 key（两模式文案不同） */
   noModelTitleKey?: string;
@@ -70,7 +148,11 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   const isComposing = ref(false);
 
   /** 本轮发出的内容，停止或生成失败后原样回填，便于改一个字重发 */
-  const lastSent = ref<{ text: string; screenshot: string | null } | null>(null);
+  const lastSent = ref<{
+    text: string;
+    screenshot: string | null;
+    attachments: ChatAttachment[];
+  } | null>(null);
   /** 回填期间屏蔽「回到 input 态就清空输入框」的 watch */
   const suppressClear = ref(false);
   /** 是否正有一个用户发起的回合在跑（把用户回合与主动消息区分开，停止只对前者显示） */
@@ -120,6 +202,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       text.value = sent.text;
       screenshotBase64.value = sent.screenshot;
       hasScreenshot.value = Boolean(sent.screenshot);
+      attachments.value = sent.attachments;
       return;
     }
     // 回填前框里剩下的就是用户的预输入，暂存供下一轮恢复；为空则不暂存
@@ -132,6 +215,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       text.value = sent.text;
       screenshotBase64.value = sent.screenshot;
       hasScreenshot.value = Boolean(sent.screenshot);
+      attachments.value = sent.attachments;
     }, DOCK_FADE_MS);
     // 胶囊展开动画结束，淡入本轮原文
     window.setTimeout(() => {
@@ -182,10 +266,11 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   function send() {
     const trimmed = text.value.trim();
-    if (!trimmed) return;
+    const files = gameStore.runningScript ? [] : attachments.value;
+    if (!trimmed && files.length === 0) return;
 
     // 检查对话模型是否已选择
-    if (!llmStore.chatProviderId) {
+    if (!llmStore.roles.chat) {
       uiStore.showNotification({
         type: "warning",
         title: t(o?.noModelTitleKey ?? "game.dialog.noModelTitle"),
@@ -198,7 +283,8 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     gameStore.appendGameMessage({
       type: "message",
       displayName: gameStore.userName,
-      content: trimmed,
+      content:
+        trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
     });
 
     // 剧本模式提交给引擎，否则走自由对话
@@ -224,12 +310,19 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
           });
         });
     } else {
-      lastSent.value = { text: trimmed, screenshot: screenshotBase64.value };
+      lastSent.value = { text: trimmed, screenshot: screenshotBase64.value, attachments: files };
       hasActiveTurn.value = true;
       invoke("send_chat_message", {
         text: trimmed,
         screenshotBase64: screenshotBase64.value,
+        attachments: files.map((f) => f.path),
       }).catch((error) => {
+        uiStore.showNotification({
+          type: "warning",
+          title: t("game.dialog.noModelTitle"),
+          message: String(error),
+          skipTipsCheck: true,
+        });
         console.error("发送消息失败:", error);
         // 请求没进入生成就失败：把文字与截图还回输入框，便于直接重试
         hasActiveTurn.value = false;
@@ -244,6 +337,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     }
 
     clearScreenshot();
+    if (files.length) attachments.value = [];
     // 发送后解除回填保护，让后续状态切换照常清空输入框
     suppressClear.value = false;
     text.value = "";

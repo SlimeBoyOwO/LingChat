@@ -29,6 +29,16 @@ export default {
     // 剧本模式下提交自由输入被后端拒绝时的提示
     choiceRequired: "请点击一个选项",
     inputNotAllowed: "当前无法输入",
+    attach: "上传文件",
+    attachDropHint: "点击选择文件，或把文件拖到这里",
+    attachTypes: "支持图片、音频（≤30MB）与文本文件，最多 3 个",
+    attachLimit: "每条消息最多附带 3 个文件，其中图片最多 1 张",
+    attachUnsupported: "不支持的文件类型：{name}",
+    attachedCount: "已附带 {count} 个文件",
+    sentFiles: "（发送了文件：{names}）",
+    videoNotSupported: "暂不支持视频识别，敬请期待",
+    audioModelMissing:
+      "还没有配置音频识别模型：去大模型管理里指定「音频识别模型」，或给对话模型打开「支持音频输入」",
   },
   relationGuard: {
     tipBar: "建议给「{name}」补一句对 ta 的认知（不影响对话）",

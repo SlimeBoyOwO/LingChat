@@ -30,6 +30,16 @@ export default {
     // 劇本模式下提交自由輸入被後端拒絕時嘅提示
     choiceRequired: "請撳一個選項",
     inputNotAllowed: "而家輸入唔到",
+    attach: "上傳檔案",
+    attachDropHint: "撳一下揀檔案，或者將檔案拖到呢度",
+    attachTypes: "支援圖片、音頻（≤30MB）同文字檔，最多 3 個",
+    attachLimit: "每條訊息最多附帶 3 個檔案，其中圖片最多 1 張",
+    attachUnsupported: "唔支援嘅檔案類型：{name}",
+    attachedCount: "已附帶 {count} 個檔案",
+    sentFiles: "（發送咗檔案：{names}）",
+    videoNotSupported: "暫時未支援影片識別，敬請期待",
+    audioModelMissing:
+      "仲未配置音頻識別模型：去大模型管理指定「音頻識別模型」，或者幫對話模型開啟「支援音頻輸入」",
   },
   avatar: {
     live2dUnavailable: "Live2D 暫時用唔到",

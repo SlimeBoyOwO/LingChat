@@ -32,9 +32,6 @@
       <div v-else-if="advanceTab === 'llm'" class="min-h-0 flex-1">
         <SettingsLlmProviders />
       </div>
-      <div v-else-if="advanceTab === 'image'" class="min-h-0 flex-1">
-        <SettingsImageProviders />
-      </div>
 
       <!-- ====== 本地 TTS ====== -->
       <div v-else-if="advanceTab === 'tts'" class="min-h-0 flex-1">
@@ -76,7 +73,6 @@
 import { ref, computed } from "vue";
 import { MenuPage } from "../../ui";
 import SettingsLlmProviders from "./SettingsLlmProviders.vue";
-import SettingsImageProviders from "./SettingsImageProviders.vue";
 import SettingsAdvanceMenu from "./SettingsAdvanceMenu.vue";
 import SettingsTts from "./SettingsTts.vue";
 import SettingsAsr from "./SettingsAsr.vue";
@@ -90,7 +86,6 @@ const uiStore = useUIStore();
 const tabs = [
   { id: "menu", label: "advance.tabs.menu" },
   { id: "llm", label: "advance.tabs.llm" },
-  { id: "image", label: "imageGeneration.provider" },
   { id: "tts", label: "advance.tabs.tts" },
   { id: "asr", label: "advance.tabs.asr" },
   { id: "tools", label: "advance.tabs.tools" },
