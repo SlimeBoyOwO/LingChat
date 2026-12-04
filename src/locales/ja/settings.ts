@@ -85,7 +85,10 @@ export default {
     emotionTitle: "感情: {tag}",
   },
   achievement: {
-    title: "実績",
+    title: "実績手帳",
+    collection: "収集状況",
+    contents: "目次",
+    unlocked: "達成済み",
     kinds: { progress: "進捗", achievement: "実績", challenge: "挑戦" },
     task: "課題",
     reward: "報酬",

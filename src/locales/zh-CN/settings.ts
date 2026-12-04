@@ -271,7 +271,10 @@ export default {
     emotionTitle: "情感: {tag}",
   },
   achievement: {
-    title: "游戏成就",
+    title: "成就手记",
+    collection: "收集进度",
+    contents: "目录",
+    unlocked: "已达成",
     kinds: { progress: "进度", achievement: "成就", challenge: "挑战" },
     task: "任务",
     reward: "奖励",

@@ -84,7 +84,10 @@ export default {
     emotionTitle: "情感: {tag}",
   },
   achievement: {
-    title: "遊戲成就",
+    title: "成就手記",
+    collection: "收集進度",
+    contents: "目錄",
+    unlocked: "已達成",
     kinds: { progress: "進度", achievement: "成就", challenge: "挑戰" },
     task: "任務",
     reward: "獎勵",

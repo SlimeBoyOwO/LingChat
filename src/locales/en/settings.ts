@@ -87,7 +87,10 @@ export default {
     emotionTitle: "Emotion: {tag}",
   },
   achievement: {
-    title: "Achievements",
+    title: "Achievement Journal",
+    collection: "Collection progress",
+    contents: "Contents",
+    unlocked: "Completed",
     kinds: { progress: "Advancement", achievement: "Achievement", challenge: "Challenge" },
     task: "Task",
     reward: "Rewards",

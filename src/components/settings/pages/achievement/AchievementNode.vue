@@ -1,50 +1,65 @@
 <template>
   <button
     type="button"
-    class="group flex w-24 flex-col items-center gap-1.5 focus:outline-none"
+    class="achievement-node group flex w-[96px] cursor-pointer flex-col items-center gap-1 rounded-sm"
+    :data-kind="kind"
+    :data-unlocked="!!achievement.unlocked"
     :title="title"
+    aria-haspopup="dialog"
     @click="emit('select', achievement)"
   >
-    <div
-      class="relative flex h-16 w-16 items-center justify-center transition-transform duration-200 group-hover:scale-110"
-      :class="[frameClass, selected ? 'scale-110' : '']"
-      :style="clipStyle"
+    <span
+      aria-hidden="true"
+      class="relative grid size-[54px] shrink-0 place-items-center text-(--seal-ink) transition-transform group-hover:-translate-y-0.5 motion-reduce:transition-none"
+      :class="{ '-translate-y-0.5': selected }"
     >
-      <div
-        class="absolute flex items-center justify-center"
-        :class="[innerClass, kind === 'challenge' ? 'inset-[3px]' : 'inset-0']"
-        :style="clipStyle"
+      <span class="seal absolute inset-0"></span>
+      <span v-if="masked" class="relative font-serif text-2xl">?</span>
+      <img
+        v-else-if="isImageIcon(achievement.icon)"
+        :src="achievement.icon"
+        alt=""
+        class="relative size-[27px] object-contain"
+        :class="{ 'opacity-65 grayscale': !achievement.unlocked }"
+      />
+      <component
+        :is="iconComponent(achievement.icon)"
+        v-else
+        :size="24"
+        :stroke-width="1.65"
+        class="relative"
+      />
+      <span
+        v-if="achievement.unlocked"
+        class="absolute right-0 bottom-0 grid size-4 place-items-center rounded-full border border-(--paper) bg-(--seal-ink) text-white"
       >
-        <span v-if="masked" class="text-2xl font-bold text-purple-200/80">?</span>
-        <img
-          v-else-if="isImageIcon(achievement.icon)"
-          :src="achievement.icon"
-          class="h-9 w-9 object-contain"
-          :class="{ 'opacity-40 grayscale': !achievement.unlocked }"
-        />
-        <component :is="iconComponent(achievement.icon)" v-else :size="28" :class="iconClass" />
-      </div>
-    </div>
-
-    <div
-      v-if="showProgress"
-      class="h-1 w-14 overflow-hidden rounded-full bg-white/15"
-      :title="`${achievement.current_progress ?? 0} / ${achievement.target_progress}`"
-    >
-      <div class="h-full bg-emerald-300/80" :style="{ width: progressPercent + '%' }"></div>
-    </div>
+        <Check :size="11" :stroke-width="3" />
+      </span>
+    </span>
 
     <span
-      class="line-clamp-2 w-full text-center text-xs leading-4"
-      :class="achievement.unlocked ? 'text-white' : 'text-white/60'"
+      v-if="showProgress"
+      class="h-[3px] w-10 overflow-hidden rounded-full bg-(--rule)"
+      :title="`${achievement.current_progress ?? 0} / ${achievement.target_progress}`"
+    >
+      <span class="block h-full bg-(--earned)" :style="{ width: progressPercent + '%' }"></span>
+    </span>
+
+    <span
+      class="line-clamp-2 w-full text-center text-[12px] leading-[16px] break-words"
+      :class="achievement.unlocked ? 'font-semibold text-(--ink)' : 'text-(--muted)'"
     >
       {{ title }}
     </span>
+    <span class="sr-only">{{
+      $t(achievement.unlocked ? "settings.achievement.unlocked" : "settings.achievement.locked")
+    }}</span>
   </button>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { Check } from "@lucide/vue";
 import { achievementKind, type Achievement } from "@/stores/modules/ui/achievement";
 import { achievementTitle } from "@/utils/achievement-i18n";
 import { iconComponent, isImageIcon } from "./icons";
@@ -56,40 +71,6 @@ const kind = computed(() => achievementKind(props.achievement.type));
 const masked = computed(() => !!props.achievement.hidden && !props.achievement.unlocked);
 const title = computed(() => (masked.value ? "???" : achievementTitle(props.achievement)));
 
-// 挑战用八角尖框，进度为圆形，成就为圆角方形
-const CHALLENGE_CLIP =
-  "polygon(50% 0%, 62% 14%, 85% 15%, 86% 38%, 100% 50%, 86% 62%, 85% 85%, 62% 86%, 50% 100%, 38% 86%, 15% 85%, 14% 62%, 0% 50%, 14% 38%, 15% 15%, 38% 14%)";
-const clipStyle = computed(() =>
-  kind.value === "challenge" ? { clipPath: CHALLENGE_CLIP } : undefined,
-);
-
-const frameClass = computed(() => {
-  const shape =
-    kind.value === "progress" ? "rounded-full" : kind.value === "achievement" ? "rounded-2xl" : "";
-  if (kind.value === "challenge") {
-    return props.achievement.unlocked ? "bg-amber-300" : "bg-white/25";
-  }
-  const ring = props.achievement.unlocked
-    ? "border-2 border-emerald-300 shadow-[0_0_14px_rgba(52,211,153,0.45)]"
-    : masked.value
-      ? "border-2 border-purple-300/50"
-      : "border-2 border-white/25";
-  return `${shape} ${ring}`;
-});
-
-const innerClass = computed(() => {
-  const shape =
-    kind.value === "progress" ? "rounded-full" : kind.value === "achievement" ? "rounded-2xl" : "";
-  if (masked.value) return `${shape} bg-purple-900/50`;
-  if (!props.achievement.unlocked) return `${shape} bg-black/45`;
-  return kind.value === "challenge" ? "bg-amber-900/80" : `${shape} bg-emerald-900/60`;
-});
-
-const iconClass = computed(() => {
-  if (!props.achievement.unlocked) return "text-white/35";
-  return kind.value === "challenge" ? "text-amber-200" : "text-emerald-200";
-});
-
 const showProgress = computed(
   () =>
     !props.achievement.unlocked && !masked.value && (props.achievement.target_progress ?? 1) > 1,
@@ -99,3 +80,68 @@ const progressPercent = computed(() => {
   return Math.min(100, ((props.achievement.current_progress ?? 0) / target) * 100);
 });
 </script>
+
+<style scoped>
+.achievement-node {
+  --seal-ink: #797362;
+  --seal-line: #b9b19c;
+  --seal-paper: #f5f1e6;
+}
+.achievement-node[data-unlocked="true"] {
+  --seal-ink: var(--earned);
+  --seal-line: #64877a;
+  --seal-paper: #e7eee3;
+}
+.achievement-node[data-kind="challenge"][data-unlocked="true"] {
+  --seal-ink: #86552d;
+  --seal-line: #aa8555;
+  --seal-paper: #f3e9d3;
+}
+.seal {
+  border: 1.5px solid var(--seal-line);
+  border-radius: 50%;
+  background: var(--seal-paper);
+}
+.seal::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px dashed var(--seal-line);
+  border-radius: inherit;
+}
+[data-unlocked="true"] .seal::before {
+  border-style: solid;
+}
+[data-kind="achievement"] .seal {
+  border-radius: 12px;
+}
+[data-kind="challenge"] .seal {
+  clip-path: polygon(
+    50% 0%,
+    62% 11%,
+    85% 9%,
+    89% 32%,
+    100% 50%,
+    88% 63%,
+    87% 85%,
+    64% 88%,
+    50% 100%,
+    36% 88%,
+    13% 85%,
+    12% 63%,
+    0 50%,
+    11% 32%,
+    15% 9%,
+    38% 11%
+  );
+  border: 0;
+  border-radius: 0;
+  background: var(--seal-line);
+}
+[data-kind="challenge"] .seal::before {
+  inset: 2px;
+  clip-path: inherit;
+  border: 0;
+  background: var(--seal-paper);
+}
+</style>
