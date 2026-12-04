@@ -8,7 +8,7 @@
     }"
     @wheel="handleWheelHistory"
   >
-    <div :style="{ width: containerWidth + '%' }" class="relative">
+    <div :style="{ width: containerWidth + '%' }" class="relative [--dialog-action-size:44px]">
       <div class="overflow-y-auto">
         <!-- 标题栏 -->
         <div class="mb-2 flex items-baseline">
@@ -144,7 +144,20 @@
         </Transition>
 
         <!-- 分割线：青蓝色发光线条，亮段从左向右流动（同源桌宠外框 sweep-glow-ring） -->
-        <div class="dialog-divider-glow my-1.5"></div>
+        <div class="dialog-divider-glow relative my-1.5" @animationstart.self="syncDividerSpeed">
+          <span
+            ref="dividerHighlight"
+            class="dialog-divider-progress absolute inset-0 rounded-full"
+            @transitionrun.self="syncDividerSpeed"
+          >
+            <span
+              v-if="isSending && !isHidden && !uiStore.showSettings"
+              class="sr-only"
+              role="progressbar"
+              :aria-label="t('game.dialog.waitingResponse')"
+            ></span>
+          </span>
+        </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
              背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。 -->
@@ -156,9 +169,9 @@
           {{ relationTipText }}
         </button>
 
-        <!-- 输入区：常驻模式下容器高度固定，回复区与输入框都绝对定位，切换只做样式和透明度过渡 -->
+        <!-- 常驻模式下为回复保留高度；关闭常驻时，输入与回复在这里切换。 -->
         <div
-          class="relative my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
+          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_var(--dialog-action-size))] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
           <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
           <div v-if="dockMode" class="h-36 w-full"></div>
@@ -209,18 +222,27 @@
             @paste="onPasteImage"
             :readonly="!inputEnabled"
           ></textarea>
+        </div>
+      </div>
 
-          <!-- 新分支：常驻输入框绝对定位贴底；生成中缓动收缩成半透明胶囊浮在回复文字上层。
-               胶囊态右侧留出一段间距，避免与发送按钮及其加载环贴太近 -->
+      <!-- 常驻输入框和操作按钮共用底部一行。 -->
+      <div
+        class="pointer-events-none absolute left-0 flex w-full items-center transition-[bottom] duration-300 ease-[ease] sm:w-[calc(100%_+_var(--dialog-action-size))]"
+        :class="[
+          dockMode ? 'mb-1.25 h-11' : 'h-(--dialog-action-size)',
+          isDocked ? 'bottom-1 gap-4' : 'bottom-0',
+        ]"
+      >
+        <div class="relative h-full min-w-0 flex-1">
           <textarea
-            v-else
+            v-if="dockMode"
             id="inputMessage"
             ref="textareaRef"
-            class="dock-input absolute left-0 z-10 resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
+            class="dock-input pointer-events-auto absolute inset-x-0 bottom-0 z-10 w-full resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
             :class="
               isDocked
-                ? 'is-full right-4 bottom-1 h-11 bg-neutral-950/45 px-4 text-base backdrop-blur'
-                : 'right-0 bottom-0 h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
+                ? 'is-full h-full bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
             "
             :placeholder="isDocked ? '' : placeholderText"
             :style="{ opacity: capsuleOpacity }"
@@ -233,51 +255,33 @@
           <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏；有待恢复草稿时让位 -->
           <div
             v-if="isDocked && inputMessage === '' && !stashDraft"
-            class="capsule-hint pointer-events-none absolute right-4 bottom-1 left-0 z-20 flex h-11 items-center px-4 text-base text-white/50"
+            class="capsule-hint pointer-events-none absolute inset-0 z-20 flex items-center px-4 text-base font-bold text-white/50"
           >
             {{ t("game.dialog.preinputPlaceholder") }}
           </div>
         </div>
+        <button
+          id="sendButton"
+          type="button"
+          class="enabled:hover:text-brand focus-visible:outline-brand pointer-events-auto inline-flex size-(--dialog-action-size) shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none"
+          :title="actionLabel"
+          :aria-label="actionLabel"
+          :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
+          @click="sendOrContinue"
+        >
+          <Transition name="send-state" mode="out-in">
+            <Square
+              v-if="isSending"
+              :size="14"
+              class="text-brand"
+              fill="currentColor"
+              aria-hidden="true"
+            />
+            <ChevronDown v-else-if="currentStatus === 'responding'" :size="22" aria-hidden="true" />
+            <SendHorizontal v-else :size="20" aria-hidden="true" />
+          </Transition>
+        </button>
       </div>
-      <!-- 发送按钮（内层右侧外部）：生成中转为停止，外圈动态弧长加载环。
-           发送态与停止态用 Transition(out-in) 整块切换：边框随旧内容一起淡出，新内容再淡入 -->
-      <button
-        id="sendButton"
-        class="group absolute right-0 bottom-0 flex size-13 translate-x-full cursor-pointer items-center justify-center rounded-[5px] bg-transparent font-[inherit] text-lg font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
-        :title="isSending ? t('game.dialog.stop') : undefined"
-        :disabled="gameStore.currentStatus === 'thinking' && !isSending"
-        @click="sendOrContinue"
-      >
-        <Transition name="send-state" mode="out-in">
-          <span v-if="isSending" key="stop" class="flex items-center justify-center">
-            <svg
-              class="send-spinner pointer-events-none absolute -inset-1"
-              viewBox="0 0 60 60"
-              fill="none"
-            >
-              <circle cx="30" cy="30" r="28" stroke="rgba(4, 188, 255, 0.3)" stroke-width="2" />
-              <circle
-                class="send-spinner-arc"
-                cx="30"
-                cy="30"
-                r="28"
-                pathLength="100"
-                stroke="#04bcff"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-            <Square :size="18" fill="currentColor" />
-          </span>
-          <span
-            v-else
-            key="send"
-            class="absolute inset-0 flex items-center justify-center rounded-[5px] border-2 border-[#04bcff]/20 shadow-[inset_0_0_8px_rgba(4,188,255,0.06)] group-hover:border-[rgba(136,255,251,0.25)] group-hover:shadow-[inset_0_0_8px_rgba(136,255,251,0.1)]"
-          >
-            ▼
-          </span>
-        </Transition>
-      </button>
     </div>
   </div>
 </template>
@@ -286,7 +290,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { Square, X } from "@lucide/vue";
+import { ChevronDown, SendHorizontal, Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
 import { useChatInput } from "../../../composables/chat/useChatInput";
@@ -312,6 +316,24 @@ import ScreenshotButton from "./ScreenshotButton.vue";
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const inlineDisplayRef = ref<HTMLDivElement | null>(null);
+const dividerHighlight = ref<HTMLSpanElement | null>(null);
+let dividerSpeedFrame = 0;
+
+// 渐变期间让流速跟随亮度，沿用当前动画的播放位置。
+function syncDividerSpeed() {
+  cancelAnimationFrame(dividerSpeedFrame);
+  const highlight = dividerHighlight.value;
+  const sweep = highlight?.parentElement?.getAnimations()[0];
+  if (!highlight || !sweep) return;
+
+  const update = () => {
+    const opacity = Number(getComputedStyle(highlight).opacity);
+    sweep.updatePlaybackRate(1 + 1.5 * opacity);
+    if (highlight.getAnimations().length) dividerSpeedFrame = requestAnimationFrame(update);
+  };
+  update();
+}
+
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const dialogStore = useDialogStore();
@@ -573,6 +595,13 @@ const {
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
   keepDraft: dockMode,
+});
+
+const actionLabel = computed(() => {
+  if (isSending.value) return t("game.dialog.stop");
+  if (currentStatus.value === "responding") return t("game.dialog.advance");
+  if (currentStatus.value === "input") return t("game.dialog.send");
+  return t("game.dialog.waitingResponse");
 });
 
 const emit = defineEmits(["player-continued", "dialog-proceed"]);
@@ -846,6 +875,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  cancelAnimationFrame(dividerSpeedFrame);
   // 卸载时清掉打字状态：避免返回主界面后首条回复被当成「续打合并」
   dialogueMerge.isTyping = false;
   // 动作打字机停止并释放（否则 setTimeout 循环可能继续跑）
@@ -924,8 +954,6 @@ defineExpose({
   border-bottom-right-radius: 0;
   transition:
     height 0.3s ease,
-    bottom 0.3s ease,
-    right 0.3s ease,
     background-color 0.3s ease,
     padding 0.3s ease,
     font-size 0.3s ease,
@@ -970,37 +998,7 @@ defineExpose({
   }
 }
 
-/* 发送中的动态弧长加载环：整圈匀速旋转，弧段自身随时间伸长再缩短，
-   视觉上像一条追赶自己尾巴的蛇（Material 不定进度环做法）。
-   pathLength=100 把圆周归一化成 100，dasharray/dashoffset 直接按百分比写，
-   100% 处弧长收回到起始长度，避免循环衔接时弧长突变。 */
-.send-spinner {
-  animation: send-spinner-rotate 2s linear infinite;
-}
-.send-spinner-arc {
-  animation: send-spinner-dash 1.5s ease-in-out infinite;
-}
-@keyframes send-spinner-rotate {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes send-spinner-dash {
-  0% {
-    stroke-dasharray: 1, 100;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 80, 100;
-    stroke-dashoffset: -12;
-  }
-  100% {
-    stroke-dasharray: 1, 100;
-    stroke-dashoffset: -99;
-  }
-}
-
-/* 发送/停止切换：mode=out-in 保证旧内容（含边框）先淡出，新内容再淡入 */
+/* 发送、停止和继续图标依次淡出、淡入。 */
 .send-state-enter-active,
 .send-state-leave-active {
   transition: opacity 0.18s ease;
@@ -1038,12 +1036,52 @@ defineExpose({
   box-shadow: 0 0 2px rgba(110, 187, 199, 0.01);
   animation: dialog-divider-flow 3s linear infinite;
 }
+
+.dialog-divider-progress:has(> [role="progressbar"]) {
+  opacity: var(--dialog-wait-opacity, 1);
+}
+.dialog-divider-progress > [role="progressbar"] {
+  display: var(--dialog-wait-display, block);
+}
+
+/* 实色底线和白色亮段沿同一条轨迹流动。 */
+.dialog-divider-progress {
+  opacity: 0;
+  transition: opacity 240ms ease-in-out;
+  background: inherit;
+  background-color: #16b5d6;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    #62efff 25%,
+    white 44% 56%,
+    #62efff 75%,
+    transparent
+  );
+  box-shadow:
+    0 0 4px rgb(54 222 255 / 65%),
+    0 1px 1px #07354a;
+}
+
 @keyframes dialog-divider-flow {
   from {
     background-position: -30% 0;
   }
   to {
     background-position: 130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send-state-enter-active,
+  .send-state-leave-active,
+  .dialog-divider-progress {
+    transition: none;
+  }
+
+  .dialog-divider-glow {
+    animation: none;
+    background-position: center;
   }
 }
 
@@ -1179,6 +1217,20 @@ defineExpose({
 </style>
 
 <style>
+@reference "tailwindcss";
+
+/* 工具提示离场后恢复加速。右上角的执行状态只在宽屏可见。 */
+body:has(> [data-notification-source="tool-call"]) .dialog-divider-glow {
+  --dialog-wait-opacity: 0;
+  --dialog-wait-display: none;
+}
+.main-box:has([data-tool-activity]) .dialog-divider-glow {
+  @variant xl {
+    --dialog-wait-opacity: 0;
+    --dialog-wait-display: none;
+  }
+}
+
 /* 底部 Home 指示器安全区：对话框本体铺到屏幕底（其半透明底盖住背景条带），
      仅内容底部让出 env() 高度，输入框不被 Home 指示器遮挡（桌面/Android 桌面 env=0）。
      外观（渐变底色 / 圆角 / 文字色）固定于此，投屏窗口另有 !important 覆盖。 */
