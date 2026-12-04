@@ -37,6 +37,11 @@ export default {
     attachedCount: "已附带 {count} 个文件",
     sentFiles: "（发送了文件：{names}）",
     videoNotSupported: "暂不支持视频识别，敬请期待",
+    voiceRecord: "录制音频",
+    voiceRecordHint: "右键：录制音频发给角色（如唱歌）",
+    voiceRecordStop: "停止录音，放入附件",
+    voiceRecording: "录音中 {time}，再点麦克风停止",
+    voiceRecordFailed: "录音失败：{error}",
     audioModelMissing:
       "还没有配置音频识别模型：去大模型管理里指定「音频识别模型」，或给对话模型打开「支持音频输入」",
   },

@@ -97,6 +97,15 @@
                   </button>
                 </div>
                 <div
+                  v-if="voice.recording.value"
+                  class="mt-1.5 flex items-center gap-2 rounded-md bg-white/8 px-2.5 py-1 text-xs text-white/70"
+                >
+                  <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-400"></span>
+                  <span class="min-w-0 flex-1 truncate">{{
+                    $t("game.dialog.voiceRecording", { time: voiceElapsedText })
+                  }}</span>
+                </div>
+                <div
                   v-if="attachments.length"
                   class="mt-1.5 flex items-center gap-2 rounded-md bg-white/8 px-2.5 py-1 text-xs text-white/70"
                 >
@@ -309,7 +318,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, SendHorizontal, Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
-import { useChatAttachments, useChatInput } from "../../../composables/chat/useChatInput";
+import {
+  useChatAttachments,
+  useChatInput,
+  useVoiceRecording,
+} from "../../../composables/chat/useChatInput";
 import { useRelationGuard } from "../../../composables/chat/useRelationGuard";
 import { useDialogAdvance } from "../../../composables/chat/useDialogAdvance";
 import { useDialogStatus } from "../../../composables/chat/useDialogStatus";
@@ -408,6 +421,20 @@ const {
   clear: clearScreenshot,
 } = useScreenshot();
 const { attachments, clear: clearAttachments } = useChatAttachments();
+
+// 右键麦克风：高级语音输入，录原声作为音频附件（剧本模式与移动端不提供，同上传文件）
+const voice = useVoiceRecording();
+const canRecordVoice = computed(() => !gameStore.runningScript && !isMobilePlatform());
+const voiceElapsedText = computed(() => {
+  const s = voice.elapsed.value;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+});
+const onMicClick = () => (voice.recording.value ? voice.stop() : toggleRecording());
+const onMicContextmenu = (e: MouseEvent) => {
+  e.preventDefault();
+  if (voice.recording.value) voice.stop();
+  else if (canRecordVoice.value) void voice.start();
+};
 
 // 粘贴图片读取中（进度条显隐）
 const pasteLoading = ref(false);
@@ -696,10 +723,18 @@ const dialogActions = computed<DialogAction[]>(() => [
   {
     key: "mic",
     icon: micIconName.value,
-    title: micTitle.value,
-    disabled: !micEnabled.value,
-    className: { "animate-asr-breathe text-blue-500": asrInput.phase.value === "recording" },
-    onClick: toggleRecording,
+    title: voice.recording.value
+      ? t("game.dialog.voiceRecordStop")
+      : canRecordVoice.value
+        ? `${micTitle.value}\n${t("game.dialog.voiceRecordHint")}`
+        : micTitle.value,
+    disabled: !micEnabled.value && !canRecordVoice.value && !voice.recording.value,
+    className: {
+      "animate-asr-breathe text-blue-500": asrInput.phase.value === "recording",
+      "animate-asr-breathe text-red-400": voice.recording.value,
+    },
+    onClick: onMicClick,
+    onContextmenu: onMicContextmenu,
   },
   { key: "screenshot", isScreenshot: true, onClick: startScreenshot, onClear: clearScreenshot },
   // 移动端选择器返回的是 content URI，后端无法按路径读取，本期只在桌面端提供

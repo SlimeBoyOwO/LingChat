@@ -37,6 +37,11 @@ export default {
     attachedCount: "{count} 件のファイルを添付",
     sentFiles: "（ファイルを送信：{names}）",
     videoNotSupported: "動画認識はまだ対応していません",
+    voiceRecord: "音声を録音",
+    voiceRecordHint: "右クリック：キャラクターに聞かせる音声を録音（歌など）",
+    voiceRecordStop: "録音を停止して添付",
+    voiceRecording: "録音中 {time}、もう一度マイクを押すと停止",
+    voiceRecordFailed: "録音に失敗しました：{error}",
     audioModelMissing:
       "音声認識モデルが未設定です。モデル管理で「音声認識モデル」を指定するか、会話モデルの「音声入力に対応」を有効にしてください",
   },

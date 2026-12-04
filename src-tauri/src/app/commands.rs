@@ -134,6 +134,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::memory::get_role_memory_snapshot,
         api::affection::get_affection,
         api::chat::send_chat_message,
+        api::chat::save_voice_recording,
         api::chat::send_system_message,
         api::chat::get_reply_length_mode,
         api::chat::set_reply_length_mode,

@@ -97,3 +97,36 @@ pub(super) fn load_attachments(paths: &[String]) -> Result<Vec<Attachment>, Stri
     }
     Ok(out)
 }
+
+/// 保存高级语音输入的录音（前端以原始字节发来的 WAV），返回临时文件路径，随后作为音频附件发送。
+/// 顺手清掉一天前的旧录音。
+#[tauri::command]
+pub async fn save_voice_recording(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("录音数据格式错误".to_string());
+    };
+    if bytes.len() as u64 > MAX_AUDIO_BYTES {
+        let limit_mb = MAX_AUDIO_BYTES / 1024 / 1024;
+        return Err(format!("录音超过 {limit_mb} MB 上限"));
+    }
+    let dir = std::env::temp_dir().join("ling-chat-recordings");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建录音目录：{e}"))?;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let day = std::time::Duration::from_secs(24 * 3600);
+        for entry in entries.flatten() {
+            let expired = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > day));
+            if expired {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let name = chrono::Local::now()
+        .format("录音_%m%d_%H%M%S.wav")
+        .to_string();
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).map_err(|e| format!("保存录音失败：{e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}

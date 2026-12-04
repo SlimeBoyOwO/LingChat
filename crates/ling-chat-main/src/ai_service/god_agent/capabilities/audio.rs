@@ -40,7 +40,8 @@ pub async fn deliver_audio(
     let prompt = format!(
         "你是一个音频信息转述者，你将饰演旁白这一角色输出台词，用第三人称叙述把你听到的内容转述给其他AI，让他理解用户发来的音频。\
          用户（名字是\"{user_name}\"）发来了音频文件「{file_name}」，附带的消息是：\"{user_text}\"\n\n\
-         请说明音频的类型（说话、音乐、环境声等）；有人声时转写主要内容并描述语气情绪，是音乐时描述风格、情绪与可辨认的歌词。用300字以内描述重点。"
+         请说明音频的类型（说话、音乐、环境声等）；有人声时转写其中内容并描述语气情绪，是音乐时描述风格、情绪与可辨认的歌词。用300字以内描述重点，必要的时候（比如包含说话的台词很多，或者很长）可以超出300字约束。
+         请用\"{user_name}\"来表示用户，不要说用户，叙述口吻应该贴近旁白。"
     );
     let started = Instant::now();
     let result = vision::analyze_audio(
@@ -64,7 +65,7 @@ pub async fn deliver_audio(
     Ok(MediaDelivery {
         attach: None,
         text: Some(format!(
-            "{user_name} 发来一段音频「{file_name}」：{}",
+            "{user_name} 展示了一段叫「{file_name}」的声音：{}",
             result.text
         )),
     })

@@ -27,7 +27,9 @@ import {
   lockAsrForDisplay,
   registerAsrInputBridge,
   useAsrAutoSend,
+  useAsrInput,
 } from "@/composables/asr";
+import { webmToWavPcm16Mono16k } from "@/utils/asrAudio";
 
 export type AttachmentKind = "image" | "audio" | "text";
 
@@ -105,6 +107,96 @@ export function useChatAttachments() {
   }
 
   return { attachments, add, remove, clear };
+}
+
+/** 高级语音输入的录音上限：16kHz 单声道 WAV 约 32KB/s，15 分钟落在 30MB 附件上限内 */
+const MAX_RECORD_SECONDS = 15 * 60;
+const voiceRecording = ref(false);
+const voiceElapsed = ref(0);
+let voiceRecorder: MediaRecorder | null = null;
+let voiceTimer = 0;
+let resumeAutoListen = false;
+
+/** 高级语音输入：录一段原声（唱歌等），转成 WAV 后作为音频附件放进附件栏，与 ASR 互不相干 */
+export function useVoiceRecording() {
+  const { t } = useI18n();
+  const uiStore = useUIStore();
+  const llmStore = useLlmProvidersStore();
+  const asrInput = useAsrInput();
+  const { add } = useChatAttachments();
+
+  const warn = (message: string) =>
+    uiStore.showNotification({
+      type: "warning",
+      title: t("game.dialog.voiceRecord"),
+      message,
+      skipTipsCheck: true,
+    });
+
+  function restoreAutoListen() {
+    if (!resumeAutoListen) return;
+    resumeAutoListen = false;
+    if (!asrInput.autoListenActive.value) asrInput.toggleAutoListenFunction();
+  }
+
+  async function finish(blob: Blob) {
+    restoreAutoListen();
+    try {
+      const wav = await webmToWavPcm16Mono16k(blob);
+      const path = await invoke<string>("save_voice_recording", wav);
+      add([path]);
+    } catch (e) {
+      warn(t("game.dialog.voiceRecordFailed", { error: String(e) }));
+    }
+  }
+
+  async function start() {
+    if (voiceRecording.value || asrInput.phase.value !== "idle") return;
+    if (!llmStore.canHandleAudio) {
+      warn(t("game.dialog.audioModelMissing"));
+      return;
+    }
+    // 唱歌等原声不能过降噪与自动增益，否则音乐会被当成噪声压掉
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } catch (e) {
+      warn(t("game.dialog.voiceRecordFailed", { error: String(e) }));
+      return;
+    }
+    // 自动监听会把歌声当成说话送去识别，录音期间先暂停
+    if (asrInput.autoListenActive.value) {
+      asrInput.toggleAutoListenFunction();
+      resumeAutoListen = true;
+    }
+    const chunks: Blob[] = [];
+    const recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      void finish(new Blob(chunks, { type: recorder.mimeType }));
+    };
+    recorder.start();
+    voiceRecorder = recorder;
+    voiceRecording.value = true;
+    voiceElapsed.value = 0;
+    voiceTimer = window.setInterval(() => {
+      voiceElapsed.value++;
+      if (voiceElapsed.value >= MAX_RECORD_SECONDS) stop();
+    }, 1000);
+  }
+
+  function stop() {
+    window.clearInterval(voiceTimer);
+    voiceRecording.value = false;
+    const recorder = voiceRecorder;
+    voiceRecorder = null;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }
+
+  return { recording: voiceRecording, elapsed: voiceElapsed, start, stop };
 }
 
 export interface UseChatInputOptions {

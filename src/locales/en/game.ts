@@ -38,6 +38,11 @@ export default {
     attachedCount: "{count} file(s) attached",
     sentFiles: "(Sent files: {names})",
     videoNotSupported: "Video recognition isn't supported yet",
+    voiceRecord: "Record Audio",
+    voiceRecordHint: "Right-click: record audio for the character (e.g. singing)",
+    voiceRecordStop: "Stop recording and attach",
+    voiceRecording: "Recording {time}, click the mic again to stop",
+    voiceRecordFailed: "Recording failed: {error}",
     audioModelMissing:
       'No audio recognition model yet: assign one in Model Management, or enable "Supports Audio Input" on the chat model',
   },

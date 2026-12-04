@@ -38,6 +38,11 @@ export default {
     attachedCount: "已附帶 {count} 個檔案",
     sentFiles: "（發送咗檔案：{names}）",
     videoNotSupported: "暫時未支援影片識別，敬請期待",
+    voiceRecord: "錄製音頻",
+    voiceRecordHint: "右鍵：錄製音頻俾角色聽（例如唱歌）",
+    voiceRecordStop: "停止錄音，放入附件",
+    voiceRecording: "錄音中 {time}，再撳咪高峰停止",
+    voiceRecordFailed: "錄音失敗：{error}",
     audioModelMissing:
       "仲未配置音頻識別模型：去大模型管理指定「音頻識別模型」，或者幫對話模型開啟「支援音頻輸入」",
   },
