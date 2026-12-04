@@ -147,12 +147,8 @@ function openGuide() {
 
 <style scoped>
 .story-title {
-  font:
-    600 clamp(24px, 3.1vw, 42px)/1.2 var(--font-app),
-    Georgia,
-    "Songti SC",
-    SimSun,
-    serif;
+  font-size: 1.125rem;
+  font-weight: 600;
 }
 .story-tabs {
   border-bottom: 1px solid var(--rule);
