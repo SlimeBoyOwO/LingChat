@@ -329,7 +329,11 @@ fn index_fingerprint(
             }
         }
     }
-    Ok(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 // 必须按顺序无遗漏地还原原文，缺块或缺向量时才会重新补齐。

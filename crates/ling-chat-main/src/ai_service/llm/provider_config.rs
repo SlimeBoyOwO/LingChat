@@ -111,7 +111,7 @@ impl LlmProviderConfig {
     ///
     /// 关闭压缩时返回「原图直发」配置；开启时返回用户指定的边长上限与 JPEG 质量
     /// （并做边界钳制，防止手滑填出非法值）。
-    pub fn native_image_compress(&self) -> crate::ai_service::screen_analyzer::NativeImageCompress {
+    pub fn native_image_compress(&self) -> crate::utils::image::NativeImageCompress {
         let max_edge = self.vision_max_edge.clamp(64, 8192);
         // 质量只保留 1-100 的合法区间；0 视为未设置，用默认 85
         let quality = if (1..=100).contains(&self.vision_jpeg_quality) {
@@ -119,7 +119,7 @@ impl LlmProviderConfig {
         } else {
             85
         };
-        crate::ai_service::screen_analyzer::NativeImageCompress {
+        crate::utils::image::NativeImageCompress {
             enabled: self.vision_compress,
             max_edge,
             jpeg_quality: quality,

@@ -1,7 +1,7 @@
 //! 视觉模型（VLM）调用。
 //!
 //! 集中所有「把图片/视频交给视觉模型识别」的请求逻辑，替代原先散落在
-//! `screen_analyzer` 与 `tools/read_media_file` 里的两套手写 HTTP：
+//! 截图分析与 `tools/read_media_file` 里的两套手写 HTTP：
 //! - 图片按供应商协议路由；Codex 复用订阅 Responses 客户端，兼容接口走 genai；
 //! - 视频保留裸 reqwest（genai 0.6.5 不支持 `video_url`），但代码位置也收敛到这里。
 

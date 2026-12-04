@@ -13,7 +13,6 @@ use crate::ai_service::god_agent::GodAgentCore;
 use crate::ai_service::llm::LlmSlot;
 use crate::ai_service::message_system::game_clock::GameClock;
 use crate::ai_service::message_system::processor::MessageProcessor;
-use crate::ai_service::screen_analyzer::ScreenAnalyzer;
 use crate::ai_service::service::SharedAIService;
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::translator::Translator;
@@ -86,8 +85,6 @@ pub struct InnerAppState {
         Option<Arc<tokio::sync::Mutex<ai_service::proactive_system::ProactiveSystem>>>,
     /// 成就管理器。
     pub achievement_manager: Arc<tokio::sync::Mutex<achievements::manager::AchievementManager>>,
-    /// 屏幕分析器。
-    pub screen_analyzer: Arc<tokio::sync::Mutex<ScreenAnalyzer>>,
     /// 截图捕获状态。
     pub screenshot_capture: Arc<tokio::sync::Mutex<ScreenshotCaptureState>>,
     /// 自动存档管理器。

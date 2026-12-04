@@ -107,7 +107,7 @@ impl ProactiveSystem {
         let activity_monitor = UserActivityMonitor::new();
         let visual_monitor = VisualMonitor::new();
         let schedule_manager = ScheduleManager::new();
-        let strategy_dispatcher = StrategyDispatcher::new(&app);
+        let strategy_dispatcher = StrategyDispatcher;
 
         Self {
             app,
@@ -211,7 +211,6 @@ impl ProactiveSystem {
     /// 重新载入环境配置和日程设置。
     pub async fn reload(&mut self) {
         self.config = ProactiveConfig::load(&self.app);
-        self.strategy_dispatcher.update_config(&self.app);
         self.interest_manager.update_from_config(
             self.config.max_proactive_times,
             self.config.expected_interval_minutes,

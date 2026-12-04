@@ -32,7 +32,6 @@ use ling_chat_main::ai_service::llm::provider_config::{
 };
 use ling_chat_main::ai_service::message_system::game_clock::{ClockState, GameClock};
 use ling_chat_main::ai_service::message_system::processor::{MessageProcessor, ProcessorOptions};
-use ling_chat_main::ai_service::screen_analyzer::{ScreenAnalyzer, ScreenAnalyzerConfig};
 use ling_chat_main::ai_service::service::{AIService, SharedAIService};
 use ling_chat_main::ai_service::translator::Translator;
 use ling_chat_main::ai_service::tts::local::LocalTtsRuntime;
@@ -291,12 +290,6 @@ pub(super) fn build_service_graph(
         achievements::manager::AchievementManager::new(ling_chat_main::data_dir::get_data_dir()),
     ));
 
-    // 创建屏幕分析器
-    let screen_analyzer = {
-        let sa_config = ScreenAnalyzerConfig::resolve(app.handle());
-        std::sync::Arc::new(tokio::sync::Mutex::new(ScreenAnalyzer::new(sa_config)))
-    };
-
     // 创建截图捕获状态
     let screenshot_capture =
         std::sync::Arc::new(tokio::sync::Mutex::new(ScreenshotCaptureState::default()));
@@ -349,7 +342,6 @@ pub(super) fn build_service_graph(
         plugin_resources,
         proactive_system: Some(proactive),
         achievement_manager,
-        screen_analyzer,
         screenshot_capture,
         auto_save_manager: auto_save_manager.clone(),
         asr_state: Arc::new(ai_service::asr::AsrState {

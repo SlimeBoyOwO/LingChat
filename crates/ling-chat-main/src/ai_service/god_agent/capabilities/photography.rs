@@ -18,9 +18,9 @@ use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumLine, AlbumPhoto};
 use crate::ai_service::image_generation::{self, GenerateImageRequest};
 use crate::ai_service::llm::slot_snapshot;
-use crate::ai_service::screen_analyzer::image_bytes_to_native_data_url;
 use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
+use crate::utils::image::image_bytes_to_native_data_url;
 
 /// 准确参考一次最多带的角色数。
 const MAX_REFERENCES: usize = 4;

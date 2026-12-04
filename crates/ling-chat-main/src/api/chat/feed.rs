@@ -3,11 +3,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::god_agent::capabilities::vision::{
+    ImageIntent, MediaDelivery, deliver_image,
+};
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
-use crate::ai_service::screen_analyzer::{ImageDelivery, ImageIntent, deliver_image};
 use crate::config::AppConfig;
 use crate::utils::prompt::PromptRole;
 
@@ -78,13 +80,11 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
 
     events::emit_thinking(&app, true);
 
-    // 图片交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成旁白；读不到文件就照常触发本轮。
+    // 图片交给识图投递决定：原生识图当轮直发（不写记忆），否则转述成旁白；读不到文件就照常触发本轮。
     let delivery = match std::fs::read(&path) {
         Ok(image_bytes) => {
-            let mut sa = state.screen_analyzer.lock().await;
             deliver_image(
                 &app,
-                &mut sa,
                 &image_bytes,
                 ImageIntent::DroppedFile {
                     user_name: &user_name,
@@ -94,7 +94,7 @@ pub async fn feed_image(app: AppHandle, path: String) -> Result<(), String> {
         },
         Err(e) => {
             tracing::warn!("[FileFeed] 读取图片失败: {e}");
-            ImageDelivery::default()
+            MediaDelivery::default()
         },
     };
 

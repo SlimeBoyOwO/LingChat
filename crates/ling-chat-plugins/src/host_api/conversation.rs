@@ -49,7 +49,7 @@ async fn trigger_proactive_impl(app: AppHandle, text: String, urgent: bool) -> s
 /// 抓一张屏幕画面，返回 JPEG 的 data URL。
 ///
 /// 抓哪个窗口由插件给的关键词决定，找不到（或抓回来的不像一张画）就退回整个桌面。
-/// 具体实现与压缩档位在 `screen_analyzer::capture_window_as_jpeg`，那边已经处理了
+/// 具体实现与压缩档位在 `utils::screen_capture::capture_window_as_jpeg`，那边已经处理了
 /// 「最小化后只剩标题栏一条」「独显全屏只给回黑图」这类坏帧。
 ///
 /// 当前模型没开原生识图时直接失败：抓了也送不进对话，不如把原因给插件，让它如实回话。
@@ -62,7 +62,7 @@ fn capture_screen_impl(app: &AppHandle, window: &str) -> serde_json::Value {
             "error": "当前对话模型没有开启原生识图，看不到图片",
         });
     }
-    match ling_chat_main::ai_service::screen_analyzer::capture_window_as_jpeg(window) {
+    match ling_chat_main::utils::screen_capture::capture_window_as_jpeg(window) {
         Some(bytes) => serde_json::json!({
             "ok": true,
             "image": format!(

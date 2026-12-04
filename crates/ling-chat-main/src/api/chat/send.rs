@@ -7,12 +7,13 @@ use tokio_util::sync::CancellationToken;
 use crate::AppState;
 use crate::ChatCancelHandle;
 use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::god_agent::capabilities::audio::deliver_audio;
+use crate::ai_service::god_agent::capabilities::vision::{ImageIntent, deliver_image};
 use crate::ai_service::llm::provider_config::{native_audio_enabled, resolve_audio_provider};
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
-use crate::ai_service::screen_analyzer::{ImageIntent, deliver_audio, deliver_image};
 use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
 use crate::utils::prompt::PromptRole;
@@ -150,19 +151,15 @@ async fn dispatch_chat_turn(
     let mut narrations: Vec<String> = Vec::new();
     let mut image_recognized = false;
     if let Some(image_bytes) = image {
-        let delivery = {
-            let mut sa = state.screen_analyzer.lock().await;
-            deliver_image(
-                &app,
-                &mut sa,
-                &image_bytes,
-                ImageIntent::ChatScreenshot {
-                    user_name: &user_name,
-                    user_text: text.as_deref().unwrap_or_default(),
-                },
-            )
-            .await
-        };
+        let delivery = deliver_image(
+            &app,
+            &image_bytes,
+            ImageIntent::ChatScreenshot {
+                user_name: &user_name,
+                user_text: text.as_deref().unwrap_or_default(),
+            },
+        )
+        .await;
 
         image_recognized = delivery.attach.is_some() || delivery.text.is_some();
         transient_image = delivery.attach;
