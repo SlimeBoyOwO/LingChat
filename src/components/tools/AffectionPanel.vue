@@ -225,7 +225,7 @@ import { useI18n } from "vue-i18n";
 import Button from "../base/widget/Button.vue";
 import HeartLiquid from "./HeartLiquid.vue";
 import CompactAffectionJournal from "./CompactAffectionJournal.vue";
-import FullscreenAffectionJournal from "./FullscreenAffectionJournal.vue";
+import FullscreenAffectionJournal, { type JournalSection } from "./FullscreenAffectionJournal.vue";
 import { useAppearanceStore } from "@/stores/modules/appearance";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
@@ -248,6 +248,7 @@ const visible = ref(false);
 const enabled = ref(true);
 const fullscreen = ref(false);
 const expandedFromCompact = ref(false);
+const initialSection = ref<JournalSection>("affection");
 const avatarUrl = ref("");
 const portraitImage = ref<{ src: string; standing: boolean }>();
 const tabs = ["positive", "negative"] as const;
@@ -263,7 +264,7 @@ const viewProps = computed(() =>
         sceneImage: backgroundImageUrl(uiStore.currentBackground),
         sceneName: gameStore.currentScene?.scene_name,
         enabled: enabled.value,
-        startWithStories: !expandedFromCompact.value && props.entry === "stories",
+        initialSection: initialSection.value,
       }
     : { avatarUrl: avatarUrl.value },
 );
@@ -378,6 +379,7 @@ function focusTab(tab: Tab, panelId: string) {
 
 async function openJournal() {
   fullscreen.value = props.entry === "stories";
+  initialSection.value = props.entry === "stories" ? "stories" : "affection";
   expandedFromCompact.value = false;
   activeTab.value = "positive";
   open.value = true;
@@ -402,15 +404,21 @@ function activateView(el: Element) {
 function deactivateView(el: Element) {
   (el as HTMLElement).inert = true;
 }
-async function toggleSize() {
+async function toggleSize(target: JournalSection = "affection") {
   if (!enabled.value || !visible.value) return;
+  if (!fullscreen.value) initialSection.value = target;
   fullscreen.value = !fullscreen.value;
   expandedFromCompact.value = fullscreen.value;
   await nextTick();
   if (!visible.value) return;
-  journal.value
-    ?.querySelector<HTMLButtonElement>(".journal-view:not([inert]) .journal-size-toggle")
-    ?.focus({ preventScroll: true });
+  const view = journal.value?.querySelector(".journal-view:not([inert])");
+  const selector =
+    initialSection.value === "affection"
+      ? ".journal-size-toggle"
+      : fullscreen.value
+        ? ".journal-sections [aria-pressed='true']"
+        : `[data-journal-section="${initialSection.value}"]`;
+  view?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
 }
 function cancelJournal() {
   if (fullscreen.value && expandedFromCompact.value && enabled.value) void toggleSize();
@@ -459,6 +467,7 @@ watch(enabled, (value) => {
   if (!value && props.entry === "toolbar") close();
   if (!value && props.entry === "stories" && visible.value && !fullscreen.value) {
     expandedFromCompact.value = false;
+    initialSection.value = "stories";
     fullscreen.value = true;
   }
 });

@@ -13,7 +13,7 @@
             <BookMarked :size="20" :stroke-width="1.6" class="shrink-0 text-(--binding)" />
             {{ $t("settings.achievement.title") }}
           </h2>
-          <div v-if="totalCount" class="collection-slip">
+          <div v-if="store.collectionProgress.total" class="collection-slip">
             <div class="flex items-center justify-between gap-3">
               <div class="flex items-baseline gap-1.5 md:block">
                 <p class="text-xs font-medium text-(--muted)">
@@ -21,9 +21,9 @@
                 </p>
                 <p class="journal-type flex items-baseline gap-1.5 leading-none tabular-nums">
                   <strong class="text-2xl font-medium text-(--earned) md:text-[40px]">{{
-                    totalUnlocked
+                    store.collectionProgress.unlocked
                   }}</strong>
-                  <span class="text-sm text-(--muted)">/ {{ totalCount }}</span>
+                  <span class="text-sm text-(--muted)">/ {{ store.collectionProgress.total }}</span>
                 </p>
               </div>
               <span
@@ -39,7 +39,11 @@
             >
               <div
                 class="h-full bg-(--earned)"
-                :style="{ width: (100 * totalUnlocked) / totalCount + '%' }"
+                :style="{
+                  width:
+                    (100 * store.collectionProgress.unlocked) / store.collectionProgress.total +
+                    '%',
+                }"
               ></div>
             </div>
           </div>
@@ -269,12 +273,6 @@ function selectPage(id: string) {
 }
 
 const unlockedCount = (page: AchievementPage) => page.achievements.filter((a) => a.unlocked).length;
-const totalCount = computed(() =>
-  allPages.value.reduce((sum, page) => sum + page.achievements.length, 0),
-);
-const totalUnlocked = computed(() =>
-  allPages.value.reduce((sum, page) => sum + unlockedCount(page), 0),
-);
 
 // 图布局：节点按网格坐标绝对定位，连线在图标外缘之间以曲线相连
 const CELL_X = 128;

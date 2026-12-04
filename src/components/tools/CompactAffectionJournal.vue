@@ -46,6 +46,45 @@
               <slot name="score" />
             </div>
             <slot name="mood" />
+            <div class="journal-progress">
+              <button
+                type="button"
+                data-journal-section="stories"
+                :title="t('ui.affection.bondStories')"
+                @click="emit('toggleSize', 'stories')"
+              >
+                <BookOpen :size="14" aria-hidden="true" />
+                <span>{{ t("nav.adventure") }}</span>
+                <span class="progress-count">
+                  <template v-if="storyProgress?.total"
+                    ><span class="sr-only"
+                      >{{ t("settings.adventurePanel.status.completed") }} </span
+                    >{{ storyProgress.completed }}/{{ storyProgress.total }}</template
+                  >
+                  <template v-else>{{
+                    storyProgress ? t("ui.affection.noEntries") : "—"
+                  }}</template>
+                </span>
+              </button>
+              <button
+                type="button"
+                data-journal-section="achievements"
+                :title="t('settings.achievement.collection')"
+                @click="emit('toggleSize', 'achievements')"
+              >
+                <Trophy :size="14" aria-hidden="true" />
+                <span>{{ t("nav.achievement") }}</span>
+                <span class="progress-count">
+                  <template v-if="achievements.tree.length"
+                    ><span class="sr-only">{{ t("settings.achievement.unlocked") }} </span
+                    >{{ achievements.collectionProgress.unlocked }}/{{
+                      achievements.collectionProgress.total
+                    }}</template
+                  >
+                  <template v-else>—</template>
+                </span>
+              </button>
+            </div>
           </section>
 
           <section class="entries-page">
@@ -58,15 +97,42 @@
 </template>
 
 <script setup lang="ts">
-import { useId } from "vue";
-import { BookHeart, Maximize2, X } from "@lucide/vue";
+import { computed, onMounted, useId, watch } from "vue";
+import { BookHeart, BookOpen, Maximize2, Trophy, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import type { GameRole } from "@/stores/modules/game/state";
+import { useAdventureStore } from "@/stores/modules/adventure";
+import { useAchievementStore } from "@/stores/modules/ui/achievement";
 
-defineProps<{ dark: boolean; role?: GameRole; avatarUrl: string }>();
-const emit = defineEmits<{ close: []; toggleSize: []; imageError: [src: string] }>();
+const props = defineProps<{ dark: boolean; role?: GameRole; avatarUrl: string }>();
+const emit = defineEmits<{
+  close: [];
+  toggleSize: [section?: "stories" | "achievements"];
+  imageError: [src: string];
+}>();
 const { t } = useI18n();
 const panelId = useId();
+const adventures = useAdventureStore();
+const achievements = useAchievementStore();
+const storyProgress = computed(() =>
+  props.role?.character_folder === adventures.loadedCharacterFolder
+    ? { completed: adventures.completedCount, total: adventures.currentCharacterAdventures.length }
+    : null,
+);
+watch(
+  () => props.role?.character_folder,
+  async (folder) => {
+    if (folder) {
+      try {
+        await adventures.fetchCharacterAdventures(folder);
+      } catch {
+        /* 读取失败时显示占位，入口仍可打开剧情页。 */
+      }
+    }
+  },
+  { immediate: true },
+);
+onMounted(() => achievements.fetchAchievements());
 </script>
 
 <style scoped>
@@ -170,6 +236,34 @@ const panelId = useId();
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+.journal-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  width: min(100%, 185px);
+  margin: 8px auto 0;
+}
+.journal-progress button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 4px;
+  color: var(--ink);
+  font-size: max(12px, 0.8rem);
+}
+.journal-progress svg {
+  color: var(--binding);
+  flex-shrink: 0;
+}
+.progress-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.journal-progress button:hover,
+.journal-progress button:focus-visible {
+  color: var(--rose);
 }
 .portrait {
   position: relative;
@@ -401,6 +495,11 @@ const panelId = useId();
     flex-direction: row;
     gap: clamp(16px, 6vw, 35px);
     margin-top: 18px;
+  }
+  .journal-progress {
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
   }
   .portrait {
     flex: 0 0 32%;

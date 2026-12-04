@@ -2,10 +2,6 @@
   <div
     class="journal-stage journal-view"
     :data-mode="dark ? 'dark' : 'light'"
-    :class="{
-      'has-details': showDetails && section !== 'achievements',
-      'collection-open': section === 'achievements',
-    }"
     @click.self="emit('close')"
   >
     <div class="journal-ambient" aria-hidden="true">
@@ -23,88 +19,119 @@
     >
       <Minimize2 :size="17" />
     </button>
-    <SettingsAchievement v-if="section === 'achievements'" embedded class="min-h-0 w-full flex-1" />
-    <PhotoDetailLayout v-else :detail="showDetails" @close="emit('close')">
-      <figure class="portrait">
-        <div class="portrait-image grid place-items-center overflow-hidden">
-          <img v-if="sceneImage" class="portrait-scene" :src="sceneImage" alt="" />
-          <img
-            v-if="portraitImage"
-            :src="portraitImage.src"
-            alt=""
-            class="portrait-role"
-            :class="{ 'standing-portrait': portraitImage.standing }"
-            @error="emit('imageError', portraitImage.src)"
-          />
-          <span v-else aria-hidden="true" class="portrait-initial text-5xl">
-            {{ Array.from(role?.roleName || "")[0] || "♡" }}
-          </span>
-        </div>
-      </figure>
-      <template #controls>
-        <button
-          type="button"
-          class="photo-action"
-          :aria-expanded="showDetails"
-          :aria-controls="panelId + '-details'"
-          @click="showDetails = !showDetails"
-        >
-          {{
-            t(
-              showDetails
-                ? "settings.adventure.album.hideDetails"
-                : "settings.adventure.album.details",
-            )
-          }}
-        </button>
-        <button type="button" autofocus class="photo-action close-journal" @click="emit('close')">
-          {{ t("common.close") }}
-        </button>
-      </template>
-      <template #side>
-        <section :id="panelId + '-details'" class="entries-page">
-          <header class="profile-heading">
-            <div class="profile-identity">
-              <h3 class="entry-heading truncate" :title="role?.roleName">
-                {{ role?.roleName || t("ui.affection.journalTitle") }}
-              </h3>
-              <p v-if="role?.roleSubTitle || sceneName" class="profile-meta">
-                {{ [role?.roleSubTitle, sceneName].filter(Boolean).join(" · ") }}
-              </p>
-            </div>
-            <slot name="score" />
-          </header>
-          <div
-            :key="section"
-            class="entries-scroll"
-            :class="{ 'readings-scroll': section === 'affection' }"
-          >
-            <slot name="mood" />
-            <JournalStories
-              v-if="section === 'stories'"
-              :role="role"
-              @close="emit('close')"
-              @characters="goToCharacters"
-            />
-            <slot v-else name="readings" :panel-id="panelId" />
-          </div>
-        </section>
-      </template>
-    </PhotoDetailLayout>
-    <nav v-if="showDetails" class="journal-sections" :aria-label="t('ui.affection.journalTitle')">
-      <button
-        v-for="item in sections"
-        :key="item.key"
-        type="button"
-        :aria-pressed="section === item.key"
-        @click="section = item.key"
+    <div class="journal-panels">
+      <JournalSectionPane
+        class="journal-profile"
+        :class="{ 'has-details': showDetails }"
+        :active="!collectionOpen"
+        @click.self="emit('close')"
       >
-        {{ item.label }}
-      </button>
+        <PhotoDetailLayout :detail="showDetails" @close="emit('close')">
+          <figure class="portrait">
+            <div class="portrait-image grid place-items-center overflow-hidden">
+              <img v-if="sceneImage" class="portrait-scene" :src="sceneImage" alt="" />
+              <img
+                v-if="portraitImage"
+                :src="portraitImage.src"
+                alt=""
+                class="portrait-role"
+                :class="{ 'standing-portrait': portraitImage.standing }"
+                @error="emit('imageError', portraitImage.src)"
+              />
+              <span v-else aria-hidden="true" class="portrait-initial text-5xl">
+                {{ Array.from(role?.roleName || "")[0] || "♡" }}
+              </span>
+            </div>
+          </figure>
+          <template #controls>
+            <button
+              type="button"
+              class="photo-action"
+              :aria-expanded="showDetails"
+              :aria-controls="panelId + '-details'"
+              @click="showDetails = !showDetails"
+            >
+              {{
+                t(
+                  showDetails
+                    ? "settings.adventure.album.hideDetails"
+                    : "settings.adventure.album.details",
+                )
+              }}
+            </button>
+            <button
+              type="button"
+              autofocus
+              class="photo-action close-journal"
+              @click="emit('close')"
+            >
+              {{ t("common.close") }}
+            </button>
+          </template>
+          <template #side>
+            <section :id="panelId + '-details'" class="entries-page">
+              <header class="profile-heading">
+                <div class="profile-identity">
+                  <h3 class="entry-heading truncate" :title="role?.roleName">
+                    {{ role?.roleName || t("ui.affection.journalTitle") }}
+                  </h3>
+                  <p v-if="role?.roleSubTitle || sceneName" class="profile-meta">
+                    {{ [role?.roleSubTitle, sceneName].filter(Boolean).join(" · ") }}
+                  </p>
+                </div>
+                <slot name="score" />
+              </header>
+              <div class="entry-panels">
+                <JournalSectionPane
+                  class="entries-scroll readings-scroll"
+                  :active="profileSection === 'affection'"
+                >
+                  <slot name="mood" />
+                  <slot name="readings" :panel-id="panelId" />
+                </JournalSectionPane>
+                <JournalSectionPane class="entries-scroll" :active="profileSection === 'stories'">
+                  <slot name="mood" />
+                  <JournalStories
+                    :role="role"
+                    @close="emit('close')"
+                    @characters="goToCharacters"
+                  />
+                </JournalSectionPane>
+              </div>
+            </section>
+          </template>
+        </PhotoDetailLayout>
+      </JournalSectionPane>
+      <JournalSectionPane
+        class="journal-collection"
+        :active="collectionOpen"
+        @click.self="emit('close')"
+      >
+        <SettingsAchievement embedded class="h-full min-h-0 w-full" />
+      </JournalSectionPane>
+    </div>
+    <nav v-if="showDetails" class="journal-sections" :aria-label="t('ui.affection.journalTitle')">
+      <div ref="tabStrip" class="journal-tabs">
+        <button
+          v-for="item in sections"
+          :key="item.key"
+          type="button"
+          :aria-pressed="section === item.key"
+          @click="selectSection(item.key)"
+        >
+          {{ item.label }}
+        </button>
+        <span
+          v-if="indicatorStyle"
+          class="section-indicator"
+          :style="indicatorStyle"
+          aria-hidden="true"
+        ></span>
+      </div>
       <button
-        v-if="section === 'achievements'"
+        v-if="collectionOpen"
         type="button"
-        class="photo-action close-journal"
+        class="photo-action close-journal section-close"
         @click="emit('close')"
       >
         {{ t("common.close") }}
@@ -120,6 +147,7 @@ import { useI18n } from "vue-i18n";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import type { GameRole } from "@/stores/modules/game/state";
 import PhotoDetailLayout from "@/components/ui/PhotoDetailLayout.vue";
+import JournalSectionPane from "./JournalSectionPane.vue";
 
 const JournalStories = defineAsyncComponent(() => import("./JournalStories.vue"));
 const SettingsAchievement = defineAsyncComponent(
@@ -132,15 +160,21 @@ const props = defineProps<{
   sceneImage: string;
   sceneName?: string;
   enabled: boolean;
-  startWithStories: boolean;
+  initialSection: JournalSection;
 }>();
 const emit = defineEmits<{ close: []; toggleSize: []; imageError: [src: string] }>();
 const { t } = useI18n();
 const uiStore = useUIStore();
 const panelId = useId();
 const showDetails = ref(true);
-type Section = "affection" | "stories" | "achievements";
-const section = ref<Section>(props.startWithStories || !props.enabled ? "stories" : "affection");
+export type JournalSection = "affection" | "stories" | "achievements";
+const profileSection = ref<"affection" | "stories">(
+  props.initialSection === "stories" || !props.enabled ? "stories" : "affection",
+);
+const collectionOpen = ref(props.initialSection === "achievements");
+const section = computed<JournalSection>(() =>
+  collectionOpen.value ? "achievements" : profileSection.value,
+);
 const sections = computed(() => [
   ...(props.enabled ? [{ key: "affection" as const, label: t("ui.affection.title") }] : []),
   { key: "stories" as const, label: t("nav.adventure") },
@@ -149,9 +183,38 @@ const sections = computed(() => [
 watch(
   () => props.enabled,
   (value) => {
-    if (!value && section.value === "affection") section.value = "stories";
+    if (!value) profileSection.value = "stories";
   },
 );
+function selectSection(key: JournalSection) {
+  if (key !== "achievements") profileSection.value = key;
+  collectionOpen.value = key === "achievements";
+}
+
+const tabStrip = ref<HTMLElement | null>(null);
+const indicatorStyle = ref<{ width: string; transform: string }>();
+function positionIndicator() {
+  const selected = tabStrip.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+  indicatorStyle.value = selected
+    ? {
+        width: selected.offsetWidth + "px",
+        transform: `translate(${selected.offsetLeft}px, ${selected.offsetTop + selected.offsetHeight - 2}px)`,
+      }
+    : undefined;
+}
+watch(
+  [tabStrip, sections],
+  ([strip], _, onCleanup) => {
+    positionIndicator();
+    if (!strip) return;
+    const observer = new ResizeObserver(positionIndicator);
+    observer.observe(strip);
+    for (const tab of strip.querySelectorAll("button")) observer.observe(tab);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: "post" },
+);
+watch(section, positionIndicator, { flush: "post" });
 function goToCharacters() {
   emit("close");
   uiStore.setSettingsTab("character");
@@ -243,6 +306,23 @@ function goToCharacters() {
   z-index: -1;
   background: var(--wash);
   pointer-events: none;
+}
+.journal-panels {
+  position: absolute;
+  inset: 0;
+}
+.journal-profile {
+  --pane-offset: -0.75rem;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(3vh, var(--safe-area-inset-top)) max(3vh, var(--safe-area-inset-right))
+    max(3vh, var(--safe-area-inset-bottom)) max(3vh, var(--safe-area-inset-left));
+}
+.journal-collection {
+  inset: max(42px, var(--safe-area-inset-top)) max(3vh, var(--safe-area-inset-right)) 12%
+    max(3vh, var(--safe-area-inset-left));
 }
 
 .portrait {
@@ -384,12 +464,16 @@ function goToCharacters() {
 :slotted(.mood-note) {
   margin-bottom: 0.75rem;
 }
-.entries-scroll {
+.entry-panels {
+  position: relative;
   min-height: 0;
   flex: 1;
+  margin-top: clamp(0.5rem, 2.2vh, 1.4rem);
+}
+.entries-scroll {
+  inset: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  margin-top: clamp(0.5rem, 2.2vh, 1.4rem);
   padding-block: 0.85rem;
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
@@ -403,15 +487,34 @@ function goToCharacters() {
 }
 .journal-sections {
   position: absolute;
+  z-index: 2;
   left: 57%;
   right: max(5%, var(--safe-area-inset-right));
   top: calc(88% + 0.4rem);
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.journal-tabs {
+  position: relative;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
   gap: 1.4rem;
 }
+.section-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: 2px;
+  background: var(--ink);
+  pointer-events: none;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .readings-scroll {
+  --pane-offset: -0.75rem;
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -430,18 +533,11 @@ function goToCharacters() {
   font-size: max(13px, 0.875rem);
   font-weight: 550;
 }
-.journal-sections button[aria-pressed="true"],
-:slotted(.sheet-tabs button[aria-selected="true"]) {
-  border-color: currentColor;
+.journal-tabs button {
+  transition: color 0.18s ease;
+}
+.journal-tabs button[aria-pressed="true"] {
   color: var(--ink);
-}
-.collection-open {
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.collection-open .journal-sections {
-  position: static;
-  justify-content: center;
 }
 :slotted(.sheet-tabs) {
   display: flex;
@@ -449,6 +545,7 @@ function goToCharacters() {
   margin-bottom: 0.5rem;
 }
 :slotted(.sheet-tabs button[aria-selected="true"]) {
+  border-color: currentColor;
   color: var(--rose);
 }
 :slotted(.single-title) {
@@ -546,13 +643,31 @@ function goToCharacters() {
   outline-offset: 2px;
 }
 @media (width < 48rem) and (orientation: portrait) {
-  .journal-stage.has-details {
+  .journal-stage {
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
     gap: 0.6rem;
     padding: max(0.8rem, var(--safe-area-inset-top)) max(1rem, var(--safe-area-inset-right))
       max(0.65rem, var(--safe-area-inset-bottom)) max(1rem, var(--safe-area-inset-left));
+  }
+  .journal-panels {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+  }
+  .journal-profile {
+    padding: 0;
+  }
+  .journal-profile.has-details {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0.6rem;
+  }
+  .journal-collection {
+    inset: 32px 0 0;
   }
   .has-details :deep(.photo-detail-subject) {
     flex: none;
@@ -578,7 +693,7 @@ function goToCharacters() {
     grid-template-columns: minmax(0, 1fr) minmax(0, 49%);
     gap: 0.7rem;
   }
-  .entries-scroll {
+  .entry-panels {
     margin-top: 0.25rem;
   }
   .journal-sections {
@@ -586,8 +701,16 @@ function goToCharacters() {
     justify-content: center;
     flex: none;
   }
+  .section-close {
+    position: absolute;
+    top: max(8px, var(--safe-area-inset-top));
+    right: calc(max(12px, var(--safe-area-inset-right)) + 40px);
+  }
 }
 @media (width < 48rem) and (orientation: landscape) {
+  .journal-collection {
+    inset: max(36px, var(--safe-area-inset-top)) 3vw max(40px, var(--safe-area-inset-bottom));
+  }
   .has-details :deep(.photo-detail-subject) {
     translate: -25vw 0;
     rotate: -3deg;
@@ -634,11 +757,8 @@ function goToCharacters() {
   background: var(--button-hover);
   color: var(--ink);
 }
-.collection-open:has(.return-to-book) {
-  padding-top: max(42px, var(--safe-area-inset-top));
-}
 @media (width < 48rem) and (orientation: landscape) {
-  .has-details:has(.return-to-book) .profile-heading {
+  .journal-stage:has(.return-to-book) .has-details .profile-heading {
     padding-inline-end: 28px;
   }
 }

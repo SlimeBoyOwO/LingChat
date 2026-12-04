@@ -15,6 +15,7 @@ export interface AdventureState {
   unlockNotifications: UnlockedAdventure[];
   loading: boolean;
   characterRequest: number;
+  loadedCharacterFolder: string | null;
 }
 
 export const useAdventureStore = defineStore("adventure", {
@@ -24,6 +25,7 @@ export const useAdventureStore = defineStore("adventure", {
     unlockNotifications: [],
     loading: false,
     characterRequest: 0,
+    loadedCharacterFolder: null,
   }),
 
   getters: {
@@ -50,9 +52,15 @@ export const useAdventureStore = defineStore("adventure", {
       this.loading = true;
       try {
         const adventures = await getCharacterAdventures(characterFolder);
-        if (request === this.characterRequest) this.currentCharacterAdventures = adventures;
+        if (request === this.characterRequest) {
+          this.currentCharacterAdventures = adventures;
+          this.loadedCharacterFolder = characterFolder;
+        }
       } catch (error) {
-        if (request === this.characterRequest) this.currentCharacterAdventures = [];
+        if (request === this.characterRequest) {
+          this.currentCharacterAdventures = [];
+          this.loadedCharacterFolder = null;
+        }
         console.error("[AdventureStore] Failed to fetch adventures:", error);
         throw error;
       } finally {

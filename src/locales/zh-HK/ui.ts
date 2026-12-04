@@ -661,6 +661,7 @@ export default {
     enterFullscreen: "全螢幕檢視",
     exitFullscreen: "退出全螢幕",
     bondStories: "羈絆劇情",
+    noEntries: "暫無",
     colorModeLabel: "明暗模式",
     colorModes: { pet: "跟隨桌寵（{mode}）", light: "淺色", dark: "深色" },
     noData: "暫無數據",
