@@ -7,6 +7,7 @@ use tauri_plugin_store::StoreExt;
 use crate::plugin_contract::ResourceKind;
 use crate::utils::path::validate_path_in_base;
 
+use super::music::{AudioMeta, audio_meta_key, load_audio_meta, remove_audio_meta};
 use super::{ambient_dir, default_source, mtime_secs};
 
 // ========== 响应类型 ==========
@@ -22,6 +23,8 @@ pub struct AmbientItemInfo {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_id: Option<String>,
+    #[serde(flatten)]
+    pub meta: AudioMeta,
 }
 
 // ========== Tauri 命令 ==========
@@ -33,6 +36,13 @@ pub async fn get_ambient_list(app: AppHandle) -> Result<Vec<AmbientItemInfo>, St
     let allowed_extensions = ["mp3", "wav", "flac", "webm", "weba", "ogg", "oga"];
 
     let mut items: Vec<AmbientItemInfo> = Vec::new();
+    let metas = load_audio_meta();
+    let meta_of = |path: &std::path::Path| {
+        metas
+            .get(&audio_meta_key(path))
+            .cloned()
+            .unwrap_or_default()
+    };
 
     if ambient_dir.exists() {
         let entries =
@@ -62,6 +72,7 @@ pub async fn get_ambient_list(app: AppHandle) -> Result<Vec<AmbientItemInfo>, St
                 time: mtime_secs(&path),
                 source: "game".to_string(),
                 plugin_id: None,
+                meta: meta_of(&path),
             });
         }
     }
@@ -80,6 +91,7 @@ pub async fn get_ambient_list(app: AppHandle) -> Result<Vec<AmbientItemInfo>, St
             time: mtime_secs(&e.path),
             source: e.plugin_id.clone(),
             plugin_id: Some(e.plugin_id),
+            meta: meta_of(&e.path),
         });
     }
 
@@ -179,6 +191,7 @@ pub async fn delete_ambient(app: AppHandle, url: String) -> Result<Vec<AmbientIt
     }
 
     fs::remove_file(&file_path).map_err(|e| format!("删除环境音文件失败: {}", e))?;
+    remove_audio_meta(&file_path);
 
     get_ambient_list(app).await
 }

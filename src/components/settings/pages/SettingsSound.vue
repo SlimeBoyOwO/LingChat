@@ -248,7 +248,10 @@
             :key="music.url"
             @click="playMusic(music)"
             class="group flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 transition-all duration-200 hover:bg-white/10"
-            :class="{ 'bg-purple-500/20 text-purple-300': currentMusicName === music.name }"
+            :class="{
+              'bg-purple-500/20 text-purple-300': uiStore.currentBackgroundMusic === music.url,
+            }"
+            :title="music.description || undefined"
           >
             <div
               class="flex flex-1 items-center gap-2 overflow-hidden pr-2 text-sm font-medium text-ellipsis whitespace-nowrap"
@@ -271,9 +274,16 @@
                   "
                 />
               </button>
-              <span class="truncate">{{ music.name }}</span>
+              <span class="truncate">{{ music.alias || music.name }}</span>
               <PluginTag v-if="music.source && music.source !== 'game'" :source="music.source" />
             </div>
+            <button
+              @click.stop="openMeta(music, 'music')"
+              class="mr-1 rounded-md p-1.5 text-white/60 opacity-0 transition-opacity duration-200 group-hover:opacity-100 hover:bg-white/15 hover:text-white"
+              :title="$t('settings.sound.meta.edit')"
+            >
+              <SlidersHorizontal :size="14" />
+            </button>
             <button
               v-if="!music.source || music.source === 'game'"
               @click.stop="deleteMusic(music)"
@@ -352,11 +362,22 @@
             class="group flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 transition-all duration-200 hover:bg-white/10"
           >
             <Wind :size="13" class="shrink-0 text-teal-400/60" />
-            <span class="flex-1 truncate text-sm text-gray-200">{{ ambient.name }}</span>
+            <span
+              class="flex-1 truncate text-sm text-gray-200"
+              :title="ambient.description || undefined"
+              >{{ ambient.alias || ambient.name }}</span
+            >
             <PluginTag
               v-if="ambient.source && ambient.source !== 'game'"
               :source="ambient.source"
             />
+            <button
+              @click="openMeta(ambient, 'ambient')"
+              class="rounded-md p-1 text-white/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/15 hover:text-white"
+              :title="$t('settings.sound.meta.edit')"
+            >
+              <SlidersHorizontal :size="13" />
+            </button>
             <button
               @click="addFileToTrack(ambient)"
               class="rounded bg-teal-500/20 px-2 py-0.5 text-xs text-teal-300 opacity-70 transition-opacity hover:bg-teal-500/40 hover:opacity-100"
@@ -479,6 +500,13 @@
       </div>
     </MenuItem>
 
+    <AudioMetaModal
+      :item="metaItem"
+      :kind="metaKind"
+      @close="metaItem = null"
+      @saved="onMetaSaved"
+    />
+
     <!-- 音频播放器 (隐藏) -->
     <audio ref="characterTestPlayer"></audio>
     <audio ref="bubbleTestPlayer"></audio>
@@ -493,6 +521,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Button, Slider, Toggle } from "../../base";
 import { MenuItem, MenuPage } from "../../ui";
 import PluginTag from "@/components/ui/PluginTag.vue";
+import AudioMetaModal from "../sound/AudioMetaModal.vue";
 import { musicDialogFilters } from "@/utils/dialogFilters";
 import { unlockAchievement } from "@/api/services/achievement";
 import {
@@ -550,6 +579,7 @@ import {
   Star,
   FolderOpen,
   Earth,
+  SlidersHorizontal,
 } from "@lucide/vue";
 
 const uiStore = useUIStore();
@@ -612,6 +642,21 @@ interface MusicItem {
   category?: string;
   source?: string;
   plugin_id?: string | null;
+  alias?: string;
+  volume?: number;
+  description?: string;
+}
+
+// 音乐 / 环境音设定弹窗
+const metaItem = ref<MusicItem | AmbientItem | null>(null);
+const metaKind = ref<"music" | "ambient">("music");
+function openMeta(item: MusicItem | AmbientItem, kind: "music" | "ambient") {
+  metaKind.value = kind;
+  metaItem.value = item;
+}
+async function onMetaSaved() {
+  if (metaKind.value === "music") await loadMusicList();
+  else await loadAmbientList();
 }
 
 const musicList = ref<MusicItem[]>([]);
@@ -680,7 +725,7 @@ const currentMusicName = computed(() => {
   const currentUrl = uiStore.currentBackgroundMusic;
   if (!currentUrl || currentUrl === "None") return t("settings.sound.bgm.noMusicSelected");
   const matched = musicList.value.find((item) => item.url === currentUrl);
-  return matched?.name || inferMusicNameFromUrl(currentUrl);
+  return matched?.alias || matched?.name || inferMusicNameFromUrl(currentUrl);
 });
 
 // 音量更新逻辑
@@ -810,7 +855,7 @@ const uploadAmbientFiles = async () => {
 const addFileToTrack = (ambient: AmbientItem) => {
   uiStore.addAmbientTrack({
     src: ambient.url,
-    name: ambient.name,
+    name: ambient.alias || ambient.name,
     volume: 80,
     loop: true,
     fade: true,

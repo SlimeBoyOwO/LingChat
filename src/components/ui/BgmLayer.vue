@@ -5,7 +5,7 @@
        以继续兼容 audioOutputManager 的 DOM 扫描与频谱采集。 -->
   <AudioAcrossFade
     :src="backgroundMusicSrc"
-    :volume="uiStore.backgroundVolume"
+    :volume="uiStore.backgroundVolume * volumeScaleOf(uiStore.currentBackgroundMusic)"
     :paused="bgmPaused"
     :stopped="uiStore.bgMusicStoped"
     :rate="uiStore.bgMusicPlaybackRate"
@@ -16,16 +16,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { musicGetAll } from "@/api/services/music";
+import { musicGetAll, refreshAudioVolumeScale, volumeScaleOf } from "@/api/services/music";
 import { toPlayableMediaUrl } from "@/utils/mediaUrl";
 import AudioAcrossFade from "./AudioAcrossFade.vue";
 import type { MusicTrack } from "@/types";
 
 const uiStore = useUIStore();
 const route = useRoute();
+
+onMounted(refreshAudioVolumeScale);
 
 // 允许出声：聊天 / 桌宠路由，或当前有游戏渲染层在场 ——
 // 后者覆盖剧本编辑器试玩覆盖层，也能自动适配未来复用 GameBackground 的场景。

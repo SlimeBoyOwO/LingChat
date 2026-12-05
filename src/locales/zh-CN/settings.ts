@@ -188,6 +188,8 @@ export default {
     shyAlias: "难为情（羞耻）",
   },
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "上一页",
     nextPage: "下一页",
     loading: "加载中...",
@@ -1073,6 +1075,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "先选择场景图片，AI 才能看图生成描述",
     title: {
       create: "添加场景",
       update: "更新场景",
@@ -1467,6 +1470,19 @@ export default {
       confirmDelete: "确定要删除环境音《{name}》吗？",
       deleteFailed: "删除环境音失败",
       uploadFailed: "部分或全部环境音上传失败",
+    },
+    meta: {
+      musicTitle: "音乐设定",
+      ambientTitle: "环境音设定",
+      edit: "设定名称、音量与描述",
+      alias: "显示名称",
+      volume: "相对音量",
+      volumeHint: "在全局音量基础上再按比例调整，用于平衡响度不一的曲目",
+      description: "描述",
+      descriptionPlaceholder:
+        "例如：轻柔的钢琴曲，带有一些古典的元素，旋律优美，节奏舒缓，适合在安静，优雅的环境下聆听。",
+      save: "保存",
+      cancel: "取消",
     },
     common: {
       delete: "删除",

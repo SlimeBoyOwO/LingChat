@@ -218,6 +218,63 @@ pub async fn deliver_image(
     }
 }
 
+/// 描述生成的输出上限（token）。
+const DESCRIBE_MAX_TOKENS: u32 = 1024;
+
+/// 看服装立绘生成一段服装描述，供 AI 换装时参考。
+pub async fn describe_costume(
+    app: &AppHandle,
+    image_bytes: &[u8],
+    character_name: &str,
+    costume_name: &str,
+) -> Result<String> {
+    let costume = if costume_name.is_empty() || costume_name == "default" {
+        "日常服装".to_string()
+    } else {
+        format!("「{costume_name}」")
+    };
+    let prompt = format!(
+        "图片是角色「{character_name}」穿着{costume}的立绘。请用中文写一段服装描述，供其他AI判断这身打扮适合什么场合。\
+         以「{character_name}换上了…」开头，从头到脚依次写出发饰、配饰、上衣、下装、鞋袜等可见细节，包括颜色和穿法。\
+         不要描述表情、姿势和背景，不要评价，只输出描述本身，120字以内。\n\
+         示例：钦灵换上了自己的日常服装，头上戴着淡蓝色的墨镜，穿着松垮的，半开着的蓝绿色卫衣，里面穿着白色衬衫，不穿裤子，休闲的运动鞋里穿着白色短袜。"
+    );
+    let narration = narrate(
+        app,
+        VisualMedia::Image,
+        image_bytes,
+        sniff_image_mime(image_bytes),
+        &prompt,
+        DESCRIBE_MAX_TOKENS,
+    )
+    .await?;
+    Ok(narration.text.trim().to_string())
+}
+
+/// 看场景背景图生成一段场景描述（末尾标明室内或室外），供 AI 选择场景时参考。
+pub async fn describe_scene(
+    app: &AppHandle,
+    image_bytes: &[u8],
+    scene_name: &str,
+) -> Result<String> {
+    let prompt = format!(
+        "图片是场景「{scene_name}」的背景图。请用中文写一段场景描述，供其他AI判断什么时候切换到这里。\
+         以「这里是…」开头，写出这是什么地方、显眼的物件与氛围，最后单独用「室内。」或「室外。」结尾标明室内外。\
+         不要评价画风，只输出描述本身，120字以内。\n\
+         示例：这里是风雪的占卜摊，里面有风雪的水晶球，天文望远镜以及具有魔法气息的药水瓶。外面有很多可爱的星星。室内。"
+    );
+    let narration = narrate(
+        app,
+        VisualMedia::Image,
+        image_bytes,
+        sniff_image_mime(image_bytes),
+        &prompt,
+        DESCRIBE_MAX_TOKENS,
+    )
+    .await?;
+    Ok(narration.text.trim().to_string())
+}
+
 /// 判断场景是室内还是室外：有背景图时先交给视觉模型看图，未配置或失败时回退
 /// 对话模型按名称与描述纯文本判断。输出无法解析或都失败时返回 None。
 pub async fn classify_scene_location(

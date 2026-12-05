@@ -1,6 +1,8 @@
 // 繁體中文（香港 · 粵語文體）语言包，由 zh-CN/settings.ts（约 586 条，最大文件） 翻譯維護
 export default {
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "上一頁",
     nextPage: "下一頁",
     loading: "載入緊...",
@@ -796,6 +798,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "先選擇場景圖片，AI 才能看圖生成描述",
     title: {
       create: "新增場景",
       update: "更新場景",
@@ -1179,6 +1182,19 @@ export default {
       confirmDelete: "確定要刪走環境音《{name}》咩？",
       deleteFailed: "刪除環境音失敗",
       uploadFailed: "部分或者全部環境音上傳失敗",
+    },
+    meta: {
+      musicTitle: "音樂設定",
+      ambientTitle: "環境音設定",
+      edit: "設定名稱、音量與描述",
+      alias: "顯示名稱",
+      volume: "相對音量",
+      volumeHint: "在全局音量基礎上再按比例調整，用於平衡響度不一的曲目",
+      description: "描述",
+      descriptionPlaceholder:
+        "例如：輕柔的鋼琴曲，帶有一些古典的元素，旋律優美，節奏舒緩，適合在安靜，優雅的環境下聆聽。",
+      save: "儲存",
+      cancel: "取消",
     },
     common: {
       delete: "刪走",

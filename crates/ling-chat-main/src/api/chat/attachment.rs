@@ -16,7 +16,7 @@ pub(super) enum Attachment {
 
 const MAX_ATTACHMENTS: usize = 3;
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
-const MAX_AUDIO_BYTES: u64 = 30 * 1024 * 1024;
+pub(crate) const MAX_AUDIO_BYTES: u64 = 30 * 1024 * 1024;
 const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_TEXT_CHARS: usize = 2000;
 

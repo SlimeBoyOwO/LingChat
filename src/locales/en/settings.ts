@@ -1,6 +1,8 @@
 // English language pack, maintained from zh-CN/settings.ts
 export default {
   shared: {
+    aiGenerate: "AI generate",
+    aiGenerating: "Generating…",
     prevPage: "Previous",
     nextPage: "Next",
     loading: "Loading...",
@@ -825,6 +827,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "Pick a scene image first so the AI can describe it",
     title: {
       create: "Add Scene",
       update: "Update Scene",
@@ -1212,6 +1215,19 @@ export default {
       confirmDelete: 'Are you sure you want to delete the ambient sound "{name}"?',
       deleteFailed: "Failed to delete ambient sound",
       uploadFailed: "Some or all ambient sounds failed to upload",
+    },
+    meta: {
+      musicTitle: "Music settings",
+      ambientTitle: "Ambient sound settings",
+      edit: "Set name, volume and description",
+      alias: "Display name",
+      volume: "Relative volume",
+      volumeHint: "Scales on top of the global volume to balance tracks of different loudness",
+      description: "Description",
+      descriptionPlaceholder:
+        "e.g. A gentle piano piece with classical touches, a graceful melody and a slow tempo, suited to quiet, elegant moments.",
+      save: "Save",
+      cancel: "Cancel",
     },
     common: {
       delete: "Delete",

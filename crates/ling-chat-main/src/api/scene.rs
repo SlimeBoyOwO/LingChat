@@ -919,3 +919,18 @@ pub async fn set_scene_awareness(app: AppHandle, enabled: bool) -> Result<(), St
 
     Ok(())
 }
+
+/// 识图模型看背景图，生成场景描述（含室内外），由前端填进描述框。
+#[tauri::command]
+pub async fn describe_scene_image(
+    app: AppHandle,
+    image_path: String,
+    name: String,
+) -> Result<String, String> {
+    let bytes = tokio::fs::read(&image_path)
+        .await
+        .map_err(|e| format!("读取背景图失败：{e}"))?;
+    crate::ai_service::god_agent::capabilities::vision::describe_scene(&app, &bytes, name.trim())
+        .await
+        .map_err(|e| format!("生成场景描述失败：{e}"))
+}

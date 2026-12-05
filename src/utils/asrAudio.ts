@@ -40,8 +40,8 @@ export function pcmToWavPcm16(pcm: number[]): Uint8Array {
   return out;
 }
 
-/** webm/opus blob → 16kHz mono PCM16 WAV bytes（解码 + 重采样） */
-export async function webmToWavPcm16Mono16k(blob: Blob): Promise<Uint8Array> {
+/** 任意浏览器可解码的音频 blob → 16kHz mono PCM16 WAV bytes（解码 + 重采样）；给出 clipSeconds 时只取中段这么长 */
+export async function webmToWavPcm16Mono16k(blob: Blob, clipSeconds?: number): Promise<Uint8Array> {
   const arrayBuffer = await blob.arrayBuffer();
   const audioCtx = new (
     window.AudioContext ||
@@ -51,12 +51,14 @@ export async function webmToWavPcm16Mono16k(blob: Blob): Promise<Uint8Array> {
   await audioCtx.close();
 
   const targetRate = 16000;
-  const numSamples = Math.ceil(audioBuffer.duration * targetRate);
+  const duration = Math.min(audioBuffer.duration, clipSeconds ?? Infinity);
+  const offset = (audioBuffer.duration - duration) / 2;
+  const numSamples = Math.ceil(duration * targetRate);
   const offlineCtx = new OfflineAudioContext(1, numSamples, targetRate);
   const source = offlineCtx.createBufferSource();
   source.buffer = audioBuffer;
   source.connect(offlineCtx.destination);
-  source.start();
+  source.start(0, offset, duration);
   const rendered = await offlineCtx.startRendering();
   const channelData = rendered.getChannelData(0);
 

@@ -1,5 +1,7 @@
 export default {
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "前へ",
     nextPage: "次へ",
     loading: "読み込み中...",
@@ -810,6 +812,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "AI が画像を見て説明を書けるよう、先にシーン画像を選んでください",
     title: {
       create: "シーンを追加",
       update: "シーンを更新",
@@ -1200,6 +1203,19 @@ export default {
       confirmDelete: "本当に環境音《{name}》を削除しますか？",
       deleteFailed: "環境音の削除に失敗しました",
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
+    },
+    meta: {
+      musicTitle: "音楽の設定",
+      ambientTitle: "環境音の設定",
+      edit: "名前・音量・説明を設定",
+      alias: "表示名",
+      volume: "相対音量",
+      volumeHint: "全体の音量に掛け合わせて、音量差のある曲を揃えます",
+      description: "説明",
+      descriptionPlaceholder:
+        "例：クラシックの要素を含む優しいピアノ曲。旋律が美しくテンポはゆったりで、静かで上品な場面に合う。",
+      save: "保存",
+      cancel: "キャンセル",
     },
     common: {
       delete: "削除",

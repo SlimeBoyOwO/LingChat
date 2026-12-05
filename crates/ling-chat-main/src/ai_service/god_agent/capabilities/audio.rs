@@ -12,6 +12,47 @@ use crate::ai_service::llm::vision::{self, VisionTarget};
 /// 转述的输出上限（token）。
 const NARRATE_MAX_TOKENS: u32 = 4096;
 
+/// 听一段音乐或环境音生成描述，供 AI 选曲时参考；`ambient` 为 true 时按环境音描述。
+pub async fn describe_track(
+    app: &AppHandle,
+    audio_bytes: &[u8],
+    format: &str,
+    name: &str,
+    ambient: bool,
+) -> Result<String, String> {
+    let provider = resolve_audio_provider(app)
+        .ok_or_else(|| "未配置音频识别模型，请在大模型管理中指定「音频识别」角色".to_string())?;
+    let target = VisionTarget::from_provider(&provider, MEDIA_HTTP_TIMEOUT_SECS);
+    let http = crate::ai_service::llm::factory::build_http_client(MEDIA_HTTP_TIMEOUT_SECS)
+        .map_err(|e| format!("音频识别失败：{e}"))?;
+    let prompt = if ambient {
+        format!(
+            "这是一段名为「{name}」的环境音。请用一句中文描述它是什么声音、营造的氛围，以及适合搭配的场景、天气或时段，供其他AI挑选环境音时参考。\
+             只输出描述本身，80字以内。\n示例：淅淅沥沥的小雨打在树叶上，偶有远处的雷声，氛围安静略带忧郁，适合雨天的室外或窗边。"
+        )
+    } else {
+        format!(
+            "这是一段名为「{name}」的音乐。请用一句中文描述它的风格、主要乐器、情绪与节奏，以及适合在什么场景或氛围下播放，供其他AI挑选背景音乐时参考。\
+             有人声时简单提一下演唱语言与情绪。只输出描述本身，100字以内。\n\
+             示例：轻柔的钢琴曲，带有一些古典的元素，旋律优美，节奏舒缓，适合在安静，优雅的环境下聆听。"
+        )
+    };
+    let result = vision::analyze_audio(
+        &http,
+        &target,
+        &prompt,
+        audio_bytes,
+        format,
+        NARRATE_MAX_TOKENS,
+    )
+    .await
+    .map_err(|e| {
+        tracing::error!("[Audio] 生成「{name}」描述失败: {e:#}");
+        format!("音频识别失败：{e}")
+    })?;
+    Ok(result.text.trim().to_string())
+}
+
 /// 对话模型开了原生音频输入就当轮直发（`allow_native` 为 false 时跳过，一轮只挂一个
 /// 原生附件），否则交给音频识别模型转述成旁白；音频角色未配置时返回错误。
 pub async fn deliver_audio(

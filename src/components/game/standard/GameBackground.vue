@@ -130,6 +130,7 @@ import { ref, watch, computed, onMounted, onBeforeUnmount } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { backgroundImageUrl } from "@/utils/backgroundImageUrl";
 import { toPlayableMediaUrl } from "@/utils/mediaUrl";
+import { volumeScaleOf } from "@/api/services/music";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 import { useGameStore } from "../../../stores/modules/game";
 import ImageAcrossFade from "@/components/ui/ImageAcrossFade.vue";
@@ -252,8 +253,8 @@ const displayTracks = ref<
   }>
 >([]);
 
-const effectiveVolume = (trackVolume: number) =>
-  (trackVolume / 100) * (uiStore.ambientVolume / 100);
+const effectiveVolume = (trackVolume: number, src: string) =>
+  (trackVolume / 100) * (uiStore.ambientVolume / 100) * volumeScaleOf(src);
 
 // 播放 URL 异步解析（Android 换 blob，见 toPlayableMediaUrl）
 const playableSrcMap = ref(new Map<string, string>());
@@ -280,7 +281,7 @@ watch(
         const entry = {
           id: t.id,
           src: t.src,
-          volume: effectiveVolume(t.volume),
+          volume: effectiveVolume(t.volume, t.src),
           loop: t.loop,
           fade: t.fade ?? true,
           paused: t.paused ?? false,
@@ -291,7 +292,7 @@ watch(
         void resolvePlayableSrc(entry);
       } else if (!d.stopped) {
         d.src = t.src;
-        d.volume = effectiveVolume(t.volume);
+        d.volume = effectiveVolume(t.volume, t.src);
         d.loop = t.loop;
         d.fade = t.fade ?? true;
         d.paused = t.paused ?? false;
@@ -305,15 +306,13 @@ watch(
   { deep: true },
 );
 
-// 全局环境音音量变化时，刷新所有非离场轨道音量
+// 全局环境音音量或文件相对音量变化时，刷新所有非离场轨道音量
 watch(
-  () => uiStore.ambientVolume,
-  (newVol) => {
-    if (newVol == null) return;
-    for (const d of displayTracks.value) {
-      if (d.stopped) continue;
-      const t = uiStore.ambientTracks.find((x) => x.id === d.id);
-      if (t) d.volume = (t.volume / 100) * (newVol / 100);
+  () => uiStore.ambientTracks.map((t) => [t.id, effectiveVolume(t.volume, t.src)] as const),
+  (volumes) => {
+    for (const [id, volume] of volumes) {
+      const d = displayTracks.value.find((x) => x.id === id && !x.stopped);
+      if (d) d.volume = volume;
     }
   },
 );

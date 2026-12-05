@@ -8,6 +8,10 @@ export interface AmbientItem {
   /** 来源："game" 或提供该环境音的插件 id。 */
   source?: string;
   plugin_id?: string | null;
+  alias?: string;
+  /** 相对音量 0-100 */
+  volume?: number;
+  description?: string;
 }
 
 // ========== 环境音服务 ==========
