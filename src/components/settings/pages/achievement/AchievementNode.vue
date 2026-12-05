@@ -13,7 +13,10 @@
       class="relative grid size-[54px] shrink-0 place-items-center text-(--seal-ink) transition-transform group-hover:-translate-y-0.5 motion-reduce:transition-none"
       :class="{ '-translate-y-0.5': selected }"
     >
-      <span class="seal absolute inset-0"></span>
+      <span
+        class="seal absolute inset-0 rounded-full border-[1.5px] border-(--seal-line) bg-(--seal-paper) group-data-[kind=achievement]:rounded-[12px] before:absolute before:inset-[3px] before:rounded-[inherit] before:border before:border-(--seal-line)"
+        :class="achievement.unlocked ? 'before:border-solid' : 'before:border-dashed'"
+      ></span>
       <span v-if="masked" class="relative font-serif text-2xl">?</span>
       <img
         v-else-if="isImageIcon(achievement.icon)"
@@ -96,24 +99,6 @@ const progressPercent = computed(() => {
   --seal-ink: #86552d;
   --seal-line: #aa8555;
   --seal-paper: #f3e9d3;
-}
-.seal {
-  border: 1.5px solid var(--seal-line);
-  border-radius: 50%;
-  background: var(--seal-paper);
-}
-.seal::before {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border: 1px dashed var(--seal-line);
-  border-radius: inherit;
-}
-[data-unlocked="true"] .seal::before {
-  border-style: solid;
-}
-[data-kind="achievement"] .seal {
-  border-radius: 12px;
 }
 [data-kind="challenge"] .seal {
   clip-path: polygon(

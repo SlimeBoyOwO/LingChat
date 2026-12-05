@@ -9,6 +9,7 @@
 
   /* 用户自定义字体名（为空走 --font-sans 默认栈）；运行时由设置覆盖 */
   --font-app: "";
+  --font-journal: var(--font-app), Georgia, "Songti SC", SimSun, serif;
 
   /* 颜色配置 */
   --color-brand: var(--accent-color);
@@ -18,6 +19,12 @@
   --animate-fade-in-up: fadeInUp 0.8s ease-out forwards;
   /* ASR 语音录入中：mic 图标蓝色呼吸（颜色深浅渐变脉动） */
   --animate-asr-breathe: asr-breathe 1.6s ease-in-out infinite;
+}
+
+@custom-variant journal-narrow {
+  @media (max-width: 600px) {
+    @slot;
+  }
 }
 
 /* ─── 刘海屏安全区变量 ──────────────────────────────────── */

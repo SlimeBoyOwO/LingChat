@@ -31,7 +31,7 @@
       :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
       :data-book-backdrop="visible && !fullscreen"
       :aria-label="t('ui.affection.journalTitle')"
-      class="affection-journal fixed inset-0 m-0 border-0 p-0"
+      class="affection-journal fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0"
       @cancel.self.prevent="cancelJournal"
       @close="onClosed"
       @keydown.esc.prevent.stop="!$event.repeat && cancelJournal()"
@@ -40,7 +40,7 @@
       @touchend.stop
     >
       <Transition name="journal-fade" @after-leave="finishClose">
-        <div v-if="visible" class="journal-shell">
+        <div v-if="visible" class="journal-shell relative isolate size-full overflow-hidden">
           <Transition
             name="journal-mode"
             @before-enter="activateView"
@@ -56,14 +56,41 @@
               @toggle-size="toggleSize"
               @image-error="onImageError"
             >
-              <template #score>
-                <div v-if="enabled && tier && average !== null" class="score-block">
-                  <p class="score-label">{{ t("ui.affection.average") }}</p>
-                  <div class="score-line flex flex-wrap items-baseline gap-x-3">
-                    <strong class="score journal-type tabular-nums">{{ average }}</strong>
+              <template #score="{ compact }">
+                <div
+                  v-if="enabled && tier && average !== null"
+                  class="score-block"
+                  :class="
+                    compact
+                      ? 'journal-narrow:min-w-0 w-full max-w-[185px]'
+                      : 'flex flex-wrap items-baseline justify-between gap-x-[0.6rem] gap-y-1'
+                  "
+                >
+                  <p
+                    class="score-label leading-[1.5] text-(--muted)"
+                    :class="compact ? 'text-[13px]' : 'text-[max(12px,0.8125rem)]'"
+                  >
+                    {{ t("ui.affection.average") }}
+                  </p>
+                  <div
+                    class="score-line flex flex-wrap items-baseline gap-x-3"
+                    :class="{ 'ms-auto justify-end': !compact }"
+                  >
+                    <strong
+                      class="score tabular-nums"
+                      :class="
+                        compact
+                          ? 'font-journal journal-narrow:text-[42px] text-[52px] leading-[1.04] font-medium text-(--ink)'
+                          : 'text-[1.45rem] leading-[1.15] font-semibold'
+                      "
+                      >{{ average }}</strong
+                    >
                     <span
                       class="tier-name inline-flex items-center gap-1.5"
-                      :class="{ troubled: negativePeak > 60 }"
+                      :class="[
+                        compact ? 'text-[16px] font-[650]' : 'text-[0.875rem] font-semibold',
+                        negativePeak > 60 ? 'text-(--troubled)' : 'text-(--rose)',
+                      ]"
                     >
                       <HeartLiquid
                         v-if="open"
@@ -77,29 +104,45 @@
                       {{ t("ui.affection.tier." + tier.key) }}
                     </span>
                   </div>
-                  <template v-if="nextTier">
+                  <div
+                    v-if="nextTier"
+                    class="tier-track overflow-hidden rounded-full"
+                    :class="
+                      compact
+                        ? 'mt-2 h-[3px] bg-(--rule)'
+                        : 'mt-[2px] h-[2px] basis-full bg-(--track)'
+                    "
+                    aria-hidden="true"
+                  >
                     <div
-                      class="tier-track mt-2 h-[3px] overflow-hidden rounded-full"
-                      aria-hidden="true"
-                    >
-                      <div class="h-full" :style="{ width: nextTier.progress + '%' }"></div>
-                    </div>
-                    <p class="progress-note">
-                      {{
-                        t("ui.affection.nextTier", {
-                          tier: t("ui.affection.tier." + nextTier.key),
-                          points: nextTier.points,
-                        })
-                      }}
-                    </p>
-                  </template>
-                  <p v-else class="progress-note">{{ t("ui.affection.maxTier") }}</p>
+                      class="h-full bg-(--binding)"
+                      :style="{ width: nextTier.progress + '%' }"
+                    ></div>
+                  </div>
+                  <p
+                    class="progress-note leading-[1.5] text-(--muted)"
+                    :class="
+                      compact
+                        ? 'mt-[7px] text-[13px]'
+                        : 'basis-full text-end text-[max(11px,0.75rem)]'
+                    "
+                  >
+                    {{
+                      nextTier
+                        ? t("ui.affection.nextTier", {
+                            tier: t("ui.affection.tier." + nextTier.key),
+                            points: nextTier.points,
+                          })
+                        : t("ui.affection.maxTier")
+                    }}
+                  </p>
                 </div>
               </template>
-              <template #mood>
+              <template #mood="{ compact }">
                 <p
                   v-if="enabled && negativeSummary.length"
-                  class="mood-note flex items-start gap-2"
+                  class="mood-note flex items-start gap-2 leading-[1.5] text-(--troubled)"
+                  :class="compact ? 'mt-[16px] text-[13px]' : 'mb-3 text-[max(12px,0.8125rem)]'"
                   :aria-label="t('ui.affection.negativeTitle')"
                 >
                   <CloudRain :size="15" class="mt-0.5 shrink-0" />
@@ -110,11 +153,16 @@
                   </span>
                 </p>
               </template>
-              <template #readings="{ panelId }">
+              <template #readings="{ panelId, compact }">
                 <template v-if="affection">
                   <div
                     v-if="negative"
                     class="sheet-tabs flex gap-5"
+                    :class="
+                      compact
+                        ? 'journal-narrow:pr-0 border-b border-(--rule) pr-[60px]'
+                        : 'mb-2 items-center'
+                    "
                     role="tablist"
                     :aria-label="t('ui.affection.title')"
                   >
@@ -124,6 +172,12 @@
                       :key="tab"
                       type="button"
                       role="tab"
+                      class="text-(--muted) aria-selected:text-(--rose)"
+                      :class="
+                        compact
+                          ? 'relative cursor-pointer pt-[3px] pb-[10px] text-[16px] leading-[1.4] font-[650] aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:-bottom-px aria-selected:after:h-[3px] aria-selected:after:bg-(--rose)'
+                          : 'border-b-2 border-transparent py-1 text-[max(13px,0.875rem)] font-[550] aria-selected:border-current'
+                      "
                       :aria-controls="panelId + '-entries'"
                       :aria-selected="activeTab === tab"
                       :tabindex="activeTab === tab ? 0 : -1"
@@ -141,7 +195,15 @@
                       }}
                     </button>
                   </div>
-                  <h3 v-else class="sheet-tabs single-title">
+                  <h3
+                    v-else
+                    class="single-title"
+                    :class="
+                      compact
+                        ? 'journal-narrow:pr-0 border-b border-(--rule) pt-[3px] pr-[60px] pb-[10px] text-[16px] leading-[1.4] font-[650]'
+                        : 'mb-2 flex items-center font-semibold text-(--ink)'
+                    "
+                  >
                     {{ t("ui.affection.dimensionsTitle") }}
                   </h3>
                   <div
@@ -150,25 +212,74 @@
                     :aria-labelledby="negative ? panelId + '-' + activeTab : undefined"
                     :tabindex="negative ? 0 : undefined"
                   >
-                    <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
-                      <div v-for="row in readings" :key="row.key" class="reading">
+                    <dl class="reading-list">
+                      <div
+                        v-for="row in readings"
+                        :key="row.key"
+                        class="reading flex items-center justify-between gap-[14px]"
+                        :class="
+                          compact
+                            ? 'journal-narrow:min-h-[46px] journal-narrow:py-[6px] min-h-[54px] border-b border-(--rule) py-[8px]'
+                            : 'min-h-[clamp(46px,7.4vh,68px)] py-2'
+                        "
+                      >
                         <dt>
-                          <span class="reading-name">{{ row.label }}</span>
-                          <span class="reading-description">{{ row.description }}</span>
+                          <span
+                            class="reading-name block"
+                            :class="
+                              compact
+                                ? 'text-[15px] leading-[1.4] font-[650]'
+                                : 'text-[max(12px,0.8125rem)] font-semibold text-(--muted)'
+                            "
+                            >{{ row.label }}</span
+                          >
+                          <span
+                            class="reading-description block"
+                            :class="
+                              compact
+                                ? 'mt-[2px] text-[12px] leading-[1.45] text-(--muted)'
+                                : 'mt-[0.15rem] text-[max(14px,1rem)] leading-[1.55]'
+                            "
+                            >{{ row.description }}</span
+                          >
                         </dt>
                         <dd
-                          class="reading-value"
-                          :class="{ below: row.value < 0, overflow: row.value > 100 }"
+                          class="reading-value flex items-center data-overflow:font-extrabold"
+                          :data-overflow="row.value > 100 || undefined"
+                          :class="[
+                            compact
+                              ? 'gap-[10px] text-[18px] font-[650]'
+                              : 'gap-[0.65rem] text-[1.1rem] font-semibold',
+                            activeTab === 'negative' || row.value < 0
+                              ? 'text-(--cool)'
+                              : 'text-(--rose)',
+                          ]"
                         >
-                          <span aria-hidden="true" class="reading-track"
-                            ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
+                          <span
+                            aria-hidden="true"
+                            class="reading-track bg-(--track)"
+                            :class="
+                              compact
+                                ? 'h-[3px] w-[clamp(35px,5vw,68px)]'
+                                : 'h-[2px] w-[clamp(26px,4vw,64px)]'
+                            "
+                            ><i
+                              class="block h-full bg-current transition-[width] duration-250 ease-[ease] motion-reduce:transition-none"
+                              :class="compact ? 'opacity-70' : 'opacity-75'"
+                              :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"
+                            ></i
                           ></span>
-                          <span class="tabular-nums">{{ Math.round(row.value) }}</span>
+                          <span class="min-w-[2.5ch] text-end tabular-nums">{{
+                            Math.round(row.value)
+                          }}</span>
                         </dd>
                       </div>
                     </dl>
                   </div>
-                  <section v-if="recentChange" class="change-note">
+                  <section
+                    v-if="recentChange"
+                    class="mt-[17px] border-l-2 border-(--binding) pl-[12px] text-[13px] leading-[1.55]"
+                  >
                     <h3 class="flex items-center gap-2 font-semibold">
                       <PencilLine :size="14" />{{ t("ui.affection.recentChange") }}
                     </h3>
@@ -180,7 +291,7 @@
                         {{ t("ui.affection." + entry.key) }}
                         <b
                           class="tabular-nums"
-                          :class="entry.improved ? 'change-up' : 'change-down'"
+                          :class="entry.improved ? 'text-(--improved)' : 'text-(--rose)'"
                         >
                           {{ entry.delta > 0 ? "+" : "" }}{{ entry.delta }}
                         </b>
@@ -191,12 +302,18 @@
                     </p>
                   </section>
                 </template>
-                <p v-else class="empty-entry">{{ t("ui.affection.noData") }}</p>
+                <p v-else class="py-[44px] text-[15px] text-(--muted)">
+                  {{ t("ui.affection.noData") }}
+                </p>
 
-                <details class="journal-help">
-                  <summary class="flex cursor-pointer list-none items-center gap-2">
+                <details
+                  class="journal-help group mt-[11px] text-[13px] leading-[1.55] text-(--muted)"
+                >
+                  <summary
+                    class="flex min-h-[30px] cursor-pointer list-none items-center gap-2 hover:text-(--ink)"
+                  >
                     <Info :size="14" />{{ t("ui.affection.introTitle")
-                    }}<ChevronDown :size="14" class="help-chevron ml-auto" />
+                    }}<ChevronDown :size="14" class="ml-auto group-open:rotate-180" />
                   </summary>
                   <div class="mt-2 space-y-1">
                     <p>{{ t("ui.affection.introEval") }}</p>
@@ -544,14 +661,6 @@ watch(
 </script>
 
 <style scoped>
-.affection-journal {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  overflow: hidden;
-  background: transparent;
-}
 .affection-journal::backdrop {
   background: rgb(16 23 31 / 0%);
   backdrop-filter: blur(0);
@@ -568,13 +677,6 @@ watch(
     background: rgb(16 23 31 / 0%);
     backdrop-filter: blur(0);
   }
-}
-.journal-shell {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
 }
 .journal-fade-enter-active,
 .journal-fade-leave-active {

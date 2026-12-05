@@ -1,7 +1,7 @@
 <template>
   <dialog
     ref="note"
-    class="achievement-note fixed inset-0 m-auto overflow-visible border-0 bg-transparent p-0 text-(--ink)"
+    class="achievement-note fixed inset-0 m-auto max-h-none w-[min(440px,calc(100%-2rem))] max-w-none overflow-visible border-0 bg-transparent p-0 text-(--ink) backdrop:bg-[#222b3063] backdrop:backdrop-blur-[2px]"
     :aria-labelledby="titleId"
     @click.self="note?.close()"
     @keydown.esc.prevent.stop="note?.close()"
@@ -12,7 +12,7 @@
     @close="emit('close')"
   >
     <article
-      class="note-paper overflow-y-auto overscroll-contain rounded-sm border border-(--rule) px-5 pt-6 pb-4 sm:px-7"
+      class="note-paper max-h-[calc(100dvh-3rem)] scrollbar-thin overflow-y-auto overscroll-contain rounded-sm border border-(--rule) bg-[#fdf8ec] px-5 pt-6 pb-4 sm:px-7"
     >
       <header class="flex items-center gap-3 border-b border-(--rule) pb-3">
         <span
@@ -32,7 +32,7 @@
           <span class="text-xs font-medium text-(--rose)">
             {{ $t(`settings.achievement.kinds.${kind}`) }}
           </span>
-          <h3 :id="titleId" class="note-title text-xl leading-tight font-bold break-words">
+          <h3 :id="titleId" class="font-journal text-xl leading-tight font-bold break-words">
             {{ title }}
           </h3>
         </div>
@@ -122,15 +122,6 @@ const unlockedAt = computed(() =>
 </script>
 
 <style scoped>
-.achievement-note {
-  width: min(440px, calc(100% - 2rem));
-  max-width: none;
-  max-height: none;
-}
-.achievement-note::backdrop {
-  background: #222b3063;
-  backdrop-filter: blur(2px);
-}
 .achievement-note::before {
   content: "";
   position: absolute;
@@ -143,15 +134,9 @@ const unlockedAt = computed(() =>
   pointer-events: none;
 }
 .note-paper {
-  max-height: calc(100dvh - 3rem);
-  background: #fdf8ec;
   box-shadow:
     0 2px #d7cfb9,
     1px 10px 30px #22251c3d;
-  scrollbar-width: thin;
-}
-.note-title {
-  font-family: var(--font-app), Georgia, "Songti SC", SimSun, serif;
 }
 .note-description {
   background: repeating-linear-gradient(

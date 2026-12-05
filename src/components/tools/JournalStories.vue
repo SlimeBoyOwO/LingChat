@@ -1,8 +1,8 @@
 <template>
   <section class="journal-stories">
     <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <h3 class="story-title">{{ t("nav.adventure") }}</h3>
-      <button type="button" class="story-link" @click="emit('characters')">
+      <h3 class="text-[1.125rem] font-semibold">{{ t("nav.adventure") }}</h3>
+      <button type="button" :class="linkClass" @click="emit('characters')">
         <Users :size="15" />
         {{
           t(
@@ -13,11 +13,16 @@
         }}
       </button>
     </header>
-    <div class="story-tabs flex flex-wrap gap-5">
-      <button type="button" :aria-pressed="tab === 'bond'" @click="tab = 'bond'">
+    <div class="story-tabs flex flex-wrap gap-5 border-b border-(--rule)">
+      <button type="button" :class="tabClass" :aria-pressed="tab === 'bond'" @click="tab = 'bond'">
         {{ t("ui.affection.bondStories") }}
       </button>
-      <button type="button" :aria-pressed="tab === 'standalone'" @click="tab = 'standalone'">
+      <button
+        type="button"
+        :class="tabClass"
+        :aria-pressed="tab === 'standalone'"
+        @click="tab = 'standalone'"
+      >
         {{ t("settings.adventure.standalone.title") }}
       </button>
     </div>
@@ -51,17 +56,17 @@
               }}
             </p>
           </div>
-          <button type="button" class="story-link" :disabled="starting" @click="play(script)">
+          <button type="button" :class="linkClass" :disabled="starting" @click="play(script)">
             <Play :size="14" /> {{ t("settings.adventure.standalone.play") }}
           </button>
         </li>
       </ul>
     </template>
     <footer class="mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t border-(--rule) pt-3 text-sm">
-      <button type="button" class="story-link" @click="openWorkshop">
+      <button type="button" :class="linkClass" @click="openWorkshop">
         <Birdhouse :size="15" />{{ t("settings.adventure.workshop.enter") }}
       </button>
-      <button type="button" class="story-link" @click="openGuide">
+      <button type="button" :class="linkClass" @click="openGuide">
         <BookOpen :size="15" />{{ t("settings.adventure.createScript.guide") }}
       </button>
     </footer>
@@ -91,6 +96,9 @@ const router = useRouter();
 const game = useGameStore();
 const ui = useUIStore();
 const tab = ref<"bond" | "standalone">("bond");
+const tabClass =
+  "border-b-2 border-transparent pt-[5px] pb-[9px] text-(--muted) aria-pressed:border-(--rose) aria-pressed:font-[650] aria-pressed:text-(--rose)";
+const linkClass = "inline-flex items-center gap-[6px] text-(--binding) hover:underline";
 const scripts = ref<ScriptSummary[]>([]);
 const loading = ref(true);
 const starting = ref(false);
@@ -144,32 +152,3 @@ function openGuide() {
   return openUrl("https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/script-guide");
 }
 </script>
-
-<style scoped>
-.story-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-.story-tabs {
-  border-bottom: 1px solid var(--rule);
-}
-.story-tabs button {
-  padding: 5px 0 9px;
-  color: var(--muted);
-  border-bottom: 2px solid transparent;
-}
-.story-tabs button[aria-pressed="true"] {
-  border-color: var(--rose);
-  color: var(--rose);
-  font-weight: 650;
-}
-.story-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--binding);
-}
-.story-link:hover {
-  text-decoration: underline;
-}
-</style>

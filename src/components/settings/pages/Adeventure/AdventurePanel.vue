@@ -8,7 +8,7 @@
       <div v-if="adventures.length" class="flex items-center gap-1 text-(--binding)">
         <button
           type="button"
-          class="zoom-button"
+          class="grid size-[28px] place-items-center rounded-full border border-(--rule) disabled:opacity-45"
           :aria-label="t('settings.adventurePanel.zoom.zoomOut')"
           :disabled="zoomLevel <= minZoom"
           @click="zoomOut"
@@ -26,7 +26,7 @@
         </button>
         <button
           type="button"
-          class="zoom-button"
+          class="grid size-[28px] place-items-center rounded-full border border-(--rule) disabled:opacity-45"
           :aria-label="t('settings.adventurePanel.zoom.zoomIn')"
           :disabled="zoomLevel >= maxZoom"
           @click="zoomIn"
@@ -35,13 +35,13 @@
         </button>
       </div>
     </header>
-    <p v-if="loading" class="empty">{{ t("settings.shared.loading") }}</p>
-    <p v-else-if="!adventures.length" class="empty">
+    <p v-if="loading" class="py-[30px] text-(--muted)">{{ t("settings.shared.loading") }}</p>
+    <p v-else-if="!adventures.length" class="py-[30px] text-(--muted)">
       {{ t("settings.adventurePanel.empty.noAdventures") }}
     </p>
     <div
       v-else
-      class="graph-viewport"
+      class="graph-viewport max-h-[44dvh] min-h-[150px] scrollbar-thin [scrollbar-color:var(--binding)_transparent] overflow-auto overscroll-contain rounded-[5px] border border-(--rule)"
       tabindex="0"
       :aria-label="t('settings.adventurePanel.header.title')"
     >
@@ -83,7 +83,7 @@
             v-for="adventure in adventures"
             :key="adventure.adventure_folder"
             type="button"
-            class="story-card"
+            class="story-card absolute flex flex-col gap-[4px] rounded-[5px] border border-(--binding) bg-(--node-paper) p-[12px] text-left text-(--ink) enabled:hover:shadow-[0_2px_9px_#30353429] data-[status=completed]:border-l-[3px] data-[status=completed]:border-l-(--improved) data-[status=locked]:border-dashed data-[status=locked]:border-(--rule)"
             :style="getNodeStyle(adventure.adventure_folder)"
             :data-status="displayStatus(adventure)"
             :disabled="starting || !['unlocked', 'completed'].includes(displayStatus(adventure))"
@@ -94,10 +94,14 @@
             >
             <strong class="line-clamp-2">{{ adventure.name }}</strong>
             <span class="line-clamp-2 text-xs text-(--muted)">{{ adventure.description }}</span>
-            <span v-if="displayStatus(adventure) === 'locked'" class="hint"
+            <span
+              v-if="displayStatus(adventure) === 'locked'"
+              class="mt-auto flex items-center gap-[4px] text-[11px] text-(--muted)"
               ><LockKeyhole :size="12" />{{ getNodeHint(adventure) }}</span
             >
-            <span v-else-if="adventure.recommand_start" class="hint"
+            <span
+              v-else-if="adventure.recommand_start"
+              class="mt-auto flex items-center gap-[4px] text-[11px] text-(--muted)"
               >{{ t("settings.adventurePanel.node.recommendStart") }}
               {{ adventure.recommand_start }}</span
             >
@@ -364,60 +368,8 @@ const handleNodeClick = async (adventure: AdventureInfo) => {
 
 <style scoped>
 .graph-viewport {
-  max-height: 44dvh;
-  min-height: 150px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--binding) transparent;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
   background:
     radial-gradient(var(--rule) 0.8px, transparent 1px) 0 0 / 15px 15px,
     var(--panel);
-}
-.zoom-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--rule);
-}
-.zoom-button:disabled {
-  opacity: 0.45;
-}
-.empty {
-  padding: 30px 0;
-  color: var(--muted);
-}
-.story-card {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  text-align: left;
-  border: 1px solid var(--binding);
-  border-radius: 5px;
-  background: var(--node-paper);
-  color: var(--ink);
-}
-.story-card:enabled:hover {
-  box-shadow: 0 2px 9px #30353429;
-}
-.story-card[data-status="locked"] {
-  border: 1px dashed var(--rule);
-}
-.story-card[data-status="completed"] {
-  border-left: 3px solid var(--improved);
-}
-.hint {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: auto;
-  font-size: 11px;
-  color: var(--muted);
 }
 </style>

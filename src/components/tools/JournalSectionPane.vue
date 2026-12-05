@@ -1,5 +1,13 @@
 <template>
-  <div ref="layer" class="journal-pane" :data-active="active" :inert="!active">
+  <div
+    ref="layer"
+    class="journal-pane absolute"
+    :class="
+      active ? 'pointer-events-auto visible opacity-100' : 'pointer-events-none invisible opacity-0'
+    "
+    :data-active="active"
+    :inert="!active"
+  >
     <slot v-if="present" />
   </div>
 </template>
@@ -34,10 +42,6 @@ watch(
 
 <style scoped>
 .journal-pane {
-  position: absolute;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
   transform: translateX(var(--pane-offset, 0.75rem));
   transition:
     opacity 0.22s ease,
@@ -45,9 +49,6 @@ watch(
     visibility 0s linear 0.26s;
 }
 .journal-pane[data-active="true"] {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
   transform: none;
   transition-delay: 0s;
 }

@@ -1,25 +1,30 @@
 <template>
   <div class="flex items-center justify-center px-3 pt-2 pb-5 sm:px-6 sm:pt-4 sm:pb-7">
     <section
-      :class="{ 'embedded-book': embedded }"
-      class="achievement-book grid h-full max-h-[648px] min-h-0 w-full max-w-[1060px] grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]"
+      :class="embedded ? 'max-h-none max-w-[1240px]' : 'max-h-[648px] max-w-[1060px]'"
+      class="achievement-book grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[5px_10px_10px_5px] border border-[#cbc7b9] bg-(--paper) text-(--ink) scheme-light md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]"
       :aria-label="$t('settings.achievement.title')"
     >
-      <aside class="index-paper min-h-0 min-w-0 px-4 py-3 md:overflow-y-auto md:px-5 md:py-7">
+      <aside
+        class="index-paper min-h-0 min-w-0 scrollbar-thin [scrollbar-color:#a5aaa0_transparent] border-b border-(--rule) bg-[#e9eee7] px-4 py-3 md:overflow-y-auto md:border-e md:border-b-0 md:px-5 md:py-7"
+      >
         <div class="flex items-center justify-between gap-3 md:block">
           <h2
-            class="journal-type flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl"
+            class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl"
           >
             <BookMarked :size="20" :stroke-width="1.6" class="shrink-0 text-(--binding)" />
             {{ $t("settings.achievement.title") }}
           </h2>
-          <div v-if="store.collectionProgress.total" class="collection-slip">
+          <div
+            v-if="store.collectionProgress.total"
+            class="collection-slip md:relative md:mx-[0.2rem] md:mt-[1.7rem] md:mb-[1.4rem] md:-rotate-2 md:bg-[#fffdf5] md:px-[16px] md:pt-[14px] md:pb-[12px]"
+          >
             <div class="flex items-center justify-between gap-3">
               <div class="flex items-baseline gap-1.5 md:block">
                 <p class="text-xs font-medium text-(--muted)">
                   {{ $t("settings.achievement.collection") }}
                 </p>
-                <p class="journal-type flex items-baseline gap-1.5 leading-none tabular-nums">
+                <p class="font-journal flex items-baseline gap-1.5 leading-none tabular-nums">
                   <strong class="text-2xl font-medium text-(--earned) md:text-[40px]">{{
                     store.collectionProgress.unlocked
                   }}</strong>
@@ -28,7 +33,7 @@
               </div>
               <span
                 aria-hidden="true"
-                class="collection-stamp hidden size-11 -rotate-12 place-items-center rounded-full md:grid"
+                class="collection-stamp hidden size-11 -rotate-12 place-items-center rounded-full border border-dashed border-current text-(--earned) outline outline-offset-2 outline-current md:grid"
               >
                 <Trophy :size="23" :stroke-width="1.5" />
               </span>
@@ -56,7 +61,7 @@
           <div v-for="category in store.tree" :key="category.id" class="min-w-0">
             <button
               type="button"
-              class="index-category flex w-full items-center gap-2 py-1.5 text-left text-sm font-bold"
+              class="index-category flex w-full items-center gap-2 py-1.5 text-left text-sm font-bold hover:text-(--rose)"
               :aria-expanded="!collapsed.has(category.id)"
               @click="toggleCategory(category.id)"
             >
@@ -77,7 +82,7 @@
                 v-for="page in category.pages"
                 :key="page.id"
                 type="button"
-                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm"
+                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-[#52605b] hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-[#fffcf1dc] aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#394a3a16]"
                 :aria-current="page.id === currentPage?.id ? 'page' : undefined"
                 :title="page.name"
                 @click="selectPage(page.id)"
@@ -114,14 +119,14 @@
       <section class="entries-paper flex min-h-0 min-w-0 flex-col" :aria-label="currentPage?.name">
         <header
           v-if="currentPage"
-          class="page-heading mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 md:mx-7 md:pt-6 md:pb-3"
+          class="page-heading relative mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--rose) md:mx-7 md:pt-6 md:pb-3"
         >
           <component
             :is="iconComponent(currentPage.icon)"
             :size="19"
             class="shrink-0 text-(--rose)"
           />
-          <h3 class="journal-type min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
+          <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
             {{ currentPage.name }}
           </h3>
           <span
@@ -148,7 +153,7 @@
         <div
           :key="currentPage?.id"
           ref="sheet"
-          class="ruled-sheet min-h-0 flex-1 overflow-auto overscroll-contain p-3 md:px-6 md:py-4"
+          class="ruled-sheet min-h-0 flex-1 scrollbar-thin [scrollbar-color:#a5aaa0_transparent] overflow-auto overscroll-contain bg-local p-3 md:px-6 md:py-4"
         >
           <div
             v-if="!currentPage?.achievements.length"
@@ -392,11 +397,6 @@ onMounted(() => {
   --pencil: #a49b84;
   --rule: #d8d3c5;
   --paper: #fbf8ef;
-  color-scheme: light;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid #cbc7b9;
-  border-radius: 5px 10px 10px 5px;
   box-shadow:
     0 3px #e5dfd0,
     0 4px #b9b5a5,
@@ -408,15 +408,7 @@ onMounted(() => {
   outline: 2px solid var(--binding);
   outline-offset: 2px;
 }
-.embedded-book {
-  max-width: 1240px;
-  max-height: none;
-}
-.journal-type {
-  font-family: var(--font-app), Georgia, "Songti SC", SimSun, serif;
-}
 .index-paper {
-  background-color: #e9eee7;
   background-image:
     linear-gradient(to left, #40574c13, transparent 12px),
     linear-gradient(#536f6a0c 1px, transparent 1px),
@@ -425,61 +417,18 @@ onMounted(() => {
     auto,
     15px 15px,
     15px 15px;
-  border-inline-end: 1px solid var(--rule);
-}
-.collection-stamp {
-  color: var(--earned);
-  border: 1px dashed currentColor;
-  outline: 1px solid currentColor;
-  outline-offset: 2px;
-}
-.index-category:hover,
-.index-entry:hover {
-  color: var(--rose);
-}
-.index-entry {
-  color: #52605b;
-}
-.index-entry[aria-current="page"] {
-  color: var(--rose);
-  font-weight: 650;
-  border-color: var(--rose);
-  background: #fffcf1dc;
-  box-shadow: 0 1px 2px #394a3a16;
 }
 .entries-paper {
   background: linear-gradient(to right, #77664d0c, transparent 14px), var(--paper);
 }
-.page-heading {
-  position: relative;
-}
-.page-heading::after {
-  content: "";
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 42px;
-  border-bottom: 2px solid var(--rose);
-}
 .ruled-sheet {
   background-image: repeating-linear-gradient(transparent 0 27px, #8097ae26 27px 28px);
-  background-attachment: local;
-}
-.index-paper,
-.ruled-sheet {
-  scrollbar-width: thin;
-  scrollbar-color: #a5aaa0 transparent;
 }
 @media (min-width: 48rem) {
   .collection-slip {
-    position: relative;
-    margin: 1.7rem 0.2rem 1.4rem;
-    padding: 14px 16px 12px;
-    background: #fffdf5;
     box-shadow:
       0 1px 2px #3f4b3e30,
       1px 3px 7px #3f4b3e14;
-    transform: rotate(-2deg);
   }
   .collection-slip::before {
     content: "";
@@ -490,12 +439,6 @@ onMounted(() => {
     height: 14px;
     transform: rotate(4deg);
     background: repeating-linear-gradient(96deg, #ffffff30 0 2px, transparent 2px 4px), #ddc998bf;
-  }
-}
-@media (max-width: 47.999rem) {
-  .index-paper {
-    border: 0;
-    border-bottom: 1px solid var(--rule);
   }
 }
 </style>
