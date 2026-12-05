@@ -1,7 +1,7 @@
 <template>
   <dialog
     ref="note"
-    class="achievement-note fixed inset-0 m-auto max-h-none w-[min(440px,calc(100%-2rem))] max-w-none overflow-visible border-0 bg-transparent p-0 text-(--ink) backdrop:bg-[#222b3063] backdrop:backdrop-blur-[2px]"
+    class="achievement-note fixed inset-0 m-auto max-h-none w-[min(440px,calc(100%-2rem))] max-w-none overflow-visible border-0 bg-transparent p-0 text-(--ink) backdrop:bg-[#181e2080] backdrop:backdrop-blur-[2px]"
     :aria-labelledby="titleId"
     @click.self="note?.close()"
     @keydown.esc.prevent.stop="note?.close()"
@@ -12,7 +12,7 @@
     @close="emit('close')"
   >
     <article
-      class="note-paper max-h-[calc(100dvh-3rem)] scrollbar-thin overflow-y-auto overscroll-contain rounded-sm border border-(--rule) bg-[#fdf8ec] px-5 pt-6 pb-4 sm:px-7"
+      class="note-paper max-h-[calc(100dvh-3rem)] scrollbar-thin overflow-y-auto overscroll-contain rounded-sm border border-(--rule) bg-(--paper) px-5 pt-6 pb-4 sm:px-7"
     >
       <header class="flex items-center gap-3 border-b border-(--rule) pb-3">
         <span
@@ -39,7 +39,7 @@
         <button
           type="button"
           autofocus
-          class="grid size-8 shrink-0 place-items-center self-start rounded-full text-(--muted) hover:bg-black/5"
+          class="grid size-8 shrink-0 place-items-center self-start rounded-full text-(--muted) hover:bg-(--ink)/10"
           :aria-label="$t('common.close')"
           @click="note?.close()"
         >
@@ -130,18 +130,18 @@ const unlockedAt = computed(() =>
   width: 74px;
   height: 19px;
   transform: rotate(-3deg);
-  background: #ead391c9;
+  background: var(--tape);
   pointer-events: none;
 }
 .note-paper {
   box-shadow:
-    0 2px #d7cfb9,
+    0 2px var(--edge),
     1px 10px 30px #22251c3d;
 }
 .note-description {
   background: repeating-linear-gradient(
     transparent 0 calc(1.75rem - 1px),
-    #8097ae36 calc(1.75rem - 1px) 1.75rem
+    var(--ruling) calc(1.75rem - 1px) 1.75rem
   );
 }
 </style>

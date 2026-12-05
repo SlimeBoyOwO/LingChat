@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./journal-paper.css";
 
 @theme {
   /* 字体配置 */

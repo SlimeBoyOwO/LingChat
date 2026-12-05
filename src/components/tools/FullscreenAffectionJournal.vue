@@ -1,6 +1,6 @@
 <template>
   <div
-    class="journal-stage journal-view absolute inset-0 isolate flex size-full max-h-none max-w-none items-center justify-center overflow-hidden bg-transparent text-(--ink) scheme-light backdrop-blur-[24px] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-[image:var(--wash)] data-[mode=dark]:scheme-dark max-md:portrait:flex-col max-md:portrait:items-stretch max-md:portrait:justify-start max-md:portrait:gap-[0.6rem]"
+    class="journal-stage journal-view journal-paper absolute inset-0 isolate flex size-full max-h-none max-w-none items-center justify-center overflow-hidden bg-transparent text-(--ink) scheme-light backdrop-blur-[24px] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-[image:var(--wash)] data-[mode=dark]:scheme-dark max-md:portrait:flex-col max-md:portrait:items-stretch max-md:portrait:justify-start max-md:portrait:gap-[0.6rem]"
     :data-mode="dark ? 'dark' : 'light'"
     @click.self="emit('close')"
   >
@@ -41,7 +41,7 @@
           'has-details max-md:portrait:flex-col max-md:portrait:items-stretch max-md:portrait:justify-start max-md:portrait:gap-[0.6rem]':
             showDetails,
         }"
-        :active="!collectionOpen"
+        :active="section === 'affection'"
         @click.self="emit('close')"
       >
         <PhotoDetailLayout :detail="showDetails" @close="emit('close')">
@@ -129,34 +129,27 @@
                 <slot name="score" :compact="false" />
               </header>
               <div
-                class="entry-panels relative mt-[clamp(0.5rem,2.2vh,1.4rem)] min-h-0 flex-1 max-md:portrait:mt-1"
+                class="entries-scroll readings-scroll mt-[clamp(0.5rem,2.2vh,1.4rem)] min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--rule)_transparent] overflow-auto overscroll-contain py-[0.85rem] max-md:portrait:mt-1"
               >
-                <JournalSectionPane
-                  class="entries-scroll readings-scroll inset-0 scrollbar-thin [scrollbar-color:var(--rule)_transparent] overflow-auto overscroll-contain py-[0.85rem] [--pane-offset:-0.75rem]"
-                  :active="profileSection === 'affection'"
-                >
-                  <slot name="mood" :compact="false" />
-                  <slot name="readings" :panel-id="panelId" :compact="false" />
-                </JournalSectionPane>
-                <JournalSectionPane
-                  class="entries-scroll inset-0 scrollbar-thin [scrollbar-color:var(--rule)_transparent] overflow-auto overscroll-contain py-[0.85rem]"
-                  :active="profileSection === 'stories'"
-                >
-                  <slot name="mood" :compact="false" />
-                  <JournalStories
-                    :role="role"
-                    @close="emit('close')"
-                    @characters="goToCharacters"
-                  />
-                </JournalSectionPane>
+                <slot name="mood" :compact="false" />
+                <slot name="readings" :panel-id="panelId" :compact="false" />
               </div>
             </section>
           </template>
         </PhotoDetailLayout>
       </JournalSectionPane>
       <JournalSectionPane
-        class="journal-collection"
-        :active="collectionOpen"
+        class="journal-collection journal-bonds"
+        :active="section === 'stories'"
+        @click.self="emit('close')"
+      >
+        <JournalStories :role="role" @close="emit('close')" @characters="goToCharacters">
+          <template #mood><slot name="mood" :compact="false" /></template>
+        </JournalStories>
+      </JournalSectionPane>
+      <JournalSectionPane
+        class="journal-collection journal-achievements"
+        :active="section === 'achievements'"
         @click.self="emit('close')"
       >
         <SettingsAchievement embedded class="h-full min-h-0 w-full" />
@@ -177,7 +170,7 @@
           type="button"
           class="border-b-2 border-transparent py-1 text-[max(13px,0.875rem)] font-[550] text-(--muted) transition-colors duration-180 ease-[ease] aria-pressed:text-(--ink)"
           :aria-pressed="section === item.key"
-          @click="selectSection(item.key)"
+          @click="section = item.key"
         >
           {{ item.label }}
         </button>
@@ -189,7 +182,7 @@
         ></span>
       </div>
       <button
-        v-if="collectionOpen"
+        v-if="section !== 'affection'"
         type="button"
         class="photo-action close-journal section-close max-md:portrait:absolute max-md:portrait:top-[max(8px,var(--safe-area-inset-top))] max-md:portrait:right-[calc(max(12px,var(--safe-area-inset-right))+40px)]"
         :class="photoActionClass"
@@ -231,12 +224,8 @@ const photoActionClass =
   "inline-flex min-h-[28px] items-center justify-center rounded-lg border border-(--rule) bg-(--button-bg) px-3 py-1 text-[max(12px,0.875rem)] leading-5 text-(--ink) hover:bg-(--button-hover)";
 const showDetails = ref(true);
 export type JournalSection = "affection" | "stories" | "achievements";
-const profileSection = ref<"affection" | "stories">(
-  props.initialSection === "stories" || !props.enabled ? "stories" : "affection",
-);
-const collectionOpen = ref(props.initialSection === "achievements");
-const section = computed<JournalSection>(() =>
-  collectionOpen.value ? "achievements" : profileSection.value,
+const section = ref<JournalSection>(
+  !props.enabled && props.initialSection === "affection" ? "stories" : props.initialSection,
 );
 const sections = computed(() => [
   ...(props.enabled ? [{ key: "affection" as const, label: t("ui.affection.title") }] : []),
@@ -246,14 +235,9 @@ const sections = computed(() => [
 watch(
   () => props.enabled,
   (value) => {
-    if (!value) profileSection.value = "stories";
+    if (!value && section.value === "affection") section.value = "stories";
   },
 );
-function selectSection(key: JournalSection) {
-  if (key !== "achievements") profileSection.value = key;
-  collectionOpen.value = key === "achievements";
-}
-
 const tabStrip = ref<HTMLElement | null>(null);
 const indicatorStyle = ref<{ width: string; transform: string }>();
 function positionIndicator() {
@@ -286,37 +270,20 @@ function goToCharacters() {
 </script>
 
 <style scoped>
-.journal-stage {
+.journal-stage[data-mode="light"] {
   --ink: #2e363b;
   --muted: #515c60;
   --rose: #8c465d;
-  --binding: #4c6d70;
   --rule: #66747745;
   --track: #64757548;
-  --cool: #386476;
-  --improved: #426854;
-  --troubled: #784e62;
-  --panel: #fffaf08c;
-  --node-paper: #f7f4ec;
   --wash: linear-gradient(100deg, #dad9d166, #f2eee3d9 56%, #f6f2e9eb);
   --button-bg: #fbf8f0a8;
   --button-hover: #fffdf3e6;
 }
 .journal-stage[data-mode="dark"] {
-  --ink: #f4f3f6;
-  --muted: #c0bcc7;
-  --rose: #e9b7c6;
-  --binding: #b4c9cb;
-  --rule: #ffffff33;
-  --track: #ffffff30;
-  --cool: #b0cfdb;
-  --improved: #b0d5c2;
-  --troubled: #edb6c8;
-  --panel: #ddd9e110;
-  --node-paper: #282a34;
-  --wash: radial-gradient(ellipse at 51% 53%, #05060c7a 13%, #03050bc4 72%, #010307f5 100%);
-  --button-bg: #12131b66;
-  --button-hover: #ffffff1a;
+  --wash: radial-gradient(ellipse at 38% 48%, #151b19a8 8%, #1b211fe6 62%, #171c1bf5);
+  --button-bg: #252d29b8;
+  --button-hover: #59635a88;
 }
 .journal-stage,
 .journal-profile {

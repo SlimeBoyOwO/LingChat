@@ -1,10 +1,11 @@
 <template>
-  <section class="bond-graph">
-    <header class="flex flex-wrap items-center justify-between gap-2 py-3">
-      <p class="text-sm text-(--muted)">
-        {{ t("settings.adventurePanel.header.title") }}
-        <span class="ml-1 tabular-nums">{{ completedCount }} / {{ totalCount }}</span>
-      </p>
+  <section class="bond-graph flex min-h-0 flex-1 flex-col">
+    <header
+      class="mx-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-(--rule) py-3 md:mx-7 md:pt-6"
+    >
+      <h3 class="font-journal flex items-center gap-2 text-lg font-bold md:text-2xl">
+        <BookHeart :size="20" class="text-(--rose)" />{{ t("ui.affection.bondStories") }}
+      </h3>
       <div v-if="adventures.length" class="flex items-center gap-1 text-(--binding)">
         <button
           type="button"
@@ -41,12 +42,12 @@
     </p>
     <div
       v-else
-      class="graph-viewport max-h-[44dvh] min-h-[150px] scrollbar-thin [scrollbar-color:var(--binding)_transparent] overflow-auto overscroll-contain rounded-[5px] border border-(--rule)"
+      class="graph-viewport journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain"
       tabindex="0"
       :aria-label="t('settings.adventurePanel.header.title')"
     >
       <div
-        class="relative overflow-hidden"
+        class="relative mx-auto overflow-hidden"
         :style="{ width: graphWidth * zoomLevel + 'px', height: graphHeight * zoomLevel + 'px' }"
       >
         <div class="absolute top-0 left-0 origin-top-left" :style="graphContainerStyle">
@@ -56,54 +57,82 @@
             :width="graphWidth"
             :height="graphHeight"
           >
-            <defs>
-              <marker
-                :id="arrowId"
-                markerWidth="8"
-                markerHeight="8"
-                refX="6"
-                refY="4"
-                orient="auto"
-              >
-                <path d="M0,1 L6,4 L0,7" fill="none" stroke="var(--binding)" />
-              </marker>
-            </defs>
-            <path
+            <g
               v-for="edge in connections"
-              :key="edge.from + '-' + edge.to"
-              :d="edge.path"
-              fill="none"
-              stroke="var(--binding)"
-              stroke-width="1.6"
-              :stroke-dasharray="edge.locked ? '3 4' : undefined"
-              :marker-end="'url(#' + arrowId + ')'"
-            />
+              :key="edge.key"
+              :class="edge.locked ? 'text-(--pencil)' : 'text-(--binding)'"
+            >
+              <path
+                :d="edge.d"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                :stroke-dasharray="edge.locked ? '3 5' : undefined"
+              />
+              <circle
+                v-for="(point, i) in edge.ends"
+                :key="i"
+                :cx="point[0]"
+                :cy="point[1]"
+                r="2.5"
+                fill="currentColor"
+              />
+            </g>
           </svg>
           <button
             v-for="adventure in adventures"
             :key="adventure.adventure_folder"
             type="button"
-            class="story-card absolute flex flex-col gap-[4px] rounded-[5px] border border-(--binding) bg-(--node-paper) p-[12px] text-left text-(--ink) enabled:hover:shadow-[0_2px_9px_#30353429] data-[status=completed]:border-l-[3px] data-[status=completed]:border-l-(--improved) data-[status=locked]:border-dashed data-[status=locked]:border-(--rule)"
+            class="story-card group absolute flex flex-col items-center gap-1 rounded-sm px-1 text-center text-(--binding) enabled:cursor-pointer data-[status=completed]:text-(--earned) data-[status=in_progress]:text-(--rose) data-[status=locked]:text-(--seal-muted)"
             :style="getNodeStyle(adventure.adventure_folder)"
             :data-status="displayStatus(adventure)"
+            :title="
+              [
+                adventure.name,
+                adventure.description,
+                displayStatus(adventure) === 'locked'
+                  ? getNodeHint(adventure)
+                  : adventure.recommand_start,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            "
             :disabled="starting || !['unlocked', 'completed'].includes(displayStatus(adventure))"
             @click="handleNodeClick(adventure)"
           >
-            <span class="flex items-center justify-between gap-2 text-xs text-(--binding)"
-              ><Book :size="16" />{{ getStatusText(displayStatus(adventure)) }}</span
+            <span
+              aria-hidden="true"
+              class="relative grid size-[48px] shrink-0 place-items-center rounded-full border border-current bg-(--slip) group-enabled:group-hover:-translate-y-px group-data-[status=completed]:bg-(--seal-earned) group-data-[status=locked]:border-dashed group-data-[status=locked]:bg-(--seal-neutral) before:absolute before:inset-[3px] before:rounded-full before:border before:border-current group-data-[status=locked]:before:border-dashed"
             >
-            <strong class="line-clamp-2">{{ adventure.name }}</strong>
-            <span class="line-clamp-2 text-xs text-(--muted)">{{ adventure.description }}</span>
+              <component
+                :is="statusIcons[displayStatus(adventure)]"
+                :size="21"
+                :stroke-width="1.55"
+              />
+            </span>
+            <strong
+              class="line-clamp-2 text-[14px] leading-[1.35] text-(--ink) group-enabled:group-hover:text-(--rose)"
+              >{{ adventure.name }}</strong
+            >
+            <span class="text-[11px] leading-tight">{{
+              getStatusText(displayStatus(adventure))
+            }}</span>
+            <span
+              v-if="adventure.description"
+              class="line-clamp-2 text-[12px] leading-[1.4] text-(--muted)"
+              >{{ adventure.description }}</span
+            >
             <span
               v-if="displayStatus(adventure) === 'locked'"
-              class="mt-auto flex items-center gap-[4px] text-[11px] text-(--muted)"
-              ><LockKeyhole :size="12" />{{ getNodeHint(adventure) }}</span
+              class="line-clamp-2 text-[11px] leading-[1.4] text-(--muted)"
+              >{{ getNodeHint(adventure) }}</span
             >
             <span
               v-else-if="adventure.recommand_start"
-              class="mt-auto flex items-center gap-[4px] text-[11px] text-(--muted)"
-              >{{ t("settings.adventurePanel.node.recommendStart") }}
-              {{ adventure.recommand_start }}</span
+              class="line-clamp-2 text-[11px] leading-[1.4] text-(--muted)"
+              >{{ t("settings.adventurePanel.node.recommendStart")
+              }}{{ adventure.recommand_start }}</span
             >
           </button>
         </div>
@@ -113,25 +142,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAdventureStore } from "@/stores/modules/adventure";
 import type { AdventureInfo } from "@/api/services/adventure";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { Book, LockKeyhole, Minus, Plus } from "@lucide/vue";
+import {
+  Bookmark,
+  BookHeart,
+  BookOpen,
+  BookOpenCheck,
+  LockKeyhole,
+  Minus,
+  Plus,
+} from "@lucide/vue";
+import { journalEdge } from "@/utils/journalEdge";
 import { useRouter } from "vue-router";
 
 interface Props {
   characterFolder: string;
 }
 
-interface Connection {
-  from: string;
-  to: string;
-  path: string;
-  locked: boolean;
-}
+const statusIcons = {
+  locked: LockKeyhole,
+  unlocked: BookOpen,
+  completed: BookOpenCheck,
+  in_progress: Bookmark,
+};
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();
@@ -140,14 +178,11 @@ const { t } = useI18n();
 const props = defineProps<Props>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
-const arrowId = useId();
 const starting = ref(false);
 const adventureStore = useAdventureStore();
 
 const loading = computed(() => adventureStore.loading);
 const adventures = computed(() => adventureStore.sortedAdventures);
-const completedCount = computed(() => adventureStore.completedCount);
-const totalCount = computed(() => adventures.value.length);
 
 // 缩放相关
 const zoomLevel = ref(1);
@@ -166,36 +201,51 @@ const graphContainerStyle = computed(() => ({
 }));
 
 // 布局常量
-const COLUMN_WIDTH = 285;
-const NODE_WIDTH = 241;
-const NODE_HEIGHT = 145;
-const NODE_GAP = 16;
-const PADDING_X = 14;
-const PADDING_Y = 14;
+const COLUMN_WIDTH = 216;
+const NODE_WIDTH = 172;
+const NODE_HEIGHT = 166;
+const NODE_GAP = 18;
+const PADDING_X = 18;
+const PADDING_Y = 20;
+const SEAL_RADIUS = 24;
 
-// 列分配算法
+const parentsByFolder = computed(() => {
+  const folders = new Set(adventures.value.map((item) => item.adventure_folder));
+  return new Map(
+    adventures.value.map((item) => {
+      const parents = (item.unlock_conditions ?? []).flatMap((condition) => {
+        const parent = condition.adventure_folder;
+        return condition.type === "adventure_completed" &&
+          parent &&
+          parent !== item.adventure_folder &&
+          folders.has(parent)
+          ? [parent]
+          : [];
+      });
+      return [item.adventure_folder, [...new Set(parents)]] as const;
+    }),
+  );
+});
+
 const adventureColumns = computed(() => {
+  const depth = new Map<string, number>();
+  const pending = new Map(parentsByFolder.value);
+  while (pending.size) {
+    const previous = pending.size;
+    for (const [id, parents] of pending) {
+      if (!parents.every((p) => depth.has(p))) continue;
+      depth.set(
+        id,
+        parents.reduce((level, p) => Math.max(level, depth.get(p)! + 1), 0),
+      );
+      pending.delete(id);
+    }
+    if (previous === pending.size) break;
+  }
   const columns: AdventureInfo[][] = [];
-  const assigned = new Map<string, number>();
-  const sorted = [...adventures.value].sort((a, b) => a.order - b.order);
-
-  for (const adv of sorted) {
-    const prereq = adv.unlock_conditions?.find((c) => c.type === "adventure_completed");
-
-    let columnIndex = 0;
-    if (prereq?.adventure_folder) {
-      const prereqColumn = assigned.get(prereq.adventure_folder);
-      if (prereqColumn !== undefined) {
-        columnIndex = prereqColumn + 1;
-      }
-    }
-
-    while (columns.length <= columnIndex) {
-      columns.push([]);
-    }
-
-    columns[columnIndex]!.push(adv);
-    assigned.set(adv.adventure_folder, columnIndex);
+  for (const item of adventures.value) {
+    const level = depth.get(item.adventure_folder) ?? 0;
+    (columns[level] ??= []).push(item);
   }
   return columns;
 });
@@ -247,43 +297,23 @@ const getNodeStyle = (folder: string) => {
   };
 };
 
-const connections = computed<Connection[]>(() => {
-  const result: Connection[] = [];
-
-  adventures.value.forEach((toAdv) => {
-    const prereq = toAdv.unlock_conditions?.find((c) => c.type === "adventure_completed");
-
-    if (prereq?.adventure_folder) {
-      const fromAdv = adventures.value.find((a) => a.adventure_folder === prereq.adventure_folder);
-      if (!fromAdv) return;
-
-      // 直接从字典中取位置，精准无误
-      const fromPos = nodeLayouts.value.get(fromAdv.adventure_folder);
-      const toPos = nodeLayouts.value.get(toAdv.adventure_folder);
-
-      if (!fromPos || !toPos) return;
-
-      // 计算连接点
-      const fromX = fromPos.x + fromPos.width;
-      const fromY = fromPos.y + fromPos.height / 2;
-      const toX = toPos.x;
-      const toY = toPos.y + toPos.height / 2;
-
-      // 贝塞尔曲线控制点（稍微增大 offset 让曲线更平滑）
-      const controlOffset = Math.max(40, Math.abs(toX - fromX) * 0.4);
-      const path = `M ${fromX} ${fromY} C ${fromX + controlOffset} ${fromY}, ${toX - controlOffset} ${toY}, ${toX - 4} ${toY}`;
-
-      result.push({
-        from: fromAdv.adventure_folder,
-        to: toAdv.adventure_folder,
-        path,
-        locked: displayStatus(toAdv) === "locked",
-      });
-    }
-  });
-
-  return result;
-});
+const connections = computed(() =>
+  adventures.value.flatMap((item) => {
+    const child = nodeLayouts.value.get(item.adventure_folder)!;
+    return (parentsByFolder.value.get(item.adventure_folder) ?? []).map((folder) => {
+      const parent = nodeLayouts.value.get(folder)!;
+      return {
+        key: JSON.stringify([folder, item.adventure_folder]),
+        locked: displayStatus(item) === "locked",
+        ...journalEdge(
+          [parent.x + NODE_WIDTH / 2, parent.y + SEAL_RADIUS],
+          [child.x + NODE_WIDTH / 2, child.y + SEAL_RADIUS],
+          SEAL_RADIUS + 4,
+        ),
+      };
+    });
+  }),
+);
 
 watch(
   () => props.characterFolder,
@@ -329,12 +359,19 @@ const getNodeHint = (adventure: AdventureInfo): string => {
     if (cond.type === "chat_count")
       hints.push(t("settings.adventurePanel.unlock.chatCount", { count: cond.threshold }));
     else if (cond.type === "time_range") hints.push(`${cond.start_hour}:00-${cond.end_hour}:00`);
-    else if (cond.type === "adventure_completed")
-      hints.push(t("settings.adventurePanel.unlock.prereqAdventure"));
-    else if (cond.type === "achievement_unlocked")
+    else if (cond.type === "adventure_completed") {
+      const parent = adventures.value.find(
+        (item) => item.adventure_folder === cond.adventure_folder,
+      );
+      hints.push(
+        parent
+          ? t("ui.affection.requiresStory", { name: parent.name })
+          : t("settings.adventurePanel.unlock.prereqAdventure"),
+      );
+    } else if (cond.type === "achievement_unlocked")
       hints.push(t("settings.adventurePanel.unlock.achievement"));
   }
-  return hints.join(" · ");
+  return [...new Set(hints)].join(" · ");
 };
 
 const handleNodeClick = async (adventure: AdventureInfo) => {
@@ -365,11 +402,3 @@ const handleNodeClick = async (adventure: AdventureInfo) => {
   }
 };
 </script>
-
-<style scoped>
-.graph-viewport {
-  background:
-    radial-gradient(var(--rule) 0.8px, transparent 1px) 0 0 / 15px 15px,
-    var(--panel);
-}
-</style>
