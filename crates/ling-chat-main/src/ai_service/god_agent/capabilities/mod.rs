@@ -6,6 +6,7 @@
 pub mod affection;
 pub mod audio;
 pub mod memory_compression;
+pub mod music;
 pub mod photography;
 pub mod speaker;
 pub mod tool_hint;

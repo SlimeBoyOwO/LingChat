@@ -252,6 +252,9 @@ impl MessageGenerator {
         // 好感度定期评估：真实对话累计到间隔后，后台 spawn 上帝 Agent 评估，
         self.maybe_evaluate_affection(recent_anchor_hint).await;
 
+        // 智能音乐的氛围选曲
+        self.maybe_select_music().await;
+
         // 回复后处理扩展点
         self.maybe_correct_reply_shape(&round_replies).await;
 

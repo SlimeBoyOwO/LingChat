@@ -162,6 +162,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         "scene",
         &["scene_list", "scene_switch", "set_background_effect"],
     ),
+    ("music", &["search_music", "switch_music"]),
     (
         "status",
         &["status_get_current", "status_get_scene", "query_weather"],
@@ -187,7 +188,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 /// 缺省开启的分组；用户关过一次后以配置为准。
-const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter"];
+const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music"];
 
 /// 插件工具白名单在 `enabled_tools` 中的保留键。
 pub const PLUGIN_TOOL_GROUP: &str = "plugin";
@@ -713,8 +714,9 @@ mod tests {
     fn whitelist_limits_tools_within_enabled_group() {
         let mut settings = ToolSettings::default();
         settings.groups.insert("schedule".into(), true);
-        // 信纸组缺省开启，这里显式关掉以免干扰计数
+        // 信纸、音乐组缺省开启，这里显式关掉以免干扰计数
         settings.groups.insert("letter".into(), false);
+        settings.groups.insert("music".into(), false);
         settings.enabled_tools.insert(
             "schedule".into(),
             vec!["schedule_get_all".into(), "schedule_get_all".into()],

@@ -1475,7 +1475,8 @@ export default {
     smart: {
       open: "打开设置",
       title: "智能音乐",
-      enabledDesc: "智能音乐总开关：按时段、场景、天气与粒子自动切换音乐和环境音（剧本进行中暂停）",
+      enabledDesc:
+        "智能音乐总开关：按时段、对话氛围、场景、天气与粒子自动切换音乐和环境音（剧本进行中暂停）",
       timeSlots: "时段默认音乐",
       timeSlotsDesc: "进入设定的时间段时，播放该时段的歌单；手动换歌不受影响",
       addSlot: "添加时段",
@@ -1492,6 +1493,15 @@ export default {
       pickerMusic: "背景音乐（可多选，作为歌单轮播）",
       pickerAmbient: "环境音（可多选）",
       pickerEmpty: "暂无音频",
+      agent: "氛围选曲",
+      agentDesc:
+        "由中级上帝 Agent 按最近对话的氛围自动换歌，只会挑写了描述的音乐；手动换歌不会被立刻拉回",
+      agentInterval: "判断间隔（轮）",
+      agentIntervalHint: "每隔多少轮对话判断一次要不要换歌",
+      agentWindow: "参考台词条数",
+      agentWindowHint: "判断时参考最近多少条台词",
+      agentRag: "检索阈值（首）",
+      agentRagHint: "带描述的音乐超过这个数时，先按氛围检索出这么多首候选再挑",
     },
     meta: {
       musicTitle: "音乐设定",

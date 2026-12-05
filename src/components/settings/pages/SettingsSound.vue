@@ -52,6 +52,44 @@
       <p v-else class="text-xs text-gray-400">{{ $t("settings.sound.device.unsupported") }}</p>
     </MenuItem>
 
+    <!-- 智能音乐 -->
+    <MenuItem :title="$t('settings.sound.smart.title')" size="small">
+      <template #header>
+        <Wand2 :size="20" class="text-fuchsia-400" />
+      </template>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <Toggle
+          class="min-w-0 flex-1"
+          :checked="smartMusicConfig.enabled"
+          @change="(v: boolean) => (smartMusicConfig.enabled = v)"
+        >
+          {{ $t("settings.sound.smart.enabledDesc") }}
+        </Toggle>
+        <Button type="big" class="flex items-center gap-1" @click="showSmartMusic = true">
+          <SlidersHorizontal :size="16" /> {{ $t("settings.sound.smart.open") }}
+        </Button>
+      </div>
+      <SmartMusicModal :show="showSmartMusic" @close="showSmartMusic = false" />
+    </MenuItem>
+
+    <!-- 声音测试 -->
+    <MenuItem :title="$t('settings.sound.test.title')" size="small">
+      <template #header>
+        <FlaskConical :size="20" class="text-pink-400" />
+      </template>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <Button type="big" class="min-w-30 flex-1" @click="playCharacterTestSound">{{
+          $t("settings.sound.test.character")
+        }}</Button>
+        <Button type="big" class="min-w-30 flex-1" @click="playBubbleTestSound">{{
+          $t("settings.sound.test.bubble")
+        }}</Button>
+        <Button type="big" class="min-w-30 flex-1" @click="playAchievementTestSound">{{
+          $t("settings.sound.test.achievement")
+        }}</Button>
+      </div>
+    </MenuItem>
+
     <!-- 音量控制部分 -->
     <MenuItem :title="$t('settings.sound.volume.character')" size="small">
       <template #header>
@@ -102,7 +140,6 @@
       </Toggle>
     </MenuItem>
 
-    <!-- 测试声音部分 -->
     <!-- 环境音音量控制 -->
     <MenuItem :title="$t('settings.sound.volume.ambient')" size="small">
       <template #header>
@@ -111,44 +148,6 @@
       <Slider @change="updateAmbientVolume" v-model="ambientVolume">
         {{ $t("settings.sound.slider.weakStrong") }}
       </Slider>
-    </MenuItem>
-
-    <!-- 声音测试 -->
-    <MenuItem :title="$t('settings.sound.test.title')" size="small">
-      <template #header>
-        <FlaskConical :size="20" class="text-pink-400" />
-      </template>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <Button type="big" class="min-w-30 flex-1" @click="playCharacterTestSound">{{
-          $t("settings.sound.test.character")
-        }}</Button>
-        <Button type="big" class="min-w-30 flex-1" @click="playBubbleTestSound">{{
-          $t("settings.sound.test.bubble")
-        }}</Button>
-        <Button type="big" class="min-w-30 flex-1" @click="playAchievementTestSound">{{
-          $t("settings.sound.test.achievement")
-        }}</Button>
-      </div>
-    </MenuItem>
-
-    <!-- 智能音乐 -->
-    <MenuItem :title="$t('settings.sound.smart.title')">
-      <template #header>
-        <Wand2 :size="20" class="text-fuchsia-400" />
-      </template>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <Toggle
-          class="min-w-0 flex-1"
-          :checked="smartMusicConfig.enabled"
-          @change="(v: boolean) => (smartMusicConfig.enabled = v)"
-        >
-          {{ $t("settings.sound.smart.enabledDesc") }}
-        </Toggle>
-        <Button type="big" class="flex items-center gap-1" @click="showSmartMusic = true">
-          <SlidersHorizontal :size="16" /> {{ $t("settings.sound.smart.open") }}
-        </Button>
-      </div>
-      <SmartMusicModal :show="showSmartMusic" @close="showSmartMusic = false" />
     </MenuItem>
 
     <!-- 背景音乐设置部分 -->

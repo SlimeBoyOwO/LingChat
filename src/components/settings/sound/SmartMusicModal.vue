@@ -62,6 +62,44 @@
             </div>
           </div>
 
+          <!-- 氛围选曲 -->
+          <div v-else-if="tab === 'agent'" class="space-y-3">
+            <Toggle
+              :checked="config.agent.enabled"
+              @change="(v: boolean) => (config.agent.enabled = v)"
+            >
+              <span class="font-semibold text-white/85">{{
+                $t("settings.sound.smart.agent")
+              }}</span>
+              <span class="block text-xs text-white/45">{{
+                $t("settings.sound.smart.agentDesc")
+              }}</span>
+            </Toggle>
+            <div
+              class="space-y-2 transition-opacity"
+              :class="{ 'pointer-events-none opacity-40': !config.agent.enabled }"
+            >
+              <label
+                v-for="field in agentFields"
+                :key="field.key"
+                class="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2"
+              >
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm text-gray-200">{{ field.label }}</span>
+                  <span class="block text-xs text-white/45">{{ field.hint }}</span>
+                </span>
+                <input
+                  :value="config.agent[field.key]"
+                  type="number"
+                  :min="field.min"
+                  :max="field.max"
+                  class="time-input w-20 text-center"
+                  @change="setAgentField(field, ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+            </div>
+          </div>
+
           <!-- 天气 / 氛围粒子 / 场景 -->
           <div v-else class="space-y-3">
             <Toggle
@@ -151,10 +189,11 @@ const props = defineProps<{ show: boolean }>();
 defineEmits<{ close: [] }>();
 const { t } = useI18n();
 
-type Tab = "time" | "weather" | "particle" | "scene";
+type Tab = "time" | "agent" | "weather" | "particle" | "scene";
 const tab = ref<Tab>("time");
 const tabs = computed<{ id: Tab; label: string }[]>(() => [
   { id: "time", label: t("settings.sound.smart.timeSlots") },
+  { id: "agent", label: t("settings.sound.smart.agent") },
   { id: "weather", label: t("settings.sound.smart.weather") },
   { id: "particle", label: t("settings.sound.smart.particle") },
   { id: "scene", label: t("settings.sound.smart.scene") },
@@ -237,6 +276,26 @@ function editSlot(index: number) {
       slot.music = v.music;
     },
   };
+}
+
+type AgentField = { key: "interval" | "window" | "ragThreshold"; min: number; max: number };
+const agentFields = computed(() =>
+  (
+    [
+      { key: "interval", min: 1, max: 50, i18n: "agentInterval" },
+      { key: "window", min: 5, max: 200, i18n: "agentWindow" },
+      { key: "ragThreshold", min: 3, max: 50, i18n: "agentRag" },
+    ] as const
+  ).map((f) => ({
+    ...f,
+    label: t(`settings.sound.smart.${f.i18n}`),
+    hint: t(`settings.sound.smart.${f.i18n}Hint`),
+  })),
+);
+
+function setAgentField(field: AgentField, raw: string) {
+  const value = Math.round(Number(raw)) || field.min;
+  config.value.agent[field.key] = Math.min(field.max, Math.max(field.min, value));
 }
 
 function addSlot() {

@@ -1,5 +1,5 @@
 /**
- * 智能音乐：时段默认音乐、场景/天气/粒子绑定的音乐与环境音。
+ * 智能音乐：时段默认音乐、Agent 氛围选曲、场景/天气/粒子绑定的音乐与环境音。
  *
  * 只在事件发生时（切场景、切天气粒子、进入新时段、改配置）动手，玩家手动换的歌不会被拉回。
  * 自动来源之间按 Agent > 场景 > 时段 的优先级，低优先级的触发不覆盖高优先级正在播的选择。
@@ -7,6 +7,7 @@
  */
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useGameStore } from "@/stores/modules/game";
 import { useSettingsStore } from "@/stores/modules/settings";
@@ -29,6 +30,8 @@ export interface TimeSlot {
 export interface SmartMusicConfig {
   enabled: boolean;
   timeSlots: { enabled: boolean; slots: TimeSlot[] };
+  /** 氛围选曲：每隔 interval 轮对话参考最近 window 条台词；带描述的曲目超过 ragThreshold 首时先检索 */
+  agent: { enabled: boolean; interval: number; window: number; ragThreshold: number };
   /** 键为 scene:<场景id> / weather:<特效key> / particle:<特效key> */
   ambience: { enabled: boolean; bindings: Record<string, AudioBinding> };
 }
@@ -36,6 +39,7 @@ export interface SmartMusicConfig {
 const defaultConfig = (): SmartMusicConfig => ({
   enabled: true,
   timeSlots: { enabled: false, slots: [] },
+  agent: { enabled: false, interval: 15, window: 25, ragThreshold: 10 },
   ambience: {
     enabled: true,
     bindings: { "particle:Fireflies": { music: [], ambients: ["夜晚音效.mp3"] } },
@@ -53,6 +57,7 @@ export function loadSmartMusicConfig(): Promise<void> {
         smartMusicConfig.value = {
           enabled: saved.enabled ?? base.enabled,
           timeSlots: { ...base.timeSlots, ...saved.timeSlots },
+          agent: { ...base.agent, ...saved.agent },
           ambience: { ...base.ambience, ...saved.ambience },
         };
       }
@@ -324,6 +329,15 @@ export function startSmartMusic() {
       { deep: true, immediate: true },
     );
     window.setInterval(() => void evaluateTime(), 30_000);
+    // 选曲 Agent 与聊天角色的 switch_music 工具；智能音乐不工作时直接切换
+    void listen<{ url: string; resume: boolean }>("smart-music:agent-pick", ({ payload }) => {
+      if (active()) applyMusic("agent", [payload.url]);
+      else {
+        uiStore.currentBackgroundMusic = payload.url;
+        uiStore.bgMusicStoped = false;
+      }
+      if (payload.resume) uiStore.bgMusicPaused = false;
+    });
     window.addEventListener("smart-music:resync", () => {
       lastEnvMusic = "";
       lastSlotKey = "";

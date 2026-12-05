@@ -1209,7 +1209,7 @@ export default {
       open: "設定を開く",
       title: "スマートミュージック",
       enabledDesc:
-        "時間帯・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
+        "時間帯・会話の雰囲気・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
       timeSlots: "時間帯ごとの既定音楽",
       timeSlotsDesc:
         "設定した時間帯に入るとそのプレイリストを再生します。手動で選んだ曲は戻されません",
@@ -1227,6 +1227,15 @@ export default {
       pickerMusic: "BGM（複数選択でプレイリスト再生）",
       pickerAmbient: "環境音（複数選択可）",
       pickerEmpty: "音声がありません",
+      agent: "雰囲気で選曲",
+      agentDesc:
+        "中級の神様 Agent が最近の会話の雰囲気に合わせて曲を切り替えます。説明付きの曲だけが対象で、手動で選んだ曲はすぐには戻されません",
+      agentInterval: "判定間隔（ラウンド）",
+      agentIntervalHint: "何ラウンドごとに曲を変えるか判定するか",
+      agentWindow: "参照するセリフ数",
+      agentWindowHint: "判定時に参照する直近のセリフ数",
+      agentRag: "検索しきい値（曲）",
+      agentRagHint: "説明付きの曲がこの数を超えると、雰囲気で候補をこの数だけ検索してから選びます",
     },
     meta: {
       musicTitle: "音楽の設定",

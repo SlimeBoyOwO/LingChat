@@ -12,6 +12,7 @@ pub mod image_generation;
 pub mod letter;
 pub mod memory;
 pub mod memory_search;
+pub mod music;
 pub mod read_media_file;
 pub mod scene;
 pub mod schedule;
@@ -35,6 +36,7 @@ use character::{CharacterGetClothes, CharacterList, CharacterSetClothes, Charact
 use clock::CurrentTimeTool;
 use letter::{LetterList, LetterRead, LetterUpdate, LetterWrite};
 use memory::{AddNote, DeleteNote, GetCurrentMemory, GetNotes, UpdateNote};
+use music::{SearchMusic, SwitchMusic};
 use read_media_file::ReadMediaFileTool;
 use scene::{SceneList, SceneSwitch};
 use schedule::{AddTodo, DeleteTodo, GetAllSchedule, UpdateTodo};
@@ -81,6 +83,8 @@ pub fn built_in_registry(
     registry.register(Arc::new(SceneList))?;
     registry.register(Arc::new(SceneSwitch))?;
     registry.register(Arc::new(SetBackgroundEffect))?;
+    registry.register(Arc::new(SearchMusic))?;
+    registry.register(Arc::new(SwitchMusic { by_agent: false }))?;
     registry.register(Arc::new(WeatherTool))?;
     registry.register(Arc::new(CharacterList))?;
     registry.register(Arc::new(CharacterSwitch))?;

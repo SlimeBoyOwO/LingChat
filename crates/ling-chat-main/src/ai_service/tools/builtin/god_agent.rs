@@ -4,6 +4,7 @@
 //! 它们不进聊天的 `built_in_registry`，而是由 [`god_agent_registry`] 单独注册，
 //! 避免出现在工具权限页与 `tool_permissions.toml` 里——这两个能力由上帝 Agent
 //! 自己的 LLM 驱动，不由用户侧聊天 LLM 选择，没有权限矩阵语义。
+//! 音乐工具（`builtin::music`）例外：聊天与上帝 Agent 两边都注册，供智能音乐选曲复用。
 //!
 //! 两者都用宽松参数模式：模型常常把整数写成 "6"/6.0，或把参数包成
 //! `{"arguments": {...}}` / 双编码 JSON 字符串，工具内自行容错解析。
@@ -39,6 +40,12 @@ pub fn god_agent_registry() -> ToolRegistry {
     registry
         .register(Arc::new(RecommendTools))
         .expect("注册 recommend_tools 失败");
+    registry
+        .register(Arc::new(super::music::SearchMusic))
+        .expect("注册 search_music 失败");
+    registry
+        .register(Arc::new(super::music::SwitchMusic { by_agent: true }))
+        .expect("注册 switch_music 失败");
     registry
 }
 

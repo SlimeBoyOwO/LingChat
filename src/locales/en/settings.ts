@@ -1221,7 +1221,7 @@ export default {
       open: "Open settings",
       title: "Smart music",
       enabledDesc:
-        "Master switch: switch music and ambient sounds automatically by time, scene, weather and particles (paused during stories)",
+        "Master switch: switch music and ambient sounds automatically by time, conversation mood, scene, weather and particles (paused during stories)",
       timeSlots: "Default music by time",
       timeSlotsDesc:
         "When a time slot begins, play its playlist; picking a song yourself is never undone",
@@ -1239,6 +1239,16 @@ export default {
       pickerMusic: "Music (multi-select, played as a playlist)",
       pickerAmbient: "Ambient sounds (multi-select)",
       pickerEmpty: "No audio",
+      agent: "Mood-based music",
+      agentDesc:
+        "The medium God Agent switches music to match the recent conversation mood, picking only tracks with descriptions; your own picks are not reverted right away",
+      agentInterval: "Check interval (rounds)",
+      agentIntervalHint: "How many conversation rounds between checks",
+      agentWindow: "Lines to consider",
+      agentWindowHint: "How many recent lines are considered",
+      agentRag: "Search threshold (tracks)",
+      agentRagHint:
+        "When more described tracks exist than this, search this many candidates by mood first",
     },
     meta: {
       musicTitle: "Music settings",
