@@ -31,9 +31,39 @@
               <label
                 v-for="item in group.items"
                 :key="item.url"
-                class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-gray-200 hover:bg-white/10"
+                class="flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors"
+                :class="
+                  selected[group.kind].includes(item.url)
+                    ? 'border-indigo-400/40 bg-indigo-500/20 text-white'
+                    : 'border-transparent text-gray-300 hover:bg-white/10'
+                "
               >
-                <input v-model="selected[group.kind]" type="checkbox" :value="item.url" />
+                <input
+                  v-model="selected[group.kind]"
+                  type="checkbox"
+                  :value="item.url"
+                  class="peer sr-only"
+                />
+                <span
+                  class="flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400/60"
+                  :class="
+                    selected[group.kind].includes(item.url)
+                      ? 'border-indigo-400 bg-indigo-500 text-white'
+                      : 'border-white/30 bg-black/30'
+                  "
+                >
+                  <Check
+                    v-if="selected[group.kind].includes(item.url)"
+                    :size="11"
+                    :stroke-width="3"
+                  />
+                </span>
+                <component
+                  :is="group.kind === 'music' ? Music : Wind"
+                  :size="13"
+                  class="shrink-0"
+                  :class="group.kind === 'music' ? 'text-purple-300/70' : 'text-teal-300/70'"
+                />
                 <span class="truncate">{{ item.alias || item.name }}</span>
                 <span v-if="item.category" class="ml-auto shrink-0 text-xs text-white/30">{{
                   item.category
@@ -65,7 +95,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { X } from "@lucide/vue";
+import { Check, Music, Wind, X } from "@lucide/vue";
 import { Button } from "../../base";
 import { musicGetAll } from "@/api/services/music";
 import { ambientGetAll } from "@/api/services/ambient";

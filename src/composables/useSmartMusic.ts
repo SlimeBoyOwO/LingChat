@@ -192,7 +192,8 @@ export function startSmartMusic() {
   const settingsStore = useSettingsStore();
   const config = smartMusicConfig;
 
-  const active = () => config.value.enabled && !gameStore.runningScript;
+  // 会话初始化前不动手：否则主菜单阶段加的轨道会抢先写回配置，覆盖上次会话保存的环境音
+  const active = () => config.value.enabled && gameStore.initialized && !gameStore.runningScript;
 
   // 别人改了曲目（玩家点歌、剧本、存档恢复）即不再视为自动选择
   watch(

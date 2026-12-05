@@ -274,13 +274,13 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
     uiStore.bgMusicMode = gameInfo.last_bgm_mode as "loop-single" | "loop-list" | "random";
   }
 
-  // 恢复环境音轨道（标记为暂停，避免启动时自动播放）。只在冷启动时恢复：切换角色、读档等
-  // 会重新初始化，此时正在播的轨道就是保存的那份，覆盖会把它们全部暂停
+  // 恢复上次的环境音轨道（保留各自的播放/暂停状态）。只在冷启动时恢复：切换角色、读档等
+  // 会重新初始化，此时正在播的轨道就是保存的那份，覆盖会打断播放
   if (gameInfo.last_ambient_tracks && uiStore.ambientTracks.length === 0) {
     try {
       const tracks = JSON.parse(gameInfo.last_ambient_tracks);
       if (Array.isArray(tracks) && tracks.length > 0) {
-        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: true }));
+        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: t.paused ?? false }));
       }
     } catch (e) {
       console.warn("解析环境音轨道数据失败:", e);

@@ -303,7 +303,8 @@ watch(
       if (!storeIds.has(d.id) && !d.stopped) d.stopped = true;
     }
   },
-  { deep: true },
+  // immediate：挂载前已在 store 里的轨道（启动恢复、从桌宠或主菜单回来）也要接上
+  { deep: true, immediate: true },
 );
 
 // 全局环境音音量或文件相对音量变化时，刷新所有非离场轨道音量
