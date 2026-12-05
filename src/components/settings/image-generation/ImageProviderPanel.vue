@@ -1,31 +1,7 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <header class="mb-4 flex shrink-0 items-center justify-between gap-2">
-      <h3 class="text-base font-semibold text-white">
-        {{
-          mode === "test"
-            ? t("imageGeneration.catalogTest", { name: item?.label ?? "" })
-            : t(item ? "imageGeneration.editProvider" : "imageGeneration.addProvider")
-        }}
-      </h3>
-      <button
-        type="button"
-        class="btn-icon btn-icon-primary"
-        :aria-label="t('common.close')"
-        :disabled="busy"
-        @click="emit('close')"
-      >
-        <X :size="17" />
-      </button>
-    </header>
-    <div v-if="mode === 'edit' && draft" class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
-      <ToolField :label="t('settings.llmProviders.form.label')">
-        <ToolInput
-          v-model="draft.label"
-          :disabled="busy"
-          :aria-label="t('settings.llmProviders.form.label')"
-        />
-      </ToolField>
+    <ProviderPanelHeader :title="title" :disabled="busy" @close="emit('close')" />
+    <div v-if="mode === 'edit' && draft" class="min-h-0 flex-1 pe-1" :class="scrollAreaClass">
       <ImageGenerationConfig
         v-if="data"
         :key="draft.id ?? 'new'"
@@ -33,32 +9,57 @@
         :providers="data.providers"
         :defaults="data.defaults"
         :disabled="busy"
-      />
+      >
+        <GlassRow :title="t('settings.llmProviders.form.label')" stack>
+          <input
+            v-model="draft.label"
+            type="text"
+            class="stage-field"
+            :disabled="busy"
+            :aria-label="t('settings.llmProviders.form.label')"
+          />
+        </GlassRow>
+      </ImageGenerationConfig>
     </div>
-    <div v-else-if="mode === 'test'" class="min-h-0 flex-1 overflow-y-auto text-sm">
-      <p v-if="testing" class="text-white/60">{{ t("imageGeneration.loading") }}</p>
+    <div v-else-if="mode === 'test'" class="min-h-0 flex-1 pe-1 text-sm" :class="scrollAreaClass">
+      <p v-if="testing" class="flex items-center gap-2 text-(--muted)">
+        <LoaderCircle :size="16" class="animate-spin text-(--stage-accent)" />
+        {{ t("imageGeneration.loading") }}
+      </p>
       <template v-if="catalog">
-        <p>{{ t("imageGeneration.catalogCount", { count: catalog.models.length }) }}</p>
-        <p v-if="catalog.warning" class="mt-2 text-amber-200">{{ catalog.warning }}</p>
-        <ul class="mt-3 space-y-1 text-white/75">
-          <li v-for="model in catalog.models" :key="model">{{ model }}</li>
+        <p class="px-1 text-(--ink)">
+          {{ t("imageGeneration.catalogCount", { count: catalog.models.length }) }}
+        </p>
+        <p v-if="catalog.warning" class="mt-2 px-1 text-xs leading-relaxed text-(--earned)">
+          {{ catalog.warning }}
+        </p>
+        <ul v-if="catalog.models.length" class="stage-list mt-3">
+          <li
+            v-for="model in catalog.models"
+            :key="model"
+            class="px-4 py-2 font-mono text-xs break-all text-(--muted)"
+          >
+            {{ model }}
+          </li>
         </ul>
       </template>
     </div>
     <p v-if="error" role="alert" class="mt-2 text-sm text-red-300">{{ error }}</p>
     <footer
       v-if="mode === 'edit'"
-      class="mt-3 flex shrink-0 justify-end gap-2 border-t border-white/10 pt-3"
+      class="mt-3 flex shrink-0 justify-end gap-2 border-t border-(--rule) pt-3"
     >
-      <button type="button" class="btn-sm btn-sm-ghost" :disabled="busy" @click="emit('close')">
+      <button type="button" class="stage-btn" :disabled="busy" @click="emit('close')">
         {{ t("common.cancel") }}
       </button>
       <button
         type="button"
-        class="btn-sm-primary"
+        class="stage-btn-primary"
         :disabled="busy || !draft?.label.trim()"
         @click="save"
       >
+        <LoaderCircle v-if="busy" :size="15" class="animate-spin" />
+        <Save v-else :size="15" />
         {{ t("common.save") }}
       </button>
     </footer>
@@ -66,10 +67,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, toRaw } from "vue";
+import { computed, onMounted, ref, toRaw } from "vue";
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
-import { X } from "@lucide/vue";
+import { LoaderCircle, Save } from "@lucide/vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
 import { useImageProvidersStore } from "@/stores/modules/image-providers";
 import {
   listImageModels,
@@ -78,8 +80,8 @@ import {
   type ImageProfile,
 } from "@/api/services/image-generation";
 import ImageGenerationConfig from "@/components/settings/image-generation/ImageGenerationConfig.vue";
-import ToolField from "@/components/settings/tools/fields/ToolField.vue";
-import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
+import ProviderPanelHeader from "@/components/settings/llm-providers/ProviderPanelHeader.vue";
+import { scrollAreaClass } from "@/components/settings/llm-providers/shared";
 
 const props = defineProps<{ item: ImageProfile | null; mode: "edit" | "test" }>();
 const emit = defineEmits<{ close: [] }>();
@@ -94,6 +96,12 @@ const busy = ref(false);
 const error = ref("");
 const testing = ref(false);
 const catalog = ref<ImageModelCatalog | null>(null);
+
+const title = computed(() =>
+  props.mode === "test"
+    ? t("imageGeneration.catalogTest", { name: props.item?.label ?? "" })
+    : t(props.item ? "imageGeneration.editProvider" : "imageGeneration.addProvider"),
+);
 
 onMounted(async () => {
   try {

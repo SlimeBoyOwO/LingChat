@@ -1,150 +1,129 @@
 <template>
-  <div class="flex h-full min-h-0 flex-col">
-    <div class="relative min-h-0 flex-1 overflow-hidden">
-      <div class="custom-scrollbar absolute inset-0 overflow-y-auto px-1 pb-8">
-        <!-- Android 说明 -->
-        <div
-          v-if="android"
-          class="mb-4 rounded-xl border border-sky-300/30 bg-sky-400/10 px-4 py-3 text-sm"
-        >
-          <p class="font-semibold text-sky-200">{{ $t("ui.toolCalls.androidTitle") }}</p>
-          <p class="mt-1 text-gray-300">{{ $t("ui.toolCalls.androidSummary") }}</p>
-          <p v-if="runtimeInfo && !runtimeInfo.modelConfigured" class="mt-2 text-amber-300">
-            {{ $t("ui.toolCalls.androidNoModel") }}
-          </p>
-          <p
-            v-else-if="runtimeInfo && !runtimeInfo.nativeToolCallsSupported"
-            class="mt-2 text-amber-300"
-          >
-            {{ $t("ui.toolCalls.androidModelUnsupported") }}
-          </p>
-          <p
-            v-else-if="runtimeInfo && runtimeInfo.allowedTools.length === 0"
-            class="mt-2 text-amber-300"
-          >
-            {{ $t("ui.toolCalls.androidNoTools") }}
-          </p>
-          <p v-else-if="runtimeInfo" class="mt-2 text-emerald-300">
-            {{ $t("ui.toolCalls.androidReady", { count: runtimeInfo.allowedTools.length }) }}
-          </p>
-          <button
-            type="button"
-            class="mt-3 rounded-lg border border-sky-200/30 bg-sky-300/15 px-3 py-2 text-sky-100 transition-colors hover:bg-sky-300/25"
-            @click="enableAndroidRecommended"
-          >
-            {{ $t("ui.toolCalls.androidEnableRecommended") }}
-          </button>
-        </div>
+  <div ref="rootRef">
+    <!-- 工具包设置子页：原位替换列表 -->
+    <ToolPackSubpage
+      v-if="activeSubpage && activeDraft"
+      :title="activeTitle"
+      :show-reset="activeSubpage !== 'general'"
+      @back="closeSubpage"
+      @save="saveActive"
+      @reset="resetActive"
+    >
+      <component :is="activePanel" v-if="activePanel" v-model="activeDraft" />
+    </ToolPackSubpage>
 
-        <!-- 搜索与全局操作 -->
-        <div class="flex flex-col gap-2 px-1 pb-3 sm:flex-row sm:items-center">
-          <div
-            class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/15 bg-black/20 px-3 py-2 focus-within:border-white/35"
-          >
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="$t('ui.toolCalls.packageSearchPlaceholder')"
-              class="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
-            />
-            <button
-              v-if="searchQuery"
-              type="button"
-              class="shrink-0 text-xs text-gray-400 transition-colors hover:text-white"
-              :aria-label="$t('ui.toolCalls.clearSearch')"
-              @click="searchQuery = ''"
-            >
-              ×
-            </button>
-          </div>
-          <div class="flex items-center justify-between gap-2 sm:justify-end">
-            <span class="text-xs text-gray-300">
-              {{ $t("ui.toolCalls.enabledTotal", { count: store.totalEnabled }) }}
-            </span>
-            <button
-              type="button"
-              class="rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-1.5 text-xs text-red-200 transition-colors duration-150 hover:bg-red-400/20"
-              @click="disableAll"
-            >
-              {{ $t("ui.toolCalls.disableAll") }}
-            </button>
-          </div>
-        </div>
-
-        <!-- 工具包卡片 -->
-        <div v-if="filteredPackages.length > 0" class="flex flex-col gap-2.5">
-          <ToolPackCard
-            v-for="pack in filteredPackages"
-            :key="pack.group"
-            :group="pack.group"
-            :title="groupTitle(pack.group)"
-            :help="groupHelp(pack.group)"
-            :tools="toolsFor(pack.group)"
-            :supported="pack.supported"
-            :expanded="expandedGroups.includes(pack.group)"
-            :dangerous="DANGEROUS_GROUPS.has(pack.group)"
-            :has-settings="PACKS_WITH_SETTINGS.has(pack.group)"
-            :access-mode="store.settings.access_mode"
-            :query="searchQuery"
-            @toggle-expand="toggleExpand(pack.group)"
-            @toggle-package="(enabled: boolean) => store.setPackage(pack.group, enabled)"
-            @toggle-tool="
-              (tool: string, enabled: boolean) => store.setTool(pack.group, tool, enabled)
-            "
-            @open-settings="openSubpage(pack.group)"
-            @reset="resetPackage(pack.group)"
-          />
-        </div>
-        <div
-          v-else-if="!store.loading"
-          class="rounded-xl border border-dashed border-white/15 px-4 py-8 text-center"
+    <div v-else class="space-y-6">
+      <!-- Android 说明 -->
+      <div v-if="android" class="stage-card px-4 py-3.5 md:px-5">
+        <p class="text-sm font-medium">{{ t("ui.toolCalls.androidTitle") }}</p>
+        <p class="mt-1 text-xs leading-relaxed text-(--muted)">
+          {{ t("ui.toolCalls.androidSummary") }}
+        </p>
+        <p
+          v-if="androidStatus"
+          class="mt-2 text-xs"
+          :class="androidStatus.ok ? 'text-(--improved)' : 'text-(--earned)'"
         >
-          <p class="text-sm text-gray-400">{{ $t("ui.toolCalls.searchEmpty") }}</p>
-        </div>
-
-        <!-- 其它高级设置 -->
-        <button
-          v-if="!searchQuery.trim()"
-          type="button"
-          class="mt-4 flex w-full items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/5 px-4 py-4 text-left transition-colors duration-200 hover:border-white/30 hover:bg-white/10"
-          @click="openSubpage('general')"
-        >
-          <span class="min-w-0">
-            <span class="block font-semibold text-white">
-              {{ $t("ui.toolCalls.globalSettingsTitle") }}
-            </span>
-            <span class="mt-1 block text-xs text-gray-400">
-              {{ $t("ui.toolCalls.globalSettingsHint") }}
-            </span>
-          </span>
-          <span class="shrink-0 text-lg text-gray-400" aria-hidden="true">›</span>
+          {{ androidStatus.text }}
+        </p>
+        <button type="button" class="stage-btn mt-3" @click="store.enableAndroidRecommended()">
+          <Sparkles :size="15" />
+          {{ t("ui.toolCalls.androidEnableRecommended") }}
         </button>
       </div>
 
-      <!-- 覆盖式子页 -->
-      <Transition name="tool-subpage">
-        <div
-          v-if="activeSubpage && activeDraft"
-          class="absolute inset-0 z-10 flex flex-col bg-black/40 p-2 backdrop-blur-xl"
-        >
-          <ToolPackSubpage
-            :title="activeTitle"
-            :show-reset="activeSubpage !== 'general'"
-            @back="closeSubpage"
-            @save="saveActive"
-            @reset="resetActive"
+      <!-- 搜索与全局操作 -->
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div class="relative min-w-0 flex-1">
+          <Search
+            :size="15"
+            class="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-(--muted)"
+          />
+          <input
+            v-model="searchQuery"
+            type="text"
+            :placeholder="t('ui.toolCalls.packageSearchPlaceholder')"
+            class="stage-field py-2 ps-9 pe-9"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink)"
+            :aria-label="t('ui.toolCalls.clearSearch')"
+            @click="searchQuery = ''"
           >
-            <component :is="activePanel" v-if="activePanel" v-model="activeDraft" />
-          </ToolPackSubpage>
+            <X :size="14" />
+          </button>
         </div>
-      </Transition>
+        <div class="flex items-center justify-between gap-3 sm:justify-end">
+          <span class="text-xs text-(--muted)">
+            {{ t("ui.toolCalls.enabledTotal", { count: store.totalEnabled }) }}
+          </span>
+          <button
+            type="button"
+            class="stage-btn text-red-300 hover:bg-red-400/15 hover:text-red-200"
+            @click="disableAll"
+          >
+            <Ban :size="14" />
+            {{ t("ui.toolCalls.disableAll") }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 工具包列表 -->
+      <div v-if="filteredPackages.length > 0" class="stage-list overflow-hidden">
+        <ToolPackCard
+          v-for="pack in filteredPackages"
+          :key="pack.group"
+          :group="pack.group"
+          :title="groupTitle(pack.group)"
+          :help="groupHelp(pack.group)"
+          :tools="toolsFor(pack.group)"
+          :supported="pack.supported"
+          :expanded="expandedGroups.includes(pack.group)"
+          :dangerous="DANGEROUS_GROUPS.has(pack.group)"
+          :has-settings="PACKS_WITH_SETTINGS.has(pack.group)"
+          :access-mode="store.settings.access_mode"
+          :query="searchQuery"
+          @toggle-expand="toggleExpand(pack.group)"
+          @toggle-package="(enabled: boolean) => store.setPackage(pack.group, enabled)"
+          @toggle-tool="
+            (tool: string, enabled: boolean) => store.setTool(pack.group, tool, enabled)
+          "
+          @open-settings="openSubpage(pack.group)"
+          @reset="resetPackage(pack.group)"
+        />
+      </div>
+      <p
+        v-else-if="!store.loading"
+        class="rounded-xl border border-dashed border-(--rule) px-4 py-8 text-center text-sm text-(--muted)"
+      >
+        {{ t("ui.toolCalls.searchEmpty") }}
+      </p>
+
+      <!-- 其它高级设置 -->
+      <button
+        v-if="!searchQuery.trim()"
+        type="button"
+        class="stage-card stage-card-link flex w-full items-center gap-3 px-4 py-3.5 text-left md:px-5"
+        @click="openSubpage('general')"
+      >
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-medium">{{ t("ui.toolCalls.globalSettingsTitle") }}</span>
+          <span class="mt-1 block text-xs leading-relaxed text-(--muted)">
+            {{ t("ui.toolCalls.globalSettingsHint") }}
+          </span>
+        </span>
+        <ChevronRight :size="18" class="shrink-0 text-(--muted)" />
+      </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from "vue";
+import { computed, nextTick, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
+import { Ban, ChevronRight, Search, Sparkles, X } from "@lucide/vue";
 import {
   toolDisplayName,
   type ToolGroupCatalog,
@@ -152,6 +131,7 @@ import {
 } from "@/api/services/tool-settings";
 import { useToolSettingsStore } from "@/stores/modules/settings/tools";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
+import { useUIStore } from "@/stores/modules/ui/ui";
 import { isAndroid } from "@/utils/platform";
 import ToolPackCard from "@/components/settings/tools/ToolPackCard.vue";
 import ToolPackSubpage from "@/components/settings/tools/ToolPackSubpage.vue";
@@ -159,13 +139,11 @@ import WebSearchPanel from "@/components/settings/tools/panels/WebSearchPanel.vu
 import MemoryPanel from "@/components/settings/tools/panels/MemoryPanel.vue";
 import MediaPanel from "@/components/settings/tools/panels/MediaPanel.vue";
 import GeneralPanel from "@/components/settings/tools/panels/GeneralPanel.vue";
-import { useUIStore } from "@/stores/modules/ui/ui";
 
 const { t, te } = useI18n();
 const store = useToolSettingsStore();
 const dialogStore = useDialogStore();
 const android = isAndroid();
-const runtimeInfo = computed(() => store.runtimeInfo);
 
 const DANGEROUS_GROUPS = new Set(["file_ops", "command"]);
 const PACKS_WITH_SETTINGS = new Set(["web_search", "memory", "media", "image_generation"]);
@@ -176,12 +154,24 @@ const PANELS: Record<string, Component> = {
   general: GeneralPanel,
 };
 
+const rootRef = ref<HTMLElement>();
 const searchQuery = ref("");
 const expandedGroups = ref<string[]>([]);
 const activeSubpage = ref<string | null>(null);
 
 const packages = computed(() => store.orderedPackages);
 const filteredPackages = computed(() => packages.value.filter((pack) => matchesSearch(pack)));
+
+const androidStatus = computed(() => {
+  const info = store.runtimeInfo;
+  if (!info) return null;
+  if (!info.modelConfigured) return { ok: false, text: t("ui.toolCalls.androidNoModel") };
+  if (!info.nativeToolCallsSupported) {
+    return { ok: false, text: t("ui.toolCalls.androidModelUnsupported") };
+  }
+  if (info.allowedTools.length === 0) return { ok: false, text: t("ui.toolCalls.androidNoTools") };
+  return { ok: true, text: t("ui.toolCalls.androidReady", { count: info.allowedTools.length }) };
+});
 
 const activeDraft = computed<ToolSettings | null>({
   get: () => (activeSubpage.value ? (store.drafts[activeSubpage.value] ?? null) : null),
@@ -252,9 +242,13 @@ watch(searchQuery, (value) => {
   }
 });
 
-function enableAndroidRecommended() {
-  store.enableAndroidRecommended();
+// 页面由外壳的正文区滚动，子页与列表切换时据此回到顶部或恢复列表位置
+function scrollHost(): HTMLElement | null {
+  let el = rootRef.value?.parentElement ?? null;
+  while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+  return el;
 }
+let listScrollTop = 0;
 
 async function disableAll() {
   const approved = await dialogStore.confirm(
@@ -279,13 +273,17 @@ function openSubpage(group: string) {
     useUIStore().openImageProviders();
     return;
   }
+  const host = scrollHost();
+  listScrollTop = host?.scrollTop ?? 0;
   store.openDraft(group);
   activeSubpage.value = group;
+  void nextTick(() => host?.scrollTo({ top: 0 }));
 }
 
 function closeSubpage() {
   if (activeSubpage.value) store.closeDraft(activeSubpage.value);
   activeSubpage.value = null;
+  void nextTick(() => scrollHost()?.scrollTo({ top: listScrollTop }));
 }
 
 async function saveActive() {
@@ -311,24 +309,3 @@ onMounted(() => {
   void store.load();
 });
 </script>
-
-<style scoped>
-.tool-subpage-enter-active,
-.tool-subpage-leave-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.2s ease-out;
-}
-.tool-subpage-enter-from,
-.tool-subpage-leave-to {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tool-subpage-enter-active,
-  .tool-subpage-leave-active {
-    transition-duration: 0.01ms;
-  }
-}
-</style>

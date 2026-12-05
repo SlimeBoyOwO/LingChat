@@ -1,83 +1,92 @@
 <template>
-  <div>
-    <p class="mb-4 px-1 text-sm text-gray-300">{{ $t("ui.toolCalls.mediaHint") }}</p>
+  <div class="space-y-4">
+    <p class="px-1 text-xs leading-relaxed text-(--muted)">{{ t("ui.toolCalls.mediaHint") }}</p>
+    <p
+      class="rounded-xl border border-(--stage-accent)/30 bg-(--stage-accent)/10 px-4 py-3 text-xs leading-relaxed"
+    >
+      {{ t("ui.toolCalls.mediaVisionModelHint") }}
+    </p>
 
-    <div class="border-brand/30 bg-brand/10 my-3 rounded-xl border px-4 py-3">
-      <p class="text-sm text-gray-200">{{ $t("ui.toolCalls.mediaVisionModelHint") }}</p>
-    </div>
-
-    <div class="grid gap-2 sm:grid-cols-2">
-      <ToolToggleRow
-        variant="card"
-        :checked="settings.media_file.image_enabled"
-        :label="$t('ui.toolCalls.mediaImages')"
-        @change="(value) => (settings.media_file.image_enabled = value)"
-      />
-      <ToolToggleRow
-        variant="card"
-        :checked="settings.media_file.video_enabled"
-        :label="$t('ui.toolCalls.mediaVideos')"
-        @change="(value) => (settings.media_file.video_enabled = value)"
-      />
-    </div>
-
-    <div class="mt-4 grid gap-4 sm:grid-cols-2">
-      <ToolField :label="$t('ui.toolCalls.mediaMaxFileMb')">
-        <ToolInput
-          v-model="settings.media_file.max_file_mb"
+    <div class="stage-list">
+      <GlassRow :title="t('ui.toolCalls.mediaImages')">
+        <Toggle
+          :checked="settings.media_file.image_enabled"
+          @change="(value: boolean) => (settings.media_file.image_enabled = value)"
+        />
+      </GlassRow>
+      <div>
+        <GlassRow :title="t('ui.toolCalls.mediaVideos')">
+          <Toggle
+            :checked="settings.media_file.video_enabled"
+            @change="(value: boolean) => (settings.media_file.video_enabled = value)"
+          />
+        </GlassRow>
+        <p
+          v-if="settings.media_file.video_enabled"
+          class="-mt-1.5 px-4 pb-3.5 text-xs leading-relaxed text-(--earned) md:px-5"
+        >
+          {{ t("ui.toolCalls.mediaVideoCompatibility") }}
+        </p>
+      </div>
+      <GlassRow :title="t('ui.toolCalls.mediaMaxFileMb')">
+        <input
+          v-model.number="settings.media_file.max_file_mb"
           type="number"
           min="1"
           max="100"
           step="1"
+          class="stage-field w-28 py-2 text-center"
         />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.mediaOutputTokens')">
-        <ToolInput
-          v-model="settings.media_file.max_output_tokens"
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.mediaOutputTokens')">
+        <input
+          v-model.number="settings.media_file.max_output_tokens"
           type="number"
           min="128"
           max="4096"
           step="128"
+          class="stage-field w-28 py-2 text-center"
         />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.mediaImageMaxEdge')">
-        <ToolInput
-          v-model="settings.media_file.image_max_edge"
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.mediaImageMaxEdge')">
+        <input
+          v-model.number="settings.media_file.image_max_edge"
           type="number"
           min="512"
           max="4096"
           step="128"
+          class="stage-field w-28 py-2 text-center"
           :disabled="!settings.media_file.image_enabled"
         />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.mediaJpegQuality')">
-        <ToolInput
-          v-model="settings.media_file.jpeg_quality"
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.mediaJpegQuality')">
+        <input
+          v-model.number="settings.media_file.jpeg_quality"
           type="number"
           min="50"
           max="95"
           step="1"
+          class="stage-field w-28 py-2 text-center"
           :disabled="!settings.media_file.image_enabled"
         />
-      </ToolField>
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.mediaDefaultPrompt')" stack>
+        <textarea
+          v-model="settings.media_file.default_prompt"
+          rows="3"
+          class="stage-field resize-y"
+        ></textarea>
+      </GlassRow>
     </div>
-
-    <ToolField :label="$t('ui.toolCalls.mediaDefaultPrompt')" class="mt-4">
-      <ToolTextarea v-model="settings.media_file.default_prompt" :rows="3" />
-    </ToolField>
-
-    <p v-if="settings.media_file.video_enabled" class="mt-3 px-1 text-sm text-amber-300/90">
-      {{ $t("ui.toolCalls.mediaVideoCompatibility") }}
-    </p>
   </div>
 </template>
 
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import type { ToolSettings } from "@/api/services/tool-settings";
-import ToolField from "@/components/settings/tools/fields/ToolField.vue";
-import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
-import ToolTextarea from "@/components/settings/tools/fields/ToolTextarea.vue";
-import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
+import Toggle from "@/components/base/widget/Toggle.vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
 
 const settings = defineModel<ToolSettings>({ required: true });
+const { t } = useI18n();
 </script>

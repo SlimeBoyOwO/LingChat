@@ -3,8 +3,8 @@
     <!-- 窄屏浏览编辑/测试面板时隐藏列表 -->
     <LlmProviderList
       v-show="!uiStore.isNarrowScreen || !panel"
-      class="transition-all duration-300 ease-[cubic-bezier(0.18,0.89,0.32,1)]"
-      :class="!uiStore.isNarrowScreen && panel ? 'w-[45%] border-r border-white/10 pr-4' : 'w-full'"
+      class="min-w-0 transition-all duration-300 ease-[cubic-bezier(0.18,0.89,0.32,1)]"
+      :class="!uiStore.isNarrowScreen && panel ? 'w-[45%] border-e border-(--rule) pe-4' : 'w-full'"
       :selected-id="selectedId"
       @open="openPanel"
       @removed="onRemoved"
@@ -18,8 +18,8 @@
     >
       <div
         v-if="panel"
-        class="flex min-h-0 flex-col"
-        :class="uiStore.isNarrowScreen ? 'w-full' : 'w-[55%] pl-4'"
+        class="flex min-h-0 min-w-0 flex-col"
+        :class="uiStore.isNarrowScreen ? 'w-full' : 'w-[55%] ps-4'"
       >
         <ImageProviderPanel
           v-if="panel.kind === 'image'"

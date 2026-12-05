@@ -320,6 +320,7 @@ export default {
       创意工坊: "ワークショップ",
       日志配置: "ログ設定",
       主动对话配置: "自動会話設定",
+      好感度: "好感度",
     },
     subcategories: {
       高级选项: "詳細オプション",
@@ -333,6 +334,7 @@ export default {
       基础开关: "基本スイッチ",
       视觉感知设置: "視覚認識設定",
       感知与话题配置: "認識・話題設定",
+      通用: "一般",
     },
     subcategoryDescs: {
       高级选项: "AI の会話動作を調整する詳細パラメータ",
@@ -1022,6 +1024,10 @@ export default {
       extra: { title: "その他の機能", desc: "リマインダー、音声サービスと会話履歴" },
       sync: { title: "同期と更新", desc: "アップデート、データ同期と LAN 同期" },
     },
+    language: {
+      title: "表示言語",
+      desc: "アプリの表示言語を切り替えます。即時反映され、自動で保存されます",
+    },
     accent: {
       title: "テーマカラー",
       desc: "ボタン、スイッチ、スライダー、選択中の項目の色",
@@ -1358,6 +1364,9 @@ export default {
     },
     form: {
       presets: "プリセット（クイック設定）",
+      sectionConnection: "接続",
+      sectionParams: "生成パラメータ",
+      sectionMultimodal: "マルチモーダル",
       label: "名前",
       labelPlaceholder: "例: DeepSeek V3",
       providerType: "プロバイダータイプ",
@@ -1446,7 +1455,6 @@ export default {
   },
 
   tts: {
-    title: "TTS 設定",
     switch: {
       label: "グローバルローカル TTS",
       enabled: "有効",
@@ -1619,7 +1627,6 @@ export default {
   },
 
   asr: {
-    title: "音声認識",
     sections: { inputMethod: "入力方法" },
     pttKey: "押して話すショートカット",
     pttKeyHint:

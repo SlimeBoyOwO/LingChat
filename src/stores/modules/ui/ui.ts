@@ -32,7 +32,7 @@ interface UIState {
   showCharacterThinkLine: string;
   showSettings: boolean;
   currentSettingsTab: string;
-  /** 高级设置内的子标签（menu / llm / tts / other / tools） */
+  /** 高级设置内的分区（llm / tts / asr / tools / cast / game / memory / other） */
   advanceTab: string;
 
   /** 关系引导「去填写」的待处理意图：聊天页写入，设置页消费后清空 */
@@ -109,7 +109,7 @@ export const useUIStore = defineStore("ui", {
     showCharacterThinkLine: "Ling Ling Thinking...",
     showSettings: false,
     currentSettingsTab: "text",
-    advanceTab: "menu",
+    advanceTab: "llm",
     pendingRelationGuide: null,
     currentBackgroundTransition: 300,
     currentPresentPic: "",

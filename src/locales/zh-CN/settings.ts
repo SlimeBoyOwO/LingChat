@@ -516,6 +516,7 @@ export default {
       创意工坊: "创意工坊",
       日志配置: "日志配置",
       主动对话配置: "主动对话配置",
+      好感度: "好感度",
     },
     subcategories: {
       高级选项: "高级选项",
@@ -530,6 +531,7 @@ export default {
       基础开关: "基础开关",
       视觉感知设置: "视觉感知设置",
       感知与话题配置: "感知与话题配置",
+      通用: "通用",
     },
     subcategoryDescs: {
       高级选项: "调优 AI 对话行为的高级参数",
@@ -1283,6 +1285,10 @@ export default {
       extra: { title: "额外功能", desc: "健康提醒、语音服务与对话记录" },
       sync: { title: "同步与更新", desc: "版本更新、数据同步与局域网同步" },
     },
+    language: {
+      title: "界面语言",
+      desc: "切换应用界面显示语言，立即生效并自动保存",
+    },
     accent: {
       title: "主题色",
       desc: "按钮、开关、滑块和选中项的颜色",
@@ -1595,6 +1601,7 @@ export default {
       visionModel: "视觉模型",
       notSelected: "未选择",
       followChat: "跟随对话模型",
+      title: "模型角色",
       godAgentBasic: "初级上帝",
       godAgentMedium: "中级上帝",
       godAgentAdvanced: "高级上帝",
@@ -1621,6 +1628,9 @@ export default {
     },
     form: {
       presets: "预设（快速配置）",
+      sectionConnection: "连接",
+      sectionParams: "生成参数",
+      sectionMultimodal: "多模态",
       label: "名称",
       labelPlaceholder: "例如: DeepSeek V3",
       providerType: "提供商类型",
@@ -1705,7 +1715,6 @@ export default {
   },
 
   tts: {
-    title: "TTS 设置",
     switch: {
       label: "全局本地 TTS",
       enabled: "已启用",
@@ -1874,7 +1883,6 @@ export default {
   },
 
   asr: {
-    title: "语音识别",
     sections: { inputMethod: "输入方式" },
     pttKey: "按住说话快捷键",
     pttKeyHint:

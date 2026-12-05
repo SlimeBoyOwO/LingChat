@@ -1,27 +1,45 @@
 <template>
-  <!-- 视图：永久记忆调试（高级设置 → 菜单 → 记忆调试）。只读检视，不写任何状态。 -->
-  <div class="flex h-full min-h-0 flex-col md:grid md:grid-cols-[min(28%,240px)_1fr]">
-    <!-- 左栏：角色列表 -->
-    <nav
-      class="border-brand flex shrink-0 flex-col gap-1 overflow-y-auto border-b pb-2 md:border-r md:border-b-0 md:pb-0"
+  <!-- 永久记忆调试：只读检视，不写任何状态 -->
+  <div class="flex h-full min-h-0 flex-1" :class="{ 'flex-col gap-3': uiStore.isNarrowScreen }">
+    <!-- 窄屏：角色横向滚动切换 -->
+    <div
+      v-if="uiStore.isNarrowScreen && roles.length"
+      class="stage-segment max-w-full shrink-0 flex-nowrap self-start overflow-x-auto"
     >
-      <div class="px-4 py-2 text-xs text-white/50">{{ $t("settings.memoryDebug.rolesTitle") }}</div>
-      <p v-if="roles.length === 0" class="px-4 text-sm text-white/60">
+      <button
+        v-for="role in roles"
+        :key="role.roleId"
+        type="button"
+        class="shrink-0 whitespace-nowrap"
+        :aria-pressed="role.roleId === selectedRoleId"
+        @click="selectRole(role.roleId)"
+      >
+        {{ roleName(role) }}
+      </button>
+    </div>
+    <p v-else-if="uiStore.isNarrowScreen" class="shrink-0 text-sm text-(--muted)">
+      {{ $t("settings.memoryDebug.noRoles") }}
+    </p>
+
+    <!-- 宽屏：左侧角色列表 -->
+    <nav
+      v-else-if="!uiStore.isNarrowScreen"
+      class="flex w-52 shrink-0 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] flex-col gap-0.5 overflow-y-auto border-e border-(--rule) pe-3"
+    >
+      <h3 class="stage-caption">{{ $t("settings.memoryDebug.rolesTitle") }}</h3>
+      <p v-if="roles.length === 0" class="px-1 text-sm text-(--muted)">
         {{ $t("settings.memoryDebug.noRoles") }}
       </p>
       <button
         v-for="role in roles"
         :key="role.roleId"
-        class="mx-2 cursor-pointer rounded-lg px-3 py-2 text-left text-sm transition-colors duration-200"
-        :class="
-          role.roleId === selectedRoleId
-            ? 'bg-brand text-white'
-            : 'text-white/70 hover:bg-white/10 hover:text-white'
-        "
+        type="button"
+        class="stage-nav-item flex-col items-start gap-0.5 py-2"
+        :aria-current="role.roleId === selectedRoleId ? 'page' : undefined"
         @click="selectRole(role.roleId)"
       >
-        <span class="block truncate">{{ role.displayName || `角色 ${role.roleId}` }}</span>
-        <span class="block text-xs opacity-70">
+        <span class="block w-full truncate">{{ roleName(role) }}</span>
+        <span class="text-xs font-normal text-(--muted)">
           #{{ role.roleId }} ·
           {{
             role.runtimePresent
@@ -34,19 +52,22 @@
       </button>
     </nav>
 
-    <!-- 右栏：详情 -->
-    <section class="min-h-0 flex-1 overflow-y-auto p-4">
+    <!-- 详情 -->
+    <section
+      class="min-h-0 min-w-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] space-y-5 overflow-y-auto overscroll-contain"
+      :class="{ 'ps-6': !uiStore.isNarrowScreen }"
+    >
       <!-- 工具条 -->
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <h3 class="text-brand text-base font-bold">
-          {{ snapshot?.displayName || $t("settings.memoryDebug.title") }}
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 v-if="snapshot?.displayName" class="text-base font-semibold">
+          {{ snapshot.displayName }}
         </h3>
         <span
           class="rounded-full border px-2 py-0.5 text-xs"
           :class="
             overview?.activeSavePersistent
-              ? 'border-white/20 text-white/70'
-              : 'border-amber-400/60 text-amber-300'
+              ? 'border-(--rule) text-(--muted)'
+              : 'border-(--earned)/60 text-(--earned)'
           "
         >
           {{
@@ -55,114 +76,100 @@
               : $t("settings.memoryDebug.saveNone")
           }}
         </span>
-        <Button type="big" :disabled="loading" @click="refreshAll">
-          <RefreshCw :size="16" :class="{ 'animate-spin': loading }" />
+        <button type="button" class="stage-btn ms-auto" :disabled="loading" @click="refreshAll">
+          <RefreshCw :size="15" :class="{ 'animate-spin': loading }" />
           {{ loading ? $t("settings.memoryDebug.refreshing") : $t("settings.memoryDebug.refresh") }}
-        </Button>
+        </button>
       </div>
 
-      <details class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4">
-        <summary class="cursor-pointer text-sm font-semibold text-white">
-          {{ $t("settings.memoryDebug.recallTitle") }}
+      <details class="group stage-card">
+        <summary :class="SUMMARY">
+          <ChevronRight :size="15" :class="CHEVRON" />
+          <span class="text-sm font-medium">{{ $t("settings.memoryDebug.recallTitle") }}</span>
         </summary>
-        <p class="mt-2 text-xs leading-5 text-white/60">
-          {{ $t("settings.memoryDebug.recallHint") }}
-        </p>
-        <p v-if="recallError" class="mt-2 text-sm text-red-300">{{ recallError }}</p>
-        <pre
-          v-else-if="recallSnapshot"
-          class="mt-3 max-h-96 overflow-auto text-xs break-words whitespace-pre-wrap text-white/80"
-          >{{ JSON.stringify(recallSnapshot, null, 2) }}</pre>
-        <p v-else class="mt-2 text-sm text-white/60">
-          {{ $t("settings.memoryDebug.recallEmpty") }}
-        </p>
+        <div class="space-y-3 border-t border-(--rule) px-4 py-3">
+          <p class="text-xs leading-relaxed text-(--muted)">
+            {{ $t("settings.memoryDebug.recallHint") }}
+          </p>
+          <p v-if="recallError" class="text-sm text-red-300">{{ recallError }}</p>
+          <pre v-else-if="recallSnapshot" :class="[PRE, 'max-h-96 break-words']">{{
+            JSON.stringify(recallSnapshot, null, 2)
+          }}</pre>
+          <p v-else class="text-sm text-(--muted)">
+            {{ $t("settings.memoryDebug.recallEmpty") }}
+          </p>
+        </div>
       </details>
 
-      <p v-if="error" class="mb-4 rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-sm">
+      <p v-if="error" class="rounded-lg bg-red-400/15 p-3 text-sm text-red-300">
         {{ error }}
       </p>
-      <p v-else-if="!snapshot" class="text-sm text-white/60">
+      <p v-else-if="!snapshot" class="text-sm text-(--muted)">
         {{ $t("settings.memoryDebug.selectRoleHint") }}
       </p>
 
       <!-- 守卫直接判 runtime（而非 snapshot）：模板里 v-else 无法为 computed 收窄类型 -->
       <template v-else-if="runtime">
-        <!-- 压缩状态 -->
-        <div class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4">
-          <h4 class="mb-1 text-sm font-semibold text-white">
-            {{ $t("settings.memoryDebug.triggerTitle") }}
-          </h4>
-          <p class="mb-3 text-xs leading-5 text-white/60">
-            {{ $t("settings.memoryDebug.triggerHint") }}
-          </p>
-
-          <div class="mb-1 flex items-baseline justify-between text-sm">
-            <span class="text-white/80">
-              {{
-                $t("settings.memoryDebug.triggerProgress", {
-                  visible: runtime.accumulatedVisibleCount,
-                  interval: runtime.updateInterval,
-                })
-              }}
-            </span>
-            <span class="text-white/60">
-              {{
-                reached
-                  ? $t("settings.memoryDebug.triggerReached")
-                  : $t("settings.memoryDebug.triggerRemaining", { n: remaining })
-              }}
-            </span>
-          </div>
-          <div class="h-2 w-full overflow-hidden rounded-full bg-white/10">
-            <div class="bg-brand h-full" :style="{ width: `${percent}%` }"></div>
-          </div>
-
-          <p
-            v-if="runtime.pointerOutOfRange"
-            class="mt-3 rounded border border-amber-400/50 px-2 py-1 text-xs text-amber-300"
-          >
-            {{ $t("settings.memoryDebug.pointerOutOfRange") }}
-          </p>
-
-          <!-- 状态格子 -->
-          <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
-            <div v-for="item in stateItems" :key="item.label">
-              <dt class="text-white/50">{{ item.label }}</dt>
-              <dd class="text-white/85">{{ item.value }}</dd>
+        <GlassSection
+          :title="$t('settings.memoryDebug.triggerTitle')"
+          :desc="$t('settings.memoryDebug.triggerHint')"
+        >
+          <div class="space-y-4 px-4 py-3.5 md:px-5">
+            <div>
+              <div class="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <span>
+                  {{
+                    $t("settings.memoryDebug.triggerProgress", {
+                      visible: runtime.accumulatedVisibleCount,
+                      interval: runtime.updateInterval,
+                    })
+                  }}
+                </span>
+                <span class="text-xs" :class="reached ? 'text-(--improved)' : 'text-(--muted)'">
+                  {{
+                    reached
+                      ? $t("settings.memoryDebug.triggerReached")
+                      : $t("settings.memoryDebug.triggerRemaining", { n: remaining })
+                  }}
+                </span>
+              </div>
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-(--track)">
+                <div class="h-full bg-(--stage-accent)" :style="{ width: `${percent}%` }"></div>
+              </div>
             </div>
-          </dl>
 
-          <p class="mt-3 text-xs text-white/45">
-            {{ $t("settings.memoryDebug.runtimeEffective") }}
-          </p>
-        </div>
+            <p
+              v-if="runtime.pointerOutOfRange"
+              class="rounded-md border border-(--earned)/50 px-2 py-1 text-xs text-(--earned)"
+            >
+              {{ $t("settings.memoryDebug.pointerOutOfRange") }}
+            </p>
+
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+              <div v-for="item in stateItems" :key="item.label">
+                <dt class="text-(--muted)">{{ item.label }}</dt>
+                <dd class="mt-0.5 tabular-nums">{{ item.value }}</dd>
+              </div>
+            </dl>
+
+            <p class="text-xs text-(--muted)">
+              {{ $t("settings.memoryDebug.runtimeEffective") }}
+            </p>
+          </div>
+        </GlassSection>
 
         <!-- ① 存储真源 -->
-        <div class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4">
-          <button
-            class="flex w-full cursor-pointer items-center justify-between text-left"
-            @click="showStore = !showStore"
-          >
-            <span>
-              <span class="text-sm font-semibold text-white">
-                {{ $t("settings.memoryDebug.storeTitle") }}
-              </span>
-              <span class="ml-2 text-xs text-white/50">
-                {{ $t("settings.memoryDebug.storeHint") }}
-              </span>
-            </span>
-            <ChevronDown
-              :size="15"
-              class="shrink-0 text-gray-400 transition-transform duration-200"
-              :class="{ 'rotate-180': showStore }"
-            />
-          </button>
-
-          <div v-if="showStore" class="mt-3 space-y-3">
+        <details class="group stage-card" open>
+          <summary :class="SUMMARY">
+            <ChevronRight :size="15" :class="CHEVRON" />
+            <span class="text-sm font-medium">{{ $t("settings.memoryDebug.storeTitle") }}</span>
+            <span class="text-xs text-(--muted)">{{ $t("settings.memoryDebug.storeHint") }}</span>
+          </summary>
+          <div class="space-y-3 border-t border-(--rule) px-4 py-3">
             <div v-for="sec in runtime.sections" :key="sec.key">
               <div class="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                <span class="text-brand">{{ sectionLabel(sec.key) }}</span>
-                <span class="text-white/50">
+                <span class="text-(--stage-accent)">{{ sectionLabel(sec.key) }}</span>
+                <span class="text-(--muted)">
                   {{
                     sec.limit === 0
                       ? $t("settings.memoryDebug.charsNoLimit", { stored: sec.storedChars })
@@ -174,16 +181,14 @@
                 </span>
                 <span
                   v-if="sec.truncated"
-                  class="rounded border border-amber-400/60 px-1.5 text-amber-300"
+                  class="rounded border border-(--earned)/60 px-1.5 text-(--earned)"
                 >
                   {{ $t("settings.memoryDebug.truncatedTag") }}
                 </span>
               </div>
-              <pre
-                class="max-h-40 overflow-y-auto rounded bg-black/30 p-2 text-xs break-all whitespace-pre-wrap text-white/80"
-                >{{ sectionText(sec.key) }}</pre>
+              <pre :class="[PRE, 'max-h-40']">{{ sectionText(sec.key) }}</pre>
             </div>
-            <p class="text-xs text-white/45">
+            <p class="text-xs text-(--muted)">
               {{
                 $t("settings.memoryDebug.metaLine", {
                   pointer: runtime.bank.meta.last_processed_global_idx,
@@ -193,103 +198,71 @@
               }}
             </p>
           </div>
-        </div>
+        </details>
 
         <!-- ② 注入视图 -->
-        <div class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4">
-          <button
-            class="flex w-full cursor-pointer items-center justify-between text-left"
-            @click="showInjected = !showInjected"
-          >
-            <span>
-              <span class="text-sm font-semibold text-white">
-                {{ $t("settings.memoryDebug.injectedTitle") }}
-              </span>
-              <span class="ml-2 text-xs text-white/50">
-                {{ $t("settings.memoryDebug.injectedHint") }}
-              </span>
+        <details class="group stage-card">
+          <summary :class="SUMMARY">
+            <ChevronRight :size="15" :class="CHEVRON" />
+            <span class="text-sm font-medium">{{ $t("settings.memoryDebug.injectedTitle") }}</span>
+            <span class="text-xs text-(--muted)">
+              {{ $t("settings.memoryDebug.injectedHint") }}
             </span>
-            <ChevronDown
-              :size="15"
-              class="shrink-0 text-gray-400 transition-transform duration-200"
-              :class="{ 'rotate-180': showInjected }"
-            />
-          </button>
-
-          <div v-if="showInjected" class="mt-3 space-y-3">
+          </summary>
+          <div class="space-y-3 border-t border-(--rule) px-4 py-3">
             <div>
-              <p class="mb-1 text-xs text-white/50">
+              <p class="mb-1 text-xs text-(--muted)">
                 {{ $t("settings.memoryDebug.injectedSystem") }}
               </p>
-              <pre
-                class="max-h-60 overflow-y-auto rounded bg-black/30 p-2 text-xs break-all whitespace-pre-wrap text-white/80"
-                >{{ runtime.injectedSystemText }}</pre>
+              <pre :class="[PRE, 'max-h-60']">{{ runtime.injectedSystemText }}</pre>
             </div>
             <div>
-              <p class="mb-1 text-xs text-white/50">
+              <p class="mb-1 text-xs text-(--muted)">
                 {{ $t("settings.memoryDebug.injectedShortTerm") }}
               </p>
-              <pre
-                class="max-h-40 overflow-y-auto rounded bg-black/30 p-2 text-xs break-all whitespace-pre-wrap text-white/80"
-                >{{
-                  runtime.injectedShortTermText || $t("settings.memoryDebug.injectedShortTermEmpty")
-                }}</pre>
+              <pre :class="[PRE, 'max-h-40']">{{
+                runtime.injectedShortTermText || $t("settings.memoryDebug.injectedShortTermEmpty")
+              }}</pre>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- ③ 真实上下文 -->
-        <div class="rounded-xl border border-white/10 bg-black/15 p-4">
-          <button
-            class="flex w-full cursor-pointer items-center justify-between text-left"
-            @click="showContext = !showContext"
-          >
-            <span>
-              <span class="text-sm font-semibold text-white">
-                {{ $t("settings.memoryDebug.contextTitle") }}
-              </span>
-              <span class="ml-2 text-xs text-white/50">
-                {{ $t("settings.memoryDebug.contextHint", { n: context.length }) }}
-              </span>
+        <details class="group stage-card">
+          <summary :class="SUMMARY">
+            <ChevronRight :size="15" :class="CHEVRON" />
+            <span class="text-sm font-medium">{{ $t("settings.memoryDebug.contextTitle") }}</span>
+            <span class="text-xs text-(--muted)">
+              {{ $t("settings.memoryDebug.contextHint", { n: context.length }) }}
             </span>
-            <ChevronDown
-              :size="15"
-              class="shrink-0 text-gray-400 transition-transform duration-200"
-              :class="{ 'rotate-180': showContext }"
-            />
-          </button>
-
-          <div v-if="showContext" class="mt-3">
-            <p v-if="context.length === 0" class="text-sm text-white/60">
+          </summary>
+          <div class="border-t border-(--rule) px-4 py-3">
+            <p v-if="context.length === 0" class="text-sm text-(--muted)">
               {{ $t("settings.memoryDebug.contextEmpty") }}
             </p>
-            <ul v-else class="space-y-2">
-              <li
-                v-for="(msg, index) in context"
-                :key="index"
-                class="rounded-lg bg-white/5 px-3 py-2 text-xs"
-              >
+            <ul v-else class="stage-list text-xs">
+              <li v-for="(msg, index) in context" :key="index" class="px-3 py-2">
                 <div class="mb-1 flex items-center gap-2">
-                  <span class="text-white/40">{{ index }}</span>
+                  <span class="text-(--muted) tabular-nums">{{ index }}</span>
                   <span class="font-semibold" :class="roleClass(msg.role)">{{ msg.role }}</span>
-                  <span v-if="msg.tool_call_id" class="truncate text-white/40">
+                  <span v-if="msg.tool_call_id" class="truncate text-(--muted)">
                     {{ $t("settings.memoryDebug.toolCallId") }}: {{ msg.tool_call_id }}
                   </span>
                 </div>
                 <pre
                   v-if="msg.content"
-                  class="max-h-60 overflow-y-auto break-all whitespace-pre-wrap text-white/80"
+                  class="max-h-60 overflow-y-auto font-mono break-all whitespace-pre-wrap text-(--ink)/85"
                   >{{ msg.content }}</pre>
                 <div v-if="msg.tool_calls?.length" class="mt-1">
-                  <p class="mb-1 text-white/50">{{ $t("settings.memoryDebug.toolCalls") }}</p>
-                  <pre
-                    class="max-h-40 overflow-y-auto rounded bg-black/30 p-2 break-all whitespace-pre-wrap text-white/70"
-                    >{{ prettyJson(JSON.stringify(msg.tool_calls)) }}</pre>
+                  <p class="mb-1 text-(--muted)">{{ $t("settings.memoryDebug.toolCalls") }}</p>
+                  <pre :class="[PRE, 'max-h-40']">{{
+                    prettyJson(JSON.stringify(msg.tool_calls))
+                  }}</pre>
                 </div>
               </li>
             </ul>
           </div>
-        </div>
+        </details>
       </template>
     </section>
   </div>
@@ -297,8 +270,8 @@
 
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref, watch } from "vue";
-import { Button } from "../../base";
-import { ChevronDown, RefreshCw } from "@lucide/vue";
+import { ChevronRight, RefreshCw } from "@lucide/vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { i18n } from "@/locales";
 import {
@@ -322,9 +295,11 @@ const selectedRoleId = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
 
-const showStore = ref(true);
-const showInjected = ref(false);
-const showContext = ref(false);
+const SUMMARY =
+  "flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 [&::-webkit-details-marker]:hidden";
+const CHEVRON = "shrink-0 text-(--muted) transition-transform duration-200 group-open:rotate-90";
+const PRE =
+  "overflow-y-auto rounded-lg border border-(--rule) bg-black/25 p-2 font-mono text-xs break-all whitespace-pre-wrap text-(--ink)/85";
 
 const roles = computed<MemoryDebugRole[]>(() => overview.value?.roles ?? []);
 const runtime = computed<MemorySystemSnapshot | null>(() => snapshot.value?.runtime ?? null);
@@ -390,18 +365,20 @@ const sectionText = (key: MemorySectionStat["key"]) => {
   return data?.[key] ?? "";
 };
 
+const roleName = (role: MemoryDebugRole) => role.displayName || `角色 ${role.roleId}`;
+
 const roleClass = (role: string) => {
   switch (role) {
     case "system":
-      return "text-amber-300";
+      return "text-(--earned)";
     case "user":
-      return "text-sky-300";
+      return "text-(--cool)";
     case "assistant":
-      return "text-emerald-300";
+      return "text-(--improved)";
     case "tool":
-      return "text-fuchsia-300";
+      return "text-(--rose)";
     default:
-      return "text-white/70";
+      return "text-(--muted)";
   }
 };
 

@@ -1,73 +1,98 @@
 <template>
-  <div>
-    <div class="border-brand/30 bg-brand/10 rounded-xl border px-4 py-3">
-      <ToolToggleRow
-        variant="bare"
-        :checked="settings.embedding.cloud_enabled"
-        :label="$t('ui.toolCalls.embedding.cloudToggle')"
-        @change="(value) => (settings.embedding.cloud_enabled = value)"
-      />
-      <p class="mt-2 text-xs text-gray-400">
-        {{ $t("ui.toolCalls.embedding.cloudToggleHint") }}
-      </p>
-      <p v-if="settings.embedding.cloud_enabled" class="mt-2 text-xs text-amber-300/90">
-        {{ $t("ui.toolCalls.embedding.privacyNotice") }}
+  <div class="stage-list">
+    <div>
+      <GlassRow
+        :title="t('ui.toolCalls.embedding.cloudToggle')"
+        :desc="t('ui.toolCalls.embedding.cloudToggleHint')"
+      >
+        <Toggle
+          :checked="settings.embedding.cloud_enabled"
+          @change="(value: boolean) => (settings.embedding.cloud_enabled = value)"
+        />
+      </GlassRow>
+      <p
+        v-if="settings.embedding.cloud_enabled"
+        class="-mt-1.5 px-4 pb-3.5 text-xs leading-relaxed text-(--earned) md:px-5"
+      >
+        {{ t("ui.toolCalls.embedding.privacyNotice") }}
       </p>
     </div>
 
-    <div v-if="settings.embedding.cloud_enabled" class="mt-4 grid gap-4 sm:grid-cols-2">
-      <ToolField :label="$t('ui.toolCalls.embedding.provider')">
-        <ToolSelect v-model="settings.embedding.provider">
-          <option value="openai">{{ $t("ui.toolCalls.embedding.providerOpenai") }}</option>
-          <option value="gemini">{{ $t("ui.toolCalls.embedding.providerGemini") }}</option>
-        </ToolSelect>
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.embedding.model')">
-        <ToolInput
+    <template v-if="settings.embedding.cloud_enabled">
+      <GlassRow :title="t('ui.toolCalls.embedding.provider')">
+        <select
+          v-model="settings.embedding.provider"
+          class="stage-field w-auto min-w-40 cursor-pointer py-2"
+        >
+          <option value="openai">{{ t("ui.toolCalls.embedding.providerOpenai") }}</option>
+          <option value="gemini">{{ t("ui.toolCalls.embedding.providerGemini") }}</option>
+        </select>
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.embedding.model')" stack>
+        <input
           v-model="settings.embedding.model"
-          :placeholder="$t('ui.toolCalls.embedding.modelPlaceholder')"
+          type="text"
+          :placeholder="t('ui.toolCalls.embedding.modelPlaceholder')"
+          class="stage-field"
         />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.embedding.baseUrl')">
-        <ToolInput
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.embedding.baseUrl')" stack>
+        <input
           v-model="settings.embedding.base_url"
-          :placeholder="$t('ui.toolCalls.embedding.baseUrlPlaceholder')"
+          type="text"
+          :placeholder="t('ui.toolCalls.embedding.baseUrlPlaceholder')"
+          class="stage-field"
         />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.embedding.apiKey')">
-        <ToolInput v-model="settings.embedding.api_key" type="password" />
-      </ToolField>
-      <ToolField :label="$t('ui.toolCalls.embedding.timeout')">
-        <ToolInput
-          v-model="settings.embedding.timeout_secs"
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.embedding.apiKey')" stack>
+        <input
+          v-model="settings.embedding.api_key"
+          type="password"
+          autocomplete="off"
+          class="stage-field"
+        />
+      </GlassRow>
+      <GlassRow :title="t('ui.toolCalls.embedding.timeout')">
+        <input
+          v-model.number="settings.embedding.timeout_secs"
           type="number"
           min="5"
           max="300"
           step="5"
+          class="stage-field w-28 py-2 text-center"
         />
-      </ToolField>
+      </GlassRow>
+    </template>
+
+    <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+      <button type="button" class="stage-btn" :disabled="testing" @click="runTest">
+        <LoaderCircle v-if="testing" :size="15" class="animate-spin" />
+        <Activity v-else :size="15" />
+        {{ t("ui.toolCalls.embedding.test") }}
+      </button>
+      <button type="button" class="stage-btn" @click="runRebuild">
+        <RefreshCw :size="15" />
+        {{ t("ui.toolCalls.embedding.rebuild") }}
+      </button>
+      <p
+        v-if="status.message"
+        class="min-w-0 flex-1 basis-60 text-sm break-words"
+        :style="{ color: status.color }"
+      >
+        {{ status.message }}
+      </p>
     </div>
 
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      <ToolActionButton :disabled="testing" @click="runTest">
-        {{ $t("ui.toolCalls.embedding.test") }}
-      </ToolActionButton>
-      <ToolActionButton @click="runRebuild">
-        {{ $t("ui.toolCalls.embedding.rebuild") }}
-      </ToolActionButton>
-      <p class="text-sm" :style="{ color: status.color }">{{ status.message }}</p>
-    </div>
-
-    <div v-if="warming" class="mt-3 px-1">
-      <div class="h-2 w-full overflow-hidden rounded-full bg-white/10">
+    <div v-if="warming" class="px-4 py-3.5 md:px-5">
+      <div class="h-1.5 w-full overflow-hidden rounded-full bg-(--track)">
         <div
-          class="bg-brand h-full transition-all duration-300"
+          class="h-full bg-(--stage-accent) transition-all duration-300"
           :style="{ width: `${warmingPercent}%` }"
         ></div>
       </div>
-      <p class="mt-2 text-xs text-gray-400">
+      <p class="mt-2 text-xs text-(--muted)">
         {{
-          $t("ui.toolCalls.embedding.warmingProgress", {
+          t("ui.toolCalls.embedding.warmingProgress", {
             done: warming.done,
             total: warming.total,
             failed: warming.failed,
@@ -82,6 +107,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { Activity, LoaderCircle, RefreshCw } from "@lucide/vue";
 import {
   rebuildEmbeddings,
   testEmbedding,
@@ -90,18 +116,16 @@ import {
 } from "@/api/services/tool-settings";
 import { useTransientStatus } from "@/composables/settings/useTransientStatus";
 import { useToolSettingsStore } from "@/stores/modules/settings/tools";
-import ToolField from "@/components/settings/tools/fields/ToolField.vue";
-import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
-import ToolSelect from "@/components/settings/tools/fields/ToolSelect.vue";
-import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
-import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
+import Toggle from "@/components/base/widget/Toggle.vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
 
 const settings = defineModel<ToolSettings>({ required: true });
 const { t } = useI18n();
 const store = useToolSettingsStore();
 
+const ERROR_COLOR = "var(--color-red-300)";
 const testing = ref(false);
-const { status, show: showStatus } = useTransientStatus(8000);
+const { status, show: showStatus } = useTransientStatus(8000, "var(--improved)");
 const warming = ref<EmbeddingWarmingProgress | null>(null);
 const warmingPercent = computed(() => {
   const progress = warming.value;
@@ -125,7 +149,7 @@ async function runTest() {
       }),
     );
   } catch (error) {
-    showStatus(t("ui.toolCalls.embedding.testFailed", { message: String(error) }), "red");
+    showStatus(t("ui.toolCalls.embedding.testFailed", { message: String(error) }), ERROR_COLOR);
   } finally {
     testing.value = false;
   }
@@ -135,9 +159,9 @@ async function runRebuild() {
   try {
     await store.saveDraft("memory");
     await rebuildEmbeddings();
-    showStatus(t("ui.toolCalls.embedding.rebuildStarted"), "#7dd3fc");
+    showStatus(t("ui.toolCalls.embedding.rebuildStarted"), "var(--cool)");
   } catch (error) {
-    showStatus(t("ui.toolCalls.embedding.testFailed", { message: String(error) }), "red");
+    showStatus(t("ui.toolCalls.embedding.testFailed", { message: String(error) }), ERROR_COLOR);
   }
 }
 
@@ -149,7 +173,7 @@ onMounted(async () => {
       if (payload.finished) {
         showStatus(
           t("ui.toolCalls.embedding.warmingFinished", { failed: payload.failed }),
-          payload.failed > 0 ? "#fbbf24" : "#4ade80",
+          payload.failed > 0 ? "var(--earned)" : "var(--improved)",
         );
       }
     });

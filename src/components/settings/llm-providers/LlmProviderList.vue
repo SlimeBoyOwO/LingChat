@@ -1,245 +1,122 @@
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
-      <h3 class="text-base font-semibold text-white">
+    <div class="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+      <h3 class="min-w-0 flex-1 truncate text-base font-semibold text-(--ink)">
         {{ $t("settings.llmProviders.list.title") }}
       </h3>
-      <div class="flex items-center gap-2">
+      <button type="button" class="stage-btn text-(--earned)" @click="restartApp">
+        <RotateCw :size="15" />
+        {{ $t("settings.llmProviders.list.restartApp") }}
+      </button>
+      <div class="relative">
         <button
-          class="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/20 px-4 py-2 text-sm font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
-          @click="restartApp"
+          type="button"
+          class="stage-btn-primary"
+          :aria-expanded="addMenuOpen"
+          @click="addMenuOpen = !addMenuOpen"
         >
-          <svg
-            class="h-4 w-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          {{ $t("settings.llmProviders.list.restartApp") }}
+          <Plus :size="15" />
+          {{ $t("settings.llmProviders.list.addModel") }}
         </button>
-        <div class="relative">
+        <div
+          v-if="addMenuOpen"
+          class="absolute right-0 z-20 mt-1 flex min-w-40 flex-col overflow-hidden rounded-lg border border-(--rule) bg-(--note) py-1 shadow-lg backdrop-blur"
+        >
           <button
-            class="bg-brand hover:bg-brand/80 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors"
-            @click="addMenuOpen = !addMenuOpen"
+            v-for="kind in addKinds"
+            :key="kind.key"
+            type="button"
+            class="px-4 py-2 text-left text-sm text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink)"
+            @click="startAdd(kind.key)"
           >
-            + {{ $t("settings.llmProviders.list.addModel") }}
+            {{ kind.label }}
           </button>
-          <div
-            v-if="addMenuOpen"
-            class="absolute right-0 z-20 mt-1 flex min-w-40 flex-col overflow-hidden rounded-lg border border-white/15 bg-gray-800 py-1 shadow-lg"
-          >
-            <button
-              v-for="kind in addKinds"
-              :key="kind.key"
-              class="px-4 py-2 text-left text-sm text-white/80 hover:bg-white/10 hover:text-white"
-              @click="startAdd(kind.key)"
-            >
-              {{ kind.label }}
-            </button>
-          </div>
         </div>
       </div>
     </div>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-      <section v-for="group in llmGroups" :key="group.key" class="flex flex-col gap-2">
-        <h4 class="text-xs font-medium tracking-wide text-white/50">{{ group.label }}</h4>
-        <p v-if="group.items.length === 0" class="px-1 text-sm text-white/30">
+    <div class="min-h-0 flex-1 space-y-6 pe-1" :class="scrollAreaClass">
+      <GlassSection v-for="group in groups" :key="group.key" :title="group.label" bare>
+        <p v-if="group.items.length === 0" class="px-1 text-sm text-(--muted)">
           {{ $t("settings.llmProviders.list.groupEmpty") }}
         </p>
-        <div
-          v-for="p in group.items"
-          :key="p.id"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-4 py-3.5 transition-colors hover:border-white/20"
-          :class="{ 'border-brand/40 bg-brand/5': selectedId === p.id }"
-          @click="openEdit(p)"
-        >
-          <div class="min-w-0 flex-1">
-            <div class="mb-1 flex items-center gap-2">
-              <span class="truncate text-[15px] font-semibold text-white">{{
-                p.label || $t("settings.llmProviders.list.unnamed")
-              }}</span>
-              <span class="bg-brand/20 text-brand/90 rounded px-2 py-0.5 text-xs">{{
-                p.provider
-              }}</span>
-            </div>
-            <div class="truncate text-sm text-white/40">
-              {{ p.model || $t("settings.llmProviders.list.modelNotSet") }}
-            </div>
-            <div class="mt-1.5 flex flex-wrap gap-1.5">
-              <span
-                v-for="badge in roleBadges(p.id)"
-                :key="badge.role"
-                class="rounded-full border px-2 py-0.5 text-xs"
-                :class="badge.className"
-                >{{ badge.label }}</span
-              >
-            </div>
-          </div>
-          <div class="flex shrink-0 gap-1" @click.stop>
-            <button
-              :class="actionClass"
-              class="hover:bg-white/20 hover:text-white"
-              @click="openEdit(p)"
-            >
-              {{ $t("settings.llmProviders.action.edit") }}
-            </button>
-            <button
-              :class="actionClass"
-              class="hover:bg-blue-500/20 hover:text-blue-300"
-              @click="emit('open', { kind: 'test', provider: p })"
-            >
-              {{ $t("settings.llmProviders.action.test") }}
-            </button>
-            <button
-              :class="actionClass"
-              class="hover:bg-red-500/20 hover:text-red-300"
-              @click="removeProvider(p)"
-            >
-              {{ $t("settings.llmProviders.action.delete") }}
-            </button>
-          </div>
+        <div v-else class="space-y-2">
+          <ProviderCard
+            v-for="item in group.items"
+            :key="item.id"
+            v-bind="item.card"
+            :selected="selectedId === item.id"
+            @edit="item.edit"
+            @test="item.test"
+            @remove="item.remove"
+          />
         </div>
-      </section>
-
-      <section class="flex flex-col gap-2">
-        <h4 class="text-xs font-medium tracking-wide text-white/50">
-          {{ $t("settings.llmProviders.list.groupImage") }}
-        </h4>
-        <p v-if="imageProfiles.length === 0" class="px-1 text-sm text-white/30">
-          {{ $t("settings.llmProviders.list.groupEmpty") }}
-        </p>
-        <div
-          v-for="item in imageProfiles"
-          :key="item.id"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-4 py-3.5 transition-colors hover:border-white/20"
-          :class="{ 'border-brand/40 bg-brand/5': selectedId === item.id }"
-          @click="openImage('edit', item)"
-        >
-          <div class="min-w-0 flex-1">
-            <div class="mb-1 flex items-center gap-2">
-              <span class="truncate text-[15px] font-semibold text-white">{{ item.label }}</span>
-              <span class="bg-brand/20 text-brand/90 rounded px-2 py-0.5 text-xs">{{
-                item.settings.provider
-              }}</span>
-            </div>
-            <div class="truncate text-sm text-white/40">
-              {{ item.settings.model || $t("imageGeneration.autoModel") }}
-            </div>
-            <div v-if="item.id === imageActiveId" class="mt-1.5 flex flex-wrap gap-1.5">
-              <span
-                class="rounded-full border border-pink-500/30 bg-pink-500/20 px-2 py-0.5 text-xs text-pink-300"
-                >{{ $t("settings.llmProviders.role.image") }}</span
-              >
-            </div>
-          </div>
-          <div class="flex shrink-0 gap-1" @click.stop>
-            <button
-              :class="actionClass"
-              class="hover:bg-white/20 hover:text-white"
-              @click="openImage('edit', item)"
-            >
-              {{ $t("settings.llmProviders.action.edit") }}
-            </button>
-            <button
-              :class="actionClass"
-              class="hover:bg-blue-500/20 hover:text-blue-300"
-              @click="openImage('test', item)"
-            >
-              {{ $t("settings.llmProviders.action.test") }}
-            </button>
-            <button
-              :class="actionClass"
-              class="hover:bg-red-500/20 hover:text-red-300"
-              @click="removeImageProfile(item)"
-            >
-              {{ $t("settings.llmProviders.action.delete") }}
-            </button>
-          </div>
-        </div>
-      </section>
+      </GlassSection>
     </div>
 
-    <!-- 角色指派 -->
-    <div class="mt-4 max-h-[45%] shrink-0 overflow-y-auto border-t border-white/10 pt-4">
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+    <!-- 用途分配 -->
+    <section
+      class="mt-4 max-h-[45%] shrink-0 border-t border-(--rule) pt-4"
+      :class="scrollAreaClass"
+    >
+      <h3 class="stage-caption">{{ $t("settings.llmProviders.role.title") }}</h3>
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
         <div
           v-for="row in roleRows"
           :key="row.kind === 'llm' ? row.role : row.kind"
           class="flex flex-col gap-1.5"
         >
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-xs font-medium text-white/60">{{ row.label }}</label>
+          <div class="flex min-h-5 items-center justify-between gap-2 px-0.5">
+            <span class="truncate text-xs font-medium text-(--muted)">{{ row.label }}</span>
             <button
               v-if="row.kind === 'llm' && row.tier"
               type="button"
-              class="rounded-full border px-2 py-0.5 text-[9px] transition-colors"
-              :class="
-                store.godAgentThinking[row.tier]
-                  ? 'border-brand/40 bg-brand/20 text-brand'
-                  : 'border-white/15 bg-white/5 text-white/40 hover:text-white/70'
-              "
+              class="grid size-5 shrink-0 place-items-center rounded-full border border-(--rule) text-(--muted) transition-colors hover:text-(--ink) aria-pressed:border-(--stage-accent)/60 aria-pressed:bg-(--stage-accent)/20 aria-pressed:text-(--stage-accent)"
+              :aria-pressed="store.godAgentThinking[row.tier]"
+              :title="$t('settings.llmProviders.role.thinking')"
               @click="onThinkingToggle(row.tier)"
             >
-              <Loader :size="9" :title="$t('settings.llmProviders.role.thinking')"></Loader>
+              <Brain :size="11" />
             </button>
           </div>
-          <div class="relative">
-            <select
-              v-if="row.kind === 'llm'"
-              :value="store.roles[row.role] ?? ''"
-              :class="selectClass"
-              @change="onRoleChange(row.role, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="" class="bg-gray-800 text-white">{{ row.emptyLabel }}</option>
-              <option
-                v-for="p in row.options"
-                :key="p.id"
-                :value="p.id"
-                class="bg-gray-800 text-white"
-              >
-                {{ p.label || p.model || $t("settings.llmProviders.list.unnamed") }}
-              </option>
-            </select>
-            <select
-              v-else-if="row.kind === 'image'"
-              :value="imageActiveId ?? ''"
-              :disabled="imageProfiles.length === 0"
-              :class="selectClass"
-              @change="onImageRoleChange($event)"
-            >
-              <option v-if="imageProfiles.length === 0" value="" class="bg-gray-800 text-white">
-                {{ $t("settings.llmProviders.role.notSet") }}
-              </option>
-              <option
-                v-for="item in imageProfiles"
-                :key="item.id"
-                :value="item.id"
-                class="bg-gray-800 text-white"
-              >
-                {{ item.label }}
-              </option>
-            </select>
-            <select v-else disabled :class="selectClass">
-              <option>{{ $t("settings.llmProviders.role.comingSoon") }}</option>
-            </select>
-            <SelectChevron />
-          </div>
+          <select
+            v-if="row.kind === 'llm'"
+            :value="store.roles[row.role] ?? ''"
+            class="stage-field cursor-pointer py-2"
+            :aria-label="row.label"
+            @change="onRoleChange(row.role, ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ row.emptyLabel }}</option>
+            <option v-for="p in row.options" :key="p.id" :value="p.id">
+              {{ p.label || p.model || $t("settings.llmProviders.list.unnamed") }}
+            </option>
+          </select>
+          <select
+            v-else-if="row.kind === 'image'"
+            :value="imageActiveId ?? ''"
+            :disabled="imageProfiles.length === 0"
+            class="stage-field cursor-pointer py-2"
+            :aria-label="row.label"
+            @change="onImageRoleChange($event)"
+          >
+            <option v-if="imageProfiles.length === 0" value="">
+              {{ $t("settings.llmProviders.role.notSet") }}
+            </option>
+            <option v-for="item in imageProfiles" :key="item.id" :value="item.id">
+              {{ item.label }}
+            </option>
+          </select>
+          <select v-else disabled class="stage-field py-2" :aria-label="row.label">
+            <option>{{ $t("settings.llmProviders.role.comingSoon") }}</option>
+          </select>
         </div>
       </div>
-    </div>
+    </section>
 
     <p
       v-if="message"
       class="mt-3 shrink-0 text-xs"
-      :class="messageError ? 'text-red-400' : 'text-green-400'"
+      :class="messageError ? 'text-red-300' : 'text-(--improved)'"
     >
       {{ message }}
     </p>
@@ -251,6 +128,8 @@ import { computed, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { Brain, Plus, RotateCw } from "@lucide/vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import { useLlmProvidersStore } from "@/stores/modules/llm-providers";
 import { useImageProvidersStore } from "@/stores/modules/image-providers";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
@@ -261,8 +140,8 @@ import type {
   LlmProviderConfig,
   LlmRole,
 } from "@/api/services/llm-providers";
-import { selectClass, SelectChevron, type ProviderPanel } from "./shared";
-import { Loader } from "@lucide/vue";
+import ProviderCard from "./ProviderCard.vue";
+import { scrollAreaClass, type ProviderPanel } from "./shared";
 
 defineProps<{ selectedId: string | null }>();
 const emit = defineEmits<{ open: [panel: ProviderPanel]; removed: [id: string] }>();
@@ -273,17 +152,86 @@ const { data: imageData } = storeToRefs(imageStore);
 const dialog = useDialogStore();
 const { t } = useI18n();
 
-const actionClass = "rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white/70 transition-colors";
-
 const llmOnly = computed(() => store.providers.filter((p) => (p.category ?? "llm") === "llm"));
 const mediaOnly = computed(() => store.providers.filter((p) => p.category === "media"));
-const llmGroups = computed(() => [
-  { key: "llm", label: t("settings.llmProviders.list.groupLlm"), items: llmOnly.value },
-  { key: "media", label: t("settings.llmProviders.list.groupMedia"), items: mediaOnly.value },
-]);
 
 const imageProfiles = computed(() => imageData.value?.library.profiles ?? []);
 const imageActiveId = computed(() => imageData.value?.library.active_id ?? null);
+
+const roleBadgeClass = {
+  chat: "text-(--improved)",
+  translate: "text-(--cool)",
+  god: "text-(--binding)",
+  vision: "text-(--earned)",
+  audio: "text-(--troubled)",
+  image: "text-(--rose)",
+};
+const badgeStyles: Record<LlmRole, [string, string]> = {
+  chat: ["settings.llmProviders.role.chat", roleBadgeClass.chat],
+  translate: ["settings.llmProviders.role.translate", roleBadgeClass.translate],
+  god_agent_basic: ["settings.llmProviders.role.godAgentBasic", roleBadgeClass.god],
+  god_agent_medium: ["settings.llmProviders.role.godAgentMedium", roleBadgeClass.god],
+  god_agent: ["settings.llmProviders.role.godAgentAdvanced", roleBadgeClass.god],
+  vision: ["settings.llmProviders.role.vision", roleBadgeClass.vision],
+  audio: ["settings.llmProviders.role.audio", roleBadgeClass.audio],
+};
+
+function roleBadges(id: string) {
+  return (Object.keys(badgeStyles) as LlmRole[])
+    .filter((role) => store.roles[role] === id)
+    .map((role) => ({ label: t(badgeStyles[role][0]), className: badgeStyles[role][1] }));
+}
+
+function llmItem(p: LlmProviderConfig) {
+  return {
+    id: p.id,
+    card: {
+      label: p.label || t("settings.llmProviders.list.unnamed"),
+      tag: p.provider,
+      model: p.model || t("settings.llmProviders.list.modelNotSet"),
+      badges: roleBadges(p.id),
+    },
+    edit: () => openEdit(p),
+    test: () => emit("open", { kind: "test", provider: p }),
+    remove: () => removeProvider(p),
+  };
+}
+
+function imageItem(item: ImageProfile) {
+  return {
+    id: item.id,
+    card: {
+      label: item.label,
+      tag: item.settings.provider,
+      model: item.settings.model || t("imageGeneration.autoModel"),
+      badges:
+        item.id === imageActiveId.value
+          ? [{ label: t("settings.llmProviders.role.image"), className: roleBadgeClass.image }]
+          : [],
+    },
+    edit: () => openImage("edit", item),
+    test: () => openImage("test", item),
+    remove: () => removeImageProfile(item),
+  };
+}
+
+const groups = computed(() => [
+  {
+    key: "llm",
+    label: t("settings.llmProviders.list.groupLlm"),
+    items: llmOnly.value.map(llmItem),
+  },
+  {
+    key: "media",
+    label: t("settings.llmProviders.list.groupMedia"),
+    items: mediaOnly.value.map(llmItem),
+  },
+  {
+    key: "image",
+    label: t("settings.llmProviders.list.groupImage"),
+    items: imageProfiles.value.map(imageItem),
+  },
+]);
 
 const addMenuOpen = ref(false);
 const addKinds = computed(() => [
@@ -353,29 +301,6 @@ const roleRows = computed<RoleRow[]>(() => {
     ),
   ];
 });
-
-const purpleBadge = "border-purple-500/30 bg-purple-500/20 text-purple-300";
-const badgeStyles: Record<LlmRole, [string, string]> = {
-  chat: ["settings.llmProviders.role.chat", "border-green-500/30 bg-green-500/20 text-green-300"],
-  translate: [
-    "settings.llmProviders.role.translate",
-    "border-blue-500/30 bg-blue-500/20 text-blue-300",
-  ],
-  god_agent_basic: ["settings.llmProviders.role.godAgentBasic", purpleBadge],
-  god_agent_medium: ["settings.llmProviders.role.godAgentMedium", purpleBadge],
-  god_agent: ["settings.llmProviders.role.godAgentAdvanced", purpleBadge],
-  vision: [
-    "settings.llmProviders.role.vision",
-    "border-orange-500/30 bg-orange-500/20 text-orange-300",
-  ],
-  audio: ["settings.llmProviders.role.audio", "border-cyan-500/30 bg-cyan-500/20 text-cyan-300"],
-};
-
-function roleBadges(id: string) {
-  return (Object.keys(badgeStyles) as LlmRole[])
-    .filter((role) => store.roles[role] === id)
-    .map((role) => ({ role, label: t(badgeStyles[role][0]), className: badgeStyles[role][1] }));
-}
 
 const message = ref("");
 const messageError = ref(false);

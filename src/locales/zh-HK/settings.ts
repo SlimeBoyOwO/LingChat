@@ -319,6 +319,7 @@ export default {
       创意工坊: "創意工坊",
       日志配置: "日誌配置",
       主动对话配置: "主動對話配置",
+      好感度: "好感度",
     },
     subcategories: {
       高级选项: "高級選項",
@@ -332,6 +333,7 @@ export default {
       基础开关: "基本開關",
       视觉感知设置: "視覺感知設定",
       感知与话题配置: "感知同話題配置",
+      通用: "通用",
     },
     subcategoryDescs: {
       高级选项: "調優 AI 對話行為嘅高級參數",
@@ -1003,6 +1005,10 @@ export default {
       extra: { title: "額外功能", desc: "健康提醒、語音服務與對話記錄" },
       sync: { title: "同步與更新", desc: "版本更新、資料同步與區域網路同步" },
     },
+    language: {
+      title: "界面語言",
+      desc: "切換應用界面顯示語言，即刻生效兼自動儲存",
+    },
     accent: {
       title: "主題色",
       desc: "按鈕、開關、滑桿和選中項的顏色",
@@ -1333,6 +1339,9 @@ export default {
     },
     form: {
       presets: "預設（快速配置）",
+      sectionConnection: "連接",
+      sectionParams: "生成參數",
+      sectionMultimodal: "多模態",
       label: "名稱",
       labelPlaceholder: "例如: DeepSeek V3",
       providerType: "提供商類型",
@@ -1415,7 +1424,6 @@ export default {
     },
   },
   tts: {
-    title: "TTS 設置",
     switch: {
       label: "全域本地 TTS",
       enabled: "已啟用",
@@ -1585,7 +1593,6 @@ export default {
   },
 
   asr: {
-    title: "語音識別",
     sections: { inputMethod: "輸入方式" },
     pttKey: "按住說話快捷鍵",
     pttKeyHint:

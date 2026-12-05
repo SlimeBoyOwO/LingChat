@@ -1,17 +1,16 @@
 <template>
-  <MenuPage>
-    <MenuItem :title="$t('settings.log.title')" size="large">
-      <template #header>
-        <ScrollText :size="20" />
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit class="max-w-[1240px]" pane="main" :title="$t('settings.log.title')" fill>
+      <template #lead>
+        <ScrollText :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
       </template>
-
       <LogConsole />
-    </MenuItem>
-  </MenuPage>
+    </GlassSplit>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { MenuPage, MenuItem } from "../../ui";
 import { ScrollText } from "@lucide/vue";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
 import LogConsole from "./LogConsole.vue";
 </script>

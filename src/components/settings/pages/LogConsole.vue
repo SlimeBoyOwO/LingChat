@@ -2,132 +2,127 @@
   <!-- 日志已弹出到独立窗口：显示占位提示 -->
   <div
     v-if="!standalone && popped"
-    class="flex max-h-[70dvh] min-h-0 flex-1 flex-col items-center justify-center gap-3.5 rounded-xl border border-dashed border-white/20 bg-black/40 px-4 py-8 text-white/55"
+    class="glass-stage flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 rounded-xl border border-dashed border-(--rule) px-4 py-10 text-(--muted)"
   >
-    <PictureInPicture2 :size="36" />
-    <div class="text-center text-sm leading-loose">{{ $t("settings.log.poppedOut") }}</div>
-    <button
-      class="cursor-pointer rounded-lg border-none bg-(--accent-color,#79d9ff) px-4 py-1.5 text-[13px] font-semibold text-[#0b2530] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)]"
-      @click="popoutWindow"
-    >
+    <PictureInPicture2 :size="34" :stroke-width="1.5" />
+    <p class="text-center text-sm leading-loose">{{ $t("settings.log.poppedOut") }}</p>
+    <button type="button" class="stage-btn-primary" @click="popoutWindow">
       {{ $t("settings.log.focusLog") }}
     </button>
   </div>
 
-  <div v-else class="flex h-full min-h-0 flex-col">
-    <!-- Toolbar -->
+  <div v-else class="glass-stage flex h-full min-h-0 flex-col text-(--ink)">
+    <!-- 工具栏：等级筛选 + 计数与操作 -->
     <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <button
           v-for="lvl in levels"
           :key="lvl.key"
-          class="cursor-pointer rounded-md border border-transparent bg-[#e9ecef] px-2.5 py-[3px] text-[11px] font-semibold tracking-[0.3px] text-[#495057] transition-all duration-200 hover:-translate-y-px hover:bg-(--accent-color,#79d9ff) hover:text-white hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)]"
-          :class="
-            isLevelVisible(lvl.key)
-              ? `border-(--lvl-color)! bg-(--lvl-bg)! text-(--lvl-color)! hover:bg-(--lvl-color)! hover:text-white!`
-              : ''
-          "
-          :style="{
-            '--lvl-color': lvl.color,
-            '--lvl-bg': lvl.color + '22',
-          }"
+          type="button"
+          class="rounded-md border border-(--rule) px-2.5 py-1 text-[11px] font-semibold tracking-wide text-(--muted) transition-colors hover:text-(--ink) aria-pressed:border-(--lvl) aria-pressed:bg-(--lvl-bg) aria-pressed:text-(--lvl)"
+          :style="{ '--lvl': lvl.color, '--lvl-bg': lvl.color + '22' }"
+          :aria-pressed="isLevelVisible(lvl.key)"
           @click="toggleLevel(lvl.key)"
         >
           {{ lvl.label }}
         </button>
       </div>
 
-      <div class="flex items-center gap-2">
-        <span class="text-sm text-gray-400">{{ visibleCount }} / {{ logs.length }}</span>
-
+      <div class="flex items-center gap-1">
+        <span class="me-2 text-xs text-(--muted) tabular-nums"
+          >{{ visibleCount }} / {{ logs.length }}</span
+        >
         <button
           v-if="!standalone && canPopout"
+          type="button"
           :class="ICON_BTN"
           :title="$t('settings.log.popout')"
           @click="popoutWindow"
         >
-          <PictureInPicture2 :size="14" />
+          <PictureInPicture2 :size="15" />
         </button>
-
         <button
           v-if="canPopout"
-          :class="[ICON_BTN, autoOpen && ICON_BTN_ACTIVE]"
+          type="button"
+          :class="ICON_BTN"
+          :aria-pressed="autoOpen"
           :title="$t('settings.log.autoOpen')"
           @click="toggleAutoOpen"
         >
-          <Rocket :size="14" />
+          <Rocket :size="15" />
         </button>
-
         <button
-          :class="[ICON_BTN, autoScroll && ICON_BTN_ACTIVE]"
+          type="button"
+          :class="ICON_BTN"
+          :aria-pressed="autoScroll"
           :title="$t('settings.log.autoScroll')"
           @click="toggleAutoScroll"
         >
-          <ArrowDown :size="14" />
+          <ArrowDown :size="15" />
         </button>
-
         <button
-          :class="[ICON_BTN, paused && ICON_BTN_ACTIVE]"
+          type="button"
+          :class="ICON_BTN"
+          :aria-pressed="paused"
           :title="paused ? $t('settings.log.resume') : $t('settings.log.pause')"
           @click="paused = !paused"
         >
-          <Pause v-if="!paused" :size="14" />
-          <Play v-else :size="14" />
+          <Pause v-if="!paused" :size="15" />
+          <Play v-else :size="15" />
         </button>
-
-        <button :class="ICON_BTN" :title="$t('settings.log.clear')" @click="clearLogs">
-          <Trash2 :size="14" />
+        <button
+          type="button"
+          :class="[ICON_BTN, 'hover:bg-red-400/15 hover:text-red-300']"
+          :title="$t('settings.log.clear')"
+          @click="clearLogs"
+        >
+          <Trash2 :size="15" />
         </button>
       </div>
     </div>
 
-    <!-- Log area -->
+    <!-- 日志区：终端式布局，元信息内联，长文本折行后占满整行 -->
     <div
       ref="logContainer"
-      class="min-h-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto rounded-xl border border-white/10 bg-black/65 px-3 py-3 font-['Cascadia_Code','Fira_Code','JetBrains_Mono','Consolas',monospace] text-[13px] leading-[1.7]"
-      :class="standalone ? 'max-h-none' : 'max-h-[70dvh]'"
-      :style="{ scrollbarColor: 'var(--accent-color, #79d9ff) transparent' }"
+      class="min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-x-hidden overflow-y-auto rounded-xl border border-(--rule) bg-black/45 px-3 py-3 font-['Cascadia_Code','Fira_Code','JetBrains_Mono','Consolas',monospace] text-[13px] leading-[1.7]"
       @scroll="handleScroll"
     >
-      <div v-if="filteredLogs.length === 0" class="flex flex-1 items-center justify-center py-10">
-        <div class="text-center text-xl font-bold text-gray-100 opacity-60">
-          {{ $t("settings.log.empty") }}
-        </div>
-      </div>
-
-      <template v-for="(entry, _idx) in filteredLogs" :key="_idx">
-        <!-- 终端式布局：元信息内联，长文本折行后占满整行宽度 -->
-        <div
-          class="block rounded-sm py-px hover:bg-white/[0.04]"
-          :class="{ 'py-0.5': uiStore.isNarrowScreen }"
-        >
-          <span class="mr-2.5 inline-block min-w-[88px] text-xs text-white/30 tabular-nums">{{
-            entry.timestamp
-          }}</span>
-          <span
-            class="mr-2.5 inline-block w-[38px] rounded-[3px] px-1 text-center text-[10px] leading-[18px] font-bold"
-            :class="levelTagClass(entry.level)"
-            >{{ entry.level }}</span
-          >
-          <span
-            class="mr-2.5 inline text-xs wrap-anywhere text-white/40"
-            :class="uiStore.isNarrowScreen ? 'after:content-none' : 'after:content-[\':\']'"
-            >{{ entry.target }}</span
-          >
-          <span
-            class="inline break-words wrap-anywhere whitespace-pre-wrap text-white/85"
-            :class="[messageTintClass(entry.level), { 'w-full': uiStore.isNarrowScreen }]"
-            >{{ entry.message }}</span
-          >
-        </div>
-      </template>
+      <p v-if="filteredLogs.length === 0" class="py-12 text-center text-sm text-(--muted)">
+        {{ $t("settings.log.empty") }}
+      </p>
 
       <div
+        v-for="(entry, idx) in filteredLogs"
+        :key="idx"
+        class="rounded-sm py-px hover:bg-white/4"
+        :class="{ 'py-0.5': uiStore.isNarrowScreen }"
+      >
+        <span class="mr-2.5 inline-block min-w-[88px] text-xs text-white/30 tabular-nums">{{
+          entry.timestamp
+        }}</span>
+        <span
+          class="mr-2.5 inline-block w-[38px] rounded-[3px] px-1 text-center text-[10px] leading-[18px] font-bold"
+          :class="levelTagClass(entry.level)"
+          >{{ entry.level }}</span
+        >
+        <span
+          class="mr-2.5 inline text-xs wrap-anywhere text-white/40"
+          :class="uiStore.isNarrowScreen ? 'after:content-none' : 'after:content-[\':\']'"
+          >{{ entry.target }}</span
+        >
+        <span
+          class="inline wrap-anywhere whitespace-pre-wrap text-white/85"
+          :class="[messageTintClass(entry.level), { 'w-full': uiStore.isNarrowScreen }]"
+          >{{ entry.message }}</span
+        >
+      </div>
+
+      <p
         v-if="paused && pendingCount > 0"
-        class="mt-3 border-t border-dashed border-yellow-500/30 pt-3 text-center text-sm text-yellow-400"
+        class="mt-3 border-t border-dashed border-(--earned)/30 pt-3 text-center text-sm text-(--earned)"
       >
         {{ $t("settings.log.paused", { count: pendingCount }) }}
-      </div>
+      </p>
     </div>
   </div>
 </template>
@@ -180,10 +175,8 @@ const MESSAGE_TINT_CLASSES: Record<string, string> = {
 const levelTagClass = (level: string) => LEVEL_TAG_CLASSES[level.toLowerCase()] ?? "";
 const messageTintClass = (level: string) => MESSAGE_TINT_CLASSES[level.toLowerCase()] ?? "";
 
-// 工具栏图标按钮（Tailwind 类，提取常量避免重复）
-const ICON_BTN =
-  "flex items-center justify-center w-7 h-7 rounded-md border-none bg-white/[0.08] text-white/60 cursor-pointer transition-all duration-200 hover:bg-white/15 hover:text-white";
-const ICON_BTN_ACTIVE = "bg-[rgba(121,217,255,0.2)]! text-(--accent-color,#79d9ff)!";
+// 工具栏图标按钮，aria-pressed 表示开关处于开启
+const ICON_BTN = "stage-icon-btn aria-pressed:bg-(--slip) aria-pressed:text-(--stage-accent)";
 
 const MAX_LOGS = 5000;
 const AUTO_OPEN_KEY = "lingchat_log_window_auto_open";

@@ -1,16 +1,7 @@
 <template>
-  <section
-    class="overflow-hidden rounded-xl border transition-colors duration-200"
-    :class="
-      dangerous
-        ? 'border-amber-400/40 bg-amber-400/5'
-        : expanded
-          ? 'border-brand/40 bg-white/8'
-          : 'border-white/15 bg-white/5'
-    "
-  >
+  <section>
     <div
-      class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 select-none"
+      class="flex cursor-pointer items-center gap-3 px-4 py-3.5 transition-colors select-none hover:bg-white/5 md:px-5"
       role="button"
       tabindex="0"
       :aria-expanded="expanded"
@@ -19,45 +10,44 @@
       @keydown.enter.prevent="$emit('toggle-expand')"
       @keydown.space.prevent="$emit('toggle-expand')"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-1.5">
-        <span class="truncate text-sm font-semibold text-white sm:text-base">{{ title }}</span>
-        <ToolHelpPopover :text="help" @click.stop />
+      <div class="min-w-0 flex-1">
+        <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-(--ink)">
+          <TriangleAlert v-if="dangerous" :size="14" class="shrink-0 text-(--earned)" />
+          <span class="truncate">{{ title }}</span>
+          <span class="shrink-0 text-xs font-normal text-(--muted) tabular-nums">
+            {{ $t("ui.toolCalls.enabledCount", { enabled: enabledCount, total: tools.length }) }}
+          </span>
+        </p>
+        <p v-if="help" class="mt-1 text-xs leading-relaxed text-(--muted)">{{ help }}</p>
       </div>
 
-      <span class="order-3 w-full text-right text-xs text-gray-400 sm:order-none sm:w-auto">
-        {{ $t("ui.toolCalls.enabledCount", { enabled: enabledCount, total: tools.length }) }}
-      </span>
+      <button
+        v-if="hasSettings"
+        type="button"
+        class="stage-icon-btn"
+        :aria-label="$t('ui.toolCalls.settingsFor', { name: title })"
+        @click.stop="$emit('open-settings')"
+      >
+        <Settings2 :size="16" />
+      </button>
 
-      <div class="ml-auto flex shrink-0 items-center gap-2.5">
-        <button
-          v-if="hasSettings"
-          type="button"
-          class="flex h-7 w-7 items-center justify-center rounded-lg border border-white/20 bg-black/20 text-sm text-white/70 transition-colors duration-150 hover:border-white/40 hover:text-white"
-          :aria-label="$t('ui.toolCalls.settingsFor', { name: title })"
-          @click.stop="$emit('open-settings')"
-        >
-          ⚙
-        </button>
+      <input
+        type="checkbox"
+        class="size-4 shrink-0 cursor-pointer accent-(--stage-accent) disabled:cursor-not-allowed disabled:opacity-40"
+        :checked="allChecked"
+        :indeterminate="partiallyChecked"
+        :disabled="!supported || tools.length === 0"
+        :aria-label="$t('ui.toolCalls.togglePackage', { name: title })"
+        @click.stop
+        @change="onPackageChange"
+      />
 
-        <input
-          type="checkbox"
-          class="accent-brand h-4 w-4 shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
-          :checked="allChecked"
-          :indeterminate="partiallyChecked"
-          :disabled="!supported || tools.length === 0"
-          :aria-label="$t('ui.toolCalls.togglePackage', { name: title })"
-          @click.stop
-          @change="onPackageChange"
-        />
-
-        <span
-          class="pack-arrow text-xs text-gray-400 transition-transform duration-200"
-          :class="{ 'rotate-180': expanded }"
-          aria-hidden="true"
-        >
-          ▾
-        </span>
-      </div>
+      <ChevronDown
+        :size="16"
+        class="pack-arrow shrink-0 text-(--muted) transition-transform duration-200"
+        :class="{ 'rotate-180': expanded }"
+        aria-hidden="true"
+      />
     </div>
 
     <div
@@ -65,66 +55,73 @@
       :class="expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
     >
       <div class="min-h-0 overflow-hidden">
-        <div class="border-t border-white/10 px-4 py-3">
+        <div class="space-y-2 border-t border-(--rule) px-4 py-3 md:px-5">
           <p
             v-if="dangerous"
-            class="mb-2 rounded-md border-l-4 border-amber-400/70 bg-amber-400/10 px-3 py-2 text-xs leading-relaxed text-amber-200/90"
+            class="rounded-lg border border-(--earned)/40 bg-(--earned)/10 px-3 py-2 text-xs leading-relaxed text-(--earned)"
           >
             {{ $t("ui.toolCalls.dangerPackWarning") }}
           </p>
-          <p v-if="group === 'file_ops'" class="mb-2 px-1 text-xs text-gray-400">
+          <p v-if="group === 'file_ops'" class="text-xs leading-relaxed text-(--muted)">
             {{ $t(`ui.toolCalls.fileAccessByMode.${accessMode}`) }}
           </p>
-          <p v-if="group === 'command'" class="mb-2 px-1 text-xs text-gray-400">
+          <p v-if="group === 'command'" class="text-xs leading-relaxed text-(--muted)">
             {{ $t(`ui.toolCalls.commandAccessByMode.${accessMode}`) }}
           </p>
           <p
             v-if="group === 'command' && !supported"
-            class="mb-2 rounded-md bg-amber-400/10 px-3 py-2 text-xs text-amber-300"
+            class="rounded-lg bg-(--earned)/10 px-3 py-2 text-xs text-(--earned)"
           >
             {{ $t("ui.toolCalls.commandWindowsOnly") }}
           </p>
-          <p v-if="group === 'media'" class="mb-2 px-1 text-xs text-gray-400">
+          <p v-if="group === 'media'" class="text-xs leading-relaxed text-(--muted)">
             {{ $t("ui.toolCalls.mediaTwoLayerHint") }}
           </p>
 
-          <div class="grid gap-0.5 sm:grid-cols-2">
+          <div class="-mx-2 grid gap-0.5 sm:grid-cols-2">
             <label
               v-for="tool in tools"
               :key="tool.name"
-              class="flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150"
+              class="flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors"
               :class="
                 supported ? 'cursor-pointer hover:bg-white/5' : 'cursor-not-allowed opacity-50'
               "
             >
               <input
                 type="checkbox"
-                class="accent-brand mt-0.5 h-4 w-4 shrink-0"
+                class="mt-0.5 size-4 shrink-0 cursor-[inherit] accent-(--stage-accent)"
                 :checked="tool.checked"
                 :disabled="!supported"
                 @change="onToolChange(tool.name, $event)"
               />
               <span class="min-w-0">
-                <span class="block text-sm text-gray-200">
-                  <template v-for="(part, index) in highlight(toolLabel(tool.name))" :key="index">
-                    <span :class="part.hit ? 'bg-brand/30 rounded text-white' : ''">{{
+                <span class="block text-sm text-(--ink)">
+                  <template
+                    v-for="(part, index) in highlight(toolDisplayName(tool.name))"
+                    :key="index"
+                  >
+                    <span :class="part.hit ? 'rounded bg-(--stage-accent)/30' : ''">{{
                       part.text
                     }}</span>
                   </template>
                 </span>
-                <span v-if="toolHint(tool.name)" class="mt-0.5 block text-xs text-gray-400">
-                  {{ toolHint(tool.name) }}
+                <span
+                  v-if="toolDescription(tool.name)"
+                  class="mt-0.5 block text-xs leading-relaxed text-(--muted)"
+                >
+                  {{ toolDescription(tool.name) }}
                 </span>
               </span>
             </label>
           </div>
 
-          <div class="mt-2 flex justify-end border-t border-white/5 pt-2">
+          <div class="flex justify-end border-t border-(--rule) pt-2">
             <button
               type="button"
-              class="rounded-md px-2 py-1 text-xs text-gray-400 transition-colors duration-150 hover:bg-white/5 hover:text-white"
+              class="stage-btn border-transparent px-2 py-1 text-xs"
               @click.stop="$emit('reset')"
             >
+              <RotateCcw :size="13" />
               {{ $t("ui.toolCalls.resetPackage") }}
             </button>
           </div>
@@ -136,12 +133,12 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { ChevronDown, RotateCcw, Settings2, TriangleAlert } from "@lucide/vue";
 import {
   toolDescription,
   toolDisplayName,
   type ToolAccessMode,
 } from "@/api/services/tool-settings";
-import ToolHelpPopover from "./ToolHelpPopover.vue";
 
 interface ToolRow {
   name: string;
@@ -181,14 +178,6 @@ function onPackageChange(event: Event) {
 
 function onToolChange(tool: string, event: Event) {
   emit("toggle-tool", tool, (event.target as HTMLInputElement).checked);
-}
-
-function toolLabel(tool: string) {
-  return toolDisplayName(tool);
-}
-
-function toolHint(tool: string) {
-  return toolDescription(tool);
 }
 
 interface TextPart {

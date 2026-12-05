@@ -3,74 +3,46 @@
     <Transition name="modal">
       <div
         v-if="visible"
-        class="fixed inset-0 z-[10001] flex items-center justify-center bg-black/40 p-2 backdrop-blur-sm sm:p-4"
+        class="fixed inset-0 z-[10001] flex items-center justify-center bg-black/45 p-2 backdrop-blur-sm sm:p-4"
         @click="handleClose"
       >
         <div
-          class="flex h-[95dvh] w-full max-w-[960px] flex-col overflow-hidden rounded-3xl border border-white/20 bg-[linear-gradient(135deg,rgba(255,255,255,0.15)_0%,rgba(255,255,255,0.05)_100%)] text-white shadow-[0_20px_60px_rgba(0,0,0,0.4),inset_0_0_1px_rgba(255,255,255,0.3)] backdrop-blur-[30px] backdrop-saturate-180 sm:h-[85dvh]"
+          class="glass-stage flex h-[95dvh] w-full max-w-[960px] flex-col overflow-hidden rounded-2xl border border-(--rule) bg-(--note) text-(--ink) shadow-2xl sm:h-[85dvh]"
           @click.stop
         >
           <div
-            class="flex shrink-0 items-center justify-between border-b border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.1)_0%,rgba(255,255,255,0.05)_100%)] p-4 sm:p-6"
+            class="flex shrink-0 items-center justify-between gap-3 border-b border-(--rule) px-4 py-4 sm:px-6"
           >
-            <div class="flex min-w-0 items-center gap-3 sm:gap-4">
+            <div class="flex min-w-0 items-center gap-3">
               <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 shadow-inner sm:h-12 sm:w-12"
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-(--slip) text-(--stage-accent)"
               >
-                <svg
-                  class="h-5 w-5 sm:h-6 sm:w-6"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M12 3v12" />
-                  <path d="m7 10 5 5 5-5" />
-                  <path d="M5 21h14" />
-                </svg>
+                <Download :size="20" />
               </div>
               <div class="min-w-0">
-                <h2
-                  class="m-0 text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)] sm:text-xl"
-                >
+                <h2 class="text-lg font-semibold">
                   {{ $t("settings.hotwordImport.dialog.title") }}
                 </h2>
-                <p class="m-0 mt-0.5 text-xs text-white/50 sm:text-sm">
+                <p class="mt-0.5 text-xs text-(--muted) sm:text-sm">
                   {{ $t("settings.hotwordImport.dialog.subtitle") }}
                 </p>
               </div>
             </div>
             <button
-              class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-white/10 text-white transition-all duration-200 hover:rotate-90 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+              class="stage-icon-btn disabled:pointer-events-none disabled:opacity-40"
+              :aria-label="$t('common.close')"
               :disabled="saving"
               @click="handleClose"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
+              <X :size="18" />
             </button>
           </div>
 
           <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6">
             <textarea
               v-model="text"
-              class="min-h-[140px] flex-1 resize-none rounded-xl border border-white/10 bg-black/20 p-3 font-sans text-[13px] leading-relaxed text-white transition-all duration-200 outline-none placeholder:text-white/25 focus:border-[#79d9ff]/60 focus:bg-black/30 focus:ring-2 focus:ring-[#79d9ff]/10 disabled:cursor-not-allowed disabled:opacity-60"
+              class="stage-field min-h-[140px] flex-1 resize-none p-3 text-[13px] leading-relaxed"
               :placeholder="$t('settings.hotwordImport.dialog.placeholder')"
               :disabled="saving"
               spellcheck="false"
@@ -80,7 +52,7 @@
             <div
               class="flex min-h-7 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-[13px]"
             >
-              <span :class="review.invalidCount > 0 ? 'text-red-300' : 'text-white/40'">
+              <span :class="review.invalidCount > 0 ? 'text-red-300' : 'text-(--muted)'">
                 {{
                   review.invalidCount > 0
                     ? $t("settings.hotwordImport.dialog.invalidCount", {
@@ -89,14 +61,14 @@
                     : $t("settings.hotwordImport.dialog.noInvalid")
                 }}
               </span>
-              <span v-if="review.overCapacityCount > 0" class="text-amber-300">
+              <span v-if="review.overCapacityCount > 0" class="text-(--earned)">
                 {{
                   $t("settings.hotwordImport.dialog.overCapacityCount", {
                     count: review.overCapacityCount,
                   })
                 }}
               </span>
-              <span v-if="listOverLimit" class="text-amber-300">
+              <span v-if="listOverLimit" class="text-(--earned)">
                 {{ $t("settings.hotwordImport.dialog.listOverLimit") }}
               </span>
             </div>
@@ -109,54 +81,49 @@
               <div
                 v-for="(detail, index) in visibleDetails"
                 :key="`${detail.kind}-${detail.line}-${detail.reason}-${index}`"
-                class="rounded-lg border border-red-400/20 bg-red-500/10 px-2.5 py-1.5 text-xs"
+                class="rounded-lg bg-red-400/15 px-2.5 py-1.5 text-xs"
               >
                 <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span class="shrink-0 text-red-200/70">
+                  <span class="shrink-0 text-red-300/70">
                     {{ $t("settings.hotwordImport.dialog.line", { line: detail.line }) }}
                   </span>
-                  <span class="min-w-0 flex-1 break-all text-white/80">{{ detail.text }}</span>
-                  <span v-if="detailWeightValue(detail) !== ''" class="shrink-0 text-white/40">
+                  <span class="min-w-0 flex-1 break-all">{{ detail.text }}</span>
+                  <span v-if="detailWeightValue(detail) !== ''" class="shrink-0 text-(--muted)">
                     {{ detailWeightText(detail) }}
                   </span>
                 </div>
-                <p class="m-0 mt-0.5 text-red-300">{{ detailReason(detail) }}</p>
+                <p class="mt-0.5 text-red-300">{{ detailReason(detail) }}</p>
               </div>
-              <p v-if="extraDetailCount > 0" class="px-1 text-[11px] text-white/40">
+              <p v-if="extraDetailCount > 0" class="px-1 text-[11px] text-(--muted)">
                 {{ $t("settings.hotwordImport.dialog.more", { count: extraDetailCount }) }}
               </p>
             </div>
 
-            <p v-if="saveError" class="m-0 shrink-0 text-xs text-red-300">{{ saveError }}</p>
+            <p v-if="saveError" class="shrink-0 text-xs text-red-300">{{ saveError }}</p>
 
             <div v-if="showCategory" class="flex shrink-0 flex-wrap items-end gap-3">
               <label class="min-w-0 flex-1">
-                <span class="mb-1 flex items-center gap-1.5 text-xs text-white/55">
+                <span class="mb-1.5 flex items-center gap-1.5 text-xs text-(--muted)">
                   {{ $t("settings.hotwordImport.dialog.targetCategory") }}
-                  <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/40">
+                  <span class="rounded bg-(--slip) px-1.5 py-0.5 text-[10px]">
                     {{ $t("settings.hotwordImport.dialog.libraryOnly") }}
                   </span>
                 </span>
                 <select
                   v-model="categoryValue"
-                  class="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white transition-all duration-200 outline-none focus:border-[#79d9ff]/60 focus:ring-2 focus:ring-[#79d9ff]/10 disabled:cursor-not-allowed disabled:opacity-60"
+                  class="stage-field cursor-pointer py-2"
                   :disabled="saving"
                 >
-                  <option
-                    v-for="opt in categoryOptions"
-                    :key="opt.value"
-                    :value="opt.value"
-                    class="bg-[#333] text-white"
-                  >
+                  <option v-for="opt in categoryOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
                   </option>
                 </select>
               </label>
             </div>
 
-            <div class="shrink-0 space-y-1 text-xs leading-relaxed text-white/40">
-              <p class="m-0">{{ $t("settings.hotwordImport.dialog.appendHint") }}</p>
-              <p class="m-0">
+            <div class="shrink-0 space-y-1 text-xs leading-relaxed text-(--muted)">
+              <p>{{ $t("settings.hotwordImport.dialog.appendHint") }}</p>
+              <p>
                 {{
                   showCategory
                     ? $t("settings.hotwordImport.dialog.duplicateCategoryHint")
@@ -167,25 +134,22 @@
           </div>
 
           <div
-            class="flex shrink-0 justify-end gap-3 border-t border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.05)_0%,rgba(255,255,255,0.1)_100%)] p-3 sm:p-4"
+            class="flex shrink-0 justify-end gap-2.5 border-t border-(--rule) px-4 py-3.5 sm:px-6"
           >
-            <button
-              class="cursor-pointer rounded-[20px] border-none bg-white/10 px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
-              :disabled="saving"
-              @click="handleClose"
-            >
+            <button type="button" class="stage-btn" :disabled="saving" @click="handleClose">
               {{ $t("settings.hotwordImport.dialog.cancel") }}
             </button>
             <button
-              class="cursor-pointer rounded-[20px] border-none bg-[#79d9ff] px-5 py-2 text-sm font-medium text-[#10242e] transition-all duration-200 hover:enabled:-translate-y-px hover:enabled:bg-[#9ce5ff] hover:enabled:shadow-[0_4px_12px_rgba(121,217,255,0.3)] disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              class="stage-btn-primary"
               :disabled="saving || text.trim() === ''"
               @click="handleSave"
             >
               <span
                 v-if="saving"
-                class="mr-2 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#10242e]/30 border-t-[#10242e]"
+                class="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
               ></span>
-              <span v-else class="mr-1">✓</span>
+              <Check v-else :size="15" />
               {{
                 saving
                   ? $t("settings.hotwordImport.dialog.saving")
@@ -202,6 +166,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { Check, Download, X } from "@lucide/vue";
 
 import {
   MAX_HOTWORD_CHARS,

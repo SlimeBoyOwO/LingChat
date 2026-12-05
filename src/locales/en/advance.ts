@@ -1,53 +1,38 @@
 // English language pack, maintained from zh-CN/advance.ts
 export default {
   tabs: {
-    menu: "Main Menu",
     llm: "LLM Management",
-    tools: "Tool Settings",
-    other: "Other Advanced Settings",
-    tts: "TTS Settings",
+    tts: "Local TTS",
     asr: "Speech Recognition",
+    tools: "Tool Settings",
     cast: "Cast Settings",
+    game: "Game Systems",
+    memory: "Memory Debug",
+    other: "All Settings",
   },
-  menu: {
-    llmTitle: "LLM Management",
-    llmDesc:
-      "Configure and manage AI LLM providers — add, edit, and test model connection parameters",
-    llmButton: "Open LLM Management",
-    toolsTitle: "Tool Settings",
-    toolsDesc: "Configure the tools AI can use, like web search (looking things up online)",
-    toolsButton: "Open Tool Settings",
-    ttsTitle: "TTS Settings",
-    ttsDesc:
-      "Download and manage DeBERTa and character voice models to use the local TTS engine offline, or use cloud voice cloning (CosyVoice) to create your own voices",
-    ttsButton: "Enter TTS Settings",
-    asrTitle: "Speech Recognition",
-    asrDesc: "Configure Alibaba Cloud ASR, send mode, and microphone auto-listen",
-    asrButton: "Open Speech Recognition",
-    otherTitle: "Other Advanced Settings",
-    otherDesc:
-      "Tweak system environment settings, prompt templates, chat parameters, and more (takes effect after restart)",
-    otherButton: "Open Other Advanced Settings",
-    languageTitle: "Interface Language",
-    languageDesc: "Switch the app's display language — applies instantly and saves automatically",
-    guideTitle: "Built-in TTS Guide",
-    guideDesc:
-      "View the built-in TTS tutorial (downloading models, importing voices, switching devices, etc.)",
-    guideButton: "Open guide",
-    castTitle: "Cast Settings",
-    castDesc:
-      "Stream the game scene to LAN devices — configure the port, resolution, and picture tuning",
-    castButton: "Open Cast Settings",
-    memoryTitle: "Permanent Memory Debug",
-    memoryDesc:
+  desc: {
+    llm: "Configure and manage AI LLM providers — add, edit, and test model connection parameters",
+    tts: "Manage DeBERTa and character voice models for offline local TTS, or clone voices in the cloud",
+    asr: "Configure Alibaba Cloud ASR, send mode, and microphone auto-listen",
+    tools: "Configure the tools AI can use, like web search (looking things up online)",
+    cast: "Stream the game scene to LAN devices — configure the port, resolution, and picture tuning",
+    game: "System switches for gameplay features such as affection and permanent memory",
+    memory:
       "Inspect a role's memory bank and the context actually sent to the LLM, for diagnosing memory compaction and injection",
-    memoryButton: "Open Memory Debug",
-    affectionTitle: "Affection System",
-    affectionDesc:
-      "Choose a color mode for the affection journal in {tab}. Turning affection off hides the toolbar entry and pauses evaluations. Bond stories remain available from the menu.",
-    affectionMasterToggle: "Enable affection system",
-    affectionToggleConfirm:
+  },
+  guide: "Guide",
+  guideDesc:
+    "View the built-in TTS tutorial (downloading models, importing voices, switching devices, etc.)",
+  unsaved: "Unsaved changes",
+  game: {
+    memory: "Permanent Memory",
+  },
+  affection: {
+    title: "Affection System",
+    desc: "Choose a color mode for the affection journal in {tab}. Turning affection off hides the toolbar entry and pauses evaluations. Bond stories remain available from the menu.",
+    toggle: "Enable affection system",
+    confirm:
       "Toggle the affection system? When disabled, affection evaluation stops and the affection panel is hidden immediately.",
-    affectionToggleFailed: "Failed to toggle the affection system, please try again later",
+    failed: "Failed to toggle the affection system, please try again later",
   },
 };

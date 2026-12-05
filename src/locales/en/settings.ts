@@ -330,6 +330,7 @@ export default {
       创意工坊: "Workshop",
       日志配置: "Log Settings",
       主动对话配置: "Proactive Chat Settings",
+      好感度: "Affection",
     },
     subcategories: {
       高级选项: "Advanced Options",
@@ -343,6 +344,7 @@ export default {
       基础开关: "Basic Switches",
       视觉感知设置: "Visual Perception Settings",
       感知与话题配置: "Perception & Topic Settings",
+      通用: "General",
     },
     subcategoryDescs: {
       高级选项: "Advanced parameters for tuning AI conversation behavior",
@@ -1038,6 +1040,10 @@ export default {
       extra: { title: "Extras", desc: "Reminders, voice service and chat history" },
       sync: { title: "Sync & Updates", desc: "App updates, data sync and LAN sync" },
     },
+    language: {
+      title: "Interface Language",
+      desc: "Switch the app's display language — applies instantly and saves automatically",
+    },
     accent: {
       title: "Theme color",
       desc: "Color of buttons, switches, sliders and selected items",
@@ -1377,6 +1383,9 @@ export default {
     },
     form: {
       presets: "Presets (Quick Setup)",
+      sectionConnection: "Connection",
+      sectionParams: "Generation",
+      sectionMultimodal: "Multimodal",
       label: "Name",
       labelPlaceholder: "e.g. DeepSeek V3",
       providerType: "Provider Type",
@@ -1465,7 +1474,6 @@ export default {
   },
 
   tts: {
-    title: "TTS Settings",
     switch: {
       label: "Global Local TTS",
       enabled: "Enabled",
@@ -1639,7 +1647,6 @@ export default {
   },
 
   asr: {
-    title: "Speech Recognition",
     sections: { inputMethod: "Input method" },
     pttKey: "Hold-to-talk hotkey",
     pttKeyHint:

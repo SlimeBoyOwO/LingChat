@@ -1,149 +1,165 @@
 <template>
-  <div class="space-y-4 text-sm">
-    <ToolField :label="t('settings.llmProviders.form.providerType')">
-      <ToolSelect
-        :model-value="modelValue.provider"
-        :disabled="disabled"
-        :aria-label="t('settings.llmProviders.form.providerType')"
-        @update:model-value="changeProvider"
-      >
-        <option v-if="!selectedProvider" :value="modelValue.provider" disabled>
-          {{ t("imageGeneration.providerUnavailable") }}
-        </option>
-        <option v-for="provider in providers" :key="provider.id" :value="provider.id">
-          {{ provider.label }}
-        </option>
-      </ToolSelect>
-    </ToolField>
-    <template v-if="selectedProvider?.custom">
-      <ToolField :label="t('imageGeneration.baseUrl')">
-        <ToolInput
-          :model-value="modelValue.base_url"
+  <div class="space-y-6 text-sm">
+    <div class="stage-list">
+      <slot />
+      <GlassRow :title="t('settings.llmProviders.form.providerType')">
+        <select
+          :value="modelValue.provider"
+          class="stage-field w-56 cursor-pointer py-2"
           :disabled="disabled"
-          @update:model-value="update('base_url', String($event))"
-        />
-      </ToolField>
-      <ToolField :label="t('imageGeneration.apiKey')">
-        <ToolInput
-          type="password"
-          autocomplete="off"
-          :model-value="modelValue.api_key"
-          :disabled="disabled"
-          @update:model-value="update('api_key', String($event))"
-        />
-      </ToolField>
-    </template>
-    <NovelAiConfig
-      v-if="isNovelAi && modelValue.novelai"
-      :model-value="modelValue.novelai"
-      :disabled="disabled"
-      @update:model-value="update('novelai', $event)"
-    />
-    <ToolField :label="t('imageGeneration.model')" :hint="t('imageGeneration.modelHint')">
-      <div class="flex flex-wrap items-start gap-2">
-        <ToolInput
-          v-if="manualModel"
-          :model-value="modelValue.model"
-          :placeholder="t('imageGeneration.manualModel')"
-          :aria-label="t('imageGeneration.model')"
-          autocomplete="off"
-          class="min-w-0 flex-1"
-          :disabled="disabled"
-          @update:model-value="update('model', String($event))"
-        />
-        <ToolSelect
-          v-else
-          :model-value="modelValue.model"
-          :aria-label="t('imageGeneration.model')"
-          class="min-w-0 flex-1"
-          :disabled="disabled"
-          @update:model-value="update('model', $event)"
+          :aria-label="t('settings.llmProviders.form.providerType')"
+          @change="changeProvider(fieldValue($event))"
         >
-          <option value="" :disabled="catalog?.allow_automatic === false">
-            {{
-              catalog?.allow_automatic === false
-                ? t("imageGeneration.manualModel")
-                : t("imageGeneration.autoModel")
-            }}
+          <option v-if="!selectedProvider" :value="modelValue.provider" disabled>
+            {{ t("imageGeneration.providerUnavailable") }}
           </option>
-          <option
-            v-if="modelValue.model && !catalog?.models.includes(modelValue.model)"
-            :value="modelValue.model"
-          >
-            {{ modelValue.model }}
+          <option v-for="provider in providers" :key="provider.id" :value="provider.id">
+            {{ provider.label }}
           </option>
-          <option v-for="model in catalog?.models ?? []" :key="model" :value="model">
-            {{ model }}
-          </option>
-        </ToolSelect>
-        <ToolActionButton
-          class="mt-2 shrink-0"
-          :disabled="loading || disabled || !selectedProvider"
-          @click="refreshModels(true)"
-        >
-          {{ loading ? t("imageGeneration.loading") : t("imageGeneration.refreshModels") }}
-        </ToolActionButton>
-      </div>
-    </ToolField>
-    <ToolActionButton
-      v-if="selectedProvider"
-      :disabled="disabled"
-      @click="manualModel = !manualModel"
-    >
-      {{ manualModel ? t("imageGeneration.chooseModel") : t("imageGeneration.enterModel") }}
-    </ToolActionButton>
-    <p v-if="catalog?.warning" class="text-xs leading-relaxed text-amber-200">
-      {{ catalog.warning }}
-    </p>
-    <p v-if="error" role="alert" class="text-sm text-red-300">{{ error }}</p>
-    <details class="rounded-xl border border-white/10 bg-white/5 p-4">
-      <summary class="text-brand cursor-pointer text-sm font-medium">
-        {{ t("imageGeneration.advanced") }}
-      </summary>
-      <div class="mt-4 grid gap-4 sm:grid-cols-2">
-        <ToolField v-if="!isNovelAi" :label="t('imageGeneration.size')">
-          <ToolInput
-            :model-value="modelValue.size"
+        </select>
+      </GlassRow>
+      <template v-if="selectedProvider?.custom">
+        <GlassRow :title="t('imageGeneration.baseUrl')" stack>
+          <input
+            :value="modelValue.base_url"
+            type="text"
+            class="stage-field"
             :disabled="disabled"
-            @update:model-value="update('size', String($event))"
+            @input="update('base_url', fieldValue($event))"
           />
-        </ToolField>
-        <ToolField v-if="!isNovelAi" :label="t('imageGeneration.quality')">
-          <ToolInput
-            :model-value="modelValue.quality"
+        </GlassRow>
+        <GlassRow :title="t('imageGeneration.apiKey')" stack>
+          <input
+            :value="modelValue.api_key"
+            type="password"
+            autocomplete="off"
+            class="stage-field"
             :disabled="disabled"
-            @update:model-value="update('quality', String($event))"
+            @input="update('api_key', fieldValue($event))"
           />
-        </ToolField>
-        <ToolField :label="t('imageGeneration.timeout')">
-          <ToolInput
-            type="number"
-            min="30"
-            max="900"
-            :model-value="modelValue.timeout_secs"
-            :disabled="disabled"
-            @update:model-value="update('timeout_secs', Number($event))"
-          />
-        </ToolField>
-        <ToolField :label="t('imageGeneration.catalogUrl')">
-          <ToolInput
-            :model-value="
-              isNovelAi ? (modelValue.novelai?.models_url ?? '') : modelValue.models_url
-            "
-            :disabled="disabled"
-            @update:model-value="updateCatalogUrl(String($event))"
-          />
-        </ToolField>
-      </div>
+        </GlassRow>
+      </template>
       <NovelAiConfig
         v-if="isNovelAi && modelValue.novelai"
         :model-value="modelValue.novelai"
         :disabled="disabled"
-        advanced
-        class="mt-4"
         @update:model-value="update('novelai', $event)"
       />
-      <p class="mt-3 text-xs leading-relaxed text-white/50">
+      <GlassRow :title="t('imageGeneration.model')" :desc="t('imageGeneration.modelHint')" stack>
+        <div class="flex flex-wrap gap-2">
+          <input
+            v-if="manualModel"
+            :value="modelValue.model"
+            type="text"
+            :placeholder="t('imageGeneration.manualModel')"
+            :aria-label="t('imageGeneration.model')"
+            autocomplete="off"
+            class="stage-field min-w-48 flex-1"
+            :disabled="disabled"
+            @input="update('model', fieldValue($event))"
+          />
+          <select
+            v-else
+            :value="modelValue.model"
+            :aria-label="t('imageGeneration.model')"
+            class="stage-field min-w-48 flex-1 cursor-pointer"
+            :disabled="disabled"
+            @change="update('model', fieldValue($event))"
+          >
+            <option value="" :disabled="catalog?.allow_automatic === false">
+              {{
+                catalog?.allow_automatic === false
+                  ? t("imageGeneration.manualModel")
+                  : t("imageGeneration.autoModel")
+              }}
+            </option>
+            <option
+              v-if="modelValue.model && !catalog?.models.includes(modelValue.model)"
+              :value="modelValue.model"
+            >
+              {{ modelValue.model }}
+            </option>
+            <option v-for="model in catalog?.models ?? []" :key="model" :value="model">
+              {{ model }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="stage-btn"
+            :disabled="loading || disabled || !selectedProvider"
+            @click="refreshModels(true)"
+          >
+            <RefreshCw :size="15" :class="{ 'animate-spin': loading }" />
+            {{ loading ? t("imageGeneration.loading") : t("imageGeneration.refreshModels") }}
+          </button>
+          <button
+            v-if="selectedProvider"
+            type="button"
+            class="stage-btn"
+            :disabled="disabled"
+            @click="manualModel = !manualModel"
+          >
+            {{ manualModel ? t("imageGeneration.chooseModel") : t("imageGeneration.enterModel") }}
+          </button>
+        </div>
+      </GlassRow>
+    </div>
+    <p v-if="catalog?.warning" class="px-1 text-xs leading-relaxed text-(--earned)">
+      {{ catalog.warning }}
+    </p>
+    <p v-if="error" role="alert" class="px-1 text-sm text-red-300">{{ error }}</p>
+    <details>
+      <summary class="stage-caption cursor-pointer select-none hover:text-(--ink)">
+        {{ t("imageGeneration.advanced") }}
+      </summary>
+      <div class="stage-list">
+        <GlassRow v-if="!isNovelAi" :title="t('imageGeneration.size')">
+          <input
+            :value="modelValue.size"
+            type="text"
+            class="stage-field w-44 py-2"
+            :disabled="disabled"
+            @input="update('size', fieldValue($event))"
+          />
+        </GlassRow>
+        <GlassRow v-if="!isNovelAi" :title="t('imageGeneration.quality')">
+          <input
+            :value="modelValue.quality"
+            type="text"
+            class="stage-field w-44 py-2"
+            :disabled="disabled"
+            @input="update('quality', fieldValue($event))"
+          />
+        </GlassRow>
+        <GlassRow :title="t('imageGeneration.timeout')">
+          <input
+            :value="modelValue.timeout_secs"
+            type="number"
+            min="30"
+            max="900"
+            class="stage-field w-32 py-2"
+            :disabled="disabled"
+            @input="update('timeout_secs', Number(fieldValue($event)))"
+          />
+        </GlassRow>
+        <GlassRow :title="t('imageGeneration.catalogUrl')" stack>
+          <input
+            :value="isNovelAi ? (modelValue.novelai?.models_url ?? '') : modelValue.models_url"
+            type="text"
+            class="stage-field"
+            :disabled="disabled"
+            @input="updateCatalogUrl(fieldValue($event))"
+          />
+        </GlassRow>
+        <NovelAiConfig
+          v-if="isNovelAi && modelValue.novelai"
+          :model-value="modelValue.novelai"
+          :disabled="disabled"
+          advanced
+          @update:model-value="update('novelai', $event)"
+        />
+      </div>
+      <p class="mt-2 px-1 text-xs leading-relaxed text-(--muted)">
         {{ t("imageGeneration.advancedHint") }}
       </p>
     </details>
@@ -152,10 +168,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import ToolField from "@/components/settings/tools/fields/ToolField.vue";
-import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
-import ToolSelect from "@/components/settings/tools/fields/ToolSelect.vue";
-import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
+import { RefreshCw } from "@lucide/vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
 import NovelAiConfig from "./NovelAiConfig.vue";
 import {
   listImageModels,
@@ -163,6 +177,8 @@ import {
   type ImageModelCatalog,
   type ImageProviderInfo,
 } from "@/api/services/image-generation";
+
+/** 生图供应商的连接与模型设置；默认插槽放在设置列表最前，供外层插入名称等字段 */
 const props = defineProps<{
   modelValue: ImageGenerationSettings;
   disabled?: boolean;
@@ -181,6 +197,7 @@ const selectedProvider = computed(() =>
 );
 const isNovelAi = computed(() => selectedProvider.value?.protocol === "novelai");
 let revision = 0;
+const fieldValue = (event: Event) => (event.target as HTMLInputElement | HTMLSelectElement).value;
 function update<K extends keyof ImageGenerationSettings>(
   key: K,
   value: ImageGenerationSettings[K],

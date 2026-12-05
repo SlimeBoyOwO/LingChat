@@ -203,6 +203,20 @@
       <!-- 样式 -->
       <div v-else-if="section === 'style'" class="stage-list">
         <GlassRow
+          :title="$t('settings.text.language.title')"
+          :desc="$t('settings.text.language.desc')"
+        >
+          <select
+            :value="locale"
+            class="stage-field w-auto cursor-pointer py-2"
+            @change="setLocale(($event.target as HTMLSelectElement).value as AppLocale)"
+          >
+            <option v-for="opt in SUPPORTED_LOCALES" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+        </GlassRow>
+        <GlassRow
           :title="$t('settings.text.accent.title')"
           :desc="$t('settings.text.accent.desc')"
           stack
@@ -597,9 +611,10 @@ import { Slider, Text, Toggle } from "../../base";
 import GlassRow from "@/components/ui/GlassRow.vue";
 import { ACCENT_PRESETS, DEFAULT_ACCENT } from "@/composables/app/useAccentColor";
 import GlassSplit from "@/components/ui/GlassSplit.vue";
+import { SUPPORTED_LOCALES, setLocale, type AppLocale } from "@/locales";
 
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 // 模板里不能用 import.meta（模板表达式按非 module 解析），这里提前取出
 const isDevMode = import.meta.env.DEV;
 const isMobileDevice = isMobile();

@@ -1,601 +1,424 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
-      <button
-        v-if="uiStore.isNarrowScreen"
-        class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-        @click="emit('close')"
-      >
-        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M15 19l-7-7 7-7"
-          />
-        </svg>
-        {{ $t("settings.llmProviders.panel.backToList") }}
-      </button>
-      <template v-else>
-        <h3 class="text-base font-semibold text-white">{{ title }}</h3>
-        <button
-          class="rounded-lg p-1 text-white/50 transition-colors hover:bg-white/10 hover:text-white"
-          @click="emit('close')"
-        >
-          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
-        </button>
-      </template>
-    </div>
+    <ProviderPanelHeader :title="title" @close="emit('close')" />
 
     <form
       v-if="panel.kind === 'edit'"
-      class="flex flex-1 flex-col gap-4 overflow-y-auto pr-1"
+      class="flex min-h-0 flex-1 flex-col"
       @submit.prevent="saveCurrent"
     >
-      <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.presets")
-        }}</label>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="preset in presets"
-            :key="preset.key"
-            type="button"
-            class="rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
-            :class="
-              editing.label === preset.label &&
-              editing.provider === preset.provider &&
-              editing.model === preset.model
-                ? 'bg-brand/20 text-brand border-brand/40'
-                : `border-white/15 bg-white/5 text-white/60 hover:border-white/25 hover:bg-white/10 hover:text-white/80`
-            "
-            @click="applyPreset(preset)"
+      <div class="min-h-0 flex-1 space-y-6 pe-1" :class="scrollAreaClass">
+        <GlassSection :title="$t('settings.llmProviders.form.presets')" bare>
+          <div class="stage-segment">
+            <button
+              v-for="preset in presets"
+              :key="preset.key"
+              type="button"
+              :aria-pressed="isPresetActive(preset)"
+              @click="applyPreset(preset)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </GlassSection>
+
+        <GlassSection :title="$t('settings.llmProviders.form.sectionConnection')">
+          <GlassRow :title="$t('settings.llmProviders.form.label')" stack>
+            <input
+              v-model="editing.label"
+              type="text"
+              class="stage-field"
+              :placeholder="$t('settings.llmProviders.form.labelPlaceholder')"
+            />
+          </GlassRow>
+
+          <GlassRow :title="$t('settings.llmProviders.form.category')">
+            <select v-model="editing.category" class="stage-field w-52 cursor-pointer py-2">
+              <option value="llm">{{ $t("settings.llmProviders.list.groupLlm") }}</option>
+              <option value="media">{{ $t("settings.llmProviders.list.groupMedia") }}</option>
+            </select>
+          </GlassRow>
+
+          <GlassRow :title="$t('settings.llmProviders.form.providerType')">
+            <select
+              v-model="editing.provider"
+              class="stage-field w-52 cursor-pointer py-2"
+              @change="onProviderChange"
+            >
+              <option value="deepseek">DeepSeek</option>
+              <option value="openai">{{ $t("settings.llmProviders.form.providerOpenai") }}</option>
+              <option value="lmstudio">
+                {{ $t("settings.llmProviders.form.providerLmstudio") }}
+              </option>
+              <option value="gemini">Gemini</option>
+              <option value="kimicode">Kimi Code (kimi-for-coding)</option>
+              <option value="codex">{{ $t("settings.llmProviders.form.providerCodex") }}</option>
+            </select>
+          </GlassRow>
+
+          <GlassRow
+            v-if="editing.provider === 'codex'"
+            :title="$t('settings.llmProviders.codex.clientVersion')"
+            stack
           >
-            {{ preset.label }}
-          </button>
-        </div>
-      </div>
+            <input
+              v-model.trim="codexClientVersion"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              class="stage-field"
+              :aria-label="$t('settings.llmProviders.codex.clientVersion')"
+              :placeholder="$t('settings.llmProviders.codex.clientVersionAuto')"
+              :aria-invalid="invalidCodexVersion"
+              aria-describedby="codex-client-version-hint"
+              @input="resetModelList"
+            />
+            <p
+              id="codex-client-version-hint"
+              class="mt-1.5 text-xs"
+              :class="invalidCodexVersion ? 'text-red-300' : 'text-(--muted)'"
+            >
+              {{
+                invalidCodexVersion
+                  ? $t("settings.llmProviders.codex.clientVersionInvalid")
+                  : $t("settings.llmProviders.codex.clientVersionHint")
+              }}
+            </p>
+          </GlassRow>
 
-      <div class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.label")
-        }}</label>
-        <input
-          v-model="editing.label"
-          type="text"
-          :placeholder="$t('settings.llmProviders.form.labelPlaceholder')"
-          :class="inputClass"
-        />
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.category")
-        }}</label>
-        <div class="relative">
-          <select v-model="editing.category" :class="selectClass">
-            <option value="llm" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.list.groupLlm") }}
-            </option>
-            <option value="media" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.list.groupMedia") }}
-            </option>
-          </select>
-          <SelectChevron />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.providerType")
-        }}</label>
-        <div class="relative">
-          <select v-model="editing.provider" :class="selectClass" @change="onProviderChange">
-            <option value="deepseek" class="bg-gray-800 text-white">DeepSeek</option>
-            <option value="openai" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.form.providerOpenai") }}
-            </option>
-            <option value="lmstudio" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.form.providerLmstudio") }}
-            </option>
-            <option value="gemini" class="bg-gray-800 text-white">Gemini</option>
-            <option value="kimicode" class="bg-gray-800 text-white">
-              Kimi Code (kimi-for-coding)
-            </option>
-            <option value="codex" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.form.providerCodex") }}
-            </option>
-          </select>
-          <SelectChevron />
-        </div>
-      </div>
-
-      <div v-if="editing.provider === 'codex'" class="flex flex-col gap-1">
-        <label for="codex-client-version" class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.codex.clientVersion")
-        }}</label>
-        <input
-          id="codex-client-version"
-          v-model.trim="codexClientVersion"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          :placeholder="$t('settings.llmProviders.codex.clientVersionAuto')"
-          :aria-invalid="invalidCodexVersion"
-          aria-describedby="codex-client-version-hint"
-          class="focus:border-brand rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white transition-colors outline-none placeholder:text-white/40"
-          @input="resetModelList"
-        />
-        <p
-          id="codex-client-version-hint"
-          class="text-xs"
-          :class="invalidCodexVersion ? 'text-red-400' : 'text-white/50'"
-        >
-          {{
-            invalidCodexVersion
-              ? $t("settings.llmProviders.codex.clientVersionInvalid")
-              : $t("settings.llmProviders.codex.clientVersionHint")
-          }}
-        </p>
-      </div>
-
-      <div v-if="!isOAuthProvider" class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.modelName")
-        }}</label>
-        <input
-          v-model="editing.model"
-          type="text"
-          :placeholder="
-            editing.provider === 'lmstudio'
-              ? $t('settings.llmProviders.form.modelPlaceholderLmstudio')
-              : $t('settings.llmProviders.form.modelPlaceholderDefault')
-          "
-          :class="inputClass"
-        />
-      </div>
-
-      <!-- OAuth 提供商：模型在线发现 -->
-      <div v-else class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.modelName")
-        }}</label>
-        <div class="flex gap-2">
-          <div v-if="availableModels.length > 0" class="relative min-w-0 flex-1">
-            <select v-model="editing.model" :class="selectClass">
-              <option
-                v-for="model in availableModels"
-                :key="model.id"
-                :value="model.id"
-                class="bg-gray-800 text-white"
+          <GlassRow :title="$t('settings.llmProviders.form.modelName')" stack>
+            <input
+              v-if="!isOAuthProvider"
+              v-model="editing.model"
+              type="text"
+              class="stage-field"
+              :placeholder="
+                editing.provider === 'lmstudio'
+                  ? $t('settings.llmProviders.form.modelPlaceholderLmstudio')
+                  : $t('settings.llmProviders.form.modelPlaceholderDefault')
+              "
+            />
+            <!-- OAuth 提供商：模型在线发现 -->
+            <template v-else>
+              <div class="flex gap-2">
+                <select
+                  v-if="availableModels.length > 0"
+                  v-model="editing.model"
+                  class="stage-field min-w-0 flex-1 cursor-pointer"
+                >
+                  <option v-for="model in availableModels" :key="model.id" :value="model.id">
+                    {{ model.display_name ? `${model.display_name} (${model.id})` : model.id }}
+                  </option>
+                </select>
+                <input
+                  v-else
+                  v-model="editing.model"
+                  type="text"
+                  class="stage-field min-w-0 flex-1"
+                  :placeholder="editing.provider === 'codex' ? 'gpt-5.6-sol' : 'kimi-for-coding'"
+                />
+                <button
+                  type="button"
+                  class="stage-btn shrink-0"
+                  :disabled="loadingModels || invalidCodexVersion"
+                  @click="fetchProviderModels"
+                >
+                  <RefreshCw :size="15" :class="{ 'animate-spin': loadingModels }" />
+                  {{
+                    loadingModels
+                      ? $t("settings.llmProviders.form.fetchingModels")
+                      : $t("settings.llmProviders.form.fetchModels")
+                  }}
+                </button>
+              </div>
+              <p
+                v-if="modelsMessage"
+                class="mt-1.5 text-xs whitespace-pre-wrap"
+                :class="modelsError ? 'text-red-300' : 'text-(--improved)'"
               >
-                {{ model.display_name ? `${model.display_name} (${model.id})` : model.id }}
+                {{ modelsMessage }}
+              </p>
+            </template>
+          </GlassRow>
+
+          <!-- 推理深度：按模型声明的档位显示 -->
+          <GlassRow
+            v-if="showReasoningEffort"
+            :title="$t('settings.llmProviders.form.reasoningEffort')"
+          >
+            <select v-model="editing.reasoning_effort" class="stage-field w-52 cursor-pointer py-2">
+              <option :value="null">{{ $t("settings.llmProviders.form.reasoningDefault") }}</option>
+              <option v-for="effort in reasoningEffortOptions" :key="effort" :value="effort">
+                {{ effortLabel(effort) }}
               </option>
             </select>
-            <SelectChevron />
-          </div>
-          <input
-            v-else
-            v-model="editing.model"
-            type="text"
-            :placeholder="editing.provider === 'codex' ? 'gpt-5.6-sol' : 'kimi-for-coding'"
-            class="min-w-0 flex-1"
-            :class="inputClass"
-          />
-          <button
-            type="button"
-            class="bg-brand/80 hover:bg-brand shrink-0 rounded-lg px-3 py-2 text-sm text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-            :disabled="loadingModels || invalidCodexVersion"
-            @click="fetchProviderModels"
+          </GlassRow>
+
+          <!-- API Key（Codex 走 OAuth 订阅登录，无需 API Key） -->
+          <GlassRow
+            v-if="editing.provider !== 'codex'"
+            :title="$t('settings.llmProviders.form.apiKey')"
+            stack
           >
-            {{
-              loadingModels
-                ? $t("settings.llmProviders.form.fetchingModels")
-                : $t("settings.llmProviders.form.fetchModels")
-            }}
-          </button>
-        </div>
-        <p
-          v-if="modelsMessage"
-          class="text-xs"
-          :class="modelsError ? 'text-red-400' : 'text-green-400'"
-        >
-          {{ modelsMessage }}
-        </p>
-      </div>
+            <div class="relative">
+              <input
+                v-model="editing.api_key"
+                :type="showApiKey ? 'text' : 'password'"
+                placeholder="sk-..."
+                autocomplete="off"
+                spellcheck="false"
+                class="stage-field pe-11"
+              />
+              <button
+                type="button"
+                class="stage-icon-btn absolute end-1 top-1/2 -translate-y-1/2"
+                :title="
+                  showApiKey
+                    ? $t('settings.llmProviders.form.hideApiKey')
+                    : $t('settings.llmProviders.form.showApiKey')
+                "
+                @click="showApiKey = !showApiKey"
+              >
+                <EyeOff v-if="showApiKey" :size="16" />
+                <Eye v-else :size="16" />
+              </button>
+            </div>
+          </GlassRow>
 
-      <!-- 推理深度：按模型声明的档位显示 -->
-      <div v-if="showReasoningEffort" class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.reasoningEffort")
-        }}</label>
-        <div class="relative">
-          <select v-model="editing.reasoning_effort" :class="selectClass">
-            <option :value="null" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.form.reasoningDefault") }}
-            </option>
-            <option
-              v-for="effort in reasoningEffortOptions"
-              :key="effort"
-              :value="effort"
-              class="bg-gray-800 text-white"
-            >
-              {{ effortLabel(effort) }}
-            </option>
-          </select>
-          <SelectChevron />
-        </div>
-      </div>
+          <!-- Codex 登录区：设备码授权 ChatGPT 订阅 -->
+          <GlassRow v-else :title="$t('settings.llmProviders.codex.account')" stack>
+            <div class="space-y-3">
+              <p
+                class="text-xs"
+                :class="codexStatus?.logged_in ? 'text-(--improved)' : 'text-(--muted)'"
+              >
+                {{
+                  codexStatus?.logged_in
+                    ? `● ${$t("settings.llmProviders.codex.loggedIn")}`
+                    : $t("settings.llmProviders.codex.notLoggedIn")
+                }}
+              </p>
+              <p v-if="codexStatus?.logged_in" class="font-mono text-xs break-all text-(--muted)">
+                {{ codexStatus.account_id }}
+              </p>
 
-      <!-- API Key（Codex 走 OAuth 订阅登录，无需 API Key） -->
-      <div v-if="editing.provider !== 'codex'" class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.apiKey")
-        }}</label>
-        <div class="relative">
-          <input
-            v-model="editing.api_key"
-            :type="showApiKey ? 'text' : 'password'"
-            placeholder="sk-..."
-            autocomplete="off"
-            spellcheck="false"
-            class="w-full pr-9"
-            :class="inputClass"
-          />
-          <button
-            type="button"
-            class="absolute inset-y-0 right-0 flex items-center px-2.5 text-white/40 transition-colors hover:text-white/80"
-            :title="
-              showApiKey
-                ? $t('settings.llmProviders.form.hideApiKey')
-                : $t('settings.llmProviders.form.showApiKey')
-            "
-            @click="showApiKey = !showApiKey"
+              <div v-if="codexLogin" class="stage-card flex flex-col gap-2 p-3">
+                <p class="text-xs text-(--muted)">
+                  {{ $t("settings.llmProviders.codex.enterCodeHint") }}
+                </p>
+                <p
+                  class="py-1 text-center font-mono text-2xl tracking-[0.3em] text-(--stage-accent) select-all"
+                >
+                  {{ codexLogin.user_code }}
+                </p>
+                <button
+                  type="button"
+                  class="text-center text-xs break-all text-(--stage-accent) underline underline-offset-2"
+                  @click="openUrl(codexLogin!.verification_url)"
+                >
+                  {{ codexLogin.verification_url }}
+                </button>
+              </div>
+
+              <p
+                v-if="codexLoginMessage"
+                class="text-xs"
+                :class="codexLoginError ? 'text-red-300' : 'text-(--improved)'"
+              >
+                {{ codexLoginMessage }}
+              </p>
+
+              <div class="flex gap-2">
+                <template v-if="!codexStatus?.logged_in">
+                  <button
+                    v-if="!codexLogin"
+                    type="button"
+                    class="stage-btn-primary"
+                    :disabled="codexLoginBusy"
+                    @click="startCodexLogin"
+                  >
+                    {{ codexLoginBusy ? "···" : $t("settings.llmProviders.codex.login") }}
+                  </button>
+                  <button v-else type="button" class="stage-btn" @click="cancelCodexLogin">
+                    {{ $t("settings.llmProviders.codex.cancel") }}
+                  </button>
+                </template>
+                <button v-else type="button" class="stage-btn" @click="doCodexLogout">
+                  {{ $t("settings.llmProviders.codex.logout") }}
+                </button>
+              </div>
+            </div>
+          </GlassRow>
+
+          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.baseUrl')" stack>
+            <input
+              v-model="editing.base_url"
+              type="text"
+              class="stage-field"
+              placeholder="https://api.deepseek.com"
+            />
+          </GlassRow>
+        </GlassSection>
+
+        <GlassSection :title="$t('settings.llmProviders.form.sectionParams')">
+          <!-- Codex Fast Mode（1.5× 速度，额度消耗更快） -->
+          <GlassRow
+            v-if="editing.provider === 'codex'"
+            :title="$t('settings.llmProviders.codex.fastMode')"
+            :desc="$t('settings.llmProviders.codex.fastModeHint')"
           >
-            <EyeOff v-if="showApiKey" :size="16" />
-            <Eye v-else :size="16" />
-          </button>
-        </div>
-      </div>
+            <Toggle
+              :checked="editing.fast_mode"
+              @change="(v: boolean) => (editing.fast_mode = v)"
+            />
+          </GlassRow>
 
-      <!-- Codex 登录区：设备码授权 ChatGPT 订阅 -->
-      <div v-else class="flex flex-col gap-2 rounded-lg border border-white/10 bg-white/5 p-3">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-white/60">{{
-            $t("settings.llmProviders.codex.account")
-          }}</span>
-          <span v-if="codexStatus?.logged_in" class="text-xs text-green-400">
-            ● {{ $t("settings.llmProviders.codex.loggedIn") }}
-          </span>
-          <span v-else class="text-xs text-white/40">{{
-            $t("settings.llmProviders.codex.notLoggedIn")
-          }}</span>
-        </div>
-        <div v-if="codexStatus?.logged_in" class="font-mono text-xs break-all text-white/50">
-          {{ codexStatus.account_id }}
-        </div>
+          <GlassRow :title="$t('settings.llmProviders.form.temperature')">
+            <input
+              v-model.number="editing.temperature"
+              type="number"
+              step="0.1"
+              min="0"
+              max="2"
+              class="stage-field w-32 py-2"
+            />
+          </GlassRow>
 
-        <div v-if="codexLogin" class="flex flex-col gap-2 rounded bg-black/30 p-3">
-          <div class="text-xs text-white/60">
-            {{ $t("settings.llmProviders.codex.enterCodeHint") }}
-          </div>
-          <div class="text-brand py-1 text-center font-mono text-2xl tracking-[0.3em] select-all">
-            {{ codexLogin.user_code }}
-          </div>
-          <button
-            type="button"
-            class="text-brand text-center text-xs break-all underline underline-offset-2"
-            @click="openUrl(codexLogin!.verification_url)"
+          <GlassRow :title="$t('settings.llmProviders.form.topP')">
+            <input
+              v-model.number="editing.top_p"
+              type="number"
+              step="0.05"
+              min="0"
+              max="1"
+              class="stage-field w-32 py-2"
+            />
+          </GlassRow>
+
+          <GlassRow :title="$t('settings.llmProviders.form.enableThinking')">
+            <Toggle
+              :checked="editing.enable_thinking"
+              @change="(v: boolean) => (editing.enable_thinking = v)"
+            />
+          </GlassRow>
+
+          <!-- 思考等级：仅在开启思考模式时可调整（OAuth 提供商走上方按模型能力渲染的下拉） -->
+          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.thinkingLevel')">
+            <select
+              v-model="editing.reasoning_effort"
+              :disabled="!editing.enable_thinking"
+              class="stage-field w-52 cursor-pointer py-2 disabled:cursor-not-allowed"
+            >
+              <option :value="null">{{ $t("settings.llmProviders.form.reasoningDefault") }}</option>
+              <option v-for="effort in thinkingLevelOptions" :key="effort" :value="effort">
+                {{ effortLabel(effort) }}
+              </option>
+            </select>
+          </GlassRow>
+        </GlassSection>
+
+        <GlassSection :title="$t('settings.llmProviders.form.sectionMultimodal')">
+          <!-- 支持识图（原生多模态）：开启后用户发图/截图直接走对话模型，不再旁白转述 -->
+          <GlassRow
+            :title="$t('settings.llmProviders.form.supportVision')"
+            :desc="$t('settings.llmProviders.form.supportVisionHint')"
           >
-            {{ codexLogin.verification_url }}
-          </button>
-        </div>
+            <Toggle
+              :checked="editing.support_vision"
+              @change="(v: boolean) => (editing.support_vision = v)"
+            />
+          </GlassRow>
 
-        <p
-          v-if="codexLoginMessage"
-          class="text-xs"
-          :class="codexLoginError ? 'text-red-400' : 'text-green-400'"
-        >
-          {{ codexLoginMessage }}
-        </p>
-
-        <div class="flex gap-2">
-          <template v-if="!codexStatus?.logged_in">
-            <button
-              v-if="!codexLogin"
-              type="button"
-              class="bg-brand/80 hover:bg-brand rounded-lg px-3 py-1.5 text-xs text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-              :disabled="codexLoginBusy"
-              @click="startCodexLogin"
+          <!-- 原生识图压缩设置：仅启用识图时展示，默认不压缩（原图直发） -->
+          <template v-if="editing.support_vision">
+            <GlassRow
+              :title="$t('settings.llmProviders.form.visionCompress')"
+              :desc="$t('settings.llmProviders.form.visionCompressHint')"
             >
-              {{ codexLoginBusy ? "···" : $t("settings.llmProviders.codex.login") }}
-            </button>
-            <button
-              v-else
-              type="button"
-              class="rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white/70 transition-colors hover:bg-white/20"
-              @click="cancelCodexLogin"
-            >
-              {{ $t("settings.llmProviders.codex.cancel") }}
-            </button>
+              <Toggle
+                :checked="editing.vision_compress"
+                @change="(v: boolean) => (editing.vision_compress = v)"
+              />
+            </GlassRow>
+            <template v-if="editing.vision_compress">
+              <GlassRow
+                :title="$t('settings.llmProviders.form.visionMaxEdge')"
+                :desc="$t('settings.llmProviders.form.visionMaxEdgeHint')"
+              >
+                <input
+                  v-model.number="editing.vision_max_edge"
+                  type="number"
+                  step="64"
+                  min="64"
+                  max="8192"
+                  class="stage-field w-32 py-2"
+                />
+              </GlassRow>
+              <GlassRow
+                :title="$t('settings.llmProviders.form.visionQuality')"
+                :desc="$t('settings.llmProviders.form.visionQualityHint')"
+              >
+                <input
+                  v-model.number="editing.vision_jpeg_quality"
+                  type="number"
+                  min="1"
+                  max="100"
+                  class="stage-field w-32 py-2"
+                />
+              </GlassRow>
+            </template>
           </template>
-          <button
-            v-else
-            type="button"
-            class="rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white/70 transition-colors hover:bg-white/20"
-            @click="doCodexLogout"
+
+          <!-- 支持音频输入：仅 OpenAI 兼容 / LM Studio / Gemini 协议能承载音频 -->
+          <GlassRow
+            v-if="audioCapable"
+            :title="$t('settings.llmProviders.form.supportAudio')"
+            :desc="$t('settings.llmProviders.form.supportAudioHint')"
           >
-            {{ $t("settings.llmProviders.codex.logout") }}
-          </button>
-        </div>
-      </div>
-
-      <div v-if="!isOAuthProvider" class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.baseUrl")
-        }}</label>
-        <input
-          v-model="editing.base_url"
-          type="text"
-          placeholder="https://api.deepseek.com"
-          :class="inputClass"
-        />
-      </div>
-
-      <!-- Codex Fast Mode（1.5× 速度，额度消耗更快） -->
-      <div
-        v-if="editing.provider === 'codex'"
-        class="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2"
-      >
-        <div class="flex flex-col gap-0.5">
-          <span class="text-xs font-medium text-white/60">{{
-            $t("settings.llmProviders.codex.fastMode")
-          }}</span>
-          <span class="text-[11px] text-white/35">{{
-            $t("settings.llmProviders.codex.fastModeHint")
-          }}</span>
-        </div>
-        <button
-          type="button"
-          class="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-          :class="editing.fast_mode ? 'bg-brand' : 'bg-white/15'"
-          @click="editing.fast_mode = !editing.fast_mode"
-        >
-          <span
-            class="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all duration-200"
-            :class="editing.fast_mode ? 'left-5.5' : 'left-0.5'"
-          ></span>
-        </button>
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.temperature")
-        }}</label>
-        <input
-          v-model.number="editing.temperature"
-          type="number"
-          step="0.1"
-          min="0"
-          max="2"
-          :class="inputClass"
-        />
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.topP")
-        }}</label>
-        <input
-          v-model.number="editing.top_p"
-          type="number"
-          step="0.05"
-          min="0"
-          max="1"
-          :class="inputClass"
-        />
-      </div>
-
-      <label class="flex cursor-pointer items-center gap-3">
-        <span class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.enableThinking")
-        }}</span>
-        <div class="relative">
-          <input v-model="editing.enable_thinking" type="checkbox" class="peer sr-only" />
-          <div
-            class="peer-checked:bg-brand peer-checked:border-brand h-5 w-9 rounded-full border border-white/20 bg-white/10 transition-colors"
-          ></div>
-          <div
-            class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4"
-          ></div>
-        </div>
-      </label>
-
-      <!-- 思考等级：仅在开启思考模式时可调整（OAuth 提供商走上方按模型能力渲染的下拉） -->
-      <div v-if="!isOAuthProvider" class="flex flex-col gap-1">
-        <label class="text-xs font-medium text-white/60">{{
-          $t("settings.llmProviders.form.thinkingLevel")
-        }}</label>
-        <div class="relative">
-          <select
-            v-model="editing.reasoning_effort"
-            :disabled="!editing.enable_thinking"
-            :class="selectClass"
-          >
-            <option :value="null" class="bg-gray-800 text-white">
-              {{ $t("settings.llmProviders.form.reasoningDefault") }}
-            </option>
-            <option
-              v-for="effort in thinkingLevelOptions"
-              :key="effort"
-              :value="effort"
-              class="bg-gray-800 text-white"
-            >
-              {{ effortLabel(effort) }}
-            </option>
-          </select>
-          <SelectChevron />
-        </div>
-      </div>
-
-      <!-- 支持识图（原生多模态）：勾选后用户发图/截图直接走对话模型，不再旁白转述 -->
-      <div
-        class="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2"
-      >
-        <div class="flex flex-col gap-0.5">
-          <span class="text-xs font-medium text-white/60">{{
-            $t("settings.llmProviders.form.supportVision")
-          }}</span>
-          <span class="text-[11px] text-white/35">{{
-            $t("settings.llmProviders.form.supportVisionHint")
-          }}</span>
-        </div>
-        <button
-          type="button"
-          class="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-          :class="editing.support_vision ? 'bg-brand' : 'bg-white/15'"
-          @click="editing.support_vision = !editing.support_vision"
-        >
-          <span
-            class="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all duration-200"
-            :class="editing.support_vision ? 'left-[22px]' : 'left-0.5'"
-          ></span>
-        </button>
-      </div>
-
-      <!-- 原生识图压缩设置：仅启用识图时展示，默认不压缩（原图直发） -->
-      <div
-        v-if="editing.support_vision"
-        class="flex flex-col gap-3 rounded-lg border border-white/10 bg-white/5 p-3"
-      >
-        <div class="flex items-center justify-between">
-          <div class="flex flex-col gap-0.5">
-            <span class="text-xs font-medium text-white/60">{{
-              $t("settings.llmProviders.form.visionCompress")
-            }}</span>
-            <span class="text-[11px] text-white/35">{{
-              $t("settings.llmProviders.form.visionCompressHint")
-            }}</span>
-          </div>
-          <button
-            type="button"
-            class="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-            :class="editing.vision_compress ? 'bg-brand' : 'bg-white/15'"
-            @click="editing.vision_compress = !editing.vision_compress"
-          >
-            <span
-              class="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all duration-200"
-              :class="editing.vision_compress ? 'left-[22px]' : 'left-0.5'"
-            ></span>
-          </button>
-        </div>
-
-        <template v-if="editing.vision_compress">
-          <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-white/60">{{
-              $t("settings.llmProviders.form.visionMaxEdge")
-            }}</label>
-            <input
-              v-model.number="editing.vision_max_edge"
-              type="number"
-              step="64"
-              min="64"
-              max="8192"
-              :class="inputClass"
+            <Toggle
+              :checked="editing.support_audio"
+              @change="(v: boolean) => (editing.support_audio = v)"
             />
-            <span class="text-[11px] text-white/30">{{
-              $t("settings.llmProviders.form.visionMaxEdgeHint")
-            }}</span>
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-white/60">{{
-              $t("settings.llmProviders.form.visionQuality")
-            }}</label>
-            <input
-              v-model.number="editing.vision_jpeg_quality"
-              type="number"
-              min="1"
-              max="100"
-              :class="inputClass"
-            />
-            <span class="text-[11px] text-white/30">{{
-              $t("settings.llmProviders.form.visionQualityHint")
-            }}</span>
-          </div>
-        </template>
+          </GlassRow>
+        </GlassSection>
       </div>
 
-      <!-- 支持音频输入：仅 OpenAI 兼容 / LM Studio / Gemini 协议能承载音频 -->
-      <div
-        v-if="audioCapable"
-        class="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2"
+      <footer
+        class="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-(--rule) pt-3"
       >
-        <div class="flex flex-col gap-0.5">
-          <span class="text-xs font-medium text-white/60">{{
-            $t("settings.llmProviders.form.supportAudio")
-          }}</span>
-          <span class="text-[11px] text-white/35">{{
-            $t("settings.llmProviders.form.supportAudioHint")
-          }}</span>
-        </div>
-        <button
-          type="button"
-          class="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-          :class="editing.support_audio ? 'bg-brand' : 'bg-white/15'"
-          @click="editing.support_audio = !editing.support_audio"
+        <p
+          v-if="saveMessage"
+          class="me-auto min-w-0 flex-1 text-xs break-words"
+          :class="saveError ? 'text-red-300' : 'text-(--improved)'"
         >
-          <span
-            class="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all duration-200"
-            :class="editing.support_audio ? 'left-[22px]' : 'left-0.5'"
-          ></span>
-        </button>
-      </div>
-
-      <div class="flex gap-3 pt-2">
-        <button
-          type="submit"
-          class="bg-brand hover:bg-brand/80 rounded-lg px-5 py-2 text-sm font-medium text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="invalidCodexVersion"
-        >
-          {{ $t("settings.llmProviders.form.save") }}
-        </button>
-        <button
-          type="button"
-          class="rounded-lg bg-white/10 px-5 py-2 text-sm text-white/70 transition-colors hover:bg-white/20"
-          @click="emit('close')"
-        >
+          {{ saveMessage }}
+        </p>
+        <button type="button" class="stage-btn" @click="emit('close')">
           {{ $t("settings.llmProviders.form.cancel") }}
         </button>
-      </div>
-
-      <p v-if="saveMessage" class="text-xs" :class="saveError ? 'text-red-400' : 'text-green-400'">
-        {{ saveMessage }}
-      </p>
+        <button type="submit" class="stage-btn-primary" :disabled="invalidCodexVersion">
+          <Save :size="15" />
+          {{ $t("settings.llmProviders.form.save") }}
+        </button>
+      </footer>
     </form>
 
     <div v-else class="flex min-h-0 flex-1 flex-col gap-4">
-      <div class="flex gap-2">
+      <div class="flex shrink-0 gap-2">
         <input
           v-model="testMessage"
           type="text"
+          class="stage-field min-w-0 flex-1"
           :placeholder="$t('settings.llmProviders.test.placeholder')"
-          class="flex-1"
-          :class="inputClass"
           @keydown.enter="doTest"
         />
         <button
-          class="bg-brand hover:bg-brand/80 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          class="stage-btn-primary shrink-0"
           :disabled="testing || !testMessage.trim()"
           @click="doTest"
         >
+          <Send :size="15" />
           {{
             testing
               ? $t("settings.llmProviders.test.testing")
@@ -604,25 +427,16 @@
         </button>
       </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/10 bg-white/5 p-4">
-        <div v-if="testing" class="flex items-center gap-2 text-sm text-white/40">
-          <div
-            class="border-t-brand h-4 w-4 animate-spin rounded-full border-2 border-white/20"
-          ></div>
+      <div class="stage-card min-h-0 flex-1 p-4 text-sm" :class="scrollAreaClass">
+        <div v-if="testing" class="flex items-center gap-2 text-(--muted)">
+          <LoaderCircle :size="16" class="animate-spin text-(--stage-accent)" />
           {{ $t("settings.llmProviders.test.waiting") }}
         </div>
-        <div v-else-if="testError" class="text-sm whitespace-pre-wrap text-red-400">
-          {{ testError }}
-        </div>
-        <div
-          v-else-if="testResponse"
-          class="text-sm leading-relaxed whitespace-pre-wrap text-white/80"
-        >
+        <p v-else-if="testError" class="whitespace-pre-wrap text-red-300">{{ testError }}</p>
+        <p v-else-if="testResponse" class="leading-relaxed whitespace-pre-wrap text-(--ink)">
           {{ testResponse }}
-        </div>
-        <div v-else class="text-sm text-white/30">
-          {{ $t("settings.llmProviders.test.hint") }}
-        </div>
+        </p>
+        <p v-else class="text-(--muted)">{{ $t("settings.llmProviders.test.hint") }}</p>
       </div>
     </div>
   </div>
@@ -633,9 +447,11 @@ import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Eye, EyeOff } from "@lucide/vue";
+import { Eye, EyeOff, LoaderCircle, RefreshCw, Save, Send } from "@lucide/vue";
+import { Toggle } from "@/components/base";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import { useLlmProvidersStore } from "@/stores/modules/llm-providers";
-import { useUIStore } from "@/stores/modules/ui/ui";
 import {
   listLlmModels,
   type LlmModelInfo,
@@ -650,17 +466,14 @@ import {
   type DeviceLoginStart,
 } from "@/api/services/codex";
 import { llmPresets as presets, type LlmPreset } from "@/constants/llm-presets";
-import { selectClass, SelectChevron, type ProviderPanel } from "./shared";
+import ProviderPanelHeader from "./ProviderPanelHeader.vue";
+import { scrollAreaClass, type ProviderPanel } from "./shared";
 
 const props = defineProps<{ panel: Exclude<ProviderPanel, { kind: "image" }> }>();
 const emit = defineEmits<{ close: []; saved: [id: string] }>();
 
 const store = useLlmProvidersStore();
-const uiStore = useUIStore();
 const { t } = useI18n();
-
-const inputClass =
-  "focus:border-brand rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white transition-colors outline-none placeholder:text-white/20";
 
 const editing = reactive<LlmProviderConfig>(emptyProvider());
 const codexClientVersion = ref("");
@@ -778,6 +591,14 @@ function resetModelList() {
   modelsError.value = false;
 }
 
+function isPresetActive(preset: LlmPreset) {
+  return (
+    editing.label === preset.label &&
+    editing.provider === preset.provider &&
+    editing.model === preset.model
+  );
+}
+
 function applyPreset(preset: LlmPreset) {
   editing.label = preset.label;
   editing.provider = preset.provider;
@@ -884,7 +705,7 @@ async function fetchProviderModels() {
 }
 
 async function doTest() {
-  if (props.panel.kind !== "test" || !testMessage.value.trim()) return;
+  if (props.panel.kind !== "test" || testing.value || !testMessage.value.trim()) return;
   testing.value = true;
   testResponse.value = "";
   testError.value = "";
