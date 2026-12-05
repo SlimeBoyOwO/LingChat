@@ -7,6 +7,7 @@ import { useAdventureStore } from "../stores/modules/adventure";
 import { useUIStore } from "../stores/modules/ui/ui";
 import { useGameStore } from "../stores/modules/game";
 import { useSettingsStore } from "../stores/modules/settings";
+import { useLetterStore } from "../stores/modules/letter";
 import { isWeatherEffect } from "@/components/game/standard/particles";
 import { setWeatherAutoSync } from "./services/scene";
 import { applyWebInitData } from "../stores/modules/game/actions";
@@ -121,23 +122,14 @@ export function initializeTauriEventListeners() {
     });
     const toolLabel = toolDisplayName(payload.tool);
     const uiStore = useUIStore();
-    if (payload.ok) {
-      uiStore.showNotification({
-        type: "success",
-        title: i18n.global.t("ui.toolCalls.callSuccess"),
-        message: `${toolLabel}：${payload.summary}`,
-        duration: 3000,
-        skipTipsCheck: true,
-      });
-    } else {
-      uiStore.showNotification({
-        type: "warning",
-        title: i18n.global.t("ui.toolCalls.callFailed"),
-        message: payload.error || toolLabel,
-        duration: 4000,
-        skipTipsCheck: true,
-      });
-    }
+    uiStore.showNotification({
+      source: "tool-call",
+      type: payload.ok ? "success" : "warning",
+      title: i18n.global.t(payload.ok ? "ui.toolCalls.callSuccess" : "ui.toolCalls.callFailed"),
+      message: payload.ok ? `${toolLabel}：${payload.summary}` : payload.error || toolLabel,
+      duration: payload.ok ? 3000 : 4000,
+      skipTipsCheck: true,
+    });
   });
 
   mainWindow?.listen("chat:command_approval", async (event) => {
@@ -502,7 +494,13 @@ export function initializeTauriEventListeners() {
     }
   });
 
-  // === LLM 工具事件（场景 / 换装） ===
+  // === LLM 工具事件（场景 / 换装 / 信纸） ===
+
+  // 信纸写完或改完立即展示，不进对话事件队列
+  listen("letter:show", (event) => {
+    const payload = event.payload as { page: number };
+    void useLetterStore().showPage(payload.page);
+  });
 
   // ambient:effect 按来源落层：
   //   layer=weather —— 天气自动同步，只写天气层

@@ -44,7 +44,7 @@ export default {
     memoryButton: "Open Memory Debug",
     affectionTitle: "Affection System",
     affectionDesc:
-      "Master switch for the affection system (applies immediately); heartbeat and wave animation toggles are under Other Advanced Settings",
+      "Choose a color mode for the affection journal in {tab}. Turning affection off hides the toolbar entry and pauses evaluations. Bond stories remain available from the menu.",
     affectionMasterToggle: "Enable affection system",
     affectionToggleConfirm:
       "Toggle the affection system? When disabled, affection evaluation stops and the affection panel is hidden immediately.",
@@ -80,9 +80,17 @@ export default {
       llmAdd: "Create a new OpenAI-compatible, LM Studio, or Codex provider",
       llmRoleChat: "Choose the primary model used for main conversations",
       llmRoleTranslate: "Choose the model used for bilingual dialogue translation",
-      llmRoleGod: "Choose the lightweight decision model for background checks & tool picking",
       llmRoleVision:
         "Choose the multimodal model for screen perception and image/video understanding",
+      llmRoleAudio: "Choose the multimodal model for audio understanding and recognition",
+      llmRoleImage: "Choose the default image generation provider for scenes and photography",
+      llmRoleVideo: "Video recognition model assignment (coming soon)",
+      llmRoleGodBasic:
+        "Choose the basic God Agent tier for speaker picking and tool recommendations",
+      llmRoleGodMedium:
+        "Choose the intermediate God Agent tier for affection checks, memory compaction, and photography",
+      llmRoleGodAdvanced:
+        "Choose the advanced God Agent tier for director sidebar and background director tasks",
       ttsSwitch: "Enable or disable the offline local TTS engine",
       ttsInstalled: "Manage installed local character voice models",
       toolsWebSearch:

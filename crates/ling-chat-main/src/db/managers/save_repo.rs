@@ -1,10 +1,13 @@
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
 use sea_orm::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ai_service::types::{GameLine, LineAttributeExt};
-use crate::db::entities::{line, line_perception, memory_bank, running_script, save};
+use crate::db::entities::{
+    agent_conversation, agent_message, line, line_perception, memory_bank, running_script, save,
+    save_letter, save_note,
+};
 
 pub struct SaveRepo;
 
@@ -172,6 +175,10 @@ impl SaveRepo {
     }
 
     pub async fn delete_save(db: &DatabaseConnection, save_id: i32) -> Result<bool> {
+        super::memory_index_repo::MemoryIndexRepo::delete_for_save(db, save_id).await?;
+        // 导演会话不属于台词树，先按存档清掉
+        Self::delete_agent_conversations_by_save(db, save_id).await?;
+
         // Delete all line_perception rows for this save's lines
         let line_ids: Vec<i32> = line::Entity::find()
             .select_only()
@@ -197,6 +204,20 @@ impl SaveRepo {
             .await
             .map_err(|e| anyhow!("{e}"))?;
 
+        // 存档级笔记随档删除
+        save_note::Entity::delete_many()
+            .filter(save_note::Column::SaveId.eq(save_id))
+            .exec(db)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+
+        // 信纸只删归属，正文文件由下次启动的孤立文件清理收走
+        save_letter::Entity::delete_many()
+            .filter(save_letter::Column::SaveId.eq(save_id))
+            .exec(db)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+
         let result = save::Entity::delete_by_id(save_id)
             .exec(db)
             .await
@@ -209,6 +230,14 @@ impl SaveRepo {
 
 impl SaveRepo {
     pub async fn get_line_list(db: &DatabaseConnection, save_id: i32) -> Result<Vec<line::Model>> {
+        Self::reconstruct_line_history(db, save_id, false).await
+    }
+
+    async fn reconstruct_line_history(
+        db: &impl ConnectionTrait,
+        save_id: i32,
+        strict: bool,
+    ) -> Result<Vec<line::Model>> {
         let all_lines = line::Entity::find()
             .filter(line::Column::SaveId.eq(save_id))
             .all(db)
@@ -218,18 +247,28 @@ impl SaveRepo {
         let lines_map: HashMap<i32, line::Model> =
             all_lines.into_iter().map(|l| (l.id, l)).collect();
 
-        let save = Self::get_save_by_id(db, save_id)
+        let save = save::Entity::find_by_id(save_id)
+            .one(db)
             .await?
             .context("Save not found")?;
 
         let mut history: Vec<line::Model> = Vec::new();
         let mut current_id = save.last_message_id;
+        let mut visited = HashSet::new();
 
         while let Some(id) = current_id {
+            if !visited.insert(id) {
+                return Err(anyhow!("存档 {save_id} 的历史链包含循环: {id}"));
+            }
             if let Some(line) = lines_map.get(&id) {
                 history.push(line.clone());
                 current_id = line.parent_line_id;
             } else {
+                if strict {
+                    return Err(anyhow!(
+                        "存档 {save_id} 的历史链缺失台词或引用其他存档: {id}"
+                    ));
+                }
                 break;
             }
         }
@@ -241,7 +280,22 @@ impl SaveRepo {
     /// Convert DB lines to `GameLine` with perception data batch-fetched.
     pub async fn get_gameline_list(db: &DatabaseConnection, save_id: i32) -> Result<Vec<GameLine>> {
         let lines = Self::get_line_list(db, save_id).await?;
+        Self::load_gamelines(db, lines).await
+    }
 
+    /// 检索使用严格历史链，缺失台词或跨存档引用时拒绝使用残缺历史。
+    pub async fn get_memory_gameline_list(
+        db: &impl ConnectionTrait,
+        save_id: i32,
+    ) -> Result<Vec<GameLine>> {
+        let lines = Self::reconstruct_line_history(db, save_id, true).await?;
+        Self::load_gamelines(db, lines).await
+    }
+
+    async fn load_gamelines(
+        db: &impl ConnectionTrait,
+        lines: Vec<line::Model>,
+    ) -> Result<Vec<GameLine>> {
         if lines.is_empty() {
             return Ok(Vec::new());
         }
@@ -315,12 +369,15 @@ impl SaveRepo {
     /// 自动存档传 true——它的档位只跟踪"当前这一局"，被别的会话（切角色、开新档）
     /// 占住时必须整体重建，否则会永久拒绝写入、自动存档彻底停摆；手动存档/语音
     /// 回填等路径传 false，继续由安全网拦截，避免误删另一段对话的历史。
+    ///
+    /// 返回与 `input_lines` 等长、按位置对齐的数据库行号，调用方可直接回填内存台词表，
+    /// 不必再查一次库。
     pub async fn sync_lines(
         db: &DatabaseConnection,
         save_id: i32,
         input_lines: &[GameLine],
         allow_rebuild: bool,
-    ) -> Result<()> {
+    ) -> Result<Vec<i32>> {
         let db_lines = Self::get_line_list(db, save_id).await?;
 
         // Walk both lists to find divergence point
@@ -332,26 +389,11 @@ impl SaveRepo {
             let input_line = &input_lines[i];
 
             // Try ID match first
-            if let Some(input_id) = input_line.base.id {
-                if input_id == db_line.id {
-                    // Same ID — update if any persisted field changed
-                    if !same_line_fields(db_line, input_line) {
-                        let mut active: line::ActiveModel = db_line.clone().into();
-                        active.content = Set(input_line.base.content.clone());
-                        active.attribute = Set(input_line.base.attribute.0.clone());
-                        active.sender_role_id = Set(input_line.base.sender_role_id);
-                        active.original_emotion = Set(input_line.base.original_emotion.clone());
-                        active.predicted_emotion = Set(input_line.base.predicted_emotion.clone());
-                        active.tts_content = Set(input_line.base.tts_content.clone());
-                        active.action_content = Set(input_line.base.action_content.clone());
-                        active.audio_file = Set(input_line.base.audio_file.clone());
-                        active.thinking = Set(input_line.base.thinking.clone());
-                        active.display_name = Set(input_line.base.display_name.clone());
-                        active.tool_call = Set(input_line.base.tool_call.clone());
-                        active.round_id = Set(input_line.base.round_id.clone());
-                    }
-                    continue;
-                }
+            if let Some(input_id) = input_line.base.id
+                && input_id == db_line.id
+            {
+                // 同一行：字段是否要改写由后面的更新阶段判定，这里只负责推进锚点。
+                continue;
             }
 
             // Try weak match using every persisted field except generated IDs.
@@ -400,11 +442,12 @@ impl SaveRepo {
                 .map_err(|e| anyhow!("{e}"))?;
         }
 
-        let matched_ids: Vec<i32> = db_lines[..diverge].iter().map(|l| l.id).collect();
+        // 与输入行按位置对齐的最终行号：分歧点之前沿用库里已有的行，之后是新插入的行。
+        let mut synced_ids: Vec<i32> = db_lines[..diverge].iter().map(|l| l.id).collect();
         let mut existing_perceptions: HashMap<i32, Vec<i32>> = HashMap::new();
-        if !matched_ids.is_empty() {
+        if !synced_ids.is_empty() {
             let rows = line_perception::Entity::find()
-                .filter(line_perception::Column::LineId.is_in(matched_ids))
+                .filter(line_perception::Column::LineId.is_in(synced_ids.clone()))
                 .all(&txn)
                 .await
                 .map_err(|e| anyhow!("{e}"))?;
@@ -519,6 +562,7 @@ impl SaveRepo {
                     perception.insert(&txn).await.map_err(|e| anyhow!("{e}"))?;
                 }
 
+                synced_ids.push(new_id);
                 parent_id = Some(new_id);
             }
         }
@@ -542,7 +586,7 @@ impl SaveRepo {
 
         txn.commit().await.map_err(|e| anyhow!("{e}"))?;
 
-        Ok(())
+        Ok(synced_ids)
     }
 
     /// 输入台词表能否安全写入该存档：存档为空，或首行与输入首行匹配（与 sync_lines 的锚点规则一致）。
@@ -557,30 +601,20 @@ impl SaveRepo {
         }
         let db_line = &db_lines[0];
         let input_line = &input_lines[0];
-        if let Some(input_id) = input_line.base.id {
-            if input_id == db_line.id {
-                return Ok(true);
-            }
+        if let Some(input_id) = input_line.base.id
+            && input_id == db_line.id
+        {
+            return Ok(true);
         }
         Ok(same_line_fields(db_line, input_line))
     }
 
-    /// 内存行拿到 id 后，后续锚点按 id 命中——人设行重建改动了首行内容也不会再触发"首行分歧"。
-    pub async fn bind_line_ids(
-        db: &DatabaseConnection,
-        save_id: i32,
-        lines: &mut [GameLine],
-    ) -> Result<()> {
-        let db_lines = Self::get_line_list(db, save_id).await?;
-        for (i, db_line) in db_lines.iter().enumerate() {
-            if i >= lines.len() {
-                break;
-            }
-            if lines[i].base.id.is_none() {
-                lines[i].base.id = Some(db_line.id);
-            }
+    /// 把 sync_lines 返回的行号回填到内存台词表，省掉一次按存档重读全部台词。
+    /// 这些行号是库里的权威值：弱匹配命中的内存行原本带着对不上的 id，这里一并纠正。
+    pub fn bind_line_ids(lines: &mut [GameLine], synced_ids: &[i32]) {
+        for (line, &id) in lines.iter_mut().zip(synced_ids) {
+            line.base.id = Some(id);
         }
-        Ok(())
     }
 }
 
@@ -633,6 +667,40 @@ impl SaveRepo {
             .exec(db)
             .await
             .map_err(|e| anyhow!("{e}"))?;
+        Ok(())
+    }
+
+    /// 删除该存档绑定的导演会话及其消息。
+    pub async fn delete_agent_conversations_by_save(
+        db: &DatabaseConnection,
+        save_id: i32,
+    ) -> Result<()> {
+        let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
+
+        let conversation_ids: Vec<i32> = agent_conversation::Entity::find()
+            .select_only()
+            .column(agent_conversation::Column::Id)
+            .filter(agent_conversation::Column::SaveId.eq(save_id))
+            .filter(agent_conversation::Column::Kind.eq(agent_conversation::KIND_DIRECTOR))
+            .into_tuple()
+            .all(&txn)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+
+        if !conversation_ids.is_empty() {
+            agent_message::Entity::delete_many()
+                .filter(agent_message::Column::ConversationId.is_in(conversation_ids.clone()))
+                .exec(&txn)
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
+            agent_conversation::Entity::delete_many()
+                .filter(agent_conversation::Column::Id.is_in(conversation_ids))
+                .exec(&txn)
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
+        }
+
+        txn.commit().await.map_err(|e| anyhow!("{e}"))?;
         Ok(())
     }
 }

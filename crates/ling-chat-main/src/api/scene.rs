@@ -10,9 +10,7 @@ use crate::AppState;
 use crate::ai_service::game_system::scene_store::{
     LightingParams, LocationType, Scene, SceneStore,
 };
-use crate::ai_service::screen_analyzer::{
-    ImageDelivery, ImageIntent, ScreenAnalyzer, ScreenAnalyzerConfig, deliver_image,
-};
+use crate::ai_service::god_agent::capabilities::vision::classify_scene_location;
 use crate::api::data_dir;
 use crate::utils::path::{validate_directory_name, validate_path_in_base};
 
@@ -147,10 +145,8 @@ impl BackgroundIndex {
 
         let normalized = relative_key(raw);
         let has_relative_parent = raw.contains('/') || raw.contains('\\');
-        if has_relative_parent {
-            if let Some(path) = self.by_relative.get(&normalized) {
-                return Ok(Some(path.clone()));
-            }
+        if has_relative_parent && let Some(path) = self.by_relative.get(&normalized) {
+            return Ok(Some(path.clone()));
         }
 
         let file_name = to_background_filename(raw);
@@ -403,10 +399,8 @@ fn spawn_location_annotations(app: AppHandle, scene_ids: Vec<String>) {
 
 /// LLM 室内外标注（建场景/背景导入后异步执行一次）。
 ///
-/// 配置了「视觉模型」时把背景图连同名称、描述一起发给视觉模型（复用截图
-/// 分析的 ScreenAnalyzer 链路）；未配置或视觉请求失败时回退为对话模型纯
-/// 文本判断。只输出「室内 / 室外 / 不确定」，任何失败都安静留在 unknown，
-/// 用户可在场景卡上点击改写。
+/// 判断交给识图能力：有背景图先看图，否则按名称与描述纯文本判断。任何失败都安静
+/// 留在 unknown，用户可在场景卡上点击改写。
 async fn annotate_scene_location(app: &AppHandle, scene_id: &str) {
     let store = SceneStore::new(&data_dir());
     let Some(scene) = store
@@ -418,80 +412,21 @@ async fn annotate_scene_location(app: &AppHandle, scene_id: &str) {
         return;
     };
 
-    // 优先视觉模型：与截图分析共用同一份「视觉模型」配置与识图投递链路。
-    // 标注结果必须是文本，所以这个意图不走原生识图（见 ImageIntent::SceneStill）。
     let image_path = super::backgrounds_dir().join(&scene.background);
-    let mut analyzer = ScreenAnalyzer::new(ScreenAnalyzerConfig::resolve(app));
-    let delivery = match std::fs::read(&image_path) {
-        Ok(image_bytes) => {
-            deliver_image(
-                app,
-                &mut analyzer,
-                &image_bytes,
-                ImageIntent::SceneStill {
-                    name: &scene.name,
-                    desc: &scene.description,
-                },
-            )
-            .await
-        },
-        Err(e) => {
-            tracing::warn!("[SceneLocation] 读取背景图失败: {e}");
-            ImageDelivery::default()
-        },
-    };
-
-    if let Some(answer) = delivery.text {
-        if let Some(location) = parse_location_answer(&answer) {
-            store_annotation(app, scene_id, location, &scene.name);
-            return;
-        }
-        tracing::info!("[SceneLocation] 视觉标注输出无法解析：{answer}");
-    }
-
-    // 回退：对话模型纯文本判断
-    let Some(llm) = ({
-        let state = app.state::<AppState>();
-        crate::ai_service::llm::slot_snapshot(&state.chat.llm).await
-    }) else {
-        return;
-    };
-    if !llm.config().is_usable() {
-        return;
-    }
-    let msgs = vec![
-        crate::ai_service::types::LlmMessage::system(
-            "你是场景分类助手。根据场景名称和描述判断该地点是室内还是室外。\
-             只输出三个词之一：室内、室外、不确定",
-        ),
-        crate::ai_service::types::LlmMessage::user(format!(
-            "场景名：{}\n描述：{}",
-            scene.name, scene.description
-        )),
-    ];
-    let answer = match llm.complete(&msgs).await {
-        Ok(text) => text.trim().to_string(),
-        Err(e) => {
-            tracing::warn!("[SceneLocation] 场景「{scene_id}」室内外标注失败: {e}");
-            return;
-        },
-    };
-    match parse_location_answer(&answer) {
-        Some(location) => store_annotation(app, scene_id, location, &scene.name),
-        None => tracing::info!("[SceneLocation] 场景「{scene_id}」标注输出无法解析：{answer}"),
-    }
-}
-
-/// 解析标注输出：「不确定/未知」→ Unknown，其次室外，再次室内。
-fn parse_location_answer(answer: &str) -> Option<LocationType> {
-    if answer.contains("不确定") || answer.contains("未知") {
-        Some(LocationType::Unknown)
-    } else if answer.contains("室外") {
-        Some(LocationType::Outdoor)
-    } else if answer.contains("室内") {
-        Some(LocationType::Indoor)
-    } else {
-        None
+    let image = std::fs::read(&image_path)
+        .inspect_err(|e| tracing::warn!("[SceneLocation] 读取背景图失败: {e}"))
+        .ok();
+    let chat_llm = app.state::<AppState>().chat.llm.clone();
+    if let Some(location) = classify_scene_location(
+        app,
+        &chat_llm,
+        image.as_deref(),
+        &scene.name,
+        &scene.description,
+    )
+    .await
+    {
+        store_annotation(app, scene_id, location, &scene.name);
     }
 }
 
@@ -507,11 +442,11 @@ fn store_annotation(app: &AppHandle, scene_id: &str, location: LocationType, sce
         },
     };
     let mut updated = false;
-    if let Some(record) = scenes.iter_mut().find(|s| s.id == scene_id) {
-        if record.location_type.is_none() {
-            record.location_type = Some(location);
-            updated = true;
-        }
+    if let Some(record) = scenes.iter_mut().find(|s| s.id == scene_id)
+        && record.location_type.is_none()
+    {
+        record.location_type = Some(location);
+        updated = true;
     }
     if updated {
         if let Err(e) = SceneStore::new(&data_dir()).save_all(&scenes) {
@@ -703,10 +638,9 @@ pub async fn delete_scene(app: AppHandle, id: String) -> Result<(), String> {
         let file_path = base.join(&deleted_bg);
         if crate::utils::path::validate_path_in_base(&file_path, &base).is_ok()
             && file_path.exists()
+            && let Err(e) = std::fs::remove_file(&file_path)
         {
-            if let Err(e) = std::fs::remove_file(&file_path) {
-                tracing::warn!("删除场景背景图失败 {deleted_bg}: {e}");
-            }
+            tracing::warn!("删除场景背景图失败 {deleted_bg}: {e}");
         }
     }
 
@@ -942,9 +876,12 @@ pub async fn select_background_effect(app: AppHandle, effect: String) -> Result<
 
     // payload 带 source=manual：前端回声只更新对应层，不清另一层
     apply_effect(&app, EffectOrigin::Manual, &effect, None).await;
+    if !matches!(effect.as_str(), "None" | "none" | "") {
+        crate::achievements::unlock_by_id(&app, "first_particle").await;
+    }
 
     // 手动优先：用户手动选特效后，关闭 AI 自动切特效（设置页可重新打开）
-    crate::config::AppConfig::lock_auto_switch(&app, crate::config::keys::AI_AUTO_EFFECT);
+    crate::config::AppConfig::lock_auto_switch(&app, crate::config::keys::EFFECT_AUTO_SWITCH);
 
     Ok(())
 }
@@ -958,6 +895,9 @@ pub async fn select_weather_effect(app: AppHandle, effect: String) -> Result<(),
     use crate::ai_service::game_system::world_actions::{EffectOrigin, apply_effect};
 
     apply_effect(&app, EffectOrigin::ManualWeather, &effect, None).await;
+    if !matches!(effect.as_str(), "None" | "none" | "") {
+        crate::achievements::unlock_by_id(&app, "first_weather").await;
+    }
     Ok(())
 }
 
@@ -978,4 +918,19 @@ pub async fn set_scene_awareness(app: AppHandle, enabled: bool) -> Result<(), St
     }
 
     Ok(())
+}
+
+/// 识图模型看背景图，生成场景描述（含室内外），由前端填进描述框。
+#[tauri::command]
+pub async fn describe_scene_image(
+    app: AppHandle,
+    image_path: String,
+    name: String,
+) -> Result<String, String> {
+    let bytes = tokio::fs::read(&image_path)
+        .await
+        .map_err(|e| format!("读取背景图失败：{e}"))?;
+    crate::ai_service::god_agent::capabilities::vision::describe_scene(&app, &bytes, name.trim())
+        .await
+        .map_err(|e| format!("生成场景描述失败：{e}"))
 }

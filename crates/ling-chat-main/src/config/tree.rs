@@ -105,6 +105,28 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                             .to_string(),
                         setting_type: "bool".to_string(),
                     },
+                    ConfigSetting {
+                        key: keys::LLM_PROMPT_CACHE_KEY.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::LLM_PROMPT_CACHE_KEY,
+                            &app_defaults.prompt_cache_key.to_string(),
+                        ),
+                        description: "在对话请求体注入 prompt_cache_key（值为当前存档 ID，形如 save-12），用于网关侧提示缓存分组；关闭则不发送该字段，避免严格校验的兼容端点因未知字段返回 400。未载入存档时不发送"
+                            .to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::LLM_SESSION_HEADER.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::LLM_SESSION_HEADER,
+                            &app_defaults.session_header.to_string(),
+                        ),
+                        description: "在对话请求头注入 X-Session-ID（值与 prompt_cache_key 相同），用于网关侧会话亲和路由，把同一对话的请求送到同一台机器；与上一项配合才能完整命中缓存。只作用于主对话链路"
+                            .to_string(),
+                        setting_type: "bool".to_string(),
+                    },
                 ],
             },
         );
@@ -154,20 +176,8 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
         feat_subs.insert(
             "对话增强".to_string(),
             Subcategory {
-                description: "这里可以设置是否启用时间感知和情绪分类器功能".to_string(),
+                description: "这里可以设置情感分类器、天气与自动切换相关功能".to_string(),
                 settings: vec![
-                    ConfigSetting {
-                        key: keys::ENABLE_TIME_SENSE.to_string(),
-                        value: read_setting(
-                            app,
-                            keys::ENABLE_TIME_SENSE,
-                            &app_defaults.enable_time_sense.to_string(),
-                        ),
-                        description:
-                            "启用时间感知（根据上下文时间添加系统提醒）"
-                                .to_string(),
-                        setting_type: "bool".to_string(),
-                    },
                     ConfigSetting {
                         key: keys::ENABLE_EMOTION_CLASSIFIER.to_string(),
                         value: read_setting(
@@ -205,23 +215,23 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "bool".to_string(),
                     },
                     ConfigSetting {
-                        key: keys::AI_AUTO_CLOTHES.to_string(),
+                        key: keys::CLOTHES_AUTO_SWITCH.to_string(),
                         value: read_setting(
                             app,
-                            keys::AI_AUTO_CLOTHES,
-                            &app_defaults.ai_auto_clothes.to_string(),
+                            keys::CLOTHES_AUTO_SWITCH,
+                            &app_defaults.clothes_auto_switch.to_string(),
                         ),
-                        description: "允许 AI 自动换装（在角色卡手动选过服装后自动关闭；关闭后 AI 的换装请求一律不执行，恢复需重新打开此开关）".to_string(),
+                        description: "服装自动切换：你在角色卡手动选过服装后会自动关掉，此后 AI 的换装请求一律不执行；想交还给 AI 就重新打开".to_string(),
                         setting_type: "bool".to_string(),
                     },
                     ConfigSetting {
-                        key: keys::AI_AUTO_EFFECT.to_string(),
+                        key: keys::EFFECT_AUTO_SWITCH.to_string(),
                         value: read_setting(
                             app,
-                            keys::AI_AUTO_EFFECT,
-                            &app_defaults.ai_auto_effect.to_string(),
+                            keys::EFFECT_AUTO_SWITCH,
+                            &app_defaults.effect_auto_switch.to_string(),
                         ),
-                        description: "允许 AI 自动切换粒子特效（手动选过特效后自动关闭；关闭后 AI 的特效切换请求一律不执行，恢复需重新打开此开关）".to_string(),
+                        description: "特效自动切换：你手动选过粒子特效后会自动关掉，此后 AI 的特效切换请求一律不执行；想交还给 AI 就重新打开".to_string(),
                         setting_type: "bool".to_string(),
                     },
                 ],
@@ -264,8 +274,20 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
         feat_subs.insert(
             "记忆系统".to_string(),
             Subcategory {
-                description: "在这里设定永久记忆效果；本组设置保存后需重启 LingChat 才会应用到压缩引擎".to_string(),
+                description: "设定永久记忆效果；摘要压缩设置需重启，历史检索开关与超时设置保存后即时生效".to_string(),
                 settings: vec![
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_ENABLED.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
+                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
+                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
                     ConfigSetting {
                         key: keys::USE_PERSISTENT_MEMORY.to_string(),
                         value: read_setting(
@@ -576,10 +598,10 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "text".to_string(),
                     },
                     ConfigSetting {
-                        key: keys::LOG_LLM_REQUEST_BODY.to_string(),
-                        value: read_setting(app, keys::LOG_LLM_REQUEST_BODY, "false"),
+                        key: keys::LOG_LLM_CALL_LOG.to_string(),
+                        value: read_setting(app, keys::LOG_LLM_CALL_LOG, "false"),
                         description:
-                            "记录每次 LLM 请求的完整请求体 JSON 到 data/log/llm/ 目录（默认关闭）"
+                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },

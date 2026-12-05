@@ -64,6 +64,27 @@
         </Button>
       </div>
 
+      <details
+        ref="recallDetailsRef"
+        data-setting-anchor="memory-recall"
+        class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4"
+      >
+        <summary class="cursor-pointer text-sm font-semibold text-white">
+          {{ $t("settings.memoryDebug.recallTitle") }}
+        </summary>
+        <p class="mt-2 text-xs leading-5 text-white/60">
+          {{ $t("settings.memoryDebug.recallHint") }}
+        </p>
+        <p v-if="recallError" class="mt-2 text-sm text-red-300">{{ recallError }}</p>
+        <pre
+          v-else-if="recallSnapshot"
+          class="mt-3 max-h-96 overflow-auto text-xs break-words whitespace-pre-wrap text-white/80"
+          >{{ JSON.stringify(recallSnapshot, null, 2) }}</pre>
+        <p v-else class="mt-2 text-sm text-white/60">
+          {{ $t("settings.memoryDebug.recallEmpty") }}
+        </p>
+      </details>
+
       <p v-if="error" class="mb-4 rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-sm">
         {{ error }}
       </p>
@@ -302,6 +323,7 @@ import { useJumpRevealer } from "@/components/settings/search/advanceJump";
 import { i18n } from "@/locales";
 import {
   getMemoryDebugOverview,
+  getMemoryRecallSnapshot,
   getRoleMemorySnapshot,
   type GameMemoryBankData,
   type MemoryDebugRole,
@@ -314,6 +336,8 @@ const uiStore = useUIStore();
 
 const overview = ref<Awaited<ReturnType<typeof getMemoryDebugOverview>> | null>(null);
 const snapshot = ref<RoleMemorySnapshot | null>(null);
+const recallSnapshot = ref<Awaited<ReturnType<typeof getMemoryRecallSnapshot>>>(null);
+const recallError = ref("");
 const selectedRoleId = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
@@ -321,10 +345,14 @@ const error = ref("");
 const showStore = ref(true);
 const showInjected = ref(false);
 const showContext = ref(false);
+const recallDetailsRef = ref<HTMLDetailsElement | null>(null);
 
 let refreshInFlight: Promise<void> | null = null;
 
 useJumpRevealer("memory", async (target) => {
+  if (target.anchor === "memory-recall" && recallDetailsRef.value) {
+    recallDetailsRef.value.open = true;
+  }
   if (target.anchor === "memory-store") showStore.value = true;
   if (target.anchor === "memory-injected") showInjected.value = true;
   if (target.anchor === "memory-context") showContext.value = true;
@@ -440,6 +468,13 @@ const selectRole = async (roleId: number) => {
 const doRefreshAll = async () => {
   loading.value = true;
   error.value = "";
+  recallSnapshot.value = null;
+  recallError.value = "";
+  try {
+    recallSnapshot.value = await getMemoryRecallSnapshot();
+  } catch (error) {
+    recallError.value = String(error);
+  }
   try {
     const data = await getMemoryDebugOverview();
     overview.value = data;

@@ -3,6 +3,7 @@ import { useI18n } from "vue-i18n";
 import { getEnvConfigSettings, type ConfigItem } from "@/api/services/config";
 import { toolDescription, toolDisplayName } from "@/api/services/tool-settings";
 import { useLlmProvidersStore } from "@/stores/modules/llm-providers";
+import { useImageProvidersStore } from "@/stores/modules/image-providers";
 import { useToolSettingsStore } from "@/stores/modules/settings/tools";
 import { isMacOS, isMobile } from "@/utils/platform";
 import type { AdvanceJumpTarget, AdvanceTab } from "./advanceJump";
@@ -52,12 +53,22 @@ const ENV_KEY_ALIASES: Record<string, string[]> = {
   "llm.consumers": ["并发", "流式", "consumer", "stream"],
   "llm.timeout_secs": ["超时", "等待", "idle", "timeout", "卡住"],
   "llm.no_emotion_limit_prompt": ["情绪", "标签限制", "token"],
+  "llm.auto_compress_image": ["图片压缩", "识图压缩", "image compress", "32mb", "8192"],
+  "llm.prompt_cache_key": ["缓存分组", "prompt cache", "cache key", "save id"],
+  "llm.session_header": ["x-session-id", "会话亲和", "session header", "路由缓存"],
   "translate.enable": ["翻译", "译文", "双语", "translate"],
-  "features.enable_time_sense": ["时间感知", "早中晚", "报时"],
   "features.enable_emotion_classifier": ["情绪分类", "onnx", "表情识别"],
+  "features.clothes_auto_switch": ["自动换装", "服装锁", "clothes", "auto switch"],
+  "features.effect_auto_switch": ["自动特效", "粒子锁", "effect", "auto switch"],
+  "features.auto_save_enabled": ["自动存档", "定时存档", "auto save"],
+  "features.auto_save_interval_secs": ["存档间隔", "自动存档间隔", "auto save interval"],
   "features.use_persistent_memory": ["永久记忆", "长期记忆", "记忆压缩", "summary"],
+  "features.memory_rag_enabled": ["历史记忆检索", "自动回忆", "rag", "memory rag"],
+  "features.memory_rag_timeout_ms": ["记忆检索超时", "rag timeout", "检索等待"],
   "features.memory_update_interval": ["记忆触发", "压缩阈值", "摘要间隔", "250"],
   "features.memory_recent_window": ["最近窗口", "保留对话", "上下文窗口"],
+  "features.memory_inject_continue_user": ["继续", "gemini", "上下文裁切", "user消息", "continue"],
+  "display.disable_splash_animation": ["开屏动画", "猫爪", "启动动画", "splash"],
   "tts.simple_vits_api_url": ["vits", "simple-vits", "url", "端口", "地址"],
   "tts.bv2_api_url": ["bert-vits2", "bv2", "url", "地址"],
   "tts.gsv_api_url": ["gpt-sovits", "gsv", "url", "端口", "地址"],
@@ -76,7 +87,7 @@ const ENV_KEY_ALIASES: Record<string, string[]> = {
   "workshop.github_token": ["github", "token", "创意工坊", "点赞", "排序", "pat"],
   "log.enable": ["文件日志", "落盘", "data/log", "log"],
   "log.retention_days": ["保留天数", "日志清理", "过期"],
-  "log.llm_request_body": ["请求体", "request body", "json", "抓包", "调试"],
+  "log.llm_call_log": ["请求日志", "call log", "json", "抓包", "调试", "即时生效"],
   "log.genai_debug": ["genai", "sdk", "debug", "即时生效"],
   ENABLE_PROACTIVE_SYSTEM: ["主动对话", "主动聊天", "proactive", "搭话"],
   MAX_PROACTIVE_TIMES: ["主动次数", "连续搭话", "上限"],
@@ -91,6 +102,47 @@ const ENV_KEY_ALIASES: Record<string, string[]> = {
   ENABLE_IMPORTANT_DAY_REMINDER: ["重要日子", "纪念日", "节日", "生日"],
   WEATHER_CITY: ["天气", "城市", "下雨", "weather", "city"],
 };
+
+const INSTANT_ENV_KEYS = new Set([
+  "log.genai_debug",
+  "log.llm_call_log",
+  "features.memory_rag_enabled",
+  "features.memory_rag_timeout_ms",
+  "features.auto_save_interval_secs",
+]);
+
+const UI_APPEARANCE_SPEC: Array<{
+  subKey: string;
+  labelKey: string;
+  descKey: string;
+  fields: Array<readonly [key: string, aliases: string]>;
+}> = [
+  {
+    subKey: "interface",
+    labelKey: "interfaceLabel",
+    descKey: "interfaceDesc",
+    fields: [
+      ["settingsNavPosition", "导航栏位置, 顶部, 底部, nav position, tab bar"],
+      ["vueDevToolsEnabled", "devtools, vue devtools, 调试面板"],
+    ],
+  },
+  {
+    subKey: "animation",
+    labelKey: "animationLabel",
+    descKey: "animationDesc",
+    fields: [
+      ["globalMouseTrailEnabled", "鼠标轨迹, mouse trail, 拖尾动画"],
+      ["clickAnimationEnabled", "点击动画, 点击特效, click animation"],
+      ["cursorEffectEngine", "点击样式, 星辉, 原始, ba-click-fx, cursor effect"],
+      ["mainMenuStarsEnabled", "星星闪烁, 主菜单星星, stars"],
+      ["mainMenuMeteorsEnabled", "流星, 主菜单流星, meteors"],
+      ["meteorFps", "流星帧率, fps, meteor fps"],
+      ["starsFps", "星星帧率, fps, stars fps"],
+      ["affectionHeartbeatEnabled", "心跳, 好感度动画, 好感度爱心心跳, heartbeat"],
+      ["affectionWaveEnabled", "波浪, 好感度动画, 好感度爱心波浪, wave"],
+    ],
+  },
+];
 
 function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
   if (ranges.length === 0) return [];
@@ -224,13 +276,13 @@ const LLM_ROWS: AnchorRow[] = [
     "llm-list",
     "list.title",
     "advance.search.descs.llmList",
-    "llm, api, openai, deepseek, codex, lm studio, 大模型, 模型管理, api key, base url, 温度, temperature",
+    "llm, api, openai, deepseek, codex, lm studio, 大模型, 模型管理, 生图, api key, base url, 温度, temperature",
   ],
   [
     "llm-add",
     "list.addModel",
     "advance.search.descs.llmAdd",
-    "add model, 新增模型, 添加api, 预设, preset, 接入模型",
+    "add model, 新增模型, 添加api, 预设, preset, 接入模型, 生图模型, 视觉模型, 音频模型",
   ],
   [
     "llm-role-chat",
@@ -245,16 +297,46 @@ const LLM_ROWS: AnchorRow[] = [
     "translate model, 翻译, 第二语言模型",
   ],
   [
-    "llm-role-god",
-    "role.godAgent",
-    "advance.search.descs.llmRoleGod",
-    "god agent, agent模型, 后台决策, 好感度评估",
-  ],
-  [
     "llm-role-vision",
     "role.visionModel",
     "advance.search.descs.llmRoleVision",
     "vision model, 识图, 多模态, 视觉理解, 看屏幕模型, 图片识别",
+  ],
+  [
+    "llm-role-audio",
+    "role.audioModel",
+    "advance.search.descs.llmRoleAudio",
+    "audio model, 音频识别, 听音, 语音理解, 音频输入",
+  ],
+  [
+    "llm-role-image",
+    "role.imageModel",
+    "advance.search.descs.llmRoleImage",
+    "image model, 生图模型, 画图, 绘图, 拍照, novelai, 默认生图",
+  ],
+  [
+    "llm-role-video",
+    "role.videoModel",
+    "advance.search.descs.llmRoleVideo",
+    "video model, 视频识别, 视频理解",
+  ],
+  [
+    "llm-role-god_agent_basic",
+    "role.godAgentBasic",
+    "advance.search.descs.llmRoleGodBasic",
+    "god agent, 初级上帝, 选人, 工具推荐, 深度思考",
+  ],
+  [
+    "llm-role-god_agent_medium",
+    "role.godAgentMedium",
+    "advance.search.descs.llmRoleGodMedium",
+    "god agent, 中级上帝, 好感度评估, 记忆压缩, 拍照构图, 深度思考",
+  ],
+  [
+    "llm-role-god_agent",
+    "role.godAgentAdvanced",
+    "advance.search.descs.llmRoleGodAdvanced",
+    "god agent, 高级上帝, 后台决策, 导演, 深度思考",
   ],
 ];
 
@@ -338,6 +420,7 @@ const CAST_ROWS: AnchorRow[] = [
 ];
 
 const MEMORY_DETAIL_ROWS: AnchorRow[] = [
+  ["memory-recall", "recallTitle", "recallHint", "rag, 历史记忆检索, 本轮检索, recall, retrieval"],
   [
     "memory-compaction",
     "triggerTitle",
@@ -353,6 +436,7 @@ export function useSettingsSearch(query: Ref<string>) {
   const { t, te, locale } = useI18n();
   const toolStore = useToolSettingsStore();
   const llmStore = useLlmProvidersStore();
+  const imageStore = useImageProvidersStore();
 
   const hasKey = (key: string): boolean => te(key) || te(key, "zh-CN");
   const tr = (key: string, fallback = ""): string => (hasKey(key) ? t(key) : fallback);
@@ -383,6 +467,7 @@ export function useSettingsSearch(query: Ref<string>) {
 
     if (toolStore.orderedPackages.length === 0) tasks.push(toolStore.load().catch(() => undefined));
     if (!llmStore.loaded) tasks.push(llmStore.load().catch(() => undefined));
+    if (!imageStore.data) tasks.push(imageStore.load().catch(() => undefined));
     if (tasks.length > 0) await Promise.all(tasks);
   };
 
@@ -463,6 +548,25 @@ export function useSettingsSearch(query: Ref<string>) {
           crumbs: [llmListTitle],
           rawKey: p.model || p.provider,
           anchor: `llm-provider-${p.id}`,
+          fallbackAnchor: "llm-list",
+        },
+      );
+    }
+
+    const imageListTitle = tr("settings.llmProviders.list.groupImage", "生图模型");
+    for (const item of imageStore.data?.library.profiles ?? []) {
+      add(
+        "llm",
+        `adv-llm-image-${item.id}`,
+        item.label,
+        [item.settings.provider, item.settings.model || tr("imageGeneration.autoModel")]
+          .filter(Boolean)
+          .join(" · "),
+        [item.label, item.settings.model || "", item.settings.provider, "image", "生图", "绘图"],
+        {
+          crumbs: [imageListTitle],
+          rawKey: item.settings.model || item.settings.provider,
+          anchor: `llm-image-${item.id}`,
           fallbackAnchor: "llm-list",
         },
       );
@@ -692,7 +796,40 @@ export function useSettingsSearch(query: Ref<string>) {
       fallbackAnchor: "memory-overview",
     });
 
-    // 其他高级设置（动态配置树 + 附加区块）
+    // 其他高级设置（界面与外观 + 动态配置树 + 附加区块）
+    const uiAppearanceTitle = tr("settings.advanceOther.uiAppearance.title", "界面与外观");
+    for (const group of UI_APPEARANCE_SPEC) {
+      const subTitle = tr(`settings.advanceOther.uiAppearance.${group.labelKey}`, group.subKey);
+      const subDesc = tr(`settings.advanceOther.uiAppearance.${group.descKey}`);
+
+      add(
+        "other",
+        `adv-other-ui-${group.subKey}`,
+        subTitle,
+        subDesc,
+        [uiAppearanceTitle, group.subKey, subTitle, "界面与外观", "ui appearance"],
+        { crumbs: [uiAppearanceTitle], category: "uiAppearance", subcategory: group.subKey },
+      );
+
+      for (const [fieldKey, aliases] of group.fields) {
+        const fieldLabel = tr(`settings.advanceOther.uiAppearance.fields.${fieldKey}`, fieldKey);
+        add(
+          "other",
+          `adv-other-ui-key-${group.subKey}-${fieldKey}`,
+          fieldLabel,
+          `${subTitle} · ${subDesc}`,
+          [uiAppearanceTitle, subTitle, fieldKey, aliases],
+          {
+            crumbs: [uiAppearanceTitle, subTitle],
+            rawKey: fieldKey,
+            category: "uiAppearance",
+            subcategory: group.subKey,
+            settingKey: fieldKey,
+          },
+        );
+      }
+    }
+
     const configData = cachedEnvConfig.value;
     let ttsFirstSubcategory = "适配器 URL";
 
@@ -740,7 +877,7 @@ export function useSettingsSearch(query: Ref<string>) {
               {
                 crumbs: [catTitle, subTitle],
                 rawKey: setting.key,
-                restartRequired: catKey !== "好感度" && setting.key !== "log.genai_debug",
+                restartRequired: catKey !== "好感度" && !INSTANT_ENV_KEYS.has(setting.key),
                 category: catKey,
                 subcategory: subKey,
                 settingKey: setting.key,
@@ -762,22 +899,6 @@ export function useSettingsSearch(query: Ref<string>) {
         category: "TTS 配置",
         subcategory: ttsFirstSubcategory,
         anchor: "tts-control",
-      },
-    );
-    add(
-      "other",
-      "adv-other-affection-anim",
-      tr("settings.advanceOther.affectionAnim.title", "好感度动画"),
-      tr("settings.advanceOther.affectionAnim.desc"),
-      "心跳, 波浪, 心形, 好感度动画, heartbeat, wave, 即时生效",
-      {
-        crumbs: [
-          tr("settings.advanceOther.categories.好感度", "好感度"),
-          tr("settings.advanceOther.subcategories.通用", "通用"),
-        ],
-        category: "好感度",
-        subcategory: "通用",
-        anchor: "affection-anim",
       },
     );
 

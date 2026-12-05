@@ -73,7 +73,7 @@ PR #523 的目标：
 | `llm/providers/genai_provider.rs` | genai（OpenAI 兼容）流式工具调用：`with_capture_tool_calls`、流结束时 yield `ToolCalls`           |
 | `llm/providers/kimi_code.rs`      | Kimi Code 非流式 `complete_with_tools`（Anthropic `tool_use` 格式，供 God Agent 用）              |
 | `message_system/generator.rs`     | `GeneratorSource` / `GeneratorDeps` / `run_pipeline`：调用工具循环、把 `tool_messages` 写入台词表 |
-| `game_system/memory_builder.rs`   | `MemoryBuilder`：把工具行还原成 OpenAI 格式 `LlmMessage`（含旧版兼容）                            |
+| `game_system/memory/builder.rs`   | `MemoryBuilder`：把工具行还原成 OpenAI 格式 `LlmMessage`（含旧版兼容）                            |
 | `game_system/role_manager.rs`     | `sync_memories`：按台词表重建每个角色的 `role.memory`                                             |
 
 **数据 / 配置**
@@ -106,6 +106,6 @@ PR #523 的目标：
         │                  → 最多 MAX_TOOL_ROUNDS=3 轮
    → tool_messages 写入 line 表（assistant 带 tool_call JSON / tool 带 {tool_call_id,result}）
    → refresh_memories → MemoryBuilder 按台词表重建 role.memory（工具历史已入记忆）
-   → 最终 LLM 流 → producer/consumer → add_assistant_line（试玩代号守卫）
+   → 最终 LLM 流 → producer/consumer → publisher 按句序提交并发布（add_assistant_line 做试玩代号守卫）
    → 下次生成时 get_current_context 读 role.memory，工具历史完整参与上下文
 ```

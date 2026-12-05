@@ -23,6 +23,9 @@ pub struct ToolContext {
     pub role_name: Option<String>,
     /// 用于访问 AppState 共享状态的句柄；无宿主环境时为 `None`。
     pub app: Option<AppHandle>,
+    /// 本轮固定的角色与存档范围，也用于共享历史引用预算。
+    pub memory_session:
+        Option<std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>>,
 }
 
 impl ToolContext {
@@ -32,6 +35,7 @@ impl ToolContext {
             allowed_tools,
             role_name: None,
             app: None,
+            memory_session: None,
         }
     }
 
@@ -50,6 +54,14 @@ impl ToolContext {
     /// 绑定 AppHandle，供工具访问 db / ai_service / game_status 等共享状态。
     pub fn with_app(mut self, app: AppHandle) -> Self {
         self.app = Some(app);
+        self
+    }
+
+    pub fn with_memory_session(
+        mut self,
+        session: std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>,
+    ) -> Self {
+        self.memory_session = Some(session);
         self
     }
 
@@ -196,10 +208,10 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
                     }
                 }
             }
-            if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
-                if let Some(key) = object.keys().find(|key| !properties.contains_key(*key)) {
-                    return Err(format!("{path} 包含未知字段 {key}"));
-                }
+            if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false)
+                && let Some(key) = object.keys().find(|key| !properties.contains_key(*key))
+            {
+                return Err(format!("{path} 包含未知字段 {key}"));
             }
             for (key, child) in object {
                 if let Some(child_schema) = properties.get(key) {

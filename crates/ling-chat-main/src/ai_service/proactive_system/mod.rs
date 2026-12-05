@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::ChatComponents;
 use crate::ai_service::game_system::status_ops::PromptLine;
@@ -106,7 +107,7 @@ impl ProactiveSystem {
         let activity_monitor = UserActivityMonitor::new();
         let visual_monitor = VisualMonitor::new();
         let schedule_manager = ScheduleManager::new();
-        let strategy_dispatcher = StrategyDispatcher::new(&app);
+        let strategy_dispatcher = StrategyDispatcher;
 
         Self {
             app,
@@ -210,7 +211,6 @@ impl ProactiveSystem {
     /// 重新载入环境配置和日程设置。
     pub async fn reload(&mut self) {
         self.config = ProactiveConfig::load(&self.app);
-        self.strategy_dispatcher.update_config(&self.app);
         self.interest_manager.update_from_config(
             self.config.max_proactive_times,
             self.config.expected_interval_minutes,
@@ -358,8 +358,8 @@ impl ProactiveSystem {
             let (game_status, preview_generation) = {
                 let svc = self.ai_service.lock().await;
                 let gs = svc.game_status.clone();
-                let gen = gs.lock().await.preview_generation;
-                (gs, gen)
+                let preview_gen = gs.lock().await.preview_generation;
+                (gs, preview_gen)
             };
             GeneratorDeps {
                 source: GeneratorSource::Proactive,
@@ -385,6 +385,8 @@ impl ProactiveSystem {
                 // 屏幕感知原生识图时，把截图当轮直发给对话模型（不写记忆，省上下文/缓存）
                 transient_image,
                 round_anchor_hint: None,
+                // 主动消息不设停止入口
+                cancel_token: CancellationToken::new(),
             }
         };
 
@@ -467,6 +469,11 @@ impl ProactiveSystem {
                     self.pending_intents.len()
                 );
                 self.deliver(intent.prompt, intent.transient_image).await?;
+                crate::achievements::unlock_by_id(
+                    &self.app,
+                    intent_achievement(intent.intent_type),
+                )
+                .await;
                 return Ok(true);
             }
         }
@@ -506,38 +513,38 @@ impl ProactiveSystem {
         // ─── 日程闹钟 ───
         if sys.config.enable_schedule_reminder
             && (sys.config.enable_proactive_system || sys.config.force_schedule_reminder)
-        {
-            if let Some(raw_prompt) = sys
+            && let Some(raw_prompt) = sys
                 .schedule_manager
                 .check_schedule_reminder(&user_name, &settings_snap)
-            {
-                tracing::info!("[ProactiveSystem] Schedule alarm delivering immediately");
-                let formatted = PromptRole::System.build_prompt(&raw_prompt);
-                sys.deliver(formatted, None).await?;
-                return Ok(true);
-            }
+        {
+            tracing::info!("[ProactiveSystem] Schedule alarm delivering immediately");
+            let formatted = PromptRole::System.build_prompt(&raw_prompt);
+            sys.deliver(formatted, None).await?;
+            crate::achievements::unlock_by_id(&sys.app, "schedule_reminder").await;
+            return Ok(true);
         }
 
         // ─── 待办截止提醒 ───
-        if sys.config.enable_proactive_system || sys.config.force_todo_reminder {
-            if let Some(reminder) = sys.schedule_manager.check_todo_reminder(&settings_snap) {
-                if sys.config.todo_reminder_style == "toast" {
-                    events::emit_proactive_remind(
-                        &sys.app,
-                        role_name.unwrap_or_else(|| "LingChat".to_string()),
-                        reminder.todo_text,
-                        reminder.minutes_before,
-                    );
-                } else {
-                    let raw_prompt = format!(
-                        "{{你想起来 {} 有件事快到期了：'{}'，还有 {} 分钟就到截止时间。提醒他一下吧？}}",
-                        user_name, reminder.todo_text, reminder.minutes_before
-                    );
-                    let formatted = PromptRole::System.build_prompt(&raw_prompt);
-                    sys.deliver(formatted, None).await?;
-                }
-                return Ok(true);
+        if (sys.config.enable_proactive_system || sys.config.force_todo_reminder)
+            && let Some(reminder) = sys.schedule_manager.check_todo_reminder(&settings_snap)
+        {
+            if sys.config.todo_reminder_style == "toast" {
+                events::emit_proactive_remind(
+                    &sys.app,
+                    role_name.unwrap_or_else(|| "LingChat".to_string()),
+                    reminder.todo_text,
+                    reminder.minutes_before,
+                );
+            } else {
+                let raw_prompt = format!(
+                    "{{你想起来 {} 有件事快到期了：'{}'，还有 {} 分钟就到截止时间。提醒他一下吧？}}",
+                    user_name, reminder.todo_text, reminder.minutes_before
+                );
+                let formatted = PromptRole::System.build_prompt(&raw_prompt);
+                sys.deliver(formatted, None).await?;
             }
+            crate::achievements::unlock_by_id(&sys.app, "todo_reminder").await;
+            return Ok(true);
         }
 
         Ok(false)
@@ -630,6 +637,7 @@ impl ProactiveSystem {
             );
             let formatted = PromptRole::System.build_prompt(&raw_prompt);
             sys.deliver(formatted, transient_image).await?;
+            crate::achievements::unlock_by_id(&sys.app, intent_achievement(intent_type)).await;
         } else {
             let formatted = PromptRole::System.build_prompt(&raw_prompt);
             tracing::info!(
@@ -785,5 +793,16 @@ impl PreparedDelivery {
     /// 把这一轮说完。调用方是后台任务，没人接错误，失败只记日志。
     async fn run(self) {
         let _ = self.generator.process_message(None).await;
+    }
+}
+
+/// 主动对话各类意图首次投放对应的成就
+fn intent_achievement(intent_type: IntentType) -> &'static str {
+    match intent_type {
+        IntentType::Topic => "random_topic",
+        IntentType::Screen => "proactive_peek",
+        IntentType::Todo => "todo_reminder",
+        IntentType::ImportantDay => "important_day",
+        IntentType::Alarm => "schedule_reminder",
     }
 }

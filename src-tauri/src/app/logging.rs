@@ -1,7 +1,7 @@
 //! 日志系统装配。
 //!
 //! 负责 tracing 订阅器的初始化（stdout fmt + 日志桥 + 文件 fmt + 可热重载过滤器），
-//! 以及 `log.genai_debug` 开关的热重载。本模块原先位于 crate 根（`lib.rs`）。
+//! 以及 `log.genai_debug`、`log.llm_call_log` 开关的热重载。本模块原先位于 crate 根（`lib.rs`）。
 
 use chrono::Local;
 use tauri::Listener;
@@ -90,7 +90,7 @@ pub fn init_tracing() -> LogFilterHandle {
     }))
 }
 
-/// 读取设置并应用文件日志 / LLM 请求体日志 / genai 调试开关。
+/// 读取设置并应用文件日志 / LLM 调用日志 / genai 调试开关。
 ///
 /// 原先内联在 `lib.rs` 的 setup 闭包中（「初始化文件日志」块）。
 pub fn apply_log_settings(app: &tauri::App<tauri::Wry>, log_filter: &LogFilterHandle) {
@@ -112,13 +112,13 @@ pub fn apply_log_settings(app: &tauri::App<tauri::Wry>, log_filter: &LogFilterHa
     utils::file_logger::init_logging(data_dir, log_enable);
     utils::file_logger::cleanup_old_logs(retention_days);
 
-    // 初始化 LLM 请求体日志（默认关闭）
-    let llm_request_log_enable = store
+    // 初始化 LLM 调用日志（默认关闭）
+    let llm_call_log_enable = store
         .as_ref()
-        .and_then(|s| s.get(config::keys::LOG_LLM_REQUEST_BODY))
+        .and_then(|s| s.get(config::keys::LOG_LLM_CALL_LOG))
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    utils::llm_request_logger::init(data_dir, llm_request_log_enable);
+    utils::llm_call_logger::init(data_dir, llm_call_log_enable);
 
     // 应用 genai 调试日志开关（log.genai_debug，默认关闭）
     let genai_debug = store
@@ -131,11 +131,12 @@ pub fn apply_log_settings(app: &tauri::App<tauri::Wry>, log_filter: &LogFilterHa
     }
 }
 
-/// 监听 settings store 变更，热重载 genai 调试日志（无需重启）。
+/// 监听 settings store 变更，热重载日志开关（无需重启）。
 ///
+/// 覆盖 `log.genai_debug` 与 `log.llm_call_log` 两个布尔开关。
 /// 按值接管 `log_filter`——句柄随监听闭包存活至进程结束。原先内联在 `lib.rs`
 /// 的 setup 闭包中（「热重载 genai 调试日志」块）。
-pub fn watch_genai_debug(app: &tauri::App<tauri::Wry>, log_filter: LogFilterHandle) {
+pub fn watch_log_settings(app: &tauri::App<tauri::Wry>, log_filter: LogFilterHandle) {
     let app_handle = app.handle().clone();
     app_handle.listen("store://change", move |event| {
         #[derive(serde::Deserialize)]
@@ -146,17 +147,19 @@ pub fn watch_genai_debug(app: &tauri::App<tauri::Wry>, log_filter: LogFilterHand
         let Ok(payload) = serde_json::from_str::<StoreChangePayload>(event.payload()) else {
             return;
         };
-        if payload.key != config::keys::LOG_GENAI_DEBUG {
-            return;
-        }
-        let genai_debug = matches!(payload.value, Some(serde_json::Value::Bool(true)));
-        if let Err(e) = log_filter.set_genai_debug(genai_debug) {
-            tracing::warn!("热重载 genai 调试日志失败: {e}");
-        } else {
-            tracing::info!(
-                "genai 调试日志已{}",
-                if genai_debug { "开启" } else { "关闭" }
-            );
+        let enabled = matches!(payload.value, Some(serde_json::Value::Bool(true)));
+        match payload.key.as_str() {
+            config::keys::LOG_GENAI_DEBUG => {
+                if let Err(e) = log_filter.set_genai_debug(enabled) {
+                    tracing::warn!("热重载 genai 调试日志失败: {e}");
+                } else {
+                    tracing::info!("genai 调试日志已{}", if enabled { "开启" } else { "关闭" });
+                }
+            },
+            config::keys::LOG_LLM_CALL_LOG => {
+                utils::llm_call_logger::set_enabled(enabled);
+            },
+            _ => {},
         }
     });
 }

@@ -134,3 +134,81 @@ pub(crate) fn set_capture_allow(allow: bool) -> CaptureAllowGuard {
 pub(super) fn current_capture_allow() -> bool {
     CAPTURE_ALLOW.with(|cell| *cell.borrow())
 }
+
+thread_local! {
+    /// 当前线程正在执行的插件是否声明了 `director_task` 能力。它会花掉一轮
+    /// 后台导演生成，必须由 manifest 单独声明。
+    static DIRECTOR_TASK_ALLOW: RefCell<bool> = const { RefCell::new(false) };
+}
+
+pub(crate) struct DirectorTaskAllowGuard {
+    prev: bool,
+}
+
+impl Drop for DirectorTaskAllowGuard {
+    fn drop(&mut self) {
+        DIRECTOR_TASK_ALLOW.with(|cell| *cell.borrow_mut() = self.prev);
+    }
+}
+
+pub(crate) fn set_director_task_allow(allow: bool) -> DirectorTaskAllowGuard {
+    DIRECTOR_TASK_ALLOW.with(|cell| DirectorTaskAllowGuard {
+        prev: cell.replace(allow),
+    })
+}
+
+pub(super) fn current_director_task_allow() -> bool {
+    DIRECTOR_TASK_ALLOW.with(|cell| *cell.borrow())
+}
+
+thread_local! {
+    /// 当前线程正在执行的插件是否声明了 `script_run` 能力。它会在本机执行插件
+    /// 携带的 Node 脚本，必须由 manifest 单独声明。
+    static SCRIPT_RUN_ALLOW: RefCell<bool> = const { RefCell::new(false) };
+}
+
+pub(crate) struct ScriptRunAllowGuard {
+    prev: bool,
+}
+
+impl Drop for ScriptRunAllowGuard {
+    fn drop(&mut self) {
+        SCRIPT_RUN_ALLOW.with(|cell| *cell.borrow_mut() = self.prev);
+    }
+}
+
+pub(crate) fn set_script_run_allow(allow: bool) -> ScriptRunAllowGuard {
+    SCRIPT_RUN_ALLOW.with(|cell| ScriptRunAllowGuard {
+        prev: cell.replace(allow),
+    })
+}
+
+pub(super) fn current_script_run_allow() -> bool {
+    SCRIPT_RUN_ALLOW.with(|cell| *cell.borrow())
+}
+
+thread_local! {
+    /// 当前线程正在执行的插件是否声明了 `plugin_view` 能力：允许把回环页面
+    /// 放进应用内的沙箱窗口。
+    static PLUGIN_VIEW_ALLOW: RefCell<bool> = const { RefCell::new(false) };
+}
+
+pub(crate) struct PluginViewAllowGuard {
+    prev: bool,
+}
+
+impl Drop for PluginViewAllowGuard {
+    fn drop(&mut self) {
+        PLUGIN_VIEW_ALLOW.with(|cell| *cell.borrow_mut() = self.prev);
+    }
+}
+
+pub(crate) fn set_plugin_view_allow(allow: bool) -> PluginViewAllowGuard {
+    PLUGIN_VIEW_ALLOW.with(|cell| PluginViewAllowGuard {
+        prev: cell.replace(allow),
+    })
+}
+
+pub(super) fn current_plugin_view_allow() -> bool {
+    PLUGIN_VIEW_ALLOW.with(|cell| *cell.borrow())
+}

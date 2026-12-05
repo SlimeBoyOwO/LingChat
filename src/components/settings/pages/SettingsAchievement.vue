@@ -1,210 +1,328 @@
 <template>
-  <MenuPage>
-    <MenuItem :title="$t('settings.achievement.title')">
-      <template #header>
-        <Award :size="20" />
-      </template>
-      <div class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        <div
-          v-for="achievement in achievementsList"
-          :key="achievement.id"
-          class="group relative flex items-center overflow-hidden rounded-xl border p-4 transition-all duration-300"
-          :class="getCardClass(achievement)"
+  <div class="flex items-center justify-center px-3 pt-2 pb-5 sm:px-6 sm:pt-4 sm:pb-7">
+    <JournalBook
+      class="achievement-book"
+      :class="embedded ? 'max-h-none max-w-[1240px]' : 'max-h-[648px] max-w-[1060px]'"
+      :title="$t('settings.achievement.title')"
+      :icon="BookMarked"
+      :stamp="Trophy"
+      :progress-label="$t('settings.achievement.collection')"
+      :completed="store.collectionProgress.unlocked"
+      :total="store.collectionProgress.total"
+      :page-label="currentPage?.name"
+    >
+      <template #index>
+        <nav
+          :aria-label="$t('settings.achievement.contents')"
+          class="hidden flex-col gap-4 md:flex"
         >
-          <!-- Rare Effect Background -->
-          <div
-            v-if="achievement.type === 'rare' && achievement.unlocked"
-            class="absolute inset-0 animate-pulse bg-yellow-400/10 blur-2xl"
-          ></div>
-
-          <!-- Icon -->
-          <div class="relative z-10 mr-4 shrink-0">
-            <div
-              class="flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-md transition-all duration-300"
-              :class="getIconClass(achievement)"
+          <div v-for="category in store.tree" :key="category.id" class="min-w-0">
+            <button
+              type="button"
+              class="index-category flex w-full items-center gap-2 py-1.5 text-left text-sm font-bold hover:text-(--rose)"
+              :aria-expanded="!collapsed.has(category.id)"
+              @click="toggleCategory(category.id)"
             >
-              <img
-                v-if="achievement.imgUrl"
-                :src="achievement.imgUrl"
-                class="h-10 w-10 object-contain transition-all duration-300"
-                :class="{ 'opacity-40': !achievement.unlocked }"
+              <component
+                :is="iconComponent(category.icon)"
+                :size="15"
+                class="shrink-0 text-(--binding)"
               />
-              <Icon v-else icon="achievement" :size="32" :class="getIconSvgClass(achievement)" />
+              <span class="min-w-0 flex-1 break-words">{{ category.name }}</span>
+              <ChevronRight
+                :size="13"
+                class="shrink-0 text-(--muted) transition-transform"
+                :class="{ 'rotate-90': !collapsed.has(category.id) }"
+              />
+            </button>
+            <div v-show="!collapsed.has(category.id)" class="mt-1 flex flex-col gap-0.5">
+              <button
+                v-for="page in category.pages"
+                :key="page.id"
+                type="button"
+                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#394a3a16]"
+                :aria-current="page.id === currentPage?.id ? 'page' : undefined"
+                :title="page.name"
+                @click="selectPage(page.id)"
+              >
+                <component :is="iconComponent(page.icon)" :size="14" class="shrink-0" />
+                <span class="flex-1 truncate">{{ page.name }}</span>
+                <span v-if="page.achievements.length" class="shrink-0 text-xs tabular-nums">
+                  {{ unlockedCount(page) }}/{{ page.achievements.length }}
+                </span>
+              </button>
             </div>
           </div>
+        </nav>
 
-          <!-- Info -->
-          <div class="z-10 min-w-0 flex-1">
-            <div class="mb-1.5 flex items-center justify-between">
-              <h3
-                class="truncate text-base font-bold tracking-wide"
-                :class="achievement.unlocked ? 'text-white text-shadow-sm' : 'text-white/90'"
-              >
-                {{ achievementTitle(achievement) }}
-              </h3>
-              <span
-                v-if="achievement.unlocked"
-                class="rounded-full border px-2 py-0.5 text-[10px] font-medium shadow-sm"
-                :class="getBadgeClass(achievement)"
-              >
-                {{
-                  achievement.type === "rare"
-                    ? $t("settings.achievement.rare")
-                    : $t("settings.achievement.normal")
-                }}
-              </span>
-            </div>
+        <label
+          v-if="allPages.length"
+          class="mt-2 flex items-center gap-2 border-t border-(--rule) pt-2 text-sm md:hidden"
+        >
+          <span class="shrink-0 text-(--muted)">{{ $t("settings.achievement.contents") }}</span>
+          <select
+            class="min-w-0 flex-1 rounded-sm bg-(--paper) px-2 py-1 font-semibold"
+            :value="currentPage?.id"
+            @change="selectPage(($event.target as HTMLSelectElement).value)"
+          >
+            <optgroup v-for="category in store.tree" :key="category.id" :label="category.name">
+              <option v-for="page in category.pages" :key="page.id" :value="page.id">
+                {{ page.name }}
+              </option>
+            </optgroup>
+          </select>
+        </label>
+      </template>
+      <header
+        v-if="currentPage"
+        class="page-heading relative mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--rose) md:mx-7 md:pt-6 md:pb-3"
+      >
+        <component
+          :is="iconComponent(currentPage.icon)"
+          :size="19"
+          class="shrink-0 text-(--rose)"
+        />
+        <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
+          {{ currentPage.name }}
+        </h3>
+        <span
+          v-if="currentPage.achievements.length"
+          class="text-xs whitespace-nowrap text-(--muted)"
+        >
+          {{ $t("settings.achievement.unlocked") }}
+          <b class="ml-1 text-(--earned) tabular-nums"
+            >{{ unlockedCount(currentPage) }} / {{ currentPage.achievements.length }}</b
+          >
+        </span>
+        <button
+          v-if="isDev && currentPage.achievements.length"
+          type="button"
+          class="rounded p-1 text-(--muted) hover:text-(--rose)"
+          :aria-label="$t('settings.achievement.resetPage')"
+          :title="$t('settings.achievement.resetPage')"
+          @click="resetCurrentPage"
+        >
+          <RotateCcw :size="14" />
+        </button>
+      </header>
 
-            <p
-              class="mb-2 text-xs leading-4 whitespace-pre-line transition-colors duration-300"
-              :class="achievement.unlocked ? 'text-gray-200' : 'text-white/70'"
+      <div
+        :key="currentPage?.id"
+        ref="sheet"
+        class="ruled-sheet journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain bg-local p-3 md:px-6 md:py-4"
+      >
+        <div
+          v-if="!currentPage?.achievements.length"
+          class="flex h-full min-h-24 flex-col items-center justify-center gap-3 text-center text-sm text-(--muted)"
+        >
+          <BookOpen :size="30" :stroke-width="1.4" aria-hidden="true" />
+          <p>{{ $t("settings.achievement.emptyPage") }}</p>
+        </div>
+
+        <!-- 图布局 -->
+        <div
+          v-else-if="isGraph"
+          class="relative mx-auto"
+          :style="{ width: graphSize.width + 'px', height: graphSize.height + 'px' }"
+        >
+          <svg
+            class="pointer-events-none absolute inset-0"
+            aria-hidden="true"
+            :width="graphSize.width"
+            :height="graphSize.height"
+          >
+            <g
+              v-for="edge in graphEdges"
+              :key="edge.key"
+              :class="edge.done ? 'text-(--earned)' : 'text-(--pencil)'"
             >
-              {{ achievementDescription(achievement) }}
-            </p>
+              <path
+                :d="edge.d"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                :stroke-dasharray="edge.done ? undefined : '3 5'"
+              />
+              <circle
+                v-for="(pt, i) in edge.ends"
+                :key="i"
+                :cx="pt[0]"
+                :cy="pt[1]"
+                r="2.5"
+                fill="currentColor"
+              />
+            </g>
+          </svg>
+          <AchievementNode
+            v-for="ach in currentPage.achievements"
+            :key="ach.id"
+            class="absolute"
+            :style="nodeStyle(ach)"
+            :achievement="ach"
+            :selected="ach.id === selectedId"
+            @select="selectedId = ach.id"
+          />
+        </div>
 
-            <!-- Progress Bar -->
-            <div
-              class="relative h-1.5 w-full overflow-hidden rounded-full border border-white/5 bg-white/30"
-            >
-              <div
-                class="absolute top-0 left-0 h-full shadow-[0_0_8px_currentColor] transition-all duration-1000 ease-out"
-                :class="getProgressClass(achievement)"
-                :style="{ width: getProgressPercent(achievement) + '%' }"
-              ></div>
-            </div>
-
-            <!-- Progress Text -->
-            <div class="mt-1 flex justify-end" v-if="!achievement.unlocked">
-              <span
-                class="font-mono text-[10px]"
-                :class="achievement.unlocked ? 'text-gray-200' : 'text-white/60'"
-              >
-                {{
-                  achievement.hidden
-                    ? "???"
-                    : `${achievement.current_progress} / ${achievement.target_progress}`
-                }}
-              </span>
-            </div>
-          </div>
+        <!-- 图标列表 -->
+        <div v-else class="flex flex-wrap gap-x-5 gap-y-7 px-2 py-5 md:gap-x-8">
+          <AchievementNode
+            v-for="ach in currentPage.achievements"
+            :key="ach.id"
+            :achievement="ach"
+            :selected="ach.id === selectedId"
+            @select="selectedId = ach.id"
+          />
         </div>
       </div>
-    </MenuItem>
-  </MenuPage>
+
+      <AchievementDetail
+        v-if="selectedAchievement"
+        :achievement="selectedAchievement"
+        @close="selectedId = null"
+      />
+    </JournalBook>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
-import { MenuPage, MenuItem } from "../../ui";
-import { useAchievementStore } from "@/stores/modules/ui/achievement";
-import { achievementTitle, achievementDescription } from "@/utils/achievement-i18n";
-import Icon from "@/components/base/widget/Icon.vue";
-import { Award } from "@lucide/vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { BookMarked, BookOpen, ChevronRight, RotateCcw, Trophy } from "@lucide/vue";
+import {
+  useAchievementStore,
+  type Achievement,
+  type AchievementPage,
+} from "@/stores/modules/ui/achievement";
+import { useDialogStore } from "@/stores/modules/ui/dialog";
+import { resetAchievements } from "@/api/services/achievement";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { i18n } from "@/locales";
+import { journalEdge } from "@/utils/journalEdge";
+import JournalBook from "@/components/ui/JournalBook.vue";
+import AchievementNode from "./achievement/AchievementNode.vue";
+import AchievementDetail from "./achievement/AchievementDetail.vue";
+import { iconComponent } from "./achievement/icons";
 
-const achievementStore = useAchievementStore();
+const props = defineProps<{ embedded?: boolean }>();
+const store = useAchievementStore();
+const dialogStore = useDialogStore();
+const isDev = import.meta.env.DEV;
 
-const achievementsList = computed(() => {
-  return Object.values(achievementStore.allAchievements || {}).sort((a, b) => {
-    // 已解锁的排在前面
-    if (a.unlocked && !b.unlocked) return -1;
-    if (!a.unlocked && b.unlocked) return 1;
-    // 未解锁的隐藏成就排最后
-    if (!a.unlocked && !b.unlocked) {
-      if (a.hidden && !b.hidden) return 1;
-      if (!a.hidden && b.hidden) return -1;
-    }
-    // 如果都解锁了，稀有的排前面
-    if (a.unlocked && b.unlocked) {
-      if (a.type === "rare" && b.type !== "rare") return -1;
-      if (a.type !== "rare" && b.type === "rare") return 1;
-    }
-    return 0;
-  });
+const collapsed = ref(new Set<string>());
+const currentPageId = ref<string | null>(null);
+const selectedId = ref<string | null>(null);
+const sheet = ref<HTMLElement | null>(null);
+
+const allPages = computed(() => store.tree.flatMap((c) => c.pages));
+const currentPage = computed(
+  () => allPages.value.find((p) => p.id === currentPageId.value) ?? allPages.value[0],
+);
+const selectedAchievement = computed(() =>
+  selectedId.value ? store.findAchievement(selectedId.value) : undefined,
+);
+
+function toggleCategory(id: string) {
+  const next = new Set(collapsed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsed.value = next;
+}
+
+function selectPage(id: string) {
+  currentPageId.value = id;
+  selectedId.value = null;
+}
+
+const unlockedCount = (page: AchievementPage) => page.achievements.filter((a) => a.unlocked).length;
+
+// 图布局：节点按网格坐标绝对定位，连线在图标外缘之间以曲线相连
+const CELL_X = 128;
+const CELL_Y = 100;
+const NODE_HALF_W = 48;
+const ICON_RADIUS = 27;
+const EDGE_GAP = 4;
+const PAD = 16;
+
+const isGraph = computed(() => !!currentPage.value?.achievements.some((a) => a.pos));
+
+const graphSize = computed(() => {
+  const list = currentPage.value?.achievements ?? [];
+  const cols = Math.max(0, ...list.map((a) => a.pos?.[0] ?? 0)) + 1;
+  const rows = Math.max(0, ...list.map((a) => a.pos?.[1] ?? 0)) + 1;
+  return {
+    width: (cols - 1) * CELL_X + NODE_HALF_W * 2 + PAD * 2,
+    height: (rows - 1) * CELL_Y + 98 + PAD * 2,
+  };
 });
 
-const getCardClass = (ach: any) => {
-  if (!ach.unlocked) {
-    // 未解锁的隐藏成就：神秘紫色
-    if (ach.hidden) {
-      return "bg-linear-to-br from-purple-900/30 to-black/60 border-purple-400/40 opacity-80 hover:bg-white/5";
-    }
-    // 未解锁：稍微亮一点的背景以提升对比度
-    return "bg-black/30 border-white/10 opacity-90 hover:bg-white/5 transition-all";
-  }
-  if (ach.type === "rare") {
-    // 稀有：增强金色光晕和呼吸感
-    return "bg-linear-to-br from-yellow-700/30 to-black/60 border-yellow-400 shadow-[0_0_30px_rgba(234,179,8,0.25)] hover:shadow-[0_0_40px_rgba(234,179,8,0.4)] hover:-translate-y-1";
-  }
-  // 普通：标准玻璃态
-  return "bg-black/30 border-white/20 hover:bg-white/5 hover:border-black/5 shadow-lg hover:shadow-emerald-500/10 hover:-translate-y-0.5";
+const origin = (a: Achievement) => ({
+  left: (a.pos?.[0] ?? 0) * CELL_X + PAD,
+  top: (a.pos?.[1] ?? 0) * CELL_Y + PAD,
+});
+
+const nodeStyle = (a: Achievement) => {
+  const { left, top } = origin(a);
+  return { left: left + "px", top: top + "px" };
 };
 
-const getIconClass = (ach: any) => {
-  if (!ach.unlocked) {
-    if (ach.hidden) return "border-purple-400/40 bg-purple-400/10 text-purple-300";
-    return "border-white/20 bg-white/5 text-white/30";
+// 小窗口先露出当前页的首枚印章，余下分支可沿纸面滚动查看。
+watch(
+  sheet,
+  (el) => {
+    const first = currentPage.value?.achievements[0];
+    if (!first?.pos || !el) return;
+    const { left, top } = origin(first);
+    if (top + 98 > el.clientHeight) el.scrollTop = top + ICON_RADIUS - el.clientHeight / 2;
+    if (left + 2 * NODE_HALF_W > el.clientWidth)
+      el.scrollLeft = left + NODE_HALF_W - el.clientWidth / 2;
+  },
+  { flush: "post" },
+);
+
+function edgePath(parent: Achievement, child: Achievement) {
+  const from = origin(parent);
+  const to = origin(child);
+  return journalEdge(
+    [from.left + NODE_HALF_W, from.top + ICON_RADIUS],
+    [to.left + NODE_HALF_W, to.top + ICON_RADIUS],
+    ICON_RADIUS + EDGE_GAP,
+  );
+}
+
+const graphEdges = computed(() => {
+  const list = currentPage.value?.achievements ?? [];
+  const byId = new Map(list.map((a) => [a.id, a]));
+  return list.flatMap((child) =>
+    (child.parents ?? []).flatMap((pid) => {
+      const parent = byId.get(pid);
+      if (!parent) return [];
+      return [
+        {
+          key: `${pid}-${child.id}`,
+          ...edgePath(parent, child),
+          done: !!parent.unlocked && !!child.unlocked,
+        },
+      ];
+    }),
+  );
+});
+
+async function resetCurrentPage() {
+  const page = currentPage.value;
+  if (!page) return;
+  const message = i18n.global.t("settings.achievement.resetConfirm");
+  if (!(await (props.embedded ? ask(message) : dialogStore.confirm(message)))) return;
+  try {
+    await resetAchievements(page.achievements.map((a) => a.id));
+  } catch (error) {
+    console.error("重置成就进度失败:", error);
   }
-
-  if (ach.type === "rare") {
-    return "border-yellow-400 bg-yellow-400/20 text-yellow-400 shadow-[0_0_15px_rgba(250,204,21,0.4)]";
-  }
-  return "border-emerald-400 bg-emerald-400/20 text-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.3)]";
-};
-
-const getIconSvgClass = (ach: any) => {
-  if (!ach.unlocked) {
-    if (ach.hidden) return "text-purple-300/80";
-    return "text-white/40";
-  }
-  if (ach.type === "rare") return "text-yellow-400 drop-shadow-[0_0_4px_rgba(250,204,21,0.8)]";
-  return "text-emerald-400 drop-shadow-[0_0_4px_rgba(52,211,153,0.6)]";
-};
-
-const getBadgeClass = (ach: any) => {
-  if (ach.type === "rare") return "bg-yellow-500/30 text-yellow-200 border-yellow-400/50";
-  return "bg-emerald-500/30 text-emerald-200 border-emerald-400/50";
-};
-
-const getProgressClass = (ach: any) => {
-  if (ach.unlocked) {
-    if (ach.type === "rare") return "bg-linear-to-r from-yellow-600 to-yellow-300";
-    return "bg-linear-to-r from-emerald-600 to-emerald-300";
-  }
-  if (ach.hidden) return "bg-linear-to-r from-purple-600 to-purple-300";
-  return "bg-white/40";
-};
-
-const getProgressPercent = (ach: any) => {
-  if (ach.unlocked) return 100;
-  const current = ach.current_progress || 0;
-  const target = ach.target_progress || 1;
-  return Math.min(100, Math.max(0, (current / target) * 100));
-};
+  selectedId.value = null;
+  await store.fetchAchievements();
+}
 
 onMounted(() => {
-  achievementStore.fetchAchievements();
+  store.fetchAchievements();
 });
 </script>
-
-<style scoped>
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
-.text-shadow-sm {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-}
-</style>

@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::memory::{EmbeddingVersion, memory_version};
 use anyhow::{Result, anyhow};
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Tensor};
+use sha2::{Digest, Sha256};
 use tokenizers::{Tokenizer, TruncationParams};
 
 use super::{Embedder, l2_normalize};
@@ -36,6 +38,10 @@ const PREFERRED_OUTPUTS: [&str; 3] = ["last_hidden_state", "sentence_embedding",
 pub struct EmbeddingEngine {
     onnx_path: PathBuf,
     tokenizer: Option<Tokenizer>,
+    // 计数用分词器取消截断，才能发现超过模型长度的文本。
+    counting_tokenizer: OnceLock<Tokenizer>,
+    // 模型与分词器的指纹只计算一次，供索引和缓存判断能否复用。
+    memory_model: OnceLock<EmbeddingVersion>,
     /// 惰性创建的推理会话；`None` 表示创建失败且不再重试。
     session: OnceLock<Option<Mutex<Session>>>,
     /// 模型文件与分词器是否齐备（静态检查结果）。
@@ -59,6 +65,8 @@ impl EmbeddingEngine {
         let mut engine = Self {
             onnx_path: onnx_path.clone(),
             tokenizer: None,
+            counting_tokenizer: OnceLock::new(),
+            memory_model: OnceLock::new(),
             session: OnceLock::new(),
             ready: false,
             failed: AtomicBool::new(false),
@@ -110,6 +118,60 @@ impl EmbeddingEngine {
     /// 引擎当前是否可用。模型齐备且未发生过运行期失败时为 true。
     pub fn is_enabled(&self) -> bool {
         self.ready && !self.failed.load(Ordering::Acquire)
+    }
+
+    /// 句向量维度（模型固定输出，见 [`EXPECTED_DIMENSION`]）。
+    pub const fn dimension(&self) -> usize {
+        EXPECTED_DIMENSION
+    }
+
+    pub const fn max_sequence_length(&self) -> usize {
+        MAX_SEQ_LEN
+    }
+
+    /// 计算包含特殊 token 的完整长度，原有推理分词器的截断设置保持不变。
+    pub fn token_count(&self, text: &str) -> Result<usize> {
+        if self.counting_tokenizer.get().is_none() {
+            let mut tokenizer = self
+                .tokenizer
+                .as_ref()
+                .ok_or_else(|| anyhow!("分词器未加载"))?
+                .clone();
+            tokenizer
+                .with_truncation(None)
+                .map_err(|error| anyhow!("取消截断失败: {error}"))?;
+            self.counting_tokenizer.get_or_init(|| tokenizer);
+        }
+        self.counting_tokenizer
+            .get()
+            .unwrap()
+            .encode(text, true)
+            .map(|encoding| encoding.len())
+            .map_err(|error| anyhow!("分词失败: {error}"))
+    }
+
+    /// 同名模型被替换或分词规则变化后，旧向量不能继续使用。
+    pub fn memory_model_version(&self) -> EmbeddingVersion {
+        self.memory_model
+            .get_or_init(|| {
+                let model_hash = std::fs::read(&self.onnx_path)
+                    .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+                    .unwrap_or_else(|_| "unavailable".into());
+                let tokenizer_hash = self
+                    .tokenizer
+                    .as_ref()
+                    .and_then(|tokenizer| tokenizer.to_string(false).ok())
+                    .and_then(|text| memory_version(&text).ok())
+                    .unwrap_or_else(|| "unavailable".into());
+                EmbeddingVersion {
+                    model: format!("bge-small-zh-v1.5:uint8:{model_hash}"),
+                    dimension: EXPECTED_DIMENSION,
+                    preprocessing: format!(
+                        "cls-l2-v1:prefix-none:max512:tokenizer-{tokenizer_hash}"
+                    ),
+                }
+            })
+            .clone()
     }
 
     /// 计算文本的 L2 归一化句向量。
@@ -429,12 +491,14 @@ impl EmbeddingEngine {
 }
 
 fn build_session(onnx_path: &Path) -> Result<Session> {
-    Session::builder()
+    Session::builder(crate::ort_env::environment()?)
         .map_err(|e| anyhow!("创建 SessionBuilder 失败: {e}"))?
         .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)
         .map_err(|e| anyhow!("设置优化级别失败: {e}"))?
         .with_intra_threads(1)
         .map_err(|e| anyhow!("设置线程数失败: {e}"))?
+        .with_inter_threads(1)
+        .map_err(|e| anyhow!("设置 inter 线程数失败: {e}"))?
         .commit_from_file(onnx_path)
         .map_err(|e| anyhow!("加载 ONNX 模型失败 ({}): {e}", onnx_path.display()))
 }
@@ -490,26 +554,12 @@ mod tests {
 
     /// 端到端冒烟：真加载模型并验证句向量的维度、归一化与语义区分度。
     ///
-    /// 需先跑 `node scripts/download_embedding_model.mjs` 与
-    /// `node scripts/ensure-onnxruntime.mjs`。**单独运行**（同一进程里
-    /// `ort::init_from` 只应初始化一次）：
+    /// 需先跑 `node scripts/download_embedding_model.mjs`。**单独运行**（同一进程只有一个
+    /// ONNX Runtime 环境，重复初始化会失败）：
     /// `cargo test -p ling-chat-notes --lib --ignored embedding_smoke -- --exact --nocapture`
     #[test]
-    #[ignore = "需要已下载的嵌入模型与 onnxruntime.dll"]
+    #[ignore = "需要已下载的嵌入模型与 onnxruntime"]
     fn embedding_smoke_returns_normalized_semantic_vectors() {
-        // 只有 Windows 的 load-dynamic 模式暴露 ort::init_from；其余平台静态链接，
-        // 无需也不能手动初始化。
-        #[cfg(target_os = "windows")]
-        {
-            let dll = repo_path("src-tauri/binaries/onnxruntime.dll");
-            assert!(dll.exists(), "onnxruntime.dll 不存在: {}", dll.display());
-            // 已初始化过会返回 Err（ort 内部库句柄已被消费），此时运行时其实已就绪，
-            // 继续走即可，不要重复初始化。
-            if let Err(e) = ort::init_from(&dll) {
-                eprintln!("ort::init_from 跳过（可能已初始化）: {e}");
-            }
-        }
-
         let model_dir = repo_path("data/third_party/embedding_model_bge_small_zh");
         let engine = EmbeddingEngine::load(&model_dir, true);
         assert!(

@@ -120,3 +120,84 @@ pub fn clamp_to_inline_limits<'a>(
     );
     Ok((Cow::Owned(bytes), Cow::Borrowed("image/jpeg")))
 }
+
+/// 从字节头部推断图片 MIME，供 data URL 使用（猜不出按 png 兜底）。
+pub fn sniff_image_mime(image_bytes: &[u8]) -> &'static str {
+    match image::guess_format(image_bytes) {
+        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
+        Ok(image::ImageFormat::WebP) => "image/webp",
+        Ok(image::ImageFormat::Gif) => "image/gif",
+        _ => "image/png",
+    }
+}
+
+/// 原生识图发送给对话模型的图片处理参数。
+/// 默认不压缩、原图直发；`enabled` 为 true 时才做缩放 + JPEG 压缩。
+#[derive(Clone, Copy, Debug)]
+pub struct NativeImageCompress {
+    /// 是否开启压缩。false = 原图直发（保留原始格式与分辨率）。
+    pub enabled: bool,
+    /// 压缩时图片最大边长（像素），超宽图等比缩放。
+    pub max_edge: u32,
+    /// 压缩时 JPEG 编码质量（0-100）。
+    pub jpeg_quality: u8,
+}
+
+impl Default for NativeImageCompress {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_edge: 2048,
+            jpeg_quality: 85,
+        }
+    }
+}
+
+/// 把任意图片字节转换为适合原生多模态识图的 `data:image/...;base64,...` data URL。
+///
+/// - 无法识别格式 / 尺寸非法返回 `None`（调用方自然回退到旁白转述）。
+/// - `compress.enabled == false` 时原图直发：不解码重编码，仅识别格式并按原始字节
+///   编码 base64。但图片超出端点硬限制且 `auto_compress` 开启时，仍强制压缩，避免
+///   整条请求被服务端拒绝。`auto_compress`（全局开关 `llm.auto_compress_image`）关闭时
+///   跳过该超限检查，超限图片按原样直发。
+/// - `compress.enabled == true` 时统一转 JPEG、等比缩放到 `max_edge`（钳制到端点上限）、
+///   透明通道压白底：既减小 base64 体积，也规避 WebP/PNG 在部分 OpenAI 兼容端点的兼容问题。
+/// - 仅用于当轮请求，不写入长期记忆（配合 `GeneratorDeps::transient_image`）。
+pub fn image_bytes_to_native_data_url(
+    image_bytes: &[u8],
+    compress: NativeImageCompress,
+    auto_compress: bool,
+) -> Option<String> {
+    // 一次头部探测同时拿到格式与尺寸：格式供原图直发推断 MIME，尺寸判断是否超限。
+    let reader = ImageReader::new(std::io::Cursor::new(image_bytes))
+        .with_guessed_format()
+        .ok()?;
+    let detected_format = reader.format();
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let oversize = auto_compress
+        && (image_bytes.len() > MAX_INLINE_IMAGE_BYTES || w.max(h) > MAX_INLINE_IMAGE_EDGE);
+
+    if !compress.enabled && !oversize {
+        let mime = match detected_format {
+            Some(image::ImageFormat::Jpeg) => "jpeg",
+            Some(image::ImageFormat::WebP) => "webp",
+            Some(_) | None => "png",
+        };
+        let b64 = base64::Engine::encode(&base64::prelude::BASE64_STANDARD, image_bytes);
+        return Some(format!("data:image/{mime};base64,{b64}"));
+    }
+    if oversize && !compress.enabled {
+        tracing::info!(
+            "[Vision] 原图超出端点限制（{w}x{h}、{} 字节），强制压缩后直发对话模型。",
+            image_bytes.len()
+        );
+    }
+
+    let target_edge = compress.max_edge.min(MAX_INLINE_IMAGE_EDGE);
+    let bytes = recompress_jpeg(image_bytes, target_edge, compress.jpeg_quality).ok()?;
+    let b64 = base64::Engine::encode(&base64::prelude::BASE64_STANDARD, &bytes);
+    Some(format!("data:image/jpeg;base64,{b64}"))
+}

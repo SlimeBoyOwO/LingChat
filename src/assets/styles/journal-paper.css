@@ -1,0 +1,93 @@
+@layer components {
+  .journal-paper {
+    color-scheme: light;
+    --paper: #fbf8ef;
+    --index-paper: #e9eee7;
+    --slip: #fffdf5;
+    --ink: #343c42;
+    --muted: #626b67;
+    --rose: #934d60;
+    --binding: #567879;
+    --earned: #416e65;
+    --pencil: #9c937c;
+    --rule: #d8d3c5;
+    --track: #e8e2da;
+    --cool: #486774;
+    --troubled: #765465;
+    --improved: #426854;
+    --grid-ink: #536f6a0c;
+    --ruling: #8097ae26;
+    --gutter: #485b4f12;
+    --edge: #cbc7b9;
+    --sheet-shadow: 0 3px #e5dfd0, 0 4px #b9b5a5, 0 6px #dcd6c7;
+    --tape: #ddc998bf;
+    --thumb: #a5aaa0;
+    --seal-muted: #787261;
+    --seal-neutral: #f5f1e6;
+    --seal-line-muted: #b9b19c;
+    --seal-earned: #e7eee3;
+    --seal-line-earned: #64877a;
+    --challenge-ink: #86552d;
+    --challenge-paper: #f3e9d3;
+    --challenge-line: #aa8555;
+    --on-seal: #fff;
+    --photo-mat: #fffef9;
+    --photo-ink: #343c42;
+  }
+  .journal-paper[data-mode="dark"] {
+    color-scheme: dark;
+    --paper: #2c3030;
+    --index-paper: #242d2b;
+    --slip: #383c36;
+    --ink: #ede9dd;
+    --muted: #bcbfb4;
+    --rose: #e1afa7;
+    --binding: #91b3a8;
+    --earned: #a5c9b6;
+    --pencil: #978d78;
+    --rule: #49524e;
+    --track: #48504b;
+    --cool: #aac7ca;
+    --troubled: #dcb3bd;
+    --improved: #a6c6a7;
+    --grid-ink: #bec9b710;
+    --ruling: #b7c1ad16;
+    --gutter: #10161535;
+    --edge: #515a54;
+    --sheet-shadow: 0 3px #393d37, 0 4px #596057, 0 6px #343a35;
+    --tape: #a48f63b8;
+    --thumb: #747e73;
+    --seal-muted: #c6beab;
+    --seal-neutral: #353734;
+    --seal-line-muted: #817b6d;
+    --seal-earned: #30453d;
+    --seal-line-earned: #88a999;
+    --challenge-ink: #e2bf91;
+    --challenge-paper: #463b30;
+    --challenge-line: #b69870;
+    --on-seal: #222925;
+    --photo-mat: #ded8c8;
+    --photo-ink: #383c36;
+  }
+  .journal-stack {
+    box-shadow:
+      var(--sheet-shadow),
+      0 8px var(--binding),
+      0 16px 38px #10182350;
+  }
+  .journal-grid {
+    background-color: var(--index-paper);
+    background-image:
+      linear-gradient(to left, var(--gutter), transparent 12px),
+      linear-gradient(var(--grid-ink) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px);
+    background-size:
+      auto,
+      15px 15px,
+      15px 15px;
+  }
+  .journal-rules {
+    background-image: repeating-linear-gradient(transparent 0 27px, var(--ruling) 27px 28px);
+    background-attachment: local;
+  }
+}

@@ -1,66 +1,85 @@
 <template>
   <div class="main-box">
     <!-- 主界面始终渲染，加载动画期间在后台初始化 -->
-    <FreeModeTools />
-    <div class="main-status-panel">
-      <div class="main-status-row">
-        <StatusInfoBar />
+    <!-- 摄影截图瞬间隐藏界面层，只留背景与角色；display: contents 不影响布局 -->
+    <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
+      <FreeModeTools />
+      <div class="main-status-panel">
+        <div class="main-status-row">
+          <StatusInfoBar />
+        </div>
+        <FullAccessWarning />
       </div>
-      <FullAccessWarning />
     </div>
     <GameBackground></GameBackground>
     <!-- <GameAvatar ref="gameAvatarRef" @audio-ended="handleAudioFinished" />  -->
     <!-- 轻量模式卸载整个角色舞台：Pixi Application、Live2D 模型与 WebGL 上下文随之释放 -->
+    <!-- 信纸展开时人物整层左移让位 -->
     <GameRolesStage
       v-if="!uiStore.liteMode"
       ref="gameAvatarRef"
+      class="transition-transform duration-500 ease-out"
+      :class="{ 'translate-x-[max(-20vw,-300px)] max-md:translate-x-0': letterStore.visible }"
       @audio-ended="handleAudioFinished"
       @audio-started="handleAudioStarted"
     />
-    <GameDialog
-      ref="gameDialogRef"
-      :relation-ready="relationReady"
-      @player-continued="manualTriggerContinue"
-    />
+    <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
+      <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
 
-    <RelationGuardModal
-      :visible="relationModalVisible"
-      :roles="blockedRoleList"
-      :me-name="meName"
-      @close="closeRelationModal"
-      @goto-edit="gotoRelationEdit"
-    />
+      <LetterPaper v-if="letterReady" />
 
-    <!-- 菜单按钮 -->
-    <div id="menu-panel" ref="menuPanelRef">
-      <ToolActivityStatus v-if="!(gameStore.runningScript && gameStore.runningScript.isRunning)" />
-      <Button
-        type="nav"
-        icon="play"
-        @click="switchAutoMode"
-        :active="uiStore.autoMode"
-        v-show="uiStore.showSettings !== true"
-      >
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.auto") }}</h3>
-      </Button>
-      <!-- 桌宠模式依赖 Windows 透明置顶窗口，移动端不可用 -->
-      <Button
-        v-if="!isMobile()"
-        type="nav"
-        icon="character"
-        @click="goToPetMode"
-        v-show="uiStore.showSettings !== true"
-      >
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.pet") }}</h3>
-      </Button>
-      <Button type="nav" icon="text" @click="openSettings" v-show="uiStore.showSettings !== true">
-        <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
-      </Button>
+      <RelationGuardModal
+        :visible="relationModalVisible"
+        :roles="blockedRoleList"
+        :me-name="meName"
+        @close="closeRelationModal"
+        @goto-edit="gotoRelationEdit"
+      />
+
+      <!-- 菜单按钮 -->
+      <div id="menu-panel" ref="menuPanelRef">
+        <ToolActivityStatus
+          v-if="!(gameStore.runningScript && gameStore.runningScript.isRunning)"
+        />
+        <Button
+          type="nav"
+          icon="play"
+          @click="switchAutoMode"
+          :active="uiStore.autoMode"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.auto") }}</h3>
+        </Button>
+        <!-- 桌宠模式依赖 Windows 透明置顶窗口，移动端不可用 -->
+        <Button
+          v-if="!isMobile()"
+          type="nav"
+          icon="character"
+          @click="goToPetMode"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.pet") }}</h3>
+        </Button>
+        <Button
+          type="nav"
+          icon="edit"
+          @click="letterStore.visible ? letterStore.hide() : letterStore.open()"
+          v-show="uiStore.showSettings !== true"
+        >
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.letter") }}</h3>
+        </Button>
+        <Button type="nav" icon="text" @click="openSettings" v-show="uiStore.showSettings !== true">
+          <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
+        </Button>
+      </div>
+      <GameExtraUI />
+
+      <!-- 导演 Agent 侧栏：右边缘把手 / 可拖拽面板，自由对话与剧本模式都可用 -->
+      <DirectorSidebar />
+
+      <!-- Android 拍照 / 相册来源选择 sheet，仅 chat 路由可见 -->
+      <ImageSourcePicker />
     </div>
-    <GameExtraUI />
-
-    <!-- Android 拍照 / 相册来源选择 sheet，仅 chat 路由可见 -->
-    <ImageSourcePicker />
 
     <!-- 首次加载过渡动画 -->
     <LoadingTransition v-if="showLoading" @complete="onLoadingComplete" />
@@ -73,10 +92,11 @@ import FreeModeTools from "@/components/tools/FreeModeTools.vue";
 import StatusInfoBar from "@/components/tools/StatusInfoBar.vue";
 import ToolActivityStatus from "@/components/tools/ToolActivityStatus.vue";
 import { eventQueue } from "@/core/events/event-queue";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from "vue";
 import { useRouter } from "vue-router";
 import { useGameStore } from "../../stores/modules/game";
 import { useUIStore } from "../../stores/modules/ui/ui";
+import { useLetterStore } from "../../stores/modules/letter";
 import { Button } from "../base";
 import { GameBackground, GameDialog, GameRolesStage } from "../game/standard";
 import LoadingTransition from "./LoadingTransition.vue";
@@ -88,6 +108,11 @@ import { isMobile, isWindows } from "@/utils/platform";
 import { useAutoAdvance } from "@/composables/chat/useAutoAdvance";
 import { useRelationGuard } from "@/composables/chat/useRelationGuard";
 import GameExtraUI from "../game/standard/GameExtraUI.vue";
+import DirectorSidebar from "../director/DirectorSidebar.vue";
+import { useDirectorStore } from "@/stores/modules/director";
+
+// 公式与代码高亮库较大，信纸按需加载
+const LetterPaper = defineAsyncComponent(() => import("../game/standard/LetterPaper.vue"));
 
 const LOADING_STORAGE_KEY = "lingchat_loading_shown";
 
@@ -96,6 +121,14 @@ let loadingShownThisSession = false;
 const router = useRouter();
 const uiStore = useUIStore();
 const gameStore = useGameStore();
+const letterStore = useLetterStore();
+const directorStore = useDirectorStore();
+
+// 第一次用到信纸时才加载组件，之后保持挂载，收起动画才能播完
+const letterReady = ref(false);
+watchEffect(() => {
+  if (letterStore.pages.length > 0 || letterStore.visible) letterReady.value = true;
+});
 
 // 首次加载过渡状态：仅当本次 session 未播放过且 localStorage 未标记时播放
 const showLoading = ref(!loadingShownThisSession && !localStorage.getItem(LOADING_STORAGE_KEY));
@@ -158,7 +191,6 @@ const runInitialization = async () => {
 
 // 关系就绪门：未就绪时禁用输入框、输入区上方提示条 + 引导模态
 const {
-  ready: relationReady,
   missingSide: relationMissingSide,
   blockedRoleId,
   blockedRoles,

@@ -45,6 +45,7 @@
               :PET_SCALE_MAX="PET_SCALE_MAX"
               :petVolume="petVolume"
               :live2dFps="petLive2dFps"
+              :live2dClickJelly="petLive2dClickJelly"
               :petBubbleSide="petBubbleSide"
               @updateScale="updateScale"
               @resetScale="resetScale"
@@ -52,6 +53,7 @@
               @resetVolume="resetVolume"
               @updateLive2dFps="updateLive2dFps"
               @resetLive2dFps="resetLive2dFps"
+              @updateLive2dClickJelly="updateLive2dClickJelly"
               @updateBubbleSide="updateBubbleSide"
             />
             <HistoryTab
@@ -72,6 +74,8 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { storeToRefs } from "pinia";
+import { useAppearanceStore } from "@/stores/modules/appearance";
 // 替换为你项目中实际存在的 store 路径
 import {
   DEFAULT_SETTINGS,
@@ -95,9 +99,9 @@ import TodoTab from "../components/tabs/TodoTab.vue";
 const PET_SCALE_EVENT = "pet-scale-changed";
 const PET_VOLUME_EVENT = "pet-volume-changed";
 const PET_LIVE2D_FPS_EVENT = "pet-live2d-fps-changed";
+const PET_JELLY_EVENT = "pet-jelly-changed";
 const PET_BUBBLE_SIDE_EVENT = "pet-bubble-side-changed";
 const DIALOG_HISTORY_EVENT = "dialog-history-changed";
-const DARK_MODE_KEY = "lingchat-dark-mode";
 const appWindow = getCurrentWindow();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
@@ -106,26 +110,9 @@ const { t } = useI18n();
 const isMaximized = ref(false);
 const activeTab = ref<"pet" | "interaction" | "window" | "todo">("pet");
 
-// 深色模式状态与切换方法
-const isDarkMode = ref(false);
-
-// 从 localStorage 加载深色模式设置
-const loadDarkModeFromStorage = () => {
-  const savedDarkMode = localStorage.getItem(DARK_MODE_KEY);
-  if (savedDarkMode !== null) {
-    isDarkMode.value = savedDarkMode === "true";
-  }
-};
-
-// 将深色模式设置保存到 localStorage
-const saveDarkModeToStorage = () => {
-  localStorage.setItem(DARK_MODE_KEY, String(isDarkMode.value));
-};
-
-const toggleTheme = () => {
-  isDarkMode.value = !isDarkMode.value;
-  saveDarkModeToStorage();
-};
+const appearance = useAppearanceStore();
+const { petDarkMode: isDarkMode } = storeToRefs(appearance);
+const toggleTheme = appearance.togglePetTheme;
 
 type TabItem = {
   key: "pet" | "interaction" | "window" | "todo";
@@ -159,6 +146,7 @@ const tabs = computed(() => [
 const petScale = computed(() => settingsStore.pet.scale);
 const petVolume = computed(() => settingsStore.characterVolume);
 const petLive2dFps = computed(() => settingsStore.pet.live2dFps ?? 30);
+const petLive2dClickJelly = computed(() => settingsStore.pet.live2dClickJelly !== false);
 const petBubbleSide = computed(() => settingsStore.pet.bubbleSide);
 
 const syncMaximizedState = async () => {
@@ -205,6 +193,11 @@ const resetLive2dFps = async () => {
   await updateLive2dFps(DEFAULT_SETTINGS.pet.live2dFps);
 };
 
+const updateLive2dClickJelly = async (enabled: boolean) => {
+  settingsStore.setPetLive2dClickJelly(enabled);
+  await appWindow.emit(PET_JELLY_EVENT, { enabled });
+};
+
 const updateBubbleSide = async (side: BubbleSide) => {
   settingsStore.pet.bubbleSide = side;
   await appWindow.emit(PET_BUBBLE_SIDE_EVENT, { side });
@@ -225,9 +218,6 @@ const closeWindow = async () => {
 
 onMounted(async () => {
   await syncMaximizedState();
-
-  // 从 localStorage 加载深色模式设置
-  loadDarkModeFromStorage();
 
   // 先注册监听，再请求数据（避免响应在监听就绪前到达而被丢弃）
   const unlisten = await appWindow.listen<{ dialogHistory: any[] }>(

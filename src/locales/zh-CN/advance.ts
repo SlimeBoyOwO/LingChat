@@ -38,7 +38,7 @@ export default {
     memoryButton: "进入记忆调试界面",
     affectionTitle: "好感度系统",
     affectionDesc:
-      "好感度系统总开关（保存后立即生效）；心跳与波浪动画开关在「其他高级设置 → 好感度」中",
+      "好感手记的明暗可在「{tab}」中调整。关闭好感度会隐藏顶栏入口并暂停好感评估，羁绊剧情仍可从菜单打开。",
     affectionMasterToggle: "启用好感度系统",
     affectionToggleConfirm: "确定要切换好感度系统吗？关闭后将立即停止好感度评估并隐藏好感度面板。",
     affectionToggleFailed: "切换好感度系统失败，请稍后重试",
@@ -74,8 +74,13 @@ export default {
       llmAdd: "新建 OpenAI 兼容 / LM Studio / Codex 等模型连接配置",
       llmRoleChat: "指定主对话默认使用的 AI 模型提供方",
       llmRoleTranslate: "指定用于双语台词翻译的模型提供方",
-      llmRoleGod: "指定用于后台判断与工具推荐的轻量决策模型",
       llmRoleVision: "指定用于看屏幕、图片与视频理解的多模态模型",
+      llmRoleAudio: "指定用于语音与音频理解的多模态模型",
+      llmRoleImage: "指定用于场景生成与摄影的默认生图模型",
+      llmRoleVideo: "视频识别模型角色分配（敬请期待）",
+      llmRoleGodBasic: "指定用于多人选人、工具推荐等快速判定的初级上帝模型",
+      llmRoleGodMedium: "指定用于好感度评估、记忆压缩与拍照构图的中级上帝模型",
+      llmRoleGodAdvanced: "指定用于导演侧栏与后台导演任务的高级上帝模型",
       ttsSwitch: "启用或关闭离线本地 TTS 引擎",
       ttsInstalled: "管理已安装的本地角色语音模型",
       toolsWebSearch:

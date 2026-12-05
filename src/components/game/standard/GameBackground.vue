@@ -128,8 +128,9 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onBeforeUnmount } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import defaultBackgroundUrl from "@/assets/images/default_bg.webp";
+import { backgroundImageUrl } from "@/utils/backgroundImageUrl";
 import { toPlayableMediaUrl } from "@/utils/mediaUrl";
+import { volumeScaleOf } from "@/api/services/music";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 import { useGameStore } from "../../../stores/modules/game";
 import ImageAcrossFade from "@/components/ui/ImageAcrossFade.vue";
@@ -150,21 +151,7 @@ import Fog from "./particles/Fog.vue";
 const uiStore = useUIStore();
 const gameStore = useGameStore();
 
-const backgroundSrc = computed(() => {
-  const bg = uiStore.currentBackground;
-  // 设置里保存的是构建期别名（稳定标识），运行时浏览器无法解析，落到打包后的默认背景
-  if (bg.startsWith("@/assets/images/default_bg")) return defaultBackgroundUrl;
-  if (
-    !bg ||
-    bg.startsWith("http://") ||
-    bg.startsWith("https://") ||
-    bg.startsWith("@/") ||
-    bg.startsWith("data:")
-  ) {
-    return bg || "";
-  }
-  return convertFileSrc(bg);
-});
+const backgroundSrc = computed(() => backgroundImageUrl(uiStore.currentBackground));
 
 // 向全局 BGM 层（BgmLayer）登记「游戏渲染层在场」：
 // /chat 与剧本编辑器试玩覆盖层都会挂载本组件，BgmLayer 据此决定是否允许出声
@@ -266,8 +253,8 @@ const displayTracks = ref<
   }>
 >([]);
 
-const effectiveVolume = (trackVolume: number) =>
-  (trackVolume / 100) * (uiStore.ambientVolume / 100);
+const effectiveVolume = (trackVolume: number, src: string) =>
+  (trackVolume / 100) * (uiStore.ambientVolume / 100) * volumeScaleOf(src);
 
 // 播放 URL 异步解析（Android 换 blob，见 toPlayableMediaUrl）
 const playableSrcMap = ref(new Map<string, string>());
@@ -294,7 +281,7 @@ watch(
         const entry = {
           id: t.id,
           src: t.src,
-          volume: effectiveVolume(t.volume),
+          volume: effectiveVolume(t.volume, t.src),
           loop: t.loop,
           fade: t.fade ?? true,
           paused: t.paused ?? false,
@@ -305,7 +292,7 @@ watch(
         void resolvePlayableSrc(entry);
       } else if (!d.stopped) {
         d.src = t.src;
-        d.volume = effectiveVolume(t.volume);
+        d.volume = effectiveVolume(t.volume, t.src);
         d.loop = t.loop;
         d.fade = t.fade ?? true;
         d.paused = t.paused ?? false;
@@ -316,18 +303,17 @@ watch(
       if (!storeIds.has(d.id) && !d.stopped) d.stopped = true;
     }
   },
-  { deep: true },
+  // immediate：挂载前已在 store 里的轨道（启动恢复、从桌宠或主菜单回来）也要接上
+  { deep: true, immediate: true },
 );
 
-// 全局环境音音量变化时，刷新所有非离场轨道音量
+// 全局环境音音量或文件相对音量变化时，刷新所有非离场轨道音量
 watch(
-  () => uiStore.ambientVolume,
-  (newVol) => {
-    if (newVol == null) return;
-    for (const d of displayTracks.value) {
-      if (d.stopped) continue;
-      const t = uiStore.ambientTracks.find((x) => x.id === d.id);
-      if (t) d.volume = (t.volume / 100) * (newVol / 100);
+  () => uiStore.ambientTracks.map((t) => [t.id, effectiveVolume(t.volume, t.src)] as const),
+  (volumes) => {
+    for (const [id, volume] of volumes) {
+      const d = displayTracks.value.find((x) => x.id === id && !x.stopped);
+      if (d) d.volume = volume;
     }
   },
 );

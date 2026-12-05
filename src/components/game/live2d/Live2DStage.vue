@@ -40,6 +40,7 @@ import { emotionExpression, pickEmotionBinding } from "./live2d-emotion";
 import { trackMotionLifecycle } from "./live2d-motion";
 import { loadLive2dRuntime, type Live2dRuntime } from "./live2d-runtime";
 import TouchParticles from "./TouchParticles.vue";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   hitTouchPart,
   resolveTouchRegions,
@@ -156,7 +157,9 @@ const touch = createTouchSession({
   },
   onReactionDue: ({ roleId, part }) => {
     const entry = models.get(roleId);
-    if (entry) playTouchReaction(entry, part);
+    if (entry && playTouchReaction(entry, part)) {
+      unlockAchievement("first_touch").catch(console.error);
+    }
   },
   onExpressionDue: (roleId) => {
     const entry = models.get(roleId);

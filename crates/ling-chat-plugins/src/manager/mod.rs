@@ -77,14 +77,18 @@ impl PluginManager {
             ws: WsHub::new(),
             voice_blocked: RwLock::new(HashSet::new()),
         };
-        manager.store.sync_state_file();
-        manager.reload();
+        manager.reload_records();
         manager
     }
 
-    /// 重新扫描目录，重建记录；已启用插件的工具重新注册。
-    /// 先同步集中状态文件（补存在、删不存在），再加载。
+    /// 重新加载插件记录，并按新的启用状态重建连接。
     pub fn reload(&self) {
+        if self.reload_records() {
+            self.restart_websockets();
+        }
+    }
+
+    fn reload_records(&self) -> bool {
         self.store.sync_state_file();
         let mut records = self.store.blocking_lock();
         // 先注销旧记录中已启用插件的工具，避免重扫注册时触发 DuplicateName
@@ -96,7 +100,7 @@ impl PluginManager {
         records.clear();
         let states = self.store.load_states();
         let Some(scanned) = self.store.scan(&states) else {
-            return;
+            return false;
         };
         for (id, mut record) in scanned {
             if record.state.enabled && record.error.is_none() {
@@ -110,25 +114,28 @@ impl PluginManager {
         self.rebuild_signal_index(&records);
         // 重扫会重建记录：取消令牌对齐到新的启用集合。旧令牌一律作废，
         // 让重扫前还在跑的启动重试立刻停下来。
-        let inputs: Vec<(String, websocket::WsOpenInput)> = {
-            let mut cancels = self.cancels.blocking_lock();
-            for token in cancels.values() {
-                token.cancel();
+        let mut cancels = self.cancels.blocking_lock();
+        for token in cancels.values() {
+            token.cancel();
+        }
+        cancels.clear();
+        for record in records.values() {
+            if record.state.enabled && record.error.is_none() {
+                cancels.insert(record.manifest.id.clone(), CancellationToken::new());
             }
-            cancels.clear();
-            let mut inputs = Vec::new();
-            for record in records.values() {
-                if record.state.enabled && record.error.is_none() {
-                    cancels.insert(record.manifest.id.clone(), CancellationToken::new());
-                    if !record.manifest.ws.is_empty() {
-                        inputs.push((record.manifest.id.clone(), ws_open_input(record)));
-                    }
-                }
-            }
-            inputs
-        };
-        // 记录已重建：WS 连接先全部断开，再按新的启用集合重建。
-        drop(records);
+        }
+        true
+    }
+
+    /// 按已加载的记录重建连接。首次调用须在宿主状态就绪之后。
+    pub fn restart_websockets(&self) {
+        let inputs: Vec<_> = self
+            .store
+            .blocking_lock()
+            .values()
+            .filter(|r| r.state.enabled && r.error.is_none() && !r.manifest.ws.is_empty())
+            .map(|r| (r.manifest.id.clone(), ws_open_input(r)))
+            .collect();
         self.ws.close_all();
         for (id, input) in &inputs {
             if let Err(e) = self.ws.spawn(id, input, None, None) {
@@ -161,6 +168,9 @@ impl PluginManager {
             send_user_message: record.manifest.send_user_message,
             capture_screen: record.manifest.capture_screen,
             trigger_proactive: record.manifest.trigger_proactive,
+            director_task: record.manifest.director_task,
+            script_run: record.manifest.script_run,
+            plugin_view: record.manifest.plugin_view,
         }
     }
 
@@ -299,14 +309,16 @@ impl PluginManager {
                 let records = self.store.lock().await;
                 records.get(id).map(ws_open_input)
             };
-            if let Some(input) = input {
-                if let Err(e) = self.ws.spawn(id, &input, None, None) {
-                    tracing::warn!(plugin = %id, "建立 WS 连接失败: {e}");
-                }
+            if let Some(input) = input
+                && let Err(e) = self.ws.spawn(id, &input, None, None)
+            {
+                tracing::warn!(plugin = %id, "建立 WS 连接失败: {e}");
             }
         } else {
             self.cancel_plugin(id).await;
             self.ws.close(id, None);
+            crate::host_api::script::stop_plugin(id).await;
+            crate::host_api::view::close_for_plugin(id).await;
         }
         Ok(())
     }
@@ -359,11 +371,13 @@ impl PluginManager {
         states.remove(id);
         self.store.save_states(&states);
         drop(records);
-        std::fs::remove_dir_all(&dir).map_err(|e| format!("删除插件目录失败: {e}"))?;
-        let _ = self.registry.save_permissions(&self.data_dir);
-        // 插件本体没了：让它的启动重试立刻停下、WS 连接断开。依赖它的插件由调用方级联禁用。
+        // 先停脚本与视图，再删目录：Windows 上 Node 还占着插件目录里的文件时删不掉。
         self.cancel_plugin(id).await;
         self.ws.close(id, None);
+        crate::host_api::script::stop_plugin(id).await;
+        crate::host_api::view::close_for_plugin(id).await;
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("删除插件目录失败: {e}"))?;
+        let _ = self.registry.save_permissions(&self.data_dir);
         Ok(())
     }
 
@@ -437,5 +451,20 @@ impl PluginManager {
 impl ling_chat_main::plugin_contract::PluginResourceSource for PluginManager {
     async fn visible_file_entries(&self, kind: ResourceKind) -> Vec<PluginResourceEntry> {
         PluginManager::visible_file_entries(self, kind).await
+    }
+
+    async fn plugin_skill_dir(&self, plugin_id: &str, name: &str) -> Option<PathBuf> {
+        if !ling_chat_main::ai_service::skill_agent::skills::is_safe_skill_name(name) {
+            return None;
+        }
+        let records = self.store.lock().await;
+        let record = records.get(plugin_id)?;
+        if !record.state.enabled || record.error.is_some() {
+            return None;
+        }
+        let plugin_root = record.dir.canonicalize().ok()?;
+        let skill_dir = plugin_root.join("skills").join(name).canonicalize().ok()?;
+        (skill_dir.starts_with(&plugin_root) && skill_dir.join("SKILL.md").is_file())
+            .then_some(skill_dir)
     }
 }

@@ -1,228 +1,188 @@
 <template>
-  <div class="flex h-full w-full flex-col rounded-lg bg-gray-900/50 p-4">
-    <!-- Header -->
-    <div class="mb-4 flex items-center justify-between border-b border-gray-700 pb-3">
-      <h3 class="text-lg font-bold text-white">{{ $t("settings.adventurePanel.header.title") }}</h3>
-      <span class="text-sm text-gray-400">{{ completedCount }} / {{ totalCount }}</span>
-    </div>
-
-    <!-- Loading State -->
-    <div v-if="loading" class="flex flex-col items-center justify-center py-12 text-gray-400">
-      <div
-        class="border-brand mb-2 h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"
-      ></div>
-      <p>{{ $t("settings.shared.loading") }}</p>
-    </div>
-
-    <!-- Empty State -->
-    <div
-      v-else-if="adventures.length === 0"
-      class="flex flex-col items-center justify-center py-12 text-gray-400"
+  <section class="bond-graph flex min-h-0 flex-1 flex-col">
+    <header
+      class="mx-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-(--rule) py-3 md:mx-7 md:pt-6"
     >
-      <p>{{ $t("settings.adventurePanel.empty.noAdventures") }}</p>
-    </div>
-
-    <!-- Adventure Graph -->
-    <div v-else class="relative flex flex-1 flex-col overflow-hidden">
-      <!-- Zoom Controls -->
-      <div
-        class="absolute top-2 right-2 z-20 flex items-center gap-2 rounded-lg bg-gray-800/80 p-2"
-      >
+      <h3 class="font-journal flex items-center gap-2 text-lg font-bold md:text-2xl">
+        <BookHeart :size="20" class="text-(--rose)" />{{ t("ui.affection.bondStories") }}
+      </h3>
+      <div v-if="adventures.length" class="flex items-center gap-1 text-(--binding)">
         <button
-          @click="zoomIn"
-          class="flex h-8 w-8 items-center justify-center rounded bg-gray-700 text-white transition-colors hover:bg-gray-600"
-          :title="$t('settings.adventurePanel.zoom.zoomIn')"
-        >
-          <svg
-            class="h-5 w-5"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-          </svg>
-        </button>
-        <span class="w-12 text-center font-mono text-sm text-white"
-          >{{ Math.round(zoomLevel * 100) }}%</span
-        >
-        <button
+          type="button"
+          class="grid size-[28px] place-items-center rounded-full border border-(--rule) disabled:opacity-45"
+          :aria-label="t('settings.adventurePanel.zoom.zoomOut')"
+          :disabled="zoomLevel <= minZoom"
           @click="zoomOut"
-          class="flex h-8 w-8 items-center justify-center rounded bg-gray-700 text-white transition-colors hover:bg-gray-600"
-          :title="$t('settings.adventurePanel.zoom.zoomOut')"
         >
-          <svg
-            class="h-5 w-5"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M19 13H5v-2h14v2z" />
-          </svg>
+          <Minus :size="15" />
         </button>
         <button
+          type="button"
+          class="min-w-12 text-xs tabular-nums"
+          :title="t('settings.adventurePanel.zoom.reset')"
+          :aria-label="t('settings.adventurePanel.zoom.reset')"
           @click="resetZoom"
-          class="flex h-8 w-8 items-center justify-center rounded bg-gray-700 text-white transition-colors hover:bg-gray-600"
-          :title="$t('settings.adventurePanel.zoom.reset')"
         >
-          <svg
-            class="h-5 w-5"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path
-              d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"
-            />
-          </svg>
+          {{ Math.round(zoomLevel * 100) }}%
+        </button>
+        <button
+          type="button"
+          class="grid size-[28px] place-items-center rounded-full border border-(--rule) disabled:opacity-45"
+          :aria-label="t('settings.adventurePanel.zoom.zoomIn')"
+          :disabled="zoomLevel >= maxZoom"
+          @click="zoomIn"
+        >
+          <Plus :size="15" />
         </button>
       </div>
-
-      <!-- Graph Container -->
-      <div ref="graphWrapper" class="relative flex-1 overflow-auto">
-        <div
-          class="relative origin-top-left transition-transform duration-200 ease-out"
-          :style="graphContainerStyle"
-        >
-          <!-- SVG Connection Layer -->
+    </header>
+    <p v-if="loading" class="py-[30px] text-(--muted)">{{ t("settings.shared.loading") }}</p>
+    <p v-else-if="!adventures.length" class="py-[30px] text-(--muted)">
+      {{ t("settings.adventurePanel.empty.noAdventures") }}
+    </p>
+    <div
+      v-else
+      class="graph-viewport journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain"
+      tabindex="0"
+      :aria-label="t('settings.adventurePanel.header.title')"
+    >
+      <div
+        class="relative mx-auto overflow-hidden"
+        :style="{ width: graphWidth * zoomLevel + 'px', height: graphHeight * zoomLevel + 'px' }"
+      >
+        <div class="absolute top-0 left-0 origin-top-left" :style="graphContainerStyle">
           <svg
-            class="pointer-events-none absolute top-0 left-0 z-0"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0"
             :width="graphWidth"
             :height="graphHeight"
           >
-            <defs>
-              <marker
-                id="arrow-completed"
-                markerWidth="12"
-                markerHeight="12"
-                refX="10"
-                refY="4"
-                orient="auto"
-                markerUnits="strokeWidth"
-              >
-                <path d="M0,0 L0,8 L12,4 z" fill="#4ade80" />
-              </marker>
-              <marker
-                id="arrow-unlocked"
-                markerWidth="12"
-                markerHeight="12"
-                refX="10"
-                refY="4"
-                orient="auto"
-                markerUnits="strokeWidth"
-              >
-                <path d="M0,0 L0,8 L12,4 z" style="fill: var(--accent-color)" />
-              </marker>
-              <marker
-                id="arrow-locked"
-                markerWidth="12"
-                markerHeight="12"
-                refX="10"
-                refY="4"
-                orient="auto"
-                markerUnits="strokeWidth"
-              >
-                <path d="M0,0 L0,8 L12,4 z" fill="#6b7280" />
-              </marker>
-            </defs>
-
-            <path
-              v-for="connection in connections"
-              :key="`${connection.from}-${connection.to}`"
-              :d="connection.path"
-              :class="connection.lineClass"
-              :marker-end="connection.markerEnd"
-            />
-          </svg>
-
-          <!-- Nodes Layer (扁平化遍历，纯数学绝对定位) -->
-          <div
-            class="relative z-10"
-            :style="{ width: `${graphWidth}px`, height: `${graphHeight}px` }"
-          >
-            <div
-              v-for="adventure in adventures"
-              :key="adventure.adventure_folder"
-              class="absolute flex cursor-pointer items-center gap-2 rounded-xl border-2 p-2 transition-all duration-200"
-              :class="getNodeClass(adventure)"
-              :style="getNodeStyle(adventure.adventure_folder)"
-              @click="handleNodeClick(adventure)"
+            <g
+              v-for="edge in connections"
+              :key="edge.key"
+              :class="edge.locked ? 'text-(--pencil)' : 'text-(--binding)'"
             >
-              <!-- Icon -->
-              <div
-                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full"
-                :class="getIconClass(displayStatus(adventure))"
-              >
-                <Book></Book>
-              </div>
-
-              <!-- Content -->
-              <div class="min-w-0 flex-1">
-                <div class="mb-1 text-base font-semibold text-white">{{ adventure.name }}</div>
-                <div class="line-clamp-2 text-sm text-gray-400">{{ adventure.description }}</div>
-                <div
-                  v-if="displayStatus(adventure) === 'locked'"
-                  class="mt-2 flex items-center gap-1 text-xs text-gray-500"
-                >
-                  <span>🔒</span>
-                  <span>{{ getNodeHint(adventure) }}</span>
-                </div>
-                <div v-else class="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                  <div v-if="adventure.recommand_start">
-                    <span>💡{{ $t("settings.adventurePanel.node.recommendStart") }}</span>
-                    <span>{{ adventure.recommand_start }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Status Badge -->
-              <div class="shrink-0">
-                <span
-                  class="rounded-full px-3 py-1.5 text-xs font-medium"
-                  :class="getBadgeClass(displayStatus(adventure))"
-                >
-                  {{ getStatusText(displayStatus(adventure)) }}
-                </span>
-              </div>
-            </div>
-          </div>
+              <path
+                :d="edge.d"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                :stroke-dasharray="edge.locked ? '3 5' : undefined"
+              />
+              <circle
+                v-for="(point, i) in edge.ends"
+                :key="i"
+                :cx="point[0]"
+                :cy="point[1]"
+                r="2.5"
+                fill="currentColor"
+              />
+            </g>
+          </svg>
+          <button
+            v-for="adventure in adventures"
+            :key="adventure.adventure_folder"
+            type="button"
+            class="story-card group absolute flex flex-col items-center gap-1 rounded-sm px-1 text-center text-(--binding) enabled:cursor-pointer data-[status=completed]:text-(--earned) data-[status=in_progress]:text-(--rose) data-[status=locked]:text-(--seal-muted)"
+            :style="getNodeStyle(adventure.adventure_folder)"
+            :data-status="displayStatus(adventure)"
+            :title="
+              [
+                adventure.name,
+                adventure.description,
+                displayStatus(adventure) === 'locked'
+                  ? getNodeHint(adventure)
+                  : adventure.recommand_start,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            "
+            :disabled="starting || !['unlocked', 'completed'].includes(displayStatus(adventure))"
+            @click="handleNodeClick(adventure)"
+          >
+            <span
+              aria-hidden="true"
+              class="relative grid size-[48px] shrink-0 place-items-center rounded-full border border-current bg-(--slip) group-enabled:group-hover:-translate-y-px group-data-[status=completed]:bg-(--seal-earned) group-data-[status=locked]:border-dashed group-data-[status=locked]:bg-(--seal-neutral) before:absolute before:inset-[3px] before:rounded-full before:border before:border-current group-data-[status=locked]:before:border-dashed"
+            >
+              <component
+                :is="statusIcons[displayStatus(adventure)]"
+                :size="21"
+                :stroke-width="1.55"
+              />
+            </span>
+            <strong
+              class="line-clamp-2 text-[14px] leading-[1.35] text-(--ink) group-enabled:group-hover:text-(--rose)"
+              >{{ adventure.name }}</strong
+            >
+            <span class="text-[11px] leading-tight">{{
+              getStatusText(displayStatus(adventure))
+            }}</span>
+            <span
+              v-if="adventure.description"
+              class="line-clamp-2 text-[12px] leading-[1.4] text-(--muted)"
+              >{{ adventure.description }}</span
+            >
+            <span
+              v-if="displayStatus(adventure) === 'locked'"
+              class="line-clamp-2 text-[11px] leading-[1.4] text-(--muted)"
+              >{{ getNodeHint(adventure) }}</span
+            >
+            <span
+              v-else-if="adventure.recommand_start"
+              class="line-clamp-2 text-[11px] leading-[1.4] text-(--muted)"
+              >{{ t("settings.adventurePanel.node.recommendStart")
+              }}{{ adventure.recommand_start }}</span
+            >
+          </button>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAdventureStore } from "@/stores/modules/adventure";
 import type { AdventureInfo } from "@/api/services/adventure";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { Book } from "@lucide/vue";
+import {
+  Bookmark,
+  BookHeart,
+  BookOpen,
+  BookOpenCheck,
+  LockKeyhole,
+  Minus,
+  Plus,
+} from "@lucide/vue";
+import { journalEdge } from "@/utils/journalEdge";
+import { useRouter } from "vue-router";
 
 interface Props {
   characterFolder: string;
 }
 
-interface Connection {
-  from: string;
-  to: string;
-  path: string;
-  lineClass: string;
-  markerEnd: string;
-}
+const statusIcons = {
+  locked: LockKeyhole,
+  unlocked: BookOpen,
+  completed: BookOpenCheck,
+  in_progress: Bookmark,
+};
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const { t } = useI18n();
 
 const props = defineProps<Props>();
+const emit = defineEmits<{ close: [] }>();
+const router = useRouter();
+const starting = ref(false);
 const adventureStore = useAdventureStore();
 
 const loading = computed(() => adventureStore.loading);
 const adventures = computed(() => adventureStore.sortedAdventures);
-const completedCount = computed(() => adventureStore.completedCount);
-const totalCount = computed(() => adventures.value.length);
 
 // 缩放相关
 const zoomLevel = ref(1);
@@ -241,43 +201,58 @@ const graphContainerStyle = computed(() => ({
 }));
 
 // 布局常量
-const COLUMN_WIDTH = 480;
-const NODE_WIDTH = 380;
-const NODE_HEIGHT = 180;
-const NODE_GAP = 24;
-const PADDING_X = 40;
-const PADDING_Y = 40;
+const COLUMN_WIDTH = 216;
+const NODE_WIDTH = 172;
+const NODE_HEIGHT = 166;
+const NODE_GAP = 18;
+const PADDING_X = 18;
+const PADDING_Y = 20;
+const SEAL_RADIUS = 24;
 
-// 列分配算法
+const parentsByFolder = computed(() => {
+  const folders = new Set(adventures.value.map((item) => item.adventure_folder));
+  return new Map(
+    adventures.value.map((item) => {
+      const parents = (item.unlock_conditions ?? []).flatMap((condition) => {
+        const parent = condition.adventure_folder;
+        return condition.type === "adventure_completed" &&
+          parent &&
+          parent !== item.adventure_folder &&
+          folders.has(parent)
+          ? [parent]
+          : [];
+      });
+      return [item.adventure_folder, [...new Set(parents)]] as const;
+    }),
+  );
+});
+
 const adventureColumns = computed(() => {
+  const depth = new Map<string, number>();
+  const pending = new Map(parentsByFolder.value);
+  while (pending.size) {
+    const previous = pending.size;
+    for (const [id, parents] of pending) {
+      if (!parents.every((p) => depth.has(p))) continue;
+      depth.set(
+        id,
+        parents.reduce((level, p) => Math.max(level, depth.get(p)! + 1), 0),
+      );
+      pending.delete(id);
+    }
+    if (previous === pending.size) break;
+  }
   const columns: AdventureInfo[][] = [];
-  const assigned = new Map<string, number>();
-  const sorted = [...adventures.value].sort((a, b) => a.order - b.order);
-
-  for (const adv of sorted) {
-    const prereq = adv.unlock_conditions?.find((c) => c.type === "adventure_completed");
-
-    let columnIndex = 0;
-    if (prereq?.adventure_folder) {
-      const prereqColumn = assigned.get(prereq.adventure_folder);
-      if (prereqColumn !== undefined) {
-        columnIndex = prereqColumn + 1;
-      }
-    }
-
-    while (columns.length <= columnIndex) {
-      columns.push([]);
-    }
-
-    columns[columnIndex]!.push(adv);
-    assigned.set(adv.adventure_folder, columnIndex);
+  for (const item of adventures.value) {
+    const level = depth.get(item.adventure_folder) ?? 0;
+    (columns[level] ??= []).push(item);
   }
   return columns;
 });
 
 const graphWidth = computed(() => {
   const columnCount = adventureColumns.value.length;
-  return Math.max(800, PADDING_X * 2 + columnCount * COLUMN_WIDTH + NODE_WIDTH - COLUMN_WIDTH);
+  return Math.max(280, PADDING_X * 2 + columnCount * COLUMN_WIDTH + NODE_WIDTH - COLUMN_WIDTH);
 });
 
 const graphHeight = computed(() => {
@@ -286,7 +261,7 @@ const graphHeight = computed(() => {
     maxNodesInColumn = Math.max(maxNodesInColumn, column.length);
   }
   const maxColumnHeight = maxNodesInColumn * NODE_HEIGHT + (maxNodesInColumn - 1) * NODE_GAP;
-  return Math.max(500, PADDING_Y * 2 + maxColumnHeight);
+  return Math.max(180, PADDING_Y * 2 + maxColumnHeight);
 });
 
 const nodeLayouts = computed(() => {
@@ -322,80 +297,35 @@ const getNodeStyle = (folder: string) => {
   };
 };
 
-const connections = computed<Connection[]>(() => {
-  const result: Connection[] = [];
-
-  adventures.value.forEach((toAdv) => {
-    const prereq = toAdv.unlock_conditions?.find((c) => c.type === "adventure_completed");
-
-    if (prereq?.adventure_folder) {
-      const fromAdv = adventures.value.find((a) => a.adventure_folder === prereq.adventure_folder);
-      if (!fromAdv) return;
-
-      // 直接从字典中取位置，精准无误
-      const fromPos = nodeLayouts.value.get(fromAdv.adventure_folder);
-      const toPos = nodeLayouts.value.get(toAdv.adventure_folder);
-
-      if (!fromPos || !toPos) return;
-
-      // 计算连接点
-      const fromX = fromPos.x + fromPos.width;
-      const fromY = fromPos.y + fromPos.height / 2;
-      const toX = toPos.x;
-      const toY = toPos.y + toPos.height / 2;
-
-      // 贝塞尔曲线控制点（稍微增大 offset 让曲线更平滑）
-      const controlOffset = Math.max(40, Math.abs(toX - fromX) * 0.4);
-      const path = `M ${fromX} ${fromY} C ${fromX + controlOffset} ${fromY}, ${toX - controlOffset} ${toY}, ${toX - 4} ${toY}`;
-
-      let lineClass = "stroke-gray-600 stroke-2 fill-none stroke-dasharray-5";
-      let markerEnd = "url(#arrow-locked)";
-
-      if (displayStatus(toAdv) === "completed") {
-        lineClass = "stroke-green-400 stroke-[2.5] fill-none";
-        markerEnd = "url(#arrow-completed)";
-      } else if (displayStatus(toAdv) !== "locked") {
-        lineClass = "stroke-brand stroke-[2.5] fill-none";
-        markerEnd = "url(#arrow-unlocked)";
-      }
-
-      result.push({
-        from: fromAdv.adventure_folder,
-        to: toAdv.adventure_folder,
-        path,
-        lineClass,
-        markerEnd,
-      });
-    }
-  });
-
-  return result;
-});
-
-// 设置页子页被 KeepAlive 缓存：首次挂载和每次切回都只触发 activated，
-// 打完剧本回来不重新拉取就会一直显示旧的锁定状态
-onActivated(async () => {
-  if (props.characterFolder) {
-    await fetchAdventures();
-  }
-});
+const connections = computed(() =>
+  adventures.value.flatMap((item) => {
+    const child = nodeLayouts.value.get(item.adventure_folder)!;
+    return (parentsByFolder.value.get(item.adventure_folder) ?? []).map((folder) => {
+      const parent = nodeLayouts.value.get(folder)!;
+      return {
+        key: JSON.stringify([folder, item.adventure_folder]),
+        locked: displayStatus(item) === "locked",
+        ...journalEdge(
+          [parent.x + NODE_WIDTH / 2, parent.y + SEAL_RADIUS],
+          [child.x + NODE_WIDTH / 2, child.y + SEAL_RADIUS],
+          SEAL_RADIUS + 4,
+        ),
+      };
+    });
+  }),
+);
 
 watch(
   () => props.characterFolder,
-  async (newFolder) => {
-    if (newFolder) {
-      await fetchAdventures();
+  async (folder) => {
+    try {
+      await adventureStore.fetchCharacterAdventures(folder);
+    } catch (error) {
+      console.error("获取角色羁绊失败:", error);
     }
   },
+  { immediate: true },
 );
-
-async function fetchAdventures() {
-  try {
-    await adventureStore.fetchCharacterAdventures(props.characterFolder);
-  } catch (error) {
-    console.error("[AdventurePanel] Failed to fetch adventures:", error);
-  }
-}
 
 /**
  * 剧本互斥：已经有剧本在跑时，除「正在进行」的那一个之外，其余节点一律按锁定渲染。
@@ -406,45 +336,6 @@ const lockedByRunningScript = (adventure: AdventureInfo) =>
 
 const displayStatus = (adventure: AdventureInfo) =>
   lockedByRunningScript(adventure) ? "locked" : adventure.status;
-
-const getNodeClass = (adventure: AdventureInfo) => {
-  const baseClass = "bg-gray-800/50 border-gray-700 hover:bg-gray-800/80";
-  switch (displayStatus(adventure)) {
-    case "completed":
-      return `${baseClass} border-green-500/50 bg-green-900/20 hover:bg-green-900/30 hover:shadow-lg hover:shadow-green-500/20`;
-    case "unlocked":
-    case "in_progress":
-      return `${baseClass} border-brand/50 bg-brand/20 hover:bg-brand/30 hover:shadow-lg hover:shadow-brand/20`;
-    case "locked":
-      return "bg-gray-800/30 border-gray-700/50 opacity-60 cursor-not-allowed";
-    default:
-      return baseClass;
-  }
-};
-
-const getIconClass = (status: string) => {
-  switch (status) {
-    case "completed":
-      return "bg-green-500/20 text-green-400";
-    case "locked":
-      return "bg-gray-700/50 text-gray-500";
-    default:
-      return "bg-brand/20 text-brand";
-  }
-};
-
-const getBadgeClass = (status: string) => {
-  switch (status) {
-    case "completed":
-      return "bg-green-500/20 text-green-400";
-    case "in_progress":
-      return "bg-blue-500/20 text-blue-400";
-    case "unlocked":
-      return "bg-brand/20 text-brand";
-    default:
-      return "bg-gray-700/50 text-gray-500";
-  }
-};
 
 const getStatusText = (status: string) => {
   switch (status) {
@@ -468,26 +359,37 @@ const getNodeHint = (adventure: AdventureInfo): string => {
     if (cond.type === "chat_count")
       hints.push(t("settings.adventurePanel.unlock.chatCount", { count: cond.threshold }));
     else if (cond.type === "time_range") hints.push(`${cond.start_hour}:00-${cond.end_hour}:00`);
-    else if (cond.type === "adventure_completed")
-      hints.push(t("settings.adventurePanel.unlock.prereqAdventure"));
-    else if (cond.type === "achievement_unlocked")
+    else if (cond.type === "adventure_completed") {
+      const parent = adventures.value.find(
+        (item) => item.adventure_folder === cond.adventure_folder,
+      );
+      hints.push(
+        parent
+          ? t("ui.affection.requiresStory", { name: parent.name })
+          : t("settings.adventurePanel.unlock.prereqAdventure"),
+      );
+    } else if (cond.type === "achievement_unlocked")
       hints.push(t("settings.adventurePanel.unlock.achievement"));
   }
-  return hints.join(" · ");
+  return [...new Set(hints)].join(" · ");
 };
 
 const handleNodeClick = async (adventure: AdventureInfo) => {
   // 已通关的羁绊可以重玩：完成后仍保留「已完成」标记，重玩期间按进行中显示
   const status = displayStatus(adventure);
-  if (status !== "unlocked" && status !== "completed") return;
+  if (starting.value || (status !== "unlocked" && status !== "completed")) return;
+  starting.value = true;
   try {
-    uiStore.showSettings = false;
+    await router.push("/chat");
     gameStore.enterStoryMode(adventure.adventure_folder);
     await adventureStore.startAdventure(adventure.adventure_folder);
+    uiStore.showSettings = false;
+    emit("close");
   } catch (error) {
     // 后端拒绝（互斥守卫等）时不能留下刚置上的剧情模式标记。
     // 这条提示必须无条件显示，否则角色没配 tips.txt 时玩家会看到「点了没反应」
     gameStore.exitStoryMode();
+    emit("close");
     console.error("启动冒险失败:", error);
     uiStore.showNotification({
       type: "error",
@@ -495,12 +397,8 @@ const handleNodeClick = async (adventure: AdventureInfo) => {
       message: typeof error === "string" ? error : t("settings.adventure.lock.running"),
       skipTipsCheck: true,
     });
+  } finally {
+    starting.value = false;
   }
 };
 </script>
-
-<style scoped>
-.stroke-dasharray-5 {
-  stroke-dasharray: 5, 5;
-}
-</style>

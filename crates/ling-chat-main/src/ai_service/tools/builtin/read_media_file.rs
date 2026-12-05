@@ -14,6 +14,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageReader};
 use serde_json::{Value, json};
 
+use crate::ai_service::god_agent::capabilities::vision::{VisualMedia, narrate};
 use crate::ai_service::llm::provider_config::resolve_vision_provider;
 use crate::ai_service::skill_agent::config::SkillAgentConfig;
 use crate::ai_service::skill_agent::file_tools::FileTools;
@@ -26,8 +27,6 @@ const HARD_MAX_MEDIA_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_DECODE_DIMENSION: u32 = 32_768;
 const MAX_DECODE_ALLOCATION: u64 = 384 * 1024 * 1024;
 const MEDIA_TOOL_TIMEOUT: Duration = Duration::from_secs(240);
-/// 视觉模型请求的 HTTP 超时（沿用原手写路径的 210 秒）。
-const VISION_REQUEST_TIMEOUT_SECS: u64 = 210;
 
 #[derive(Clone, Copy)]
 enum MediaKind {
@@ -217,24 +216,25 @@ impl Tool for ReadMediaFileTool {
             MediaKind::Video(mime) => (data, mime, Value::Null),
         };
 
-        let provider = resolve_vision_provider(&app).ok_or_else(|| {
-            ToolError::Execution(
+        if resolve_vision_provider(&app).is_none() {
+            return Err(ToolError::Execution(
                 "没有可用的视觉模型；请先在“高级设置 → 大模型管理”配置视觉模型".into(),
-            )
-        })?;
-        let auto_compress = crate::config::app_config::AppConfig::load(&app)
-            .map(|c| c.auto_compress_image)
-            .unwrap_or(true);
-        let analysis = analyze_media(
-            &provider,
-            media_kind,
+            ));
+        }
+        let media = match media_kind {
+            MediaKind::Image(_) => VisualMedia::Image,
+            MediaKind::Video(_) => VisualMedia::Video,
+        };
+        let narration = narrate(
+            &app,
+            media,
             &media_bytes,
             mime,
             &prompt,
             media_settings.max_output_tokens,
-            auto_compress,
         )
-        .await?;
+        .await
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
 
         Ok(json!({
             "ok": true,
@@ -244,8 +244,8 @@ impl Tool for ReadMediaFileTool {
             "source_bytes": metadata.len(),
             "delivered_bytes": media_bytes.len(),
             "dimensions": dimensions,
-            "vision_model": provider.model,
-            "analysis": analysis,
+            "vision_model": narration.model,
+            "analysis": narration.text,
         }))
     }
 }
@@ -418,50 +418,4 @@ fn prepare_image(
         delivered_width: Some(delivered_width),
         delivered_height: Some(delivered_height),
     })
-}
-
-async fn analyze_media(
-    provider: &crate::ai_service::llm::provider_config::LlmProviderConfig,
-    kind: MediaKind,
-    bytes: &[u8],
-    mime: &str,
-    prompt: &str,
-    max_output_tokens: u32,
-    auto_compress: bool,
-) -> Result<String, ToolError> {
-    let http = crate::ai_service::llm::factory::build_http_client(VISION_REQUEST_TIMEOUT_SECS)
-        .map_err(|error| ToolError::Execution(format!("创建视觉请求客户端失败: {error}")))?;
-    let target = crate::ai_service::llm::vision::VisionTarget::from_provider(provider);
-
-    // 图片走 genai（OpenAI 兼容 adapter）；视频保留手写 reqwest（genai 不支持
-    // video_url）。两条路径都收敛在 `llm::vision`，这里只负责分派。
-    let result = match kind {
-        MediaKind::Image(_) => {
-            crate::ai_service::llm::vision::analyze_image(
-                &http,
-                &target,
-                prompt,
-                bytes,
-                mime,
-                max_output_tokens,
-                auto_compress,
-            )
-            .await
-        },
-        MediaKind::Video(_) => {
-            crate::ai_service::llm::vision::analyze_video(
-                &http,
-                &target,
-                prompt,
-                bytes,
-                mime,
-                max_output_tokens,
-            )
-            .await
-        },
-    };
-
-    result
-        .map(|vision_result| vision_result.text)
-        .map_err(|error| ToolError::Execution(error.to_string()))
 }

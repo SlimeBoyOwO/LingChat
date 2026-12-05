@@ -9,6 +9,7 @@
     <div
       v-if="(activity || preparing) && !uiStore.showSettings"
       :key="viewKey"
+      data-tool-activity
       class="pointer-events-none mr-2 hidden h-10 max-w-[min(36vw,28rem)] min-w-0 items-center xl:flex"
       role="status"
       aria-live="polite"

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::ai_service::llm::codex_auth::{self, CodexCredential};
 use crate::ai_service::llm::provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
-use crate::ai_service::llm::{ChunkStream, LlmChunk, LlmConfig, LlmUsage};
+use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
 use crate::ai_service::types::{FunctionCall, LlmMessage, ToolCall, ToolDefinition};
 use crate::utils::proxy::build_proxied_client;
 
@@ -38,6 +38,7 @@ pub struct CodexProvider {
     model: String,
     reasoning_effort: Option<String>,
     fast_mode: bool,
+    client_version: Option<String>,
     temperature: Option<f64>,
     timeout_secs: u64,
 }
@@ -59,9 +60,18 @@ impl CodexProvider {
             model,
             reasoning_effort: cfg.reasoning_effort.clone(),
             fast_mode: cfg.fast_mode,
+            client_version: None,
             temperature: cfg.temperature,
             timeout_secs: cfg.timeout_secs.max(15),
         })
+    }
+
+    pub(in crate::ai_service::llm) fn with_catalog_version(
+        mut self,
+        client_version: Option<String>,
+    ) -> Self {
+        self.client_version = client_version;
+        self
     }
 
     /// 构建带代理的 client 并取有效凭据（自动刷新）。
@@ -73,7 +83,7 @@ impl CodexProvider {
         Ok((http, cred))
     }
 
-    fn headers(&self, cred: &CodexCredential) -> Result<HeaderMap> {
+    fn headers(&self, cred: &CodexCredential, tag: Option<&ConversationTag>) -> Result<HeaderMap> {
         let mut headers = HeaderMap::new();
         headers.insert(
             AUTHORIZATION,
@@ -95,6 +105,11 @@ impl CodexProvider {
             USER_AGENT,
             HeaderValue::from_static("lingchat/0.5 (Windows)"),
         );
+        if let Some(id) = tag.and_then(|tag| tag.use_header.then_some(tag.id.as_str()))
+            && let Ok(value) = HeaderValue::from_str(id)
+        {
+            headers.insert("X-Session-ID", value);
+        }
         Ok(headers)
     }
 
@@ -114,6 +129,7 @@ impl CodexProvider {
         messages: &[LlmMessage],
         tools: Option<&[ToolDefinition]>,
         tool_choice: Option<&str>,
+        tag: Option<&ConversationTag>,
     ) -> Value {
         // system → instructions；其余按 Responses API input item 转换
         let mut instructions = String::new();
@@ -153,10 +169,14 @@ impl CodexProvider {
                     }));
                 },
                 _ => {
+                    let mut content = vec![json!({"type": "input_text", "text": m.content})];
+                    if let Some(image) = m.image_data_url.as_deref().filter(|url| !url.is_empty()) {
+                        content.push(json!({"type": "input_image", "image_url": image}));
+                    }
                     input.push(json!({
                         "type": "message",
                         "role": "user",
-                        "content": [{ "type": "input_text", "text": m.content }],
+                        "content": content,
                     }));
                 },
             }
@@ -187,27 +207,30 @@ impl CodexProvider {
         if let Some(temperature) = self.temperature {
             body["temperature"] = json!(temperature);
         }
-        if let Some(definitions) = tools {
-            if !definitions.is_empty() {
-                let converted: Vec<Value> = definitions
-                    .iter()
-                    .map(|d| {
-                        json!({
-                            "type": "function",
-                            "name": d.function.name,
-                            "description": d.function.description,
-                            "parameters": d.function.parameters,
-                        })
+        if let Some(definitions) = tools
+            && !definitions.is_empty()
+        {
+            let converted: Vec<Value> = definitions
+                .iter()
+                .map(|d| {
+                    json!({
+                        "type": "function",
+                        "name": d.function.name,
+                        "description": d.function.description,
+                        "parameters": d.function.parameters,
                     })
-                    .collect();
-                body["tools"] = json!(converted);
-                body["parallel_tool_calls"] = json!(true);
-                body["tool_choice"] = match tool_choice {
-                    Some("none") => json!("none"),
-                    Some("any") | Some("required") => json!("required"),
-                    _ => json!("auto"),
-                };
-            }
+                })
+                .collect();
+            body["tools"] = json!(converted);
+            body["parallel_tool_calls"] = json!(true);
+            body["tool_choice"] = match tool_choice {
+                Some("none") => json!("none"),
+                Some("any") | Some("required") => json!("required"),
+                _ => json!("auto"),
+            };
+        }
+        if let Some(tag) = tag.filter(|tag| tag.use_body) {
+            body["prompt_cache_key"] = json!(tag.id);
         }
         body
     }
@@ -219,8 +242,9 @@ impl CodexProvider {
         http: &Client,
         cred: &CodexCredential,
         body: &Value,
+        tag: Option<&ConversationTag>,
     ) -> Result<reqwest::Response> {
-        let headers = self.headers(cred)?;
+        let headers = self.headers(cred, tag)?;
         let mut last_error = String::new();
         for attempt in 0..=MAX_RETRIES {
             let result = http
@@ -274,11 +298,15 @@ impl CodexProvider {
         messages: &[LlmMessage],
         tools: Option<&[ToolDefinition]>,
         tool_choice: Option<&str>,
+        max_output_tokens: Option<u32>,
+        tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
         let (http, cred) = self.client_and_token().await?;
-        let body = self.build_body(messages, tools, tool_choice);
-        crate::utils::llm_request_logger::log_request_body("codex", &body);
-        let resp = self.send_with_retry(&http, &cred, &body).await?;
+        let mut body = self.build_body(messages, tools, tool_choice, tag);
+        if let Some(limit) = max_output_tokens {
+            body["max_output_tokens"] = json!(limit.max(1));
+        }
+        let resp = self.send_with_retry(&http, &cred, &body, tag).await?;
 
         let stream = async_stream::try_stream! {
             // 按字节累积：SSE 分隔符 \n\n 是 ASCII，切点必落在字符边界，整段解码才安全
@@ -328,40 +356,37 @@ impl CodexProvider {
                             }
                         }
                         "response.output_item.added" => {
-                            if let Some(item) = event.get("item") {
-                                if item.get("type").and_then(|t| t.as_str()) == Some("function_call") {
+                            if let Some(item) = event.get("item")
+                                && item.get("type").and_then(|t| t.as_str()) == Some("function_call") {
                                     let item_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                     let call_id = item.get("call_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                     let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                     pending_calls.insert(item_id, (call_id, name, String::new()));
                                 }
-                            }
                         }
                         "response.function_call_arguments.delta" => {
                             let item_id = event.get("item_id").and_then(|v| v.as_str()).unwrap_or("");
-                            if let Some(delta) = event.get("delta").and_then(|d| d.as_str()) {
-                                if let Some((_, name, args)) = pending_calls.get_mut(item_id) {
+                            if let Some(delta) = event.get("delta").and_then(|d| d.as_str())
+                                && let Some((_, name, args)) = pending_calls.get_mut(item_id) {
                                     args.push_str(delta);
                                     yield LlmChunk::ToolCallProgress {
                                         name: name.clone(),
                                         chars: args.len(),
                                     };
                                 }
-                            }
                         }
                         "response.output_item.done" => {
-                            if let Some(item) = event.get("item") {
-                                if item.get("type").and_then(|t| t.as_str()) == Some("function_call") {
+                            if let Some(item) = event.get("item")
+                                && item.get("type").and_then(|t| t.as_str()) == Some("function_call") {
                                     let item_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
                                     let (call_id, name, mut args) = pending_calls
                                         .remove(item_id)
                                         .unwrap_or_default();
                                     // done 事件里通常带完整 arguments，以它为准
-                                    if let Some(full) = item.get("arguments").and_then(|v| v.as_str()) {
-                                        if !full.is_empty() {
+                                    if let Some(full) = item.get("arguments").and_then(|v| v.as_str())
+                                        && !full.is_empty() {
                                             args = full.to_string();
                                         }
-                                    }
                                     let final_call_id = item
                                         .get("call_id")
                                         .and_then(|v| v.as_str())
@@ -377,7 +402,6 @@ impl CodexProvider {
                                         },
                                     });
                                 }
-                            }
                         }
                         "response.completed" | "response.incomplete" => {
                             if let Some(u) = event.pointer("/response/usage") {
@@ -443,8 +467,12 @@ impl CodexProvider {
         messages: &[LlmMessage],
         tools: Option<&[ToolDefinition]>,
         tool_choice: Option<&str>,
+        max_output_tokens: Option<u32>,
+        tag: Option<&ConversationTag>,
     ) -> Result<(String, Vec<ToolCall>, Option<LlmUsage>)> {
-        let mut stream = self.open_stream(messages, tools, tool_choice).await?;
+        let mut stream = self
+            .open_stream(messages, tools, tool_choice, max_output_tokens, tag)
+            .await?;
         let mut content = String::new();
         let mut calls: Vec<ToolCall> = Vec::new();
         let mut usage = None;
@@ -457,6 +485,19 @@ impl CodexProvider {
             }
         }
         Ok((content, calls, usage))
+    }
+
+    pub async fn complete_vision(
+        &self,
+        prompt: &str,
+        image_data_url: String,
+        max_output_tokens: u32,
+    ) -> Result<(String, Option<LlmUsage>)> {
+        let messages = [LlmMessage::user_with_image(prompt, image_data_url)];
+        let (text, _, usage) = self
+            .collect(&messages, None, None, Some(max_output_tokens), None)
+            .await?;
+        Ok((text, usage))
     }
 }
 
@@ -499,11 +540,21 @@ fn rand_f64() -> f64 {
 impl LlmProvider for CodexProvider {
     async fn list_models(&self, _http: &Client) -> Result<Vec<LlmModelInfo>> {
         let (http, cred) = self.client_and_token().await?;
-        super::models::fetch_models(&http, self.headers(&cred)?).await
+        super::models::fetch_models(
+            &http,
+            self.headers(&cred, None)?,
+            self.client_version.as_deref(),
+        )
+        .await
     }
 
-    async fn complete(&self, _http: &Client, messages: &[LlmMessage]) -> Result<String> {
-        let (content, _, _) = self.collect(messages, None, None).await?;
+    async fn complete(
+        &self,
+        _http: &Client,
+        messages: &[LlmMessage],
+        tag: Option<&ConversationTag>,
+    ) -> Result<String> {
+        let (content, _, _) = self.collect(messages, None, None, None, tag).await?;
         Ok(content)
     }
 
@@ -511,8 +562,9 @@ impl LlmProvider for CodexProvider {
         &self,
         _http: &Client,
         messages: &[LlmMessage],
+        tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
-        self.open_stream(messages, None, None).await
+        self.open_stream(messages, None, None, None, tag).await
     }
 
     fn supports_streaming_tools(&self) -> bool {
@@ -525,8 +577,10 @@ impl LlmProvider for CodexProvider {
         messages: &[LlmMessage],
         tools: &[ToolDefinition],
         tool_choice: Option<&str>,
+        tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
-        self.open_stream(messages, Some(tools), tool_choice).await
+        self.open_stream(messages, Some(tools), tool_choice, None, tag)
+            .await
     }
 
     async fn complete_with_tools(
@@ -535,8 +589,11 @@ impl LlmProvider for CodexProvider {
         messages: &[LlmMessage],
         tools: &[ToolDefinition],
         tool_choice: Option<&str>,
+        tag: Option<&ConversationTag>,
     ) -> Result<LlmResponseWithTools> {
-        let (content, calls, usage) = self.collect(messages, Some(tools), tool_choice).await?;
+        let (content, calls, usage) = self
+            .collect(messages, Some(tools), tool_choice, None, tag)
+            .await?;
         Ok(LlmResponseWithTools {
             content: if content.is_empty() {
                 None

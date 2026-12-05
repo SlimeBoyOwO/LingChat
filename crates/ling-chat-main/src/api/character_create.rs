@@ -104,5 +104,7 @@ pub async fn create_character(
 ) -> Result<CreatedCharacter, String> {
     let _guard = super::character::costumes::RESOURCE_LOCK.lock().await;
     let state = app.state::<AppState>();
-    create_in(&state.db, &super::characters_dir(), &name, &resource_folder).await
+    let created = create_in(&state.db, &super::characters_dir(), &name, &resource_folder).await?;
+    crate::achievements::unlock_by_id(&app, "custom_character").await;
+    Ok(created)
 }

@@ -4,8 +4,8 @@
 //! 1. 把用户消息（如有）走 MessageProcessor 预处理后，作为 USER 行入 GameStatus。
 //! 2. 读取当前角色的 memory 作为 LLM 上下文。
 //! 3. 启动 StreamProducer 从 LLM 流中切句子，送入 consumer 并行处理（情绪解析 + 翻译 + TTS）。
-//! 4. 按顺序把 `ReplyResponse` 通过 Tauri `Emitter` 发给前端（event: `ai:reply`）。
-//! 5. 每个段落作为 assistant LINE 入 GameStatus（带 TTS/动作/情绪）。
+//! 4. 提交阶段按句子序号串行：每个段落作为 assistant LINE 入 GameStatus（带 TTS/动作/情绪），
+//!    再通过 Tauri `Emitter` 发 `ai:reply` 给前端，并转发给订阅的插件。
 //!
 //! 钦灵：这一模块是整个 LC 的核心模块，务必保证设计合理
 
@@ -13,19 +13,25 @@ mod backfill;
 mod post;
 mod pre;
 
+#[cfg(test)]
+mod ordering_tests;
+
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use sea_orm::DatabaseConnection;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::game_system::memory::recall::{RecallSession, RecallStamp};
 use crate::ai_service::game_system::status_ops::{TemporaryMemory, TemporaryPlacement};
 use crate::ai_service::god_agent::GodAgentCore;
 use crate::ai_service::god_agent::capabilities::tool_hint as god_tool_hint;
-use crate::ai_service::llm::LlmClient;
+use crate::ai_service::llm::{ConversationTag, LlmClient};
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::processor::{EmotionSegment, MessageProcessor};
 use crate::ai_service::message_system::producer::{SentenceItem, StreamProducer};
@@ -34,6 +40,8 @@ use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::tools::tool_loop::stream_with_tool_loop;
 use crate::ai_service::translator::Translator;
 use crate::ai_service::types::{LineAttributeExt, LineBase, LlmMessage};
+use crate::api::data_dir;
+use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
 use crate::utils::prompt::{RoundReply, scan_reply_shape};
 
@@ -68,18 +76,20 @@ pub struct GeneratorDeps {
     pub suppress_thinking: bool,
     /// 构建 deps 时捕获的 `GameStatus.preview_generation`。写入台词前比对，
     /// 不一致说明本轮生成已过期（试玩被中止后游离任务仍在写），丢弃写入。
-    /// 自由对话的代号恒为当前值，比对恒等，行为不变。
     pub generation: u64,
     /// 是否运行在编辑器试玩中。为 true 时回复带 `preview_gen` 标记，
     /// 前端据此丢弃中止后迟到的流式回复。
     pub is_preview: bool,
     /// 当轮附带的多模态图片（`data:image/...;base64,...` data URL）。
-    /// 由「该模型支持原生识图」的对话路径设置：图片仅拼接进**当轮** LLM 上下文，
+    /// 由「该模型支持原生识图」的对话路径设置：图片仅拼接进当轮 LLM 上下文，
     /// 不写入角色记忆，从源头控制上下文/缓存占用。
     pub transient_image: Option<String>,
     /// 本轮 user 行的下标。提示行在 `process_message` 之前写好的路径由调用方传入，
     /// 普通聊天保持 None。
     pub round_anchor_hint: Option<usize>,
+    /// 本轮生成的协作式取消令牌。仅玩家主动发言的自由聊天回合注入真实令牌，
+    /// 其余来源填 `CancellationToken::new()`（永不触发）。
+    pub cancel_token: CancellationToken,
 }
 
 /// `process_message` 各步骤间传递的用户消息上下文。
@@ -90,7 +100,7 @@ struct UserMessageContext {
     temp: Option<String>,
     /// 插入的用户行在 line_list 中的索引。
     line_index: Option<usize>,
-    /// 用户消息序号（1-indexed，按 sender_role_id==0 且 User 属性计数）。
+    /// 用户消息序号，从 1 开始，按 User 属性计数，与撤回定位一致。
     seq: Option<u32>,
 }
 
@@ -112,6 +122,11 @@ impl MessageGenerator {
     pub async fn process_message(&self, user_message: Option<String>) -> Result<String> {
         // 1. 处理用户消息
         let user_ctx = self.handle_user_message(user_message.as_deref()).await?;
+
+        // 刚发出就点停止：选角、工具推荐与生成都不要再发起 LLM 请求
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(String::new());
+        }
 
         // 1.5. 场景变化检测
         self.detect_scene_change().await?;
@@ -163,8 +178,14 @@ impl MessageGenerator {
         let original_msg = user_message.as_deref().unwrap_or_default();
 
         loop {
+            if self.deps.cancel_token.is_cancelled() {
+                break;
+            }
             // 取当前角色记忆（每轮重新获取，因为 current_role_id 可能已变化）
-            let context = self.get_current_context(user_message.as_deref()).await?;
+            let Some((context, recall)) = self.get_current_context(user_message.as_deref()).await?
+            else {
+                break;
+            };
             if context.is_empty() {
                 break;
             }
@@ -180,7 +201,13 @@ impl MessageGenerator {
                 gs.line_list.len()
             };
             let round_acc = self
-                .execute_pipeline(context, original_msg, round_msg_seq, tool_hint.as_ref())
+                .execute_pipeline(
+                    context,
+                    original_msg,
+                    round_msg_seq,
+                    tool_hint.as_ref(),
+                    recall,
+                )
                 .await?;
             accumulated.push_str(&round_acc);
             let landed_lines = {
@@ -216,6 +243,12 @@ impl MessageGenerator {
             }
         }
 
+        // 取消的回合整轮作废：收尾后处理（好感度评估、纠偏提示、回复后推荐、
+        // 近期记忆落位）都不再产生任何写入或后台任务。
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(accumulated);
+        }
+
         // 好感度定期评估：真实对话累计到间隔后，后台 spawn 上帝 Agent 评估，
         self.maybe_evaluate_affection(recent_anchor_hint).await;
 
@@ -234,14 +267,18 @@ impl MessageGenerator {
     /// 把后台工具完成通知作为仅对 LLM 可见的临时 user context 触发新一轮回复。
     #[cfg_attr(not(desktop), allow(dead_code))]
     pub async fn process_notification(&self, notification: String) -> Result<String> {
-        // 调用方（后台工具通知）持有 generation_lock；先把待落位的近期记忆写回历史。
+        // 调用方持有生成锁，先把待落位的近期记忆写回历史。
         self.flush_recent_memories().await;
-        let mut context = self.get_current_context(None).await?;
+        let Some((mut context, recall)) = self.get_current_context(None).await? else {
+            return Ok(String::new());
+        };
         if context.is_empty() {
             return Ok(String::new());
         }
-        context.push(LlmMessage::user(notification));
-        self.execute_pipeline(context, "", None, None).await
+        let message = LlmMessage::user(notification);
+        recall.append_context(message.clone());
+        context.push(message);
+        self.execute_pipeline(context, "", None, None, recall).await
     }
 
     // ============================================================
@@ -255,13 +292,20 @@ impl MessageGenerator {
         user_message: &str,
         user_msg_seq: Option<u32>,
         tool_hint: Option<&god_tool_hint::ToolHint>,
+        recall: Arc<RecallSession>,
     ) -> Result<String> {
         if !self.deps.suppress_thinking {
             events::emit_thinking(&self.deps.app, true);
         }
 
         match self
-            .run_pipeline(context, user_message.to_string(), user_msg_seq, tool_hint)
+            .run_pipeline(
+                context,
+                user_message.to_string(),
+                user_msg_seq,
+                tool_hint,
+                recall,
+            )
             .await
         {
             Ok(acc) => {
@@ -286,9 +330,11 @@ impl MessageGenerator {
         user_message: String,
         user_message_seq: Option<u32>,
         tool_hint: Option<&god_tool_hint::ToolHint>,
+        recall: Arc<RecallSession>,
     ) -> Result<String> {
         let role_name = {
             let mut gs = self.deps.game_status.lock().await;
+            anyhow::ensure!(recall.matches(&gs), "当前会话已变化，取消旧请求");
             let Some(role_id) = gs.current_role_id else {
                 return Err(anyhow::anyhow!("工具调用时没有当前角色"));
             };
@@ -297,31 +343,46 @@ impl MessageGenerator {
                 .display_name
                 .clone()
         };
-        // 原生多模态识图：把当轮图片作为一条独立的用户消息拼进 LLM 上下文，
+        // 原生多模态：把当轮图片或音频作为一条独立的用户消息拼进 LLM 上下文，
         // 仅本次请求可见，不回写记忆。放在末尾
         let context = if let Some(image) = self.deps.transient_image.clone() {
             let mut ctx = context;
             let gs_guard = self.deps.game_status.lock().await;
             let user_name = gs_guard.player.user_name.clone();
             drop(gs_guard);
-            let marker = if user_message.trim().is_empty() {
-                format!("（用户「{}」发来一张图片，请查看图片内容。）", user_name)
+            let kind = if image.starts_with("data:audio/") {
+                "一段音频"
             } else {
-                format!(
-                    "【图片】用户「{}」发来一张图片，请结合图片内容回复。",
-                    user_name
-                )
+                "一张图片"
             };
-            ctx.push(LlmMessage::user_with_image(marker, image));
+            let marker = if user_message.trim().is_empty() {
+                format!("（用户「{user_name}」发来{kind}，请查看其内容。）")
+            } else {
+                format!("【附件】用户「{user_name}」发来{kind}，请结合其内容回复。")
+            };
+            let message = LlmMessage::user_with_image(marker, image);
+            recall.append_context(message.clone());
+            ctx.push(message);
             ctx
         } else {
             context
         };
         // 台词额度按整回合算：工具闭环每轮都会问一句「还能说几句」
-        let reply_mode = {
+        let (reply_mode, active_save_id) = {
             let gs = self.deps.game_status.lock().await;
-            gs.reply_length_mode()
+            anyhow::ensure!(recall.matches(&gs), "当前会话已变化，取消旧请求");
+            (gs.reply_length_mode(), gs.active_save_id)
         };
+        // 对话标识：同一存档内恒定，供网关侧提示缓存分组与会话亲和路由；
+        // 两个注入开关每次现读配置，改高级设置即时生效。
+        let conversation = active_save_id.map(|save_id| {
+            let app_config = AppConfig::load(&self.deps.app).unwrap_or_default();
+            ConversationTag {
+                id: format!("save-{save_id}"),
+                use_body: app_config.prompt_cache_key,
+                use_header: app_config.session_header,
+            }
+        });
         let tool_loop_result = stream_with_tool_loop(
             &self.deps.llm,
             &self.deps.tool_registry,
@@ -330,7 +391,10 @@ impl MessageGenerator {
             role_name,
             &self.deps.app,
             tool_hint.map(|hint| hint.names.as_slice()).unwrap_or(&[]),
+            recall.clone(),
             reply_mode,
+            conversation,
+            &self.deps.cancel_token,
         )
         .await?;
         // 惰性工具闭环：工具消息在流消费过程中才逐渐收集完整。
@@ -351,15 +415,40 @@ impl MessageGenerator {
         // 由最终句（is_final）的 consumer 快照并挂载到台词行与前端响应。
         let thinking_buf = Arc::new(Mutex::new(String::new()));
 
-        // 句子序号 → 台词表行下标。回填时按它定位每轮前导行：
+        // 句子序号 → 台词表行下标，供回填定位每轮前导行：
         let sentence_lines: Arc<Mutex<Vec<(usize, usize)>>> = Arc::new(Mutex::new(Vec::new()));
 
-        // publisher：按索引顺序 emit 到前端（并在推进到栅栏索引时回 ack）
-        let app = self.deps.app.clone();
+        // publisher：按索引顺序提交（写台词表）并发布，推进到栅栏索引时回 ack。
+        // 写入放在这一侧而不是 consumer，台词表顺序才等于句子顺序。
+        let mut commit_deps = SentenceDeps::from(&self.deps);
+        commit_deps.sentence_lines = Some(sentence_lines.clone());
+        commit_deps.recall = Some(recall.clone());
+        let commit_app = self.deps.app.clone();
+        let guard = PublishGuard {
+            status: self.deps.game_status.clone(),
+            recall: recall.clone(),
+            db: self.deps.db.clone(),
+            store: ling_chat_notes::NotesStore::new(data_dir()),
+        };
         let publisher = tokio::spawn(async move {
-            publish_ordered(publish_rx, |resp| {
-                app.emit(event_names::AI_REPLY, resp)
-                    .map_err(anyhow::Error::from)
+            publish_ordered(publish_rx, Some(guard), move |index, resp, stamp| {
+                let mut deps = commit_deps.clone();
+                deps.recall_stamp = stamp;
+                let app = commit_app.clone();
+                async move {
+                    if !add_assistant_line(&deps, &resp, Some(index)).await? {
+                        return Ok(false);
+                    }
+                    let status = deps.game_status.lock().await;
+                    if !sentence_is_current(&deps, &status) {
+                        return Ok(false);
+                    }
+                    app.emit(event_names::AI_REPLY, &resp)
+                        .map_err(anyhow::Error::from)?;
+                    drop(status);
+                    crate::plugin_contract::notify_reply(&resp);
+                    Ok(true)
+                }
             })
             .await
         });
@@ -368,17 +457,14 @@ impl MessageGenerator {
         let sentence_rx = Arc::new(Mutex::new(sentence_rx));
         let concurrency = self.deps.concurrency.max(1);
         let mut consumer_tasks = Vec::with_capacity(concurrency);
+        let consumer_deps = SentenceDeps::from(&self.deps);
         for cid in 0..concurrency {
-            let deps = self.deps.clone();
+            let sdeps = consumer_deps.clone();
             let sentence_rx = sentence_rx.clone();
             let publish_tx = publish_tx.clone();
             let user_message = user_message.clone();
             let thinking_buf = thinking_buf.clone();
-            let sentence_lines = sentence_lines.clone();
             consumer_tasks.push(tokio::spawn(async move {
-                // 句子处理仅需最小依赖集；llm / 工具等不在消费端使用。
-                let mut sdeps = SentenceDeps::from(&deps);
-                sdeps.sentence_lines = Some(sentence_lines.clone());
                 loop {
                     let item = {
                         let mut rx = sentence_rx.lock().await;
@@ -387,25 +473,21 @@ impl MessageGenerator {
                     let Some(item) = item else {
                         break;
                     };
-                    let (sentence, index, is_final) = match item {
-                        SentenceItem::BeforeTools { index, ack } => {
-                            if publish_tx
-                                .send(PublishItem::BeforeTools { index, ack })
-                                .await
-                                .is_err()
-                            {
-                                break;
-                            }
+                    let (sentence, index, is_final, stamp) = match item {
+                        SentenceItem::BeforeTools { index, ack, stamp } => {
+                            // 发布器退出后丢弃栅栏（工具侧 fail-closed），不 break 以免关掉句子通道
+                            let _ = publish_tx
+                                .send(PublishItem::BeforeTools { index, ack, stamp })
+                                .await;
                             continue;
                         },
-                        SentenceItem::Reply(sentence, index, is_final) => {
-                            (sentence, index, is_final)
+                        SentenceItem::Reply(sentence, index, is_final, stamp) => {
+                            (sentence, index, is_final, stamp)
                         },
                     };
-                    let resp = match consume_sentence(
+                    let resp = match prepare_sentence(
                         &sdeps,
                         sentence,
-                        Some(index),
                         &user_message,
                         is_final,
                         user_message_seq,
@@ -424,6 +506,7 @@ impl MessageGenerator {
                         .send(PublishItem::Reply {
                             index,
                             response: resp,
+                            stamp,
                         })
                         .await;
                     if is_final {
@@ -441,15 +524,35 @@ impl MessageGenerator {
             self.deps.app.clone(),
             thinking_buf,
             tool_calls_seen,
+            self.deps.cancel_token.clone(),
         );
-        let output = producer.run().await.context("StreamProducer 失败")?;
+        // producer 出错时收口后台任务：否则 publisher / consumer 会游离到本轮之外
+        let output = match producer.run().await.context("StreamProducer 失败") {
+            Ok(output) => output,
+            Err(error) => {
+                publisher.abort();
+                for task in &consumer_tasks {
+                    task.abort();
+                }
+                for task in consumer_tasks {
+                    let _ = task.await;
+                }
+                let _ = publisher.await;
+                return Err(error);
+            },
+        };
         let acc = output.accumulated;
 
         for t in consumer_tasks {
             let _ = t.await;
         }
-        // publisher 的返回值 = 是否成功发出过收尾句（`is_final`）。
+        // publisher 的返回值 = 是否成功提交并发出过收尾句（`is_final`）。
         let published_final = publisher.await.unwrap_or(false);
+
+        // 取消的回合：消费端已收口，跳过工具回填与记忆刷新，交给 chat_stop 统一回滚。
+        if self.deps.cancel_token.is_cancelled() {
+            return Ok(acc);
+        }
 
         // 流已消费完毕：每轮工具消息与前导组都完整了，按组回填。
         let tool_rounds = std::mem::take(&mut *tool_messages.lock().await);
@@ -458,7 +561,7 @@ impl MessageGenerator {
         if !tool_rounds.is_empty() || !output.preamble_groups.is_empty() {
             let mut gs = self.deps.game_status.lock().await;
             // 试玩代号守卫：试玩中止后丢弃迟到回填，与 add_assistant_line 行为一致
-            if gs.preview_generation == self.deps.generation {
+            if gs.preview_generation == self.deps.generation && recall.matches(&gs) {
                 gs.role_manager.invalidate_memory_history();
                 let perceived: Vec<i32> = gs.present_role_ids.iter().copied().collect();
                 let ledger = sentence_lines.lock().await.clone();
@@ -529,14 +632,22 @@ pub(super) enum PublishItem {
     Reply {
         index: usize,
         response: Option<ReplyResponse>,
+        stamp: Option<RecallStamp>,
     },
     BeforeTools {
         index: usize,
         ack: oneshot::Sender<bool>,
+        stamp: Option<RecallStamp>,
     },
 }
 
 impl PublishItem {
+    fn stamp(&self) -> Option<&RecallStamp> {
+        match self {
+            Self::Reply { stamp, .. } | Self::BeforeTools { stamp, .. } => stamp.as_ref(),
+        }
+    }
+
     fn index(&self) -> usize {
         match self {
             Self::Reply { index, .. } | Self::BeforeTools { index, .. } => *index,
@@ -544,20 +655,23 @@ impl PublishItem {
     }
 }
 
-/// 按索引顺序发布；栅栏在其索引被推进到时回传"此前是否已发布过回复"。
-///
-/// 返回值 = **是否成功发出过收尾句（`is_final`）**：
-/// - `true`：某条 `is_final` 的回复已 emit；
-/// - `false`：`emit` 失败而中断，或通道关闭时都没等到终句。
-///
-/// `emit` 失败会立即返回，`pending` 里尚未回传的 ack 随函数一起被丢弃，
-/// 工具侧因此 fail-closed（不会在回复发布失败后继续执行工具）。
-///
-/// 生产与顺序契约测试共用本函数（`ordering_tests`）。
-pub(super) async fn publish_ordered(
+pub(super) struct PublishGuard {
+    status: Arc<Mutex<GameStatus>>,
+    recall: Arc<RecallSession>,
+    db: DatabaseConnection,
+    store: ling_chat_notes::NotesStore,
+}
+
+/// 按索引顺序提交并发布；栅栏在其索引被推进到时回传此前是否提交并发布过回复。
+pub(super) async fn publish_ordered<F, Fut>(
     mut rx: mpsc::Receiver<PublishItem>,
-    mut emit: impl FnMut(&ReplyResponse) -> Result<()>,
-) -> bool {
+    guard: Option<PublishGuard>,
+    mut commit_and_emit: F,
+) -> bool
+where
+    F: FnMut(usize, ReplyResponse, Option<RecallStamp>) -> Fut + Send,
+    Fut: Future<Output = Result<bool>> + Send,
+{
     let mut next_index = 0usize;
     let mut reply_before_fence = false;
     let mut pending: HashMap<usize, PublishItem> = HashMap::new();
@@ -565,20 +679,49 @@ pub(super) async fn publish_ordered(
         pending.insert(item.index(), item);
         while let Some(item) = pending.remove(&next_index) {
             next_index += 1;
+            // 翻译或语音处理可能晚于上下文变化，发布前再校验任务来源。
+            if let Some(guard) = &guard {
+                if item
+                    .stamp()
+                    .is_none_or(|stamp| !guard.recall.is_current(stamp))
+                {
+                    continue;
+                }
+                if let Err(error) = guard.recall.validate(&guard.db, &guard.store).await {
+                    tracing::warn!("发送前记忆来源复核失败: {error}");
+                    return false;
+                }
+                let status = guard.status.lock().await;
+                if !guard.recall.matches(&status) {
+                    return false;
+                }
+                if item
+                    .stamp()
+                    .is_none_or(|stamp| !guard.recall.is_current(stamp))
+                {
+                    continue;
+                }
+                if let PublishItem::BeforeTools { ack, .. } = item {
+                    let _ = ack.send(reply_before_fence);
+                    reply_before_fence = false;
+                    continue;
+                }
+            }
             match item {
                 PublishItem::Reply {
+                    index,
                     response: Some(resp),
-                    ..
+                    stamp,
                 } => {
                     let is_final = resp.is_final;
-                    if let Err(e) = emit(&resp) {
-                        tracing::warn!("emit ai:reply 失败: {e}");
-                        return false;
+                    match commit_and_emit(index, resp, stamp).await {
+                        Ok(true) => {},
+                        Ok(false) => return false,
+                        Err(e) => {
+                            tracing::warn!("提交或发布 ai:reply 失败: {e:#}");
+                            return false;
+                        },
                     }
-                    // 插件信号：同一条回复也转发给订阅了 ai_reply 的插件
-                    //（补字段与派发在启动时登记的回调里，见 plugin_contract::set_reply_hook）。
-                    // 测试环境未登记回调，这里自然跳过。
-                    crate::plugin_contract::notify_reply(&resp);
                     reply_before_fence = true;
                     if is_final {
                         return true;
@@ -596,7 +739,7 @@ pub(super) async fn publish_ordered(
 }
 
 // ============================================================
-// consumer 句子处理
+// 句子准备与提交
 // ============================================================
 
 /// 句子序号 → 台词表行下标。
@@ -614,11 +757,11 @@ pub struct SentenceDeps {
     pub generation: u64,
     pub is_preview: bool,
     /// 「这一句正文落成了台词表第几行」的台账（句子序号 → 行下标）。
-    ///
-    /// 工具闭环下前导台词只做呈现，生成结束后要按台账把它先落的那些行抹掉
-    /// （同一段原文已经在带 `tool_call` 的助手行里）。非生成路径（剧本固定台词）
-    /// 传 `None`：那边没有句子序号，也不存在要抹的行。
     pub sentence_lines: Option<SentenceLineLedger>,
+    /// 当前回合的共享会话，剧本固定台词不经过检索时为空。
+    pub recall: Option<Arc<RecallSession>>,
+    /// 句子生成时的固定来源，不能随着共享会话更新而改标。
+    pub recall_stamp: Option<RecallStamp>,
 }
 
 impl From<&GeneratorDeps> for SentenceDeps {
@@ -631,6 +774,8 @@ impl From<&GeneratorDeps> for SentenceDeps {
             generation: d.generation,
             is_preview: d.is_preview,
             sentence_lines: None,
+            recall: None,
+            recall_stamp: None,
         }
     }
 }
@@ -644,15 +789,42 @@ pub struct ReplyOverrides {
     pub duration: Option<f64>,
 }
 
-/// 处理单个句子：解析 → 富化 → 构建响应 → 保存行。
-///
-/// 供 MessageGenerator 的 consumer 池与剧本 `dialogue` 事件复用。
-/// `overrides` 让固定台词覆盖响应字段（显示名/副标题/时长），生成路径传默认值。
+/// 剧本固定台词的完整入口：准备一条台词，随后按给定顺序写入台词表。
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn consume_sentence(
     deps: &SentenceDeps,
     sentence: String,
     sentence_index: Option<usize>,
+    user_message: &str,
+    is_final: bool,
+    user_message_seq: Option<u32>,
+    thinking_buf: &Mutex<String>,
+    overrides: &ReplyOverrides,
+) -> Result<Option<ReplyResponse>> {
+    let Some(response) = prepare_sentence(
+        deps,
+        sentence,
+        user_message,
+        is_final,
+        user_message_seq,
+        thinking_buf,
+        overrides,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    // 代号已切换（试玩中止/读档）时不把这条过期回复交给调用方
+    if !add_assistant_line(deps, &response, sentence_index).await? {
+        return Ok(None);
+    }
+    Ok(Some(response))
+}
+
+/// 只做句子准备：解析 → 富化（翻译/TTS）→ 构建响应 → 终句挂思考链。
+async fn prepare_sentence(
+    deps: &SentenceDeps,
+    sentence: String,
     user_message: &str,
     is_final: bool,
     user_message_seq: Option<u32>,
@@ -691,19 +863,6 @@ pub(crate) async fn consume_sentence(
         }
     }
 
-    // 4. 写入 GameStatus
-    add_assistant_line(deps, &response, sentence_index).await?;
-
-    // 会话代号复核（与 add_assistant_line 内守卫一致）：若本句写入已被丢弃，
-    // 说明读档/切角色/清对话已切换会话（旧流式任务游离），前端也已切到新会话——
-    // 这里返回 None，不再把这条过期回复发布给前端（防旧角色台词串进新对话展示）。
-    {
-        let gs = deps.game_status.lock().await;
-        if gs.preview_generation != deps.generation {
-            return Ok(None);
-        }
-    }
-
     Ok(Some(response))
 }
 
@@ -722,16 +881,10 @@ fn parse_segments(deps: &SentenceDeps, sentence: &str) -> Vec<EmotionSegment> {
 fn tts_translation_language(tts_type: &str, voice_lang: &str) -> Option<&'static str> {
     match (tts_type, voice_lang) {
         ("gsv" | "opentts" | "sbv2" | "fishs2", "en") => Some("en"),
-        // IndexTTS 2.5 起官方支持中/英/日/西班牙/阿拉伯语：
-        // voice_lang 为非中文目标语言时先翻译成对应语言再合成
-        // （日语台词主模型已自带 japanese_text，无需在此强制重译）
         ("indextts2", "en") => Some("en"),
         ("indextts2", "es") => Some("es"),
         ("indextts2", "ar") => Some("ar"),
         ("gsv" | "opentts", "ko") => Some("ko"),
-        // CosyVoice 多语言自动检测：voice_lang 为 en/ko/de/fr/ru/pt 时先翻译成目标语言
-        // 再合成，否则会朗读主模型默认附带的日文译文（japanese_text）；
-        // ja 例外——主模型已自带日文译文，无需重译
         ("cosyvoice", "en") => Some("en"),
         ("cosyvoice", "ko") => Some("ko"),
         ("cosyvoice", "de") => Some("de"),
@@ -889,22 +1042,16 @@ async fn build_reply_response(
     Ok(response)
 }
 
-/// Step D: 将 assistant LINE 写入 GameStatus。
+/// Step D: 将 assistant LINE 写入 GameStatus；返回 false 表示会话已过期，没有写入。
 async fn add_assistant_line(
     deps: &SentenceDeps,
     response: &ReplyResponse,
     sentence_index: Option<usize>,
-) -> Result<()> {
-    {
-        let gs = deps.game_status.lock().await;
-        if gs.preview_generation != deps.generation {
-            tracing::warn!(
-                "[Generator] 丢弃过期试玩回复（代号 {} != 当前 {}），试玩已结束",
-                deps.generation,
-                gs.preview_generation
-            );
-            return Ok(());
-        }
+) -> Result<bool> {
+    // 代号校验与写入共用一次加锁：校验通过后不会再被读档/切角色插进来
+    let mut gs = deps.game_status.lock().await;
+    if !sentence_is_current(deps, &gs) {
+        return Ok(false);
     }
     let line = LineBase {
         content: response.message.clone(),
@@ -920,12 +1067,21 @@ async fn add_assistant_line(
         attribute: LineAttributeExt(LineAttribute::Assistant),
         ..Default::default()
     };
-    let mut gs = deps.game_status.lock().await;
     gs.add_line(&deps.db, line).await?;
-    // 台账：这一句落成了哪一行。工具闭环回填时按它抹掉「前导台词」先落的行。
-    // 记录与写入同在一把锁里，另一个 consumer 插不进来，行下标不会错位。
+    // 台账：这一句落成了哪一行。提交阶段串行写入，行下标单调递增，不会错位。
     if let (Some(ledger), Some(index)) = (&deps.sentence_lines, sentence_index) {
         ledger.lock().await.push((index, gs.line_list.len() - 1));
     }
-    Ok(())
+    Ok(true)
+}
+
+fn sentence_is_current(deps: &SentenceDeps, status: &GameStatus) -> bool {
+    status.preview_generation == deps.generation
+        && deps.recall_stamp.as_ref().is_none_or(|stamp| {
+            stamp.matches(status)
+                && deps
+                    .recall
+                    .as_ref()
+                    .is_none_or(|recall| recall.is_current(stamp))
+        })
 }

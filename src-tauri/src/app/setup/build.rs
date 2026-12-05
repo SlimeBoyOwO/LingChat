@@ -23,15 +23,15 @@ use tauri_plugin_store::StoreExt;
 use tokio::sync::Mutex;
 
 use ling_chat_main::ai_service::emotion::EmotionClassifier;
-use ling_chat_main::ai_service::game_system::persistent_memory_system::MemorySectionLimits;
+use ling_chat_main::ai_service::game_system::memory::persistent::MemorySectionLimits;
 use ling_chat_main::ai_service::god_agent::GodAgentCore;
-use ling_chat_main::ai_service::god_agent::config::resolve_god_agent_provider;
+use ling_chat_main::ai_service::god_agent::config::{GodTier, resolve_god_agent_provider};
 use ling_chat_main::ai_service::llm::LlmSlot;
 use ling_chat_main::ai_service::llm::provider_config::{
     build_llm_client_from_provider, resolve_chat_provider, resolve_translate_provider,
 };
+use ling_chat_main::ai_service::message_system::game_clock::{ClockState, GameClock};
 use ling_chat_main::ai_service::message_system::processor::{MessageProcessor, ProcessorOptions};
-use ling_chat_main::ai_service::screen_analyzer::{ScreenAnalyzer, ScreenAnalyzerConfig};
 use ling_chat_main::ai_service::service::{AIService, SharedAIService};
 use ling_chat_main::ai_service::translator::Translator;
 use ling_chat_main::ai_service::tts::local::LocalTtsRuntime;
@@ -73,17 +73,25 @@ pub(super) fn build_service_graph(
     // ═══ 原 initialize() 后半：构建 AIService 与聊天组件 ═══
     // 构建聊天主 LLM 槽位（支持运行时热切换）。
     // 槽位本身始终存在，未配置模型时内部值为 None。
-    let llm: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(
-        resolve_chat_provider(app.handle())
-            .and_then(|p| build_llm_client_from_provider(app.handle(), &p))
-            .map(Arc::new),
+    let chat_client = resolve_chat_provider(app.handle())
+        .and_then(|p| build_llm_client_from_provider(app.handle(), &p))
+        .map(Arc::new);
+    let llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(chat_client.clone()));
+
+    // 三档上帝 Agent 与记忆压缩的模型在此一次解析。记忆压缩绑定中级上帝 Agent
+    // 的模型（摘要不占主对话额度）；中级未解析到模型时回退聊天主模型，
+    // 保证摘要不会静默停摆。槽位独立于上帝 Agent 自己的槽位，互不牵连降级。
+    let [basic_client, medium_client, god_client] =
+        GodTier::ALL.map(|tier| resolve_god_agent_provider(app.handle(), tier).map(Arc::new));
+    let memory_llm: LlmSlot = Arc::new(tokio::sync::RwLock::new(
+        medium_client.clone().or_else(|| chat_client.clone()),
     ));
 
-    // AIService 内部的 GameRoleManager 共享同一个聊天 LLM 槽位
+    // AIService 内部的 GameRoleManager 使用记忆压缩专用 LLM 槽位
     let mut ai_service = rt.block_on(AIService::new(
         db.clone(),
         data_dir.clone(),
-        llm.clone(),
+        memory_llm.clone(),
         app_config.tts.clone(),
         local_tts,
         app_config.use_persistent_memory,
@@ -109,14 +117,14 @@ pub(super) fn build_service_graph(
     // 从 session store 读取各角色的上次服装，注入 GameRoleManager
     {
         let mut overrides = HashMap::new();
-        if let Ok(store) = app.store(config::STORE_FILE) {
-            if let Some(cid) = character_id {
-                let key = config::session::last_clothes_key(cid);
-                if let Some(clothes) = store.get(&key).and_then(|v| v.as_str().map(String::from)) {
-                    if !clothes.is_empty() {
-                        overrides.insert(cid, clothes);
-                    }
-                }
+        if let Ok(store) = app.store(config::STORE_FILE)
+            && let Some(cid) = character_id
+        {
+            let key = config::session::last_clothes_key(cid);
+            if let Some(clothes) = store.get(&key).and_then(|v| v.as_str().map(String::from))
+                && !clothes.is_empty()
+            {
+                overrides.insert(cid, clothes);
             }
         }
         rt.block_on(ai_service.set_clothes_overrides(overrides));
@@ -130,15 +138,14 @@ pub(super) fn build_service_graph(
     }
 
     // 冷启动恢复上次角色时，同样启用该角色卡绑定的专属身份（迁移会把 current 重置为主身份）。
-    if let Some(cid) = character_id {
-        if let Err(e) = rt.block_on(
+    if let Some(cid) = character_id
+        && let Err(e) = rt.block_on(
             ling_chat_main::ai_service::game_system::player_identity::bootstrap::apply_bound_identity_for_role(
                 &db, &data_dir, cid,
             ),
         ) {
             tracing::warn!("冷启动应用绑定身份失败: {e}");
         }
-    }
 
     rt.block_on(ai_service.init_game_status(character_id, prompt_options))?;
     // 冷启动直接恢复上次角色，不经过 select_character，这里补播种初始好感度（与切角色同构）。
@@ -159,11 +166,27 @@ pub(super) fn build_service_graph(
     ));
 
     let classifier = load_emotion_classifier(app_config.enable_emotion_classifier, &data_dir);
+    let now_ms = chrono::Local::now().timestamp_millis();
+    let game_clock = GameClock::new(ClockState {
+        time_sense_enabled: app_config.enable_time_sense,
+        use_real_time: app_config.clock_use_real_time,
+        fixed: app_config.clock_fixed,
+        base_ms: if app_config.clock_base_ms != 0 {
+            app_config.clock_base_ms
+        } else {
+            now_ms
+        },
+        anchor_ms: if app_config.clock_anchor_ms != 0 {
+            app_config.clock_anchor_ms
+        } else {
+            now_ms
+        },
+    });
     let processor = Arc::new(MessageProcessor::new(
         ProcessorOptions {
-            time_sense_enabled: app_config.enable_time_sense,
             enable_translate: app_config.enable_translate,
         },
+        game_clock.clone(),
         classifier,
     ));
 
@@ -190,11 +213,12 @@ pub(super) fn build_service_graph(
         &db,
     ))?;
     let tool_settings = ai_service::tools::settings::SharedToolSettings::new(
-        ai_service::tools::settings::ToolSettings::load_or_create(
+        ai_service::tools::settings::ToolSettingsFile::load_or_create(
             ling_chat_main::data_dir::get_data_dir(),
         )?,
     );
     let tool_registry = Arc::new(ai_service::tools::builtin::built_in_registry(
+        app.handle().clone(),
         role_names,
         tool_settings.clone(),
     )?);
@@ -209,12 +233,13 @@ pub(super) fn build_service_graph(
     // 本地 / 云端路由器：用户配置了云端就换后端，云端连续失败则熔断并告警，
     // 两条路径都只暴露同一个 Embedder 接口给下游。
     let embedding = ai_service::embedding_remote::EmbeddingSelector::new(
-        local_embedding,
+        local_embedding.clone(),
         tool_settings.clone(),
         app.handle().clone(),
     );
     let tool_rag = Arc::new(ai_service::tools::tool_rag::ToolRag::new(embedding.clone()));
     tool_rag.set_capacity(tool_settings.get().cache_capacity());
+    let memory_recall = ai_service::game_system::memory::recall::MemoryRecall::new(local_embedding);
 
     // 插件系统：确保 data/plugins 目录存在并扫描加载插件（工具注册进 registry）。
     // `PluginManager` 以 `Arc<PluginManager>` 单独 manage，供插件侧代码用
@@ -265,12 +290,6 @@ pub(super) fn build_service_graph(
         achievements::manager::AchievementManager::new(ling_chat_main::data_dir::get_data_dir()),
     ));
 
-    // 创建屏幕分析器
-    let screen_analyzer = {
-        let sa_config = ScreenAnalyzerConfig::resolve(app.handle());
-        std::sync::Arc::new(tokio::sync::Mutex::new(ScreenAnalyzer::new(sa_config)))
-    };
-
     // 创建截图捕获状态
     let screenshot_capture =
         std::sync::Arc::new(tokio::sync::Mutex::new(ScreenshotCaptureState::default()));
@@ -281,14 +300,20 @@ pub(super) fn build_service_graph(
             app.handle().clone(),
             db.clone(),
             ai_service.clone(),
+            generation_lock.clone(),
         ),
     ));
 
     // 构建上帝 Agent（多人对话编排器）—— 使用独立槽位以支持热切换
-    let god_agent = resolve_god_agent_provider(app.handle()).map(|llm| {
+    let god_agent = god_client.is_some().then(|| {
         let config = ai_service::god_agent::config::GodAgentConfig::load(app.handle());
-        let slot: LlmSlot = std::sync::Arc::new(tokio::sync::RwLock::new(Some(Arc::new(llm))));
-        Arc::new(GodAgentCore::new(slot, config))
+        let slot = |client| -> LlmSlot { Arc::new(tokio::sync::RwLock::new(client)) };
+        Arc::new(GodAgentCore::new(
+            slot(basic_client),
+            slot(medium_client),
+            slot(god_client),
+            config,
+        ))
     });
 
     // Skill Agent：确保技能库目录存在（兜底，不阻断启动）
@@ -303,17 +328,20 @@ pub(super) fn build_service_graph(
         db,
         ai_service,
         chat,
+        memory_llm,
+        game_clock,
         script_channels,
         generation_lock,
+        chat_cancel: Arc::new(tokio::sync::Mutex::new(None)),
         tool_registry,
         tool_settings,
         embedding,
         embedding_warming: Arc::new(ai_service::embedding_remote::WarmingTask::default()),
         tool_rag,
+        memory_recall,
         plugin_resources,
         proactive_system: Some(proactive),
         achievement_manager,
-        screen_analyzer,
         screenshot_capture,
         auto_save_manager: auto_save_manager.clone(),
         asr_state: Arc::new(ai_service::asr::AsrState {
@@ -394,25 +422,21 @@ async fn load_default_character(
     if let Some(last_id) = store
         .get(config::session::LAST_CHARACTER_ID)
         .and_then(|v| v.as_i64())
-    {
-        if let Ok(Some(settings)) =
+        && let Ok(Some(settings)) =
             RoleRepo::get_role_settings_by_id(db, data_dir, last_id as i32).await
-        {
-            tracing::info!("加载上次游玩的角色: id={}", last_id);
-            return Ok(settings);
-        }
+    {
+        tracing::info!("加载上次游玩的角色: id={}", last_id);
+        return Ok(settings);
     }
 
     // 2. 回退：取第一个主角色
-    if let Ok(main_roles) = RoleRepo::get_all_main_roles(db).await {
-        if let Some(role) = main_roles.first() {
-            let folder = role.resource_folder.clone().unwrap_or_default();
-            if let Ok(Some(settings)) =
-                RoleRepo::get_role_settings_by_id(db, data_dir, role.id).await
-            {
-                tracing::info!("加载默认主角色: id={}, folder={}", role.id, folder);
-                return Ok(settings);
-            }
+    if let Ok(main_roles) = RoleRepo::get_all_main_roles(db).await
+        && let Some(role) = main_roles.first()
+    {
+        let folder = role.resource_folder.clone().unwrap_or_default();
+        if let Ok(Some(settings)) = RoleRepo::get_role_settings_by_id(db, data_dir, role.id).await {
+            tracing::info!("加载默认主角色: id={}, folder={}", role.id, folder);
+            return Ok(settings);
         }
     }
 

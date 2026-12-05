@@ -16,10 +16,10 @@ use crate::db::entities::line_perception;
 use crate::db::entities::role::{
     self, ActiveModel as RoleActiveModel, Model as RoleModel, RoleType,
 };
-use crate::db::entities::role_hotword;
 use crate::db::entities::role_relation;
 use crate::db::entities::running_script;
 use crate::db::entities::save;
+use crate::db::managers::hotword_repo::HotwordRepo;
 use crate::db::managers::memory_repo::MemoryRepo;
 use crate::db::managers::save_repo::SaveRepo;
 
@@ -35,7 +35,7 @@ pub struct RoleRelation {
 /// 临时关闭 SQLite 外键约束。
 /// 警告：调用方必须在 finally 路径中重新打开（[`FkReEnableGuard`] 已封装该逻辑）。
 async fn disable_fk(db: &DatabaseConnection) -> Result<()> {
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DatabaseBackend::Sqlite,
         "PRAGMA foreign_keys = OFF",
     ))
@@ -46,7 +46,7 @@ async fn disable_fk(db: &DatabaseConnection) -> Result<()> {
 
 /// 重新打开 SQLite 外键约束。即使前面的操作已经成功，也要在 finally 路径调用。
 async fn enable_fk(db: &DatabaseConnection) -> Result<()> {
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DatabaseBackend::Sqlite,
         "PRAGMA foreign_keys = ON",
     ))
@@ -129,10 +129,10 @@ impl RoleRepo {
         resource_folder: Option<&str>,
     ) -> Result<i32> {
         // Try to find existing
-        if let (Some(sk), Some(srk)) = (script_key, script_role_key) {
-            if let Some(existing) = Self::get_role_by_script_keys(db, sk, srk).await? {
-                return Ok(existing.id);
-            }
+        if let (Some(sk), Some(srk)) = (script_key, script_role_key)
+            && let Some(existing) = Self::get_role_by_script_keys(db, sk, srk).await?
+        {
+            return Ok(existing.id);
         }
 
         // Create new
@@ -185,6 +185,7 @@ impl RoleRepo {
     /// 风险分析：删除角色是低频用户主动操作；即使 PRAGMA 重启用失败，进程重启后 SQLite 会
     /// 重新应用外键约束（PRAGMA 是 connection-level 的），不留持久影响。
     pub async fn delete_main_role(db: &DatabaseConnection, role_id: i32) -> Result<bool> {
+        super::memory_index_repo::MemoryIndexRepo::delete_for_role(db, role_id).await?;
         // 1. 关闭 FK 约束
         disable_fk(db).await?;
         // guard 保证即使中间 panic / 早返回，外键也会在最后被重新启用
@@ -215,11 +216,8 @@ impl RoleRepo {
         // 5. 清该角色全部 memory_bank
         MemoryRepo::delete_all_memories_by_role_id(db, role_id).await?;
 
-        // 6. 清该角色的热词（表无外键；此处 FK 已关闭，用裸 DELETE）
-        role_hotword::Entity::delete_many()
-            .filter(role_hotword::Column::RoleId.eq(role_id))
-            .exec(db)
-            .await?;
+        // 6. 清该角色的热词（表无外键，级联在应用层）
+        HotwordRepo::delete_by_role(db, role_id).await?;
 
         // 7. 防御性清 line_perception（NOT NULL FK，必须删）
         line_perception::Entity::delete_many()

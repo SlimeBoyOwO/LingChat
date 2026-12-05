@@ -54,14 +54,9 @@ pub fn setup(
 
     // 提前初始化数据目录缓存，以便在数据层引导之前
     // 将其传递给独立的本地 TTS crate。
+    // 便携版判断依赖执行文件目录，须先初始化。
+    data_dir::init_exec_dir();
     data_dir::init_data_dir(app.handle());
-
-    // ONNX Runtime：定位 onnxruntime.dll 并显式加载
-    // （仅 Windows 的 load-dynamic 模式，兼容无 AVX2 的旧 CPU，如三代酷睿；
-    //  非 Windows 走 download-binaries 静态链接，无需此调用）。
-    // 必须在任何 ort::Session 创建之前调用。
-    #[cfg(target_os = "windows")]
-    utils::onnx::init_onnx_runtime(app.handle());
 
     // 管理各种状态
     app.manage(api::pet::HitTestState::default());
@@ -91,10 +86,10 @@ pub fn setup(
     // watch → asr_ptt_global_set_active 命令）。启动停在主菜单（门控未激活），
     // 此处无需注册；按键事件转发见 app::builder 的 with_handler 回调。
 
-    // 初始化文件日志（从设置读取开关和保留天数）+ 应用 genai 调试开关
+    // 初始化文件日志（从设置读取开关和保留天数）+ 应用 LLM 调用日志 / genai 调试开关
     crate::app::logging::apply_log_settings(app, &log_filter);
-    // 热重载 genai 调试日志：settings store 变更时即时生效（无需重启）
-    crate::app::logging::watch_genai_debug(app, log_filter);
+    // 热重载日志开关：settings store 变更时即时生效（无需重启）
+    crate::app::logging::watch_log_settings(app, log_filter);
 
     // 启动时自动清理未被引用的孤立语音文件
     match rt.block_on(voice_cleanup::cleanup_orphan_voice_files(&db, app.handle())) {
@@ -104,6 +99,12 @@ pub fn setup(
         Err(e) => {
             tracing::warn!("语音文件清理失败（非致命错误）: {e:#}");
         },
+    }
+    match rt
+        .block_on(ling_chat_main::db::managers::save_letter_repo::cleanup_orphan_letter_files(&db))
+    {
+        Ok(deleted) => tracing::info!("信纸文件清理完成: 删除 {deleted} 个文件"),
+        Err(e) => tracing::warn!("信纸文件清理失败（非致命错误）: {e:#}"),
     }
 
     // 构建整个领域服务图并组装 InnerAppState。

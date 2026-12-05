@@ -34,13 +34,7 @@
       ></div>
 
       <!-- 5. 核心头像框 -->
-      <!--
-        data-tauri-drag-region="false" 是刻意的：Tauri 注入的 drag.js 对「裸属性」要求
-        事件目标就是标注元素本身（el === composedPath[0]），而下面的头像图片容器铺满整个框，
-        事件目标永远是子元素，官方路径其实从未触发过；"false" 让 drag.js 显式跳过，避免它与
-        下面的 startWindowDrag 形成双路径。CSS 选择器 [data-tauri-drag-region] 匹配任意值，
-        Windows 的 -webkit-app-region: drag 保持原样。
-      -->
+
       <div
         class="avatar-breath-frame relative z-10 flex h-full w-full items-center justify-center overflow-hidden transition-colors duration-300"
         :class="
@@ -74,7 +68,7 @@
           ]"
           @animationend="handleAnimationEnd"
         >
-          <div class="h-full w-full origin-top" :style="avatarStyles">
+          <div class="relative h-full w-full" :style="avatarStyles">
             <div
               v-if="live2dFailed && !targetAvatarUrl"
               class="flex h-full w-full items-center justify-center text-xs text-white/60"
@@ -117,6 +111,7 @@ import StarField from "../game/standard/particles/StarField.vue";
 import type { GameRole } from "@/stores/modules/game/state";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useRoleAvatar } from "@/composables/role/useRoleAvatar";
+import { petAvatarStyle } from "@/utils/avatar-layout";
 import "@/assets/styles/avatar-animation.css";
 
 const props = defineProps<{ role: GameRole; live2dActive?: boolean; live2dFailed?: boolean }>();
@@ -136,9 +131,9 @@ const uiStore = useUIStore();
 const frameless = computed(() => !!role.value.petFrameless);
 
 // ─── 窗口拖曳 ────────────────────────────────────────────────
-// macOS 的 WKWebView 不支持 -webkit-app-region: drag，桌宠窗口因此完全拖不动。
-// 这里手动接管：按下后位移超过阈值才进入原生窗口拖曳，未超过则保持为普通点击
-// （头像的 click 仍会派发，"点击头像推进对话"不受影响）。
+// 全平台都走这里（头像框不再是 -webkit-app-region: drag 的系统拖拽区）：
+// 按下后位移超过阈值才进入原生窗口拖曳，未超过则保持为普通点击
+// （按下反馈与 click 都能立即派发，"点击头像推进对话"不受影响）。
 const DRAG_THRESHOLD_PX = 4;
 
 const startWindowDrag = (e: MouseEvent) => {
@@ -192,12 +187,10 @@ const containerClasses = computed(() => ({
   "opacity-0": !role.value.show,
 }));
 
-const avatarStyles = computed(() => ({
-  transform: `scale(${role.value.scaleP}) translate(${role.value.offsetXP}px, ${role.value.offsetYP}px)`,
-}));
+const avatarStyles = computed(() => petAvatarStyle(role.value));
 
 const imageStyles = computed(() => ({
-  top: `-10px`,
+  top: `${-10 * (role.value.scaleP || 1)}px`,
 }));
 
 const bubbleClasses = computed(() => ({
@@ -262,9 +255,5 @@ const handleAvatarClick = () => emit("avatar-click");
   /* 性能：常驻旋转动画提升为独立合成层，避免每帧走主线程重绘
       （mask+gradient 光栅化结果被缓存，旋转退化为纯 GPU 纹理变换，视觉不变） */
   will-change: transform;
-}
-
-[data-tauri-drag-region] {
-  -webkit-app-region: drag;
 }
 </style>

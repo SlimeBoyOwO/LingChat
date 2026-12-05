@@ -12,6 +12,12 @@
       </div>
       <div class="ml-auto flex flex-wrap gap-2">
         <button
+          class="rounded-full border border-cyan-300/40 bg-cyan-300/15 px-4 py-1.5 text-sm font-bold text-cyan-100 hover:bg-cyan-300/25"
+          @click="showImageGeneration = true"
+        >
+          {{ t("imageGeneration.open") }}
+        </button>
+        <button
           class="bg-brand/80 border-brand hover:bg-brand rounded-full border px-5 py-1.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/20 transition-all"
           @click="openCreateScene"
         >
@@ -82,8 +88,17 @@
         @edit="openEditScene"
         @toggle-favorite="handleToggleFavorite"
         @context-menu="openSceneContextMenu"
+        @music="openSceneMusic"
       />
     </div>
+
+    <AudioPickerModal
+      :value="musicScene ? sceneBinding(musicScene.id) : null"
+      :title="musicScene?.scene_name ?? ''"
+      allow-ambient
+      @close="musicScene = null"
+      @save="(v) => musicScene && setBinding(bindingKey('scene', musicScene.id), v)"
+    />
 
     <SceneContextMenu
       :visible="sceneMenu.visible"
@@ -96,6 +111,16 @@
     />
 
     <ScenePagination v-model="currentPage" :total-pages="totalPages" />
+
+    <!-- 场景感知：开关 AI 切场景时是否自动触发旁白，同步到后端 GameStatus（存档级生效） -->
+    <div class="mt-4 border-t border-white/10 pt-4">
+      <Toggle
+        :checked="settingsStore.sceneAwarenessEnabled"
+        @change="settingsStore.setSceneAwarenessEnabled($event)"
+      >
+        {{ $t("settings.background.animation.sceneAwareness") }}
+      </Toggle>
+    </div>
 
     <!-- 隐藏的文件上传 input -->
     <input
@@ -114,6 +139,7 @@
     @close="showSortModal = false"
     @save="handleSaveSortOrder"
   />
+  <ImageGenerationDialog v-if="showImageGeneration" @close="showImageGeneration = false" />
 
   <SceneEditModal
     :show="showSceneEdit"
@@ -127,11 +153,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen } from "@tauri-apps/api/event";
 import { useI18n } from "vue-i18n";
 import { PictureInPicture } from "@lucide/vue";
 import { MenuItem } from "@/components/ui";
+import { Toggle } from "@/components/base";
+import { useSettingsStore } from "@/stores/modules/settings";
 import SceneEditModal from "@/components/settings/scene/SceneEditModal.vue";
 import { isAndroid } from "@/utils/platform";
 import {
@@ -156,10 +184,48 @@ import SceneCategoryBar from "./SceneCategoryBar.vue";
 import SceneContextMenu from "./SceneContextMenu.vue";
 import ScenePagination from "./ScenePagination.vue";
 import SceneSortModal from "./SceneSortModal.vue";
+import ImageGenerationDialog from "./ImageGenerationDialog.vue";
+import AudioPickerModal from "@/components/settings/sound/AudioPickerModal.vue";
+import {
+  bindingKey,
+  loadSmartMusicConfig,
+  refreshAudioNames,
+  setBinding,
+  smartMusicConfig,
+  type AudioBinding,
+} from "@/composables/useSmartMusic";
+
+// 场景音乐与环境音绑定（与声音设置里的智能音乐共用一份配置）
+const musicScene = ref<SceneInfo | null>(null);
+const sceneBinding = (id: string): AudioBinding =>
+  smartMusicConfig.value.ambience.bindings[bindingKey("scene", id)] ?? { music: [], ambients: [] };
+function openSceneMusic(scene: SceneInfo) {
+  musicScene.value = scene;
+}
+void loadSmartMusicConfig();
+void refreshAudioNames();
+
+const showImageGeneration = ref(false);
+let stopGenerationListener: (() => void) | undefined;
+let disposed = false;
+onMounted(() => {
+  void listen("image-generation:completed", async () => {
+    await refreshBackground();
+    await fetchScenes();
+  }).then((stop) => {
+    if (disposed) stop();
+    else stopGenerationListener = stop;
+  });
+});
+onUnmounted(() => {
+  disposed = true;
+  stopGenerationListener?.();
+});
 
 const { t } = useI18n();
 const gameStore = useGameStore();
 const uiStore = useUIStore();
+const settingsStore = useSettingsStore();
 const dialogStore = useDialogStore();
 
 const {

@@ -4,6 +4,7 @@ import type { GameLineInit, WebInitData } from "../../../api/services/game-info"
 import { getRoleInfo } from "../../../api/services/character";
 import { useUIStore } from "../ui/ui";
 import { useSettingsStore } from "../settings";
+import { useLetterStore } from "../letter";
 import type { SceneInfo } from "@/api/services/scene";
 import { canonicalEffectKey } from "@/components/game/standard/particles";
 import { invoke } from "@tauri-apps/api/core";
@@ -162,6 +163,8 @@ export const actions = {
 
 /** 将 WebInitData 写入 GameState（init / 角色切换共用） */
 export function applyWebInitData(state: GameState, gameInfo: WebInitData): void {
+  // 会话换了，信纸跟着收起并换成新会话的
+  useLetterStore().resetSession();
   const characterInfo = gameInfo.character_settings;
   const charId = characterInfo.character_id ?? 0;
 
@@ -271,12 +274,13 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
     uiStore.bgMusicMode = gameInfo.last_bgm_mode as "loop-single" | "loop-list" | "random";
   }
 
-  // 恢复环境音轨道（标记为暂停，避免启动时自动播放）
-  if (gameInfo.last_ambient_tracks) {
+  // 恢复上次的环境音轨道（保留各自的播放/暂停状态）。只在冷启动时恢复：切换角色、读档等
+  // 会重新初始化，此时正在播的轨道就是保存的那份，覆盖会打断播放
+  if (gameInfo.last_ambient_tracks && uiStore.ambientTracks.length === 0) {
     try {
       const tracks = JSON.parse(gameInfo.last_ambient_tracks);
       if (Array.isArray(tracks) && tracks.length > 0) {
-        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: true }));
+        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: t.paused ?? false }));
       }
     } catch (e) {
       console.warn("解析环境音轨道数据失败:", e);
@@ -304,6 +308,8 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   state.runningScript = null;
 
   state.initialized = true;
+  // 会话恢复会覆盖曲目，通知智能音乐按当前场景与时段重新挑选
+  window.dispatchEvent(new Event("smart-music:resync"));
 }
 
 /** 将 Rust GameLineInit 转换为前端 GameMessage 列表 */

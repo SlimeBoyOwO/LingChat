@@ -185,10 +185,8 @@ fn canonical_clothes(available: &[ClothesItem], raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let is_root_alias =
         trimmed.is_empty() || trimmed == "默认" || trimmed.eq_ignore_ascii_case("default");
-    if is_root_alias {
-        if let Some(root) = available.iter().find(|item| item.title == "默认") {
-            return Some(root.title.clone());
-        }
+    if is_root_alias && let Some(root) = available.iter().find(|item| item.title == "默认") {
+        return Some(root.title.clone());
     }
     available
         .iter()
@@ -336,7 +334,7 @@ impl Tool for CharacterSetClothes {
         let app = context.require_app()?;
 
         let auto_allowed = crate::config::AppConfig::load(&app)
-            .map(|c| c.ai_auto_clothes)
+            .map(|c| c.clothes_auto_switch)
             .unwrap_or(true);
         if !auto_allowed {
             return Ok(json!({

@@ -12,12 +12,12 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use chrono::Local;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::ai_service::emotion::EmotionClassifier;
+use crate::ai_service::message_system::game_clock::GameClock;
 
 /// 单个情绪片段。字段与旧版 `parse_and_classify_emotional_segments` 返回一致。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -78,7 +78,6 @@ fn strip_corner_re() -> &'static Regex {
 /// MessageProcessor 配置。
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessorOptions {
-    pub time_sense_enabled: bool,
     /// 对应旧版 `ENABLE_TRANSLATE`。关闭时 `japanese_text` 会回退为 cleaned_text。
     pub enable_translate: bool,
 }
@@ -86,7 +85,6 @@ pub struct ProcessorOptions {
 impl Default for ProcessorOptions {
     fn default() -> Self {
         Self {
-            time_sense_enabled: true,
             enable_translate: false,
         }
     }
@@ -95,6 +93,7 @@ impl Default for ProcessorOptions {
 /// MessageProcessor：无状态逻辑 + 少量时间感知计数。
 pub struct MessageProcessor {
     options: ProcessorOptions,
+    clock: GameClock,
     inner: Mutex<ProcessorInner>,
     classifier: Option<Arc<EmotionClassifier>>,
 }
@@ -105,9 +104,14 @@ struct ProcessorInner {
 }
 
 impl MessageProcessor {
-    pub fn new(options: ProcessorOptions, classifier: Option<Arc<EmotionClassifier>>) -> Self {
+    pub fn new(
+        options: ProcessorOptions,
+        clock: GameClock,
+        classifier: Option<Arc<EmotionClassifier>>,
+    ) -> Self {
         Self {
             options,
+            clock,
             inner: Mutex::new(ProcessorInner {
                 last_time: Instant::now(),
                 sys_time_counter: 0,
@@ -293,18 +297,25 @@ impl MessageProcessor {
             temp_instruction_part = pieces.join("%");
         }
 
-        // 时间感知
+        // 时间感知：改过时钟后置位的「待提醒」优先，其次按「每小时或每两条一次」节流。
+        let pending_reminder = self.clock.take_pending_reminder();
         let now = Instant::now();
         let mut sys_time_part = String::new();
-        if self.options.time_sense_enabled {
+        let mut injected = false;
+        {
             let (should_emit, _reset) = {
                 let inner = self.inner.lock().unwrap();
                 let long_enough = now.duration_since(inner.last_time) > Duration::from_secs(3600);
-                (long_enough || inner.sys_time_counter < 1, long_enough)
+                (
+                    pending_reminder || long_enough || inner.sys_time_counter < 1,
+                    long_enough,
+                )
             };
             if should_emit {
-                let formatted = Local::now().format("%Y/%m/%d %H:%M").to_string();
-                sys_time_part = format!("{formatted} ");
+                if let Some(formatted) = self.clock.sense_string() {
+                    sys_time_part = format!("{formatted} ");
+                    injected = true;
+                }
             }
         }
 
@@ -327,13 +338,17 @@ impl MessageProcessor {
             processed_message.push_str(&format!("\n{{{}{}}}", prefix, system_parts.join(" ")));
         }
 
-        // 更新计数
+        // 更新计数：本次注入后压到 1，下一条不再命中「<1」分支，避免连发。
         {
             let mut inner = self.inner.lock().unwrap();
             inner.last_time = now;
-            inner.sys_time_counter = inner.sys_time_counter.saturating_add(1);
-            if inner.sys_time_counter >= 2 {
-                inner.sys_time_counter = 0;
+            if injected {
+                inner.sys_time_counter = 1;
+            } else {
+                inner.sys_time_counter = inner.sys_time_counter.saturating_add(1);
+                if inner.sys_time_counter >= 2 {
+                    inner.sys_time_counter = 0;
+                }
             }
         }
 

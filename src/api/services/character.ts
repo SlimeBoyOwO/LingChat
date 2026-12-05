@@ -249,8 +249,9 @@ export const getCharacterFilePath = async (filePath: string): Promise<string> =>
 export const getAvatarFile = async (
   characterFolder: string,
   clothesName: string,
+  emotion = "头像",
 ): Promise<string> => {
-  return invoke("get_avatar_file", { characterFolder, emotion: "头像", clothesName });
+  return invoke("get_avatar_file", { characterFolder, emotion, clothesName });
 };
 
 // ========== 角色删除 ==========

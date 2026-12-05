@@ -14,7 +14,16 @@ import {
 import type { ShortcutAction, ShortcutBinding } from "@/utils/shortcuts";
 import { DEFAULT_SHORTCUTS, sanitizeShortcuts } from "@/utils/shortcuts";
 import { isWeatherEffect } from "@/components/game/standard/particles";
+import { isMobile } from "@/utils/platform";
 import { defineStore } from "pinia";
+
+/**
+ * 设置面板导航栏位置。
+ *
+ * `auto` = 跟随设备：桌面端在顶部，移动端在底部（拇指可达）；
+ * `top` / `bottom` = 用户手动指定后固定，不再随设备变化。
+ */
+export type SettingsNavPosition = "auto" | "top" | "bottom";
 
 // 默认设置值
 export const DEFAULT_SETTINGS = {
@@ -27,6 +36,7 @@ export const DEFAULT_SETTINGS = {
     mergeLineDelay: 200, // 台词合并时上一句展示完成到续打的延迟 (ms)
     mergeMotionMode: "append" as const, // 台词合并时动作文本的处理方式：append=接在后面显示（| 分隔）/ replace=清空旧动作，独立显示本次动作
     sedentaryReminder: false, // 久坐喝水提醒
+    inputDock: true, // 输入框常驻模式（默认开启）：生成中化为胶囊可预输入，关闭则沿用旧的输入/回复互斥切换
     fontFamily: "", // 自定义界面字体名（为空走系统默认栈；初始菜单/加载页不受影响）
     vueDevToolsEnabled: true, // Vue DevTools 悬浮面板显示开关（仅开发模式生效，仅主窗口）
   },
@@ -62,6 +72,7 @@ export const DEFAULT_SETTINGS = {
     sceneAwarenessEnabled: true, // 场景感知开关
     hdrModeEnabled: false, // HDR 模式开关（仅 Windows）
     locale: "zh-CN", // 界面显示语言（i18n，'zh-CN' / 'ja'）
+    settingsNavPosition: "auto" as SettingsNavPosition, // 设置面板导航栏位置
     affectionHeartbeatEnabled: true, // 好感度爱心心跳动画开关（关闭后液体爱心静止）
     affectionWaveEnabled: true, // 好感度爱心液体波浪动画开关（关闭后液面为静止平面）
   },
@@ -74,6 +85,7 @@ export const DEFAULT_SETTINGS = {
     scale: 1, // 桌宠缩放比例
     live2dFps: 30, // Live2D 渲染帧率上限（0 = 不限制）；桌宠窗口小，30 帧足够且显著降 CPU
     bubbleSide: "above" as BubbleSide, // 气泡/通知位置：气泡在宠物的哪一侧（四向 + 自动）
+    live2dClickJelly: true, // Live2D 待机点击是否播放果冻回弹（模型自带触摸动作，可与回弹叠加）
   },
   // 剧本编辑器快捷键（默认不含 Command 键；可在编辑器快捷键面板自定义）
   shortcuts: DEFAULT_SHORTCUTS,
@@ -88,6 +100,7 @@ export interface TextSettings {
   mergeLineDelay: number;
   mergeMotionMode: "append" | "replace";
   sedentaryReminder: boolean;
+  inputDock: boolean;
   fontFamily: string;
   vueDevToolsEnabled: boolean;
 }
@@ -131,6 +144,8 @@ export interface DisplaySettings {
   sceneAwarenessEnabled: boolean;
   hdrModeEnabled: boolean;
   locale: string;
+  /** 设置面板导航栏位置：auto 跟随设备（桌面顶部 / 移动端底部） */
+  settingsNavPosition: SettingsNavPosition;
   affectionHeartbeatEnabled: boolean;
   affectionWaveEnabled: boolean;
 }
@@ -153,6 +168,8 @@ export interface PetSettings {
   live2dFps: number;
   /** 气泡/通知位置 */
   bubbleSide: BubbleSide;
+  /** Live2D 待机点击是否播放果冻回弹 */
+  live2dClickJelly: boolean;
 }
 
 export interface SettingsState {
@@ -211,6 +228,12 @@ export const useSettingsStore = defineStore("settings", {
     hdrModeEnabled: (state) => state.display.hdrModeEnabled,
     // 界面显示语言（i18n）
     uiLocale: (state) => state.display.locale,
+    // 设置面板导航栏是否在底部（auto 时移动端在底部、桌面端在顶部）
+    settingsNavAtBottom: (state): boolean => {
+      const position = state.display.settingsNavPosition;
+      if (position === "top" || position === "bottom") return position === "bottom";
+      return isMobile();
+    },
     // 好感度爱心心跳动画开关（旧持久化数据缺该字段时回退 true）
     affectionHeartbeatEnabled: (state) => state.display.affectionHeartbeatEnabled ?? true,
     // 好感度爱心液体波浪动画开关（同上回退 true）
@@ -373,6 +396,11 @@ export const useSettingsStore = defineStore("settings", {
       this.display.cursorEffectEngine = engine;
     },
 
+    // 设置设置面板导航栏位置
+    setSettingsNavPosition(position: SettingsNavPosition) {
+      this.display.settingsNavPosition = position;
+    },
+
     // 设置流星动画帧率
     setMeteorFps(fps: number) {
       this.display.meteorFps = fps;
@@ -427,6 +455,14 @@ export const useSettingsStore = defineStore("settings", {
         this.pet = { ...DEFAULT_SETTINGS.pet };
       }
       this.pet.live2dFps = fps;
+    },
+
+    // 设置 Live2D 待机点击是否播放果冻回弹
+    setPetLive2dClickJelly(enabled: boolean) {
+      if (!this.pet) {
+        this.pet = { ...DEFAULT_SETTINGS.pet };
+      }
+      this.pet.live2dClickJelly = enabled;
     },
   },
 

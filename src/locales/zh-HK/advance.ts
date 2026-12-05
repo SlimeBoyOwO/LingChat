@@ -39,7 +39,7 @@ export default {
     memoryButton: "進入記憶調試界面",
     affectionTitle: "好感度系統",
     affectionDesc:
-      "好感度系統總開關（儲存後立即生效）；心跳同波浪動畫開關喺「其他進階設定 → 好感度」度",
+      "好感手記的明暗可在「{tab}」調整。關閉好感度會隱藏頂欄入口並暫停好感評估，羈絆劇情仍可從選單開啟。",
     affectionMasterToggle: "啟用好感度系統",
     affectionToggleConfirm: "確定要切換好感度系統嗎？關閉後將立即停止好感度評估並隱藏好感度面板。",
     affectionToggleFailed: "切換好感度系統失敗，請稍後重試",
@@ -75,8 +75,13 @@ export default {
       llmAdd: "建立 OpenAI 相容 / LM Studio / Codex 等模型連線設定",
       llmRoleChat: "指定主對話預設使用的 AI 模型提供方",
       llmRoleTranslate: "指定用於雙語台詞翻譯的模型提供方",
-      llmRoleGod: "指定用於背景判斷與工具推薦的輕量決策模型",
       llmRoleVision: "指定用於看螢幕、圖片與影片理解的多模態模型",
+      llmRoleAudio: "指定用於語音與音頻理解的多模態模型",
+      llmRoleImage: "指定用於場景生成與攝影的預設生圖模型",
+      llmRoleVideo: "影片識別模型角色分配（敬請期待）",
+      llmRoleGodBasic: "指定用於多人選角、工具推薦等快速判定的初級上帝模型",
+      llmRoleGodMedium: "指定用於好感度評估、記憶壓縮與拍照構圖的中級上帝模型",
+      llmRoleGodAdvanced: "指定用於導演側欄與後台導演任務的高級上帝模型",
       ttsSwitch: "啟用或關閉離線本地 TTS 引擎",
       ttsInstalled: "管理已安裝的本地角色語音模型",
       toolsWebSearch:

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use sea_orm::DatabaseConnection;
 
-use crate::ai_service::game_system::memory_builder::MemoryBuilder;
-use crate::ai_service::game_system::persistent_memory_system::{
+use crate::ai_service::game_system::memory::builder::MemoryBuilder;
+use crate::ai_service::game_system::memory::persistent::{
     MemorySectionLimits, MemorySystemSnapshot, PersistentMemorySystem,
 };
 use crate::ai_service::game_system::player_identity::effective_user_alias;
@@ -28,9 +28,10 @@ pub struct GameRoleManager {
     data_dir: PathBuf,
     pub db: DatabaseConnection,
 
-    /// LLM 客户端槽位（支持运行时热切换）。MemoryBank 压缩引擎依赖此字段。
+    /// 记忆压缩专用 LLM 槽位（支持运行时热切换）。绑定上帝 Agent 的模型，
+    /// 上帝 Agent 未配置时回退聊天主模型，由 `switch_llm` 一并热切换。
     /// 槽位本身始终存在，内部值为 None 时表示尚未配置模型。
-    llm: LlmSlot,
+    memory_llm: LlmSlot,
     /// 每个角色的 MemoryBank 后台压缩引擎（惰性构造）。
     /// 用 `Arc` 包装，便于在锁外 `await` 压缩时持有句柄（见 `memory_bank_handles`）。
     memory_bank_systems: HashMap<i32, Arc<PersistentMemorySystem>>,
@@ -65,7 +66,7 @@ impl GameRoleManager {
     pub fn new(
         data_dir: PathBuf,
         db: DatabaseConnection,
-        llm: LlmSlot,
+        memory_llm: LlmSlot,
         tts_config: TtsConfig,
         local_tts: Option<LocalTtsRuntime>,
         use_persistent_memory: bool,
@@ -78,7 +79,7 @@ impl GameRoleManager {
             loaded_roles: HashMap::new(),
             data_dir,
             db,
-            llm,
+            memory_llm,
             memory_bank_systems: HashMap::new(),
             tts_config,
             local_tts,
@@ -111,10 +112,10 @@ impl GameRoleManager {
         {
             self.clothes_overrides.insert(role_id, new.into());
         }
-        if let Some(role) = self.loaded_roles.get_mut(&role_id) {
-            if role.current_clothes == old {
-                role.current_clothes = new.into();
-            }
+        if let Some(role) = self.loaded_roles.get_mut(&role_id)
+            && role.current_clothes == old
+        {
+            role.current_clothes = new.into();
         }
     }
 
@@ -435,10 +436,10 @@ impl GameRoleManager {
         // 收集涉及到的角色 ID；玩家角色（含历史 0 哨兵）不参与记忆同步。
         let mut involved_ids: HashSet<i32> = HashSet::new();
         for line in source_lines {
-            if let Some(sid) = line.sender_role_id() {
-                if !self.is_player_sender(Some(sid)) {
-                    involved_ids.insert(sid);
-                }
+            if let Some(sid) = line.sender_role_id()
+                && !self.is_player_sender(Some(sid))
+            {
+                involved_ids.insert(sid);
             }
             for rid in &line.perceived_role_ids {
                 if !self.is_player_role(*rid) {
@@ -563,7 +564,12 @@ impl GameRoleManager {
             return;
         }
         // 仅在 enabled 但 LLM 槽位为空时告警（正常启动流程不应到达）
-        if self.llm.try_read().map(|g| g.is_none()).unwrap_or(true) {
+        if self
+            .memory_llm
+            .try_read()
+            .map(|g| g.is_none())
+            .unwrap_or(true)
+        {
             if enabled {
                 tracing::warn!(
                     "MemoryBank: role_id={} 永久记忆已开启但 LLM 槽位为空",
@@ -577,7 +583,7 @@ impl GameRoleManager {
             Arc::new(PersistentMemorySystem::new(
                 role_id,
                 bank,
-                self.llm.clone(),
+                self.memory_llm.clone(),
                 enabled,
                 update_interval,
                 recent_window,
@@ -618,12 +624,11 @@ impl GameRoleManager {
             let _ = self.get_role(db, rid).await?;
 
             // 更新 role.memory_bank（DB → 内存）
-            if let Some((_, info)) = best.get(&rid) {
-                if let Ok(mb) = serde_json::from_value::<GameMemoryBank>(info.clone()) {
-                    if let Some(role) = self.loaded_roles.get_mut(&rid) {
-                        role.memory_bank = mb.clone();
-                    }
-                }
+            if let Some((_, info)) = best.get(&rid)
+                && let Ok(mb) = serde_json::from_value::<GameMemoryBank>(info.clone())
+                && let Some(role) = self.loaded_roles.get_mut(&rid)
+            {
+                role.memory_bank = mb.clone();
             }
 
             // 提取数据（释放借用后传递给 ensure）
@@ -648,12 +653,11 @@ impl GameRoleManager {
             );
 
             // 若已有压缩系统且 DB 有数据，同步重置
-            if let Some((_, info)) = best.get(&rid) {
-                if let Ok(mb) = serde_json::from_value::<GameMemoryBank>(info.clone()) {
-                    if let Some(sys) = self.memory_bank_systems.get(&rid) {
-                        sys.reset_from(&mb).await;
-                    }
-                }
+            if let Some((_, info)) = best.get(&rid)
+                && let Ok(mb) = serde_json::from_value::<GameMemoryBank>(info.clone())
+                && let Some(sys) = self.memory_bank_systems.get(&rid)
+            {
+                sys.reset_from(&mb).await;
             }
         }
         Ok(())
@@ -809,10 +813,10 @@ impl GameRoleManager {
     ) -> Result<()> {
         // 先同步所有压缩系统的最新状态
         for rid in self.loaded_roles.keys().copied().collect::<Vec<_>>() {
-            if let Some(sys) = self.memory_bank_systems.get(&rid) {
-                if let Some(role) = self.loaded_roles.get_mut(&rid) {
-                    sys.sync_to_role(role);
-                }
+            if let Some(sys) = self.memory_bank_systems.get(&rid)
+                && let Some(role) = self.loaded_roles.get_mut(&rid)
+            {
+                sys.sync_to_role(role);
             }
         }
 
@@ -907,10 +911,10 @@ impl GameRoleManager {
         let role_ids: Vec<i32> = self.memory_bank_systems.keys().copied().collect();
         let mut triggered = 0usize;
         for role_id in role_ids {
-            if let Some(system) = self.memory_bank_systems.get(&role_id) {
-                if system.compress_if_needed(lines).await {
-                    triggered += 1;
-                }
+            if let Some(system) = self.memory_bank_systems.get(&role_id)
+                && system.compress_if_needed(lines).await
+            {
+                triggered += 1;
             }
         }
         triggered

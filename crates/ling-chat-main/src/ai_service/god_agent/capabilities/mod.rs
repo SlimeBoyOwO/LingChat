@@ -4,5 +4,9 @@
 //! 后续要扩展就往这里加文件（新的能力、或某个能力的额外 prompt / 视图变体），
 
 pub mod affection;
+pub mod audio;
+pub mod memory_compression;
+pub mod photography;
 pub mod speaker;
 pub mod tool_hint;
+pub mod vision;

@@ -1,36 +1,16 @@
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::capabilities::vision::{ImageIntent, deliver_image};
 use crate::ai_service::proactive_system::config::ProactiveConfig;
 use crate::ai_service::proactive_system::types::{
     IntentType, PerceptionResult, ProactivePrompt, UserScheduleSettings, UserState,
 };
-use crate::ai_service::screen_analyzer::{
-    ImageIntent, ScreenAnalyzer, ScreenAnalyzerConfig, capture_screen_as_jpeg, deliver_image,
-};
+use crate::utils::screen_capture::capture_screen_as_jpeg;
 use chrono::Local;
-use rand::Rng;
-use tokio::sync::Mutex;
+use rand::RngExt;
 
-pub struct StrategyDispatcher {
-    screen_analyzer: Mutex<ScreenAnalyzer>,
-}
+pub struct StrategyDispatcher;
 
 impl StrategyDispatcher {
-    pub fn new(app_handle: &tauri::AppHandle) -> Self {
-        Self {
-            screen_analyzer: Mutex::new(ScreenAnalyzer::new(ScreenAnalyzerConfig::resolve(
-                app_handle,
-            ))),
-        }
-    }
-
-    /// 更新配置（同时同步 ScreenAnalyzer 的配置，同步执行无需 async）。
-    pub fn update_config(&self, app_handle: &tauri::AppHandle) {
-        // try_lock: update_config 不涉及 async，用同步锁即可
-        if let Ok(mut sa) = self.screen_analyzer.try_lock() {
-            sa.update_config(ScreenAnalyzerConfig::resolve(app_handle));
-        }
-    }
-
     /// 生成主动对话的 Prompt。
     /// 优先顺序: ImportantDay (每天仅一次) > Todo > Screen Observation > Topic
     pub async fn get_proactive_prompt(
@@ -45,36 +25,36 @@ impl StrategyDispatcher {
         let today_str = now.format("%m-%d").to_string();
 
         // 1. 检查 ImportantDay (如果是今天且今天未触发过)
-        if config.enable_important_day_reminder {
-            if let Some(important_days) = &settings.important_days {
-                let last_talk_date = game_status
-                    .last_dialog_time
-                    .map(|dt| dt.format("%m-%d").to_string())
-                    .unwrap_or_default();
+        if config.enable_important_day_reminder
+            && let Some(important_days) = &settings.important_days
+        {
+            let last_talk_date = game_status
+                .last_dialog_time
+                .map(|dt| dt.format("%m-%d").to_string())
+                .unwrap_or_default();
 
-                if last_talk_date != today_str {
-                    for day in important_days {
-                        if day.date.ends_with(&today_str) {
-                            let desc = day.desc.as_deref().unwrap_or("");
-                            let char_name = game_status
-                                .current_role_id
-                                .and_then(|rid| game_status.role_manager.get_loaded(rid))
-                                .and_then(|role| role.display_name.clone())
-                                .unwrap_or_else(|| "小灵".to_string());
+            if last_talk_date != today_str {
+                for day in important_days {
+                    if day.date.ends_with(&today_str) {
+                        let desc = day.desc.as_deref().unwrap_or("");
+                        let char_name = game_status
+                            .current_role_id
+                            .and_then(|rid| game_status.role_manager.get_loaded(rid))
+                            .and_then(|role| role.display_name.clone())
+                            .unwrap_or_else(|| "小灵".to_string());
 
-                            tracing::info!(
-                                "[StrategyDispatcher] Triggered important day reminder: {}",
-                                day.title
-                            );
-                            return Some(ProactivePrompt {
-                                raw_prompt: format!(
-                                    "{{今天是特殊的一天：{}，{}。可以和{}聊聊哦}}",
-                                    day.title, desc, char_name
-                                ),
-                                intent_type: IntentType::ImportantDay,
-                                transient_image: None,
-                            });
-                        }
+                        tracing::info!(
+                            "[StrategyDispatcher] Triggered important day reminder: {}",
+                            day.title
+                        );
+                        return Some(ProactivePrompt {
+                            raw_prompt: format!(
+                                "{{今天是特殊的一天：{}，{}。可以和{}聊聊哦}}",
+                                day.title, desc, char_name
+                            ),
+                            intent_type: IntentType::ImportantDay,
+                            transient_image: None,
+                        });
                     }
                 }
             }
@@ -130,9 +110,9 @@ impl StrategyDispatcher {
 
         // 轮盘赌/加权随机选择
         let selected_mode = {
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             let total_weight: f64 = weights.iter().sum();
-            let mut roll = rng.gen_range(0.0..total_weight);
+            let mut roll = rng.random_range(0.0..total_weight);
             let mut selected = modes[0];
             for (i, &w) in weights.iter().enumerate() {
                 roll -= w;
@@ -213,8 +193,8 @@ impl StrategyDispatcher {
             return None;
         }
 
-        let mut rng = rand::thread_rng();
-        let idx = rng.gen_range(0..candidates.len());
+        let mut rng = rand::rng();
+        let idx = rng.random_range(0..candidates.len());
         let selected = candidates[idx];
         let user_name = &game_status.player.user_name;
 
@@ -236,22 +216,18 @@ impl StrategyDispatcher {
             .and_then(|role| role.display_name.clone())
             .unwrap_or_else(|| "你".to_string());
 
-        // 桌面截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成一段画面描述。
+        // 桌面截图交给识图投递决定：原生识图当轮直发（不写记忆），否则转述成一段画面描述。
         // 两种方式都由投递给出本轮要用的那句 prompt，转述失败时没有 prompt，本轮窥屏作罢。
         let jpeg_bytes = capture_screen_as_jpeg()?;
-        let delivery = {
-            let mut analyzer = self.screen_analyzer.lock().await;
-            deliver_image(
-                app,
-                &mut analyzer,
-                &jpeg_bytes,
-                ImageIntent::PeekDesktop {
-                    ai_name: &ai_name,
-                    user_name,
-                },
-            )
-            .await
-        };
+        let delivery = deliver_image(
+            app,
+            &jpeg_bytes,
+            ImageIntent::PeekDesktop {
+                ai_name: &ai_name,
+                user_name,
+            },
+        )
+        .await;
 
         Some(ProactivePrompt {
             raw_prompt: delivery.text?,

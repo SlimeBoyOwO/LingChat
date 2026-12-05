@@ -40,6 +40,7 @@ import bridge
 from bridge import config, player_name, truthy
 from events import event_key, event_severity, event_ttl, format_event, needs_snapshot
 from naming import names
+from tools import blueprint
 from tools.context import NEARBY_TIMEOUT_MS, creature_text, snapshot
 from wording import (
     DEAD_STATE_MARK,
@@ -159,6 +160,20 @@ def on_line_shown(ctx):
         })
     if want_voice:
         _send_tts(maid, audio_file)
+
+
+def on_director_task(ctx):
+    """导演任务完成或失败：交给蓝图模块构建、预览，再把结果写成一条旁白。"""
+    payload = ctx.get("payload") or {}
+    if (payload.get("kind") or "").strip() != blueprint.KIND:
+        return
+    text = blueprint.on_task_done(ctx, payload)
+    if not text:
+        return
+    result = add_prompt_line("narrator", text)
+    if not result.get("ok"):
+        print(f"[mc_maid_bridge] 建筑任务状态没能写进台词表：{result.get('error')}")
+    _nudge()
 
 
 def _settle(maid):

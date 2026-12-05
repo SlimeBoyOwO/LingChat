@@ -91,18 +91,29 @@
 
               <!-- 场景描述 -->
               <section>
-                <label
-                  class="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-widest text-gray-200/90 uppercase opacity-80"
-                >
-                  <span class="h-3 w-1 rounded-full bg-emerald-500"></span>
-                  {{ $t("settings.sceneEdit.label.sceneDescription") }}
-                </label>
+                <div class="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    class="flex items-center gap-2 text-xs font-bold tracking-widest text-gray-200/90 uppercase opacity-80"
+                  >
+                    <span class="h-3 w-1 rounded-full bg-emerald-500"></span>
+                    {{ $t("settings.sceneEdit.label.sceneDescription") }}
+                  </label>
+                  <AiDescribeButton
+                    :loading="describing"
+                    :disabled="!formData.sceneImage"
+                    :title="formData.sceneImage ? undefined : $t('settings.sceneEdit.aiNeedImage')"
+                    @click="describe"
+                  />
+                </div>
                 <textarea
                   v-model="formData.sceneDescription"
                   :placeholder="$t('settings.sceneEdit.placeholder.sceneDescription')"
                   rows="2"
                   class="w-full resize-none rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-white/30 transition-all focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/50 focus:outline-none"
                 ></textarea>
+                <p v-if="describeError" role="alert" class="mt-1 text-xs text-red-300">
+                  {{ describeError }}
+                </p>
               </section>
 
               <!-- 光影参数（可折叠） -->
@@ -444,6 +455,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Button } from "../../base";
+import AiDescribeButton from "@/components/ui/AiDescribeButton.vue";
 import { useGameStore } from "../../../stores/modules/game";
 import { EMOTION_CONFIG_EMO } from "../../../controllers/emotion/config";
 import type { BackgroundImageInfo } from "../../../types";
@@ -713,6 +725,24 @@ const overlayExtraSliders = computed<SliderDef[]>(() => [
 
 const showLighting = ref(false);
 const previewAvatarUrl = ref("");
+const describing = ref(false);
+const describeError = ref("");
+
+async function describe() {
+  if (!formData.sceneImage || describing.value) return;
+  describing.value = true;
+  describeError.value = "";
+  try {
+    formData.sceneDescription = await invoke<string>("describe_scene_image", {
+      imagePath: formData.sceneImage,
+      name: formData.sceneName.trim(),
+    });
+  } catch (e) {
+    describeError.value = String(e);
+  } finally {
+    describing.value = false;
+  }
+}
 
 // ---- reset ----
 
@@ -769,6 +799,7 @@ async function resolveAvatar() {
 watch(
   () => props.show,
   (val) => {
+    describeError.value = "";
     if (val && props.initialData) {
       formData.sceneName = props.initialData.sceneName;
       formData.sceneImage = props.initialData.sceneImage || "";

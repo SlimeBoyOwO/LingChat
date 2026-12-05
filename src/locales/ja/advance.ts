@@ -41,7 +41,7 @@ export default {
     memoryButton: "記憶デバッグ画面へ",
     affectionTitle: "好感度システム",
     affectionDesc:
-      "好感度システムのマスタースイッチ（保存後すぐ有効）。鼓動・波アニメーションの切替は「その他の詳細設定」にあります",
+      "好感度ノートの明暗モードは「{tab}」で変更できます。好感度をオフにすると上部のボタンが非表示になり、評価が一時停止します。絆ストーリーはメニューから開けます。",
     affectionMasterToggle: "好感度システムを有効化",
     affectionToggleConfirm:
       "好感度システムを切り替えますか？オフにすると、好感度の評価が直ちに停止し、好感度パネルも非表示になります。",
@@ -78,8 +78,14 @@ export default {
       llmAdd: "OpenAI 互換 / LM Studio / Codex などのモデル接続を新規作成します",
       llmRoleChat: "メイン会話で使用する AI モデルを指定します",
       llmRoleTranslate: "二言語翻訳に使用する AI モデルを指定します",
-      llmRoleGod: "裏側の判定やツール推薦に使う軽量モデルを指定します",
       llmRoleVision: "画面認識や画像・動画理解に使うマルチモーダルモデルを指定します",
+      llmRoleAudio: "音声認識やオーディオ理解に使うマルチモーダルモデルを指定します",
+      llmRoleImage: "背景生成や撮影で使う既定の画像生成モデルを指定します",
+      llmRoleVideo: "動画認識モデルの役割割り当て（近日対応）",
+      llmRoleGodBasic: "話者選択やツール推薦など軽量な判定に使う初級ゴッドモデルを指定します",
+      llmRoleGodMedium: "好感度評価・記憶圧縮・撮影構図に使う中級ゴッドモデルを指定します",
+      llmRoleGodAdvanced:
+        "ディレクターサイドバーや裏側の演出タスクに使う上級ゴッドモデルを指定します",
       ttsSwitch: "オフラインのローカル TTS エンジンの有効 / 無効を切り替えます",
       ttsInstalled: "インストール済みのローカルキャラクター音声モデルを管理します",
       toolsWebSearch:

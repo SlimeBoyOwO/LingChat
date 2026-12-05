@@ -11,8 +11,8 @@ use sea_orm::DatabaseConnection;
 
 use crate::ai_service::god_agent::GodAgentCore;
 use crate::ai_service::llm::LlmSlot;
+use crate::ai_service::message_system::game_clock::GameClock;
 use crate::ai_service::message_system::processor::MessageProcessor;
-use crate::ai_service::screen_analyzer::ScreenAnalyzer;
 use crate::ai_service::service::SharedAIService;
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::translator::Translator;
@@ -40,6 +40,15 @@ pub struct ScreenshotCaptureState {
     pub overlay_label: Option<String>,
 }
 
+/// 正在进行的自由聊天回合的取消入口。
+///
+/// `token` 让 `chat_stop` 协作式中止生成；`snapshot_len` 是回滚 `line_list` 的目标长度，
+/// 由生成任务在写入本轮第一条台词之前填入，`usize::MAX` 表示尚未取到（只取消不回滚）。
+pub struct ChatCancelHandle {
+    pub token: tokio_util::sync::CancellationToken,
+    pub snapshot_len: Arc<std::sync::atomic::AtomicUsize>,
+}
+
 /// AppState 内部数据，启动建图完成后所有字段填充。
 pub struct InnerAppState {
     /// 数据库连接实例。
@@ -48,10 +57,17 @@ pub struct InnerAppState {
     pub ai_service: SharedAIService,
     /// 聊天组件。
     pub chat: ChatComponents,
+    /// 记忆压缩引擎的 LLM 槽位（详见 `GameRoleManager::memory_llm`）。
+    /// 与上帝 Agent 共用同一次选路结果，未配置上帝 Agent 专用模型时与 `chat.llm` 同值。
+    pub memory_llm: LlmSlot,
+    /// 游戏虚拟时钟：决定时间感知注入给 LLM 的时刻，与 processor 共享同一份状态。
+    pub game_clock: GameClock,
     /// 脚本引擎通道。
     pub script_channels: ai_service::game_system::script_engine::SharedScriptChannels,
     /// 生成锁，用于控制并发生成。
     pub generation_lock: Arc<tokio::sync::Mutex<()>>,
+    /// 当前自由聊天回合的取消入口；没有回合在跑时为 `None`。
+    pub chat_cancel: Arc<tokio::sync::Mutex<Option<ChatCancelHandle>>>,
     /// 主动系统实例（可选）。
     pub tool_registry: Arc<ToolRegistry>,
     /// 聊天工具的用户配置（网页搜索 API Key、代理等），热更新共享句柄。
@@ -62,14 +78,13 @@ pub struct InnerAppState {
     pub embedding_warming: Arc<ai_service::embedding_remote::WarmingTask>,
     /// Tool RAG：检索工具并维护按角色的激活缓存。
     pub tool_rag: Arc<ai_service::tools::tool_rag::ToolRag>,
+    pub memory_recall: Arc<ai_service::game_system::memory::recall::MemoryRecall>,
     /// 插件资源只读来源（由插件侧的 `PluginManager` 实现，宿主经窄接口读取）。
     pub plugin_resources: Arc<dyn PluginResourceSource>,
     pub proactive_system:
         Option<Arc<tokio::sync::Mutex<ai_service::proactive_system::ProactiveSystem>>>,
     /// 成就管理器。
     pub achievement_manager: Arc<tokio::sync::Mutex<achievements::manager::AchievementManager>>,
-    /// 屏幕分析器。
-    pub screen_analyzer: Arc<tokio::sync::Mutex<ScreenAnalyzer>>,
     /// 截图捕获状态。
     pub screenshot_capture: Arc<tokio::sync::Mutex<ScreenshotCaptureState>>,
     /// 自动存档管理器。

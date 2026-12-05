@@ -1,6 +1,8 @@
 // English language pack, maintained from zh-CN/settings.ts
 export default {
   shared: {
+    aiGenerate: "AI generate",
+    aiGenerating: "Generating…",
     prevPage: "Previous",
     nextPage: "Next",
     loading: "Loading...",
@@ -87,14 +89,20 @@ export default {
     emotionTitle: "Emotion: {tag}",
   },
   achievement: {
-    title: "Achievements (Experimental)",
-    rare: "Rare",
-    normal: "Normal",
+    title: "Achievement Journal",
+    collection: "Collection progress",
+    contents: "Contents",
+    unlocked: "Completed",
+    kinds: { progress: "Advancement", achievement: "Achievement", challenge: "Challenge" },
+    task: "Task",
+    reward: "Rewards",
+    noReward: "No rewards",
+    resetPage: "Reset page progress",
+    resetConfirm: "Reset progress for all achievements on this page?",
+    emptyPage: "No achievements here yet",
+    unlockedAt: "Completed {time}",
+    locked: "Not completed",
     items: {
-      first_chat: {
-        title: "First Meeting",
-        description: "Had your first conversation with Qinling",
-      },
       chat_master: { title: "Chatterbox", description: "Had 10 conversations with Qinling" },
       first_pomodoro: {
         title: "Focus Time",
@@ -129,6 +137,19 @@ export default {
       noSubtitle: "No subtitle yet",
       switchCharacter: "Switch Character",
     },
+    album: {
+      title: "Album",
+      all: "All characters",
+      count: "{n} photos",
+      empty: "The album is empty",
+      emptyDesc: "Take photos in the director panel's Photo tab and save them here",
+      delete: "Delete",
+      confirmDelete: "Confirm delete",
+      close: "Close",
+      details: "Details",
+      hideDetails: "Hide details",
+      noLines: "No dialogue was kept with this photo",
+    },
     workshop: {
       title: "Workshop",
       enter: "Enter Workshop",
@@ -162,6 +183,10 @@ export default {
     workshop: {
       title: "Workshop",
       enter: "Enter Workshop",
+    },
+    shortcuts: {
+      title: "Shortcuts",
+      import: "Import character",
     },
   },
   log: {
@@ -237,7 +262,6 @@ export default {
     },
   },
   advanceOther: {
-    restartHint: "💡 Settings here take effect after restarting the app!",
     backToList: "Back to Settings List",
     subcategoryDesc: "Edit {name} related settings",
     ttsControl: {
@@ -251,6 +275,31 @@ export default {
       desc: "Heartbeat and red liquid wave animation toggles for the affection heart, applied instantly; with heartbeat off, the top-bar heart stays still while the one inside the affection panel keeps beating",
       heartbeat: "Enable heartbeat animation",
       wave: "Enable wave animation",
+    },
+    uiAppearance: {
+      title: "Interface & Appearance",
+      interfaceLabel: "Interface",
+      interfaceDesc: "Settings for various pages",
+      animationLabel: "Animations",
+      animationDesc: "Some animation settings",
+      navAuto: "Auto (top on desktop, bottom on mobile)",
+      navTop: "Top",
+      navBottom: "Bottom",
+      clickEffectBa: "Starglow",
+      clickEffectLegacy: "Classic",
+      fields: {
+        settingsNavPosition: "Settings panel navigation position",
+        vueDevToolsEnabled: "Vue DevTools panel (dev mode only)",
+        globalMouseTrailEnabled: "Mouse trail animation",
+        clickAnimationEnabled: "Click animation",
+        cursorEffectEngine: "Click effect style",
+        mainMenuStarsEnabled: "Main menu star twinkle",
+        mainMenuMeteorsEnabled: "Main menu meteors",
+        meteorFps: "Meteor frame rate",
+        starsFps: "Star frame rate",
+        affectionHeartbeatEnabled: "Affection heart heartbeat",
+        affectionWaveEnabled: "Affection heart wave",
+      },
     },
     saveButton: "Save",
     loadFailed: "Load Failed",
@@ -315,7 +364,6 @@ export default {
         enable: "Enable AI translation (translates Chinese dialogue into the second language)",
       },
       features: {
-        enable_time_sense: "Enable time awareness (adds system reminders based on contextual time)",
         enable_emotion_classifier:
           "Enable the emotion classifier (ONNX model, auto-tags dialogue emotions)",
         use_persistent_memory: "Auto-compress memory; restart after saving to apply",
@@ -348,8 +396,8 @@ export default {
         enable: "Whether to write runtime logs to files (in the data/log/app/ directory)",
         retention_days:
           "Days to keep log files; older files are cleaned up automatically at startup",
-        llm_request_body:
-          "Log the full request body JSON of every LLM request to the data/log/llm/ directory (off by default)",
+        llm_call_log:
+          "Log each LLM call's request and response to data/log/llm/ (streaming and non-streaming; files older than a day are auto-cleaned; takes effect on save, off by default)",
         genai_debug:
           "Enable genai SDK debug logs (request/response details; takes effect immediately on save, off by default)",
       },
@@ -779,6 +827,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "Pick a scene image first so the AI can describe it",
     title: {
       create: "Add Scene",
       update: "Update Scene",
@@ -844,6 +893,7 @@ export default {
   },
   background: {
     scene: {
+      music: "Scene music & ambient sounds",
       title: "Scene Management",
       current: "Current scene: ",
       none: "None",
@@ -933,19 +983,7 @@ export default {
       autoSync: "Real-weather Sync",
     },
     animation: {
-      switchTitle: "Animation Switches",
-      settingsTitle: "Animation Settings",
-      mainMenuStars: "Enable star particles on the main menu",
-      mainMenuMeteors: "Enable meteor animation on the main menu",
-      mouseTrail: "Enable global mouse trail animation",
-      clickAnimation: "Enable click animation",
-      cursorEngine: {
-        ba: "Starglow FX (New)",
-        legacy: "Classic FX",
-      },
       sceneAwareness: "Enable scene awareness (triggers narration when switching scenes)",
-      meteorFps: "Meteor FPS",
-      starsFps: "Star FPS",
     },
     hdr: {
       title: "HDR Display",
@@ -1017,9 +1055,9 @@ export default {
       title: "Sedentary & Hydration Reminder",
       desc: "When on, a reminder pops up every 40 minutes about sitting too long — just your little health buddy~",
     },
-    vueDevTools: {
-      title: "Vue DevTools",
-      desc: "Dev mode only — controls the Vue DevTools floating panel in the main window (always hidden in secondary windows like log / cast / pet)",
+    inputDock: {
+      title: "Docked Input Box",
+      desc: "While AI is thinking or replying, the input box smoothly shrinks into a capsule pinned to the dialog bottom, letting you pre-type the next line without losing focus; turn off to keep the old mutually-exclusive input/reply layout",
     },
     memory: {
       title: "Enable Persistent Memory",
@@ -1179,6 +1217,42 @@ export default {
       deleteFailed: "Failed to delete ambient sound",
       uploadFailed: "Some or all ambient sounds failed to upload",
     },
+    smart: {
+      open: "Open settings",
+      title: "Smart music",
+      enabledDesc:
+        "Master switch: switch music and ambient sounds automatically by time, scene, weather and particles (paused during stories)",
+      timeSlots: "Default music by time",
+      timeSlotsDesc:
+        "When a time slot begins, play its playlist; picking a song yourself is never undone",
+      addSlot: "Add time slot",
+      ambience: "Scene, weather & particle sounds",
+      ambienceDesc:
+        "Entering a scene, weather or particle effect plays its bound music and ambient sounds; leaving stops those ambient sounds and leaves others alone",
+      weather: "Weather",
+      particle: "Particles",
+      scene: "Scenes",
+      noScenes: "None",
+      edit: "Set",
+      clear: "Clear binding",
+      unset: "Not set",
+      pickerMusic: "Music (multi-select, played as a playlist)",
+      pickerAmbient: "Ambient sounds (multi-select)",
+      pickerEmpty: "No audio",
+    },
+    meta: {
+      musicTitle: "Music settings",
+      ambientTitle: "Ambient sound settings",
+      edit: "Set name, volume and description",
+      alias: "Display name",
+      volume: "Relative volume",
+      volumeHint: "Scales on top of the global volume to balance tracks of different loudness",
+      description: "Description",
+      descriptionPlaceholder:
+        "e.g. A gentle piano piece with classical touches, a graceful melody and a slow tempo, suited to quiet, elegant moments.",
+      save: "Save",
+      cancel: "Cancel",
+    },
     common: {
       delete: "Delete",
       selectedCount: "{count} files selected",
@@ -1195,6 +1269,13 @@ export default {
       empty: 'No models configured yet. Click "Add Model" to get started',
       unnamed: "(Unnamed)",
       modelNotSet: "No model set",
+      groupLlm: "LLMs",
+      groupImage: "Image Generation",
+      groupMedia: "Vision & Audio",
+      groupEmpty: "None yet",
+      addLlm: "LLM",
+      addImage: "Image generation model",
+      addMedia: "Vision & audio model",
     },
     role: {
       chat: "Chat",
@@ -1206,6 +1287,18 @@ export default {
       visionModel: "Vision Model",
       notSelected: "Not Selected",
       followChat: "Follow Chat Model",
+      godAgentBasic: "Basic God Agent",
+      godAgentMedium: "Intermediate God Agent",
+      godAgentAdvanced: "Advanced God Agent",
+      audio: "Audio",
+      image: "Image",
+      audioModel: "Audio Recognition",
+      videoModel: "Video Recognition",
+      imageModel: "Default Image Model",
+      followUpperTier: "Follow next tier up",
+      notSet: "Not set",
+      comingSoon: "Coming soon",
+      thinking: "Deep thinking",
     },
     action: {
       edit: "Edit",
@@ -1241,10 +1334,16 @@ export default {
       effortXhigh: "Xhigh",
       providerCodex: "OpenAI Codex (ChatGPT subscription)",
       apiKey: "API Key",
+      showApiKey: "Show API key",
+      hideApiKey: "Hide API key",
       baseUrl: "API Base URL",
       temperature: "Temperature (leave empty for default)",
       topP: "Top P (leave empty for default)",
       enableThinking: "Enable Thinking Chain (supported by some models)",
+      category: "Group",
+      supportAudio: "Supports Audio Input",
+      supportAudioHint:
+        "When enabled, audio is sent straight to this chat model instead of being described by the audio model",
       supportVision: "Support Image Understanding (native multimodal)",
       supportVisionHint:
         "When enabled, images/screenshots go directly to this chat model instead of the narrator transcription",
@@ -1276,9 +1375,15 @@ export default {
       chatSwitched: "Chat model switched and active!",
       translateSwitched: "Translation model switched and active!",
       godAgentSwitched: "God Agent switched and active!",
+      roleSwitched: "Role assignment updated!",
       switchFailed: "Switch failed: {error}",
     },
     codex: {
+      clientVersion: "Codex client version",
+      clientVersionAuto: "Auto (latest stable)",
+      clientVersionHint:
+        "Leave blank or enter auto to follow releases. Enter a three-part version to pin it.",
+      clientVersionInvalid: "Enter a three-part version (x.y.z) or auto.",
       account: "ChatGPT subscription account",
       loggedIn: "Signed in",
       notLoggedIn: "Not signed in",
@@ -1699,6 +1804,10 @@ export default {
     deleteSelected: "Delete Selected ({count})",
   },
   memoryDebug: {
+    recallTitle: "Historical memory retrieval (RAG)",
+    recallHint:
+      "Shows the latest retrieval status, sources, match explanations and cache use for the current chat. Retrieval requires an active save; snapshots expire when history or the role changes.",
+    recallEmpty: "No valid retrieval snapshot for the current chat.",
     title: "Permanent Memory Debug",
     rolesTitle: "Roles",
     noRoles: "No inspectable role yet (bring a character on stage first)",

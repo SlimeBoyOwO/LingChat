@@ -8,7 +8,10 @@ pub mod background_effect;
 pub mod character;
 pub mod clock;
 pub mod god_agent;
+pub mod image_generation;
+pub mod letter;
 pub mod memory;
+pub mod memory_search;
 pub mod read_media_file;
 pub mod scene;
 pub mod schedule;
@@ -30,6 +33,7 @@ use crate::ai_service::tools::settings::SharedToolSettings;
 use background_effect::SetBackgroundEffect;
 use character::{CharacterGetClothes, CharacterList, CharacterSetClothes, CharacterSwitch};
 use clock::CurrentTimeTool;
+use letter::{LetterList, LetterRead, LetterUpdate, LetterWrite};
 use memory::{AddNote, DeleteNote, GetCurrentMemory, GetNotes, UpdateNote};
 use read_media_file::ReadMediaFileTool;
 use scene::{SceneList, SceneSwitch};
@@ -46,11 +50,13 @@ use web_search::WebSearchTool;
 
 /// 创建并注册所有内置聊天工具。
 pub fn built_in_registry(
+    app: tauri::AppHandle,
     role_names: impl IntoIterator<Item = (String, String)>,
     tool_settings: SharedToolSettings,
 ) -> Result<ToolRegistry> {
     let data_dir = crate::api::data_dir();
     let registry = ToolRegistry::new();
+    registry.register(Arc::new(image_generation::GenerateImage(app)))?;
     registry.register(Arc::new(CurrentTimeTool))?;
     registry.register(Arc::new(WebSearchTool::new(tool_settings.clone())))?;
     // Tool RAG 的检索入口：常驻下发（且不归任何设置分组，语义就是「总是可用」），
@@ -61,10 +67,15 @@ pub fn built_in_registry(
     registry.register(Arc::new(UpdateTodo))?;
     registry.register(Arc::new(DeleteTodo))?;
     registry.register(Arc::new(GetCurrentMemory))?;
+    registry.register(Arc::new(memory_search::MemorySearch))?;
     registry.register(Arc::new(GetNotes::new(&data_dir)))?;
     registry.register(Arc::new(AddNote))?;
     registry.register(Arc::new(UpdateNote))?;
     registry.register(Arc::new(DeleteNote))?;
+    registry.register(Arc::new(LetterList))?;
+    registry.register(Arc::new(LetterRead))?;
+    registry.register(Arc::new(LetterWrite))?;
+    registry.register(Arc::new(LetterUpdate))?;
     registry.register(Arc::new(CurrentStatus))?;
     registry.register(Arc::new(SceneStatus))?;
     registry.register(Arc::new(SceneList))?;

@@ -8,7 +8,7 @@
  * 共享的是这套易错的状态判定与优先级：录音态优先、思考中取角色提示语、
  * 无角色时回落「等待中」、以及只有 input 态才可输入。
  */
-import { computed, watch, type ComputedRef } from "vue";
+import { computed, watch, toValue, type ComputedRef, type MaybeRefOrGetter } from "vue";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useAsrInput, asrVoiceActive } from "@/composables/asr";
@@ -35,6 +35,8 @@ export interface UseDialogStatusOptions {
    * input 时切到用户名、presenting 时清空整行；桌宠没有这些。
    */
   onStatusChange?: (status: GameStatus, prev: GameStatus | undefined) => void;
+  /** 输入框常驻模式（主界面 inputDock）：生成期间也允许手动输入（预输入下一句） */
+  allowPreinput?: MaybeRefOrGetter<boolean>;
 }
 
 export interface UseDialogStatusApi {
@@ -72,8 +74,11 @@ export function useDialogStatus(o?: UseDialogStatusOptions): UseDialogStatusApi 
   });
 
   // 语音会话进行中禁止手动输入：手打的内容会经 input bridge 污染 ASR 的拼接基准
+  // 常驻模式（allowPreinput）下生成期间也允许输入，但 ASR 录音封锁始终保留
   const isInputEnabled = computed(
-    () => gameStore.currentStatus === "input" && !asrVoiceActive.value,
+    () =>
+      (gameStore.currentStatus === "input" || Boolean(toValue(o?.allowPreinput))) &&
+      !asrVoiceActive.value,
   );
 
   watch(

@@ -30,7 +30,7 @@ keystore.properties
 .vscode/*.private.*
 .vscode/settings.local.json
 .vs/
-
+.archify/
 
 
 
@@ -78,7 +78,7 @@ ling_chat/static/frontend/
 # src-tauri/gen/schemas/ 为 JSON schema 自动生成文件，可追踪
 src-tauri/bundled_resources/
 src-tauri/.bundled_resources/
-# 外部二进制：onnxruntime.dll / DirectML.dll 由 scripts/ensure-onnxruntime.mjs 下载
+# 外部二进制：onnxruntime.dll / DirectML.dll 由 ort 的 copy-dylibs 放置，build.rs 复制到此供打包
 src-tauri/binaries/
 # Linux 运行期动态库：由 scripts/prepare-linux-libs.mjs 从 target/ 收集
 src-tauri/linux-libs/
@@ -175,7 +175,10 @@ data/game_data/characters/*/settings_local.yml.bak
 # 忽略 game_data/musics/ 目录下的所有内容，但保留指定的音效文件
 data/game_data/musics/**
 !data/game_data/musics/
-!data/game_data/musics/夜晚音效.mp3
+
+data/game_data/ambients/**
+!data/game_data/ambients/
+!data/game_data/ambients/夜晚音效.mp3
 # 忽略 game_data/scripts/ 目录下的所有内容，但保留指定的剧本文件
 data/game_data/scripts/**
 !data/game_data/scripts/
@@ -205,6 +208,12 @@ data/plugins/*
 !data/plugins/mc_maid_bridge/
 !data/plugins/mc_maid_bridge/**
 
+# 插件示例（演示脚本运行时 / 视图窗口 / 插件 skill，兼作平台自检）
+!data/plugins/plugin_showcase/
+!data/plugins/plugin_showcase/**
+# 插件携带的 skill 若安装 Node 依赖，node_modules 不入库
+data/plugins/**/skills/**/node_modules/
+
 # QQ 桥接插件（OneBot v11）
 !data/plugins/qq_onebot/
 !data/plugins/qq_onebot/**
@@ -222,8 +231,16 @@ data/plugins/**/*.py[cod]
 # 其他工具目录
 .openmcp/
 .claude
+# 本地 MCP 客户端配置：启动命令含平台差异，由开发者按需自行创建
+.mcp.json
 
 # 本地 APK build 路径
 prev-build-*/
 
 .dsh-ops/
+
+# 女仆寻路沙盘（本机研究工具，不入库）
+temp/maid-sim/
+
+# 参考文献不必上传
+reference.md

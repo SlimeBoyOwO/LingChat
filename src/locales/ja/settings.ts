@@ -1,5 +1,7 @@
 export default {
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "前へ",
     nextPage: "次へ",
     loading: "読み込み中...",
@@ -85,11 +87,20 @@ export default {
     emotionTitle: "感情: {tag}",
   },
   achievement: {
-    title: "実績一覧（実験的）",
-    rare: "レア",
-    normal: "ノーマル",
+    title: "実績手帳",
+    collection: "収集状況",
+    contents: "目次",
+    unlocked: "達成済み",
+    kinds: { progress: "進捗", achievement: "実績", challenge: "挑戦" },
+    task: "課題",
+    reward: "報酬",
+    noReward: "報酬なし",
+    resetPage: "このページの進捗をリセット",
+    resetConfirm: "このページの実績の進捗をすべてリセットしますか？",
+    emptyPage: "まだ実績がありません",
+    unlockedAt: "達成日時 {time}",
+    locked: "未達成",
     items: {
-      first_chat: { title: "初めまして", description: "钦灵との最初の会話を完了した" },
       chat_master: { title: "おしゃべりさん", description: "钦灵との会話を10回完了した" },
       first_pomodoro: { title: "集中タイム", description: "初めてポモドーロを使った" },
       night_owl: { title: "夜更かし", description: "深夜（23:00-04:00）に钦灵とチャットした" },
@@ -117,6 +128,19 @@ export default {
       avatarAlt: "キャラクターアイコン",
       noSubtitle: "サブタイトルなし",
       switchCharacter: "キャラクター変更",
+    },
+    album: {
+      title: "アルバム",
+      all: "すべてのキャラクター",
+      count: "{n} 枚",
+      empty: "アルバムはまだ空です",
+      emptyDesc: "ディレクターパネルの「撮影」で撮った写真を保存できます",
+      delete: "削除",
+      confirmDelete: "削除を確認",
+      close: "閉じる",
+      details: "詳細",
+      hideDetails: "詳細を閉じる",
+      noLines: "この写真にはセリフが残っていません",
     },
     workshop: {
       title: "ワークショップ",
@@ -151,6 +175,10 @@ export default {
     workshop: {
       title: "ワークショップ",
       enter: "ワークショップへ",
+    },
+    shortcuts: {
+      title: "ショートカット",
+      import: "キャラクターをインポート",
     },
   },
   log: {
@@ -225,7 +253,6 @@ export default {
     },
   },
   advanceOther: {
-    restartHint: "💡 ここの設定はアプリ再起動後に有効になります！",
     backToList: "設定リストへ戻る",
     subcategoryDesc: "{name} の関連設定を変更",
     ttsControl: {
@@ -239,6 +266,31 @@ export default {
       desc: "好感度ハートの鼓動と赤い液体の波アニメーションの切替（即時反映）。鼓動オフ時はトップバーのハートのみ静止し、好感度パネル内は鼓動を継続します",
       heartbeat: "鼓動アニメーションを有効化",
       wave: "波アニメーションを有効化",
+    },
+    uiAppearance: {
+      title: "インターフェースと外観",
+      interfaceLabel: "インターフェース",
+      interfaceDesc: "各種ページの設定",
+      animationLabel: "アニメーション",
+      animationDesc: "アニメーションの設定",
+      navAuto: "自動（PC は上、スマホは下）",
+      navTop: "上部",
+      navBottom: "下部",
+      clickEffectBa: "スターグロー",
+      clickEffectLegacy: "クラシック",
+      fields: {
+        settingsNavPosition: "設定パネルのナビ位置",
+        vueDevToolsEnabled: "Vue DevTools デバッグパネル（開発モードのみ有効）",
+        globalMouseTrailEnabled: "マウス移動の軌跡アニメーション",
+        clickAnimationEnabled: "クリック時のエフェクト",
+        cursorEffectEngine: "クリックエフェクトのスタイル",
+        mainMenuStarsEnabled: "メインメニューの星の瞬き",
+        mainMenuMeteorsEnabled: "メインメニューの流れ星",
+        meteorFps: "流れ星のフレームレート",
+        starsFps: "星のフレームレート",
+        affectionHeartbeatEnabled: "好意度ハートの鼓動",
+        affectionWaveEnabled: "好意度ハートの波",
+      },
     },
     saveButton: "保存",
     loadFailed: "読み込み失敗",
@@ -301,7 +353,6 @@ export default {
         enable: "AI 翻訳を有効化（中国語会話を第二言語に翻訳）",
       },
       features: {
-        enable_time_sense: "時間認識を有効化（コンテキストの時刻に応じてシステムリマインドを追加）",
         enable_emotion_classifier: "感情分類器を有効化（ONNX モデル、会話 emotion の自動タグ付け）",
         use_persistent_memory: "記憶を自動圧縮します。保存後の再起動で反映されます",
         memory_update_interval: "要約を開始する可視台詞数（1–10000、既定 250）",
@@ -331,8 +382,8 @@ export default {
       log: {
         enable: "実行ログをファイルに書き込む（data/log/app/ ディレクトリ）",
         retention_days: "ログファイルの保持日数。超過分は起動時に自動削除",
-        llm_request_body:
-          "各 LLM リクエストの完全な JSON を data/log/llm/ に記録（デフォルトオフ）",
+        llm_call_log:
+          "各 LLM リクエストのリクエストとレスポンスを data/log/llm/ に記録（ストリーム／非ストリーム両方、1日超は自動削除、保存後すぐ有効、デフォルトオフ）",
         genai_debug:
           "genai SDK のデバッグログを有効化（リクエスト/レスポンス詳細、保存後すぐ有効、デフォルトオフ）",
       },
@@ -761,6 +812,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "AI が画像を見て説明を書けるよう、先にシーン画像を選んでください",
     title: {
       create: "シーンを追加",
       update: "シーンを更新",
@@ -826,6 +878,7 @@ export default {
   },
   background: {
     scene: {
+      music: "シーンの音楽と環境音",
       title: "シーン管理",
       current: "現在のシーン：",
       none: "なし",
@@ -917,19 +970,7 @@ export default {
       autoSync: "天気同期",
     },
     animation: {
-      switchTitle: "アニメーション切替",
-      settingsTitle: "アニメーション設定",
-      mainMenuStars: "メイン画面の星パーティクルを有効化",
-      mainMenuMeteors: "メイン画面の流星アニメーションを有効化",
-      mouseTrail: "マウス軌跡アニメーションを有効化（グローバル）",
-      clickAnimation: "クリックアニメーションを有効化",
-      cursorEngine: {
-        ba: "星の輝きエフェクト（新）",
-        legacy: "クラシックエフェクト",
-      },
       sceneAwareness: "シーン感知を有効化（シーン切替時にナレーションを発生）",
-      meteorFps: "流星フレームレート (FPS)",
-      starsFps: "星フレームレート (FPS)",
     },
     hdr: {
       title: "HDR 表示",
@@ -1001,9 +1042,9 @@ export default {
       title: "座りっぱなし・水分リマインダー",
       desc: "有効にすると40分ごとにリマインドします。健康のための小さなアシスタントです",
     },
-    vueDevTools: {
-      title: "Vue DevTools 表示",
-      desc: "開発モードのみ有効。メインウィンドウの Vue DevTools フローティングパネル表示を制御します（ログ/投屏/ペット等の独立ウィンドウでは常に非表示）",
+    inputDock: {
+      title: "入力欄ドッキングモード",
+      desc: "AIの思考・返信中に入力欄がカプセル状に縮んでダイアログ下部に貼り付き、次のセリフを先に打ち込めます（フォーカスも失いません）。オフにすると従来の入力・返信切り替えレイアウトに戻ります",
     },
     memory: {
       title: "永続メモリを有効化",
@@ -1164,6 +1205,42 @@ export default {
       deleteFailed: "環境音の削除に失敗しました",
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
     },
+    smart: {
+      open: "設定を開く",
+      title: "スマートミュージック",
+      enabledDesc:
+        "時間帯・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
+      timeSlots: "時間帯ごとの既定音楽",
+      timeSlotsDesc:
+        "設定した時間帯に入るとそのプレイリストを再生します。手動で選んだ曲は戻されません",
+      addSlot: "時間帯を追加",
+      ambience: "シーン・天気・パーティクルの音",
+      ambienceDesc:
+        "対応するシーン・天気・パーティクルに切り替わると紐付けた音楽と環境音を再生し、離れるとその環境音だけを止めます",
+      weather: "天気",
+      particle: "パーティクル",
+      scene: "シーン",
+      noScenes: "なし",
+      edit: "設定",
+      clear: "紐付けを解除",
+      unset: "未設定",
+      pickerMusic: "BGM（複数選択でプレイリスト再生）",
+      pickerAmbient: "環境音（複数選択可）",
+      pickerEmpty: "音声がありません",
+    },
+    meta: {
+      musicTitle: "音楽の設定",
+      ambientTitle: "環境音の設定",
+      edit: "名前・音量・説明を設定",
+      alias: "表示名",
+      volume: "相対音量",
+      volumeHint: "全体の音量に掛け合わせて、音量差のある曲を揃えます",
+      description: "説明",
+      descriptionPlaceholder:
+        "例：クラシックの要素を含む優しいピアノ曲。旋律が美しくテンポはゆったりで、静かで上品な場面に合う。",
+      save: "保存",
+      cancel: "キャンセル",
+    },
     common: {
       delete: "削除",
       selectedCount: "{count} 個のファイルを選択中",
@@ -1180,6 +1257,13 @@ export default {
       empty: '設定済みのモデルはまだありません。"モデルを追加"をクリックして設定を始めましょう',
       unnamed: "(名前未設定)",
       modelNotSet: "モデル未設定",
+      groupLlm: "大規模言語モデル",
+      groupImage: "画像生成モデル",
+      groupMedia: "視覚・音声モデル",
+      groupEmpty: "まだありません",
+      addLlm: "大規模言語モデル",
+      addImage: "画像生成モデル",
+      addMedia: "視覚・音声モデル",
     },
     role: {
       chat: "会話",
@@ -1191,6 +1275,18 @@ export default {
       visionModel: "ビジョンモデル",
       notSelected: "未選択",
       followChat: "会話モデルに従う",
+      godAgentBasic: "初級ゴッドAgent",
+      godAgentMedium: "中級ゴッドAgent",
+      godAgentAdvanced: "上級ゴッドAgent",
+      audio: "音声",
+      image: "画像生成",
+      audioModel: "音声認識モデル",
+      videoModel: "動画認識モデル",
+      imageModel: "既定の画像生成モデル",
+      followUpperTier: "上の階層に従う",
+      notSet: "未設定",
+      comingSoon: "近日対応",
+      thinking: "深い思考",
     },
     action: {
       edit: "編集",
@@ -1226,10 +1322,16 @@ export default {
       effortXhigh: "Xhigh（超高）",
       providerCodex: "OpenAI Codex（ChatGPT サブスクリプション）",
       apiKey: "API キー",
+      showApiKey: "API キーを表示",
+      hideApiKey: "API キーを隠す",
       baseUrl: "API URL",
       temperature: "Temperature（空欄ならデフォルト）",
       topP: "Top P（空欄ならデフォルト）",
       enableThinking: "思考チェーンを有効化（一部のモデルのみ対応）",
+      category: "グループ",
+      supportAudio: "音声入力に対応",
+      supportAudioHint:
+        "有効にすると、音声を音声認識モデルで説明せず、この会話モデルへ直接送ります",
       supportVision: "画像認識をサポート（ネイティブマルチモーダル）",
       supportVisionHint:
         "ONにすると画像・スクリーンショットを直接この対話モデルへ送信し、ナレーターの転述を経由しません",
@@ -1261,9 +1363,15 @@ export default {
       chatSwitched: "会話モデルを切り替え、適用しました！",
       translateSwitched: "翻訳モデルを切り替え、適用しました！",
       godAgentSwitched: "ゴッドAgentを切り替え、適用しました！",
+      roleSwitched: "役割の割り当てを更新しました！",
       switchFailed: "切り替えに失敗しました: {error}",
     },
     codex: {
+      clientVersion: "Codex クライアントのバージョン",
+      clientVersionAuto: "自動（最新安定版）",
+      clientVersionHint:
+        "空欄または auto で安定版に追従します。固定するには 3 桁構成のバージョンを入力してください。",
+      clientVersionInvalid: "x.y.z 形式のバージョンまたは auto を入力してください。",
       account: "ChatGPT サブスクリプションアカウント",
       loggedIn: "ログイン済み",
       notLoggedIn: "未ログイン",
@@ -1686,6 +1794,10 @@ export default {
     deleteSelected: "選択した {count} 件を削除",
   },
   memoryDebug: {
+    recallTitle: "過去の記憶検索（RAG）",
+    recallHint:
+      "現在の会話の最新の検索状態、出典、一致理由、キャッシュ状況を表示します。検索にはセーブが必要です。履歴やキャラクターの変更後は古い情報を表示しません。",
+    recallEmpty: "現在の会話に有効な検索情報はありません。",
     title: "永続記憶デバッグ",
     rolesTitle: "キャラクター",
     noRoles: "確認できるキャラクターがいません（先にキャラクターを登場させてください）",
