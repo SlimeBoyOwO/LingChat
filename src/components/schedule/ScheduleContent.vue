@@ -6,7 +6,11 @@
   >
     <template #index>
       <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
-        <PawPrint :size="20" :stroke-width="1.7" class="shrink-0 -rotate-12 text-(--rose)" />
+        <PawPrint
+          :size="20"
+          :stroke-width="1.7"
+          class="shrink-0 -rotate-12 text-(--stage-accent)"
+        />
         {{ $t("ui.schedulePanel.title") }}
       </h2>
 

@@ -1006,6 +1006,34 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: { title: "テキストと会話", desc: "フォント、表示速度、セリフ結合と返答の長さ" },
+      style: { title: "スタイル", desc: "カラーモードと入力欄のレイアウト" },
+      extra: { title: "その他の機能", desc: "リマインダー、音声サービスと会話履歴" },
+      sync: { title: "同期と更新", desc: "アップデート、データ同期と LAN 同期" },
+    },
+    accent: {
+      title: "テーマカラー",
+      desc: "ボタン、スイッチ、スライダー、選択中の項目の色",
+      custom: "カスタムカラー",
+      reset: "デフォルトに戻す",
+      presets: {
+        sky: "スカイ",
+        mint: "ミント",
+        lilac: "ライラック",
+        mist: "ミスト",
+        amber: "アンバー",
+        coral: "コーラル",
+        sakura: "サクラ",
+      },
+    },
+    groups: {
+      display: "テキスト表示",
+      merge: "セリフ結合",
+      conversation: "会話",
+      voice: "音声",
+      history: "会話履歴",
+    },
     font: {
       title: "表示フォント",
       selectHint: "表示するフォントを選択",
@@ -1119,10 +1147,13 @@ export default {
       successMessage: "会話履歴を削除しました",
       errorTitle: "削除失敗",
       errorMessage: "会話履歴の削除に失敗しました",
+      desc: "現在のフリー会話の記録をすべて消去します。先にセーブすることをおすすめします",
     },
     refreshTts: {
       success: "TTSの更新に成功しました。TTSが利用可能になると自動的に呼び出されます",
       error: "TTSの更新に失敗しました",
+      desc: "音声が出ない、または途中で切れたときに再接続します",
+      button: "更新",
     },
   },
   sound: {

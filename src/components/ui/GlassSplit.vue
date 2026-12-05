@@ -17,7 +17,7 @@
     <section v-show="pane !== 'index'" class="flex min-h-0 min-w-0 flex-col" :aria-label="title">
       <header
         v-if="title"
-        class="relative mx-3 flex shrink-0 items-center gap-3 border-b border-(--rule) pt-3 pb-3 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--rose) md:mx-7 md:pt-6"
+        class="relative mx-3 flex shrink-0 items-center gap-3 border-b border-(--rule) pt-3 pb-3 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--stage-accent) md:mx-7 md:pt-6"
       >
         <slot name="lead" />
         <div class="min-w-0 flex-1">

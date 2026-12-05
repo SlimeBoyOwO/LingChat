@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS = {
     hdrModeEnabled: false, // HDR 模式开关（仅 Windows）
     locale: "zh-CN", // 界面显示语言（i18n，'zh-CN' / 'ja'）
     settingsNavPosition: "auto" as SettingsNavPosition, // 设置面板导航栏位置
+    accentColor: "", // 主题色（#rrggbb，为空走 variables.css 的默认青蓝）
     affectionHeartbeatEnabled: true, // 好感度爱心心跳动画开关（关闭后液体爱心静止）
     affectionWaveEnabled: true, // 好感度爱心液体波浪动画开关（关闭后液面为静止平面）
   },
@@ -146,6 +147,8 @@ export interface DisplaySettings {
   locale: string;
   /** 设置面板导航栏位置：auto 跟随设备（桌面顶部 / 移动端底部） */
   settingsNavPosition: SettingsNavPosition;
+  /** 主题色 #rrggbb，空串为默认青蓝 */
+  accentColor: string;
   affectionHeartbeatEnabled: boolean;
   affectionWaveEnabled: boolean;
 }

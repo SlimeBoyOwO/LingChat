@@ -49,7 +49,7 @@
       >
         <button
           type="button"
-          :class="[checkClass, 'border-(--muted) hover:border-(--rose)']"
+          :class="[checkClass, 'border-(--muted) hover:border-(--stage-accent)']"
           :aria-label="todo.text"
           @click.stop="completeTodo(todo)"
         ></button>
@@ -138,7 +138,7 @@
           checkClass,
           todo.completed
             ? 'border-(--earned) bg-(--earned) text-(--on-seal)'
-            : 'border-(--muted) hover:border-(--rose)',
+            : 'border-(--muted) hover:border-(--stage-accent)',
         ]"
         :aria-label="todo.text"
         :aria-pressed="todo.completed"
@@ -148,7 +148,7 @@
       </button>
       <div class="min-w-0 flex-1" :class="{ 'opacity-55': todo.completed }">
         <p
-          class="font-medium break-words group-hover:text-(--rose)"
+          class="font-medium break-words group-hover:text-(--stage-accent)"
           :class="{ 'line-through': todo.completed }"
         >
           {{ todo.text }}

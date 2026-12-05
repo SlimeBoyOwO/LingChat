@@ -1019,6 +1019,37 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: {
+        title: "Text & Dialogue",
+        desc: "Font, text speed, line merging and reply length",
+      },
+      style: { title: "Style", desc: "Color mode and input layout" },
+      extra: { title: "Extras", desc: "Reminders, voice service and chat history" },
+      sync: { title: "Sync & Updates", desc: "App updates, data sync and LAN sync" },
+    },
+    accent: {
+      title: "Theme color",
+      desc: "Color of buttons, switches, sliders and selected items",
+      custom: "Custom color",
+      reset: "Reset",
+      presets: {
+        sky: "Sky",
+        mint: "Mint",
+        lilac: "Lilac",
+        mist: "Mist",
+        amber: "Amber",
+        coral: "Coral",
+        sakura: "Sakura",
+      },
+    },
+    groups: {
+      display: "Text display",
+      merge: "Line merging",
+      conversation: "Conversation",
+      voice: "Voice",
+      history: "Chat history",
+    },
     font: {
       title: "Interface Font",
       selectHint: "Choose the interface display font",
@@ -1132,10 +1163,13 @@ export default {
       successMessage: "Chat history cleared",
       errorTitle: "Clear Failed",
       errorMessage: "Failed to clear chat history",
+      desc: "Clears every message in the current free chat. Save first if you want to keep it",
     },
     refreshTts: {
       success: "TTS refreshed successfully; it will be called automatically once available",
       error: "Failed to refresh TTS",
+      desc: "Reconnect when the voice service goes silent or drops",
+      button: "Refresh",
     },
   },
   sound: {

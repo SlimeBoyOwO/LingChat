@@ -43,7 +43,7 @@
         >
           <span
             class="grid size-6 place-items-center rounded-full text-sm tabular-nums"
-            :class="day.today ? 'bg-(--rose) font-semibold text-(--on-seal)' : ''"
+            :class="day.today ? 'bg-(--stage-accent) font-semibold text-(--stage-on-accent)' : ''"
             >{{ day.date }}</span
           >
           <span
@@ -59,7 +59,7 @@
 
     <section class="flex min-h-0 min-w-0 flex-col">
       <h3 class="mb-2 flex items-center gap-2 border-b border-(--rule) pb-2 font-semibold">
-        <CalendarHeart :size="17" class="text-(--rose)" />
+        <CalendarHeart :size="17" class="text-(--stage-accent)" />
         {{ $t("ui.calendarPage.title") }}
       </h3>
       <p v-if="sortedEvents.length === 0" class="py-8 text-center text-sm text-(--muted)">
@@ -73,7 +73,7 @@
       >
         <div class="min-w-0 flex-1">
           <p class="text-xs text-(--binding) tabular-nums">{{ formatDate(event.date) }}</p>
-          <h4 class="mt-0.5 font-medium break-words group-hover:text-(--rose)">
+          <h4 class="mt-0.5 font-medium break-words group-hover:text-(--stage-accent)">
             {{ event.title }}
           </h4>
           <p v-if="event.desc" class="mt-0.5 line-clamp-2 text-xs text-(--muted)">

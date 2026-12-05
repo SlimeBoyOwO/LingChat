@@ -1,5 +1,5 @@
 @layer components {
-  /* 全屏透明界面：直接铺在模糊场景与深色遮罩上，好感手记全屏与日程共用 */
+  /* 全屏透明界面：直接铺在模糊场景与深色遮罩上，好感手记全屏、日程与设置共用 */
   .glass-stage,
   .journal-paper[data-mode="glass"] {
     color-scheme: dark;
@@ -36,11 +36,22 @@
     --on-seal: #1d2029;
     --button-hover: #ffffff1a;
   }
+  /* 玻璃界面的强调色跟随全局主题色；好感手记保留自己的玫瑰色 */
+  .glass-stage {
+    --stage-accent: var(--accent-color);
+    --stage-on-accent: var(--accent-on);
+  }
+  .journal-paper[data-mode="glass"] {
+    --stage-accent: var(--rose);
+    --stage-on-accent: var(--on-seal);
+    --accent-color: var(--rose);
+    --accent-color-end: #d98aa0;
+  }
   .stage-btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-sm text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40;
   }
   .stage-btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-(--rose) px-4 py-1.5 text-sm font-semibold text-(--on-seal) transition hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-(--stage-accent) px-4 py-1.5 text-sm font-semibold text-(--stage-on-accent) transition hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
   }
   .stage-icon-btn {
     @apply grid size-8 shrink-0 place-items-center rounded-full text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink);
@@ -52,13 +63,25 @@
     @apply cursor-pointer transition-colors hover:border-white/30 hover:bg-white/10;
   }
   .stage-field {
-    @apply w-full rounded-lg border border-(--rule) bg-white/5 px-3.5 py-2.5 text-sm text-(--ink) transition-colors outline-none placeholder:text-(--muted) focus:border-(--rose)/70 disabled:opacity-50;
+    @apply w-full rounded-lg border border-(--rule) bg-white/5 px-3.5 py-2.5 text-sm text-(--ink) transition-colors outline-none placeholder:text-(--muted) focus:border-(--stage-accent)/70 disabled:opacity-50;
     color-scheme: dark;
   }
   .stage-field option {
     background: #222532;
   }
   .stage-nav-item {
-    @apply flex w-full items-center gap-2.5 rounded-r-md border-l-2 border-transparent px-3 py-2.5 text-left text-sm text-(--muted) transition-colors hover:text-(--ink) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-semibold aria-[current=page]:text-(--rose);
+    @apply flex w-full items-center gap-2.5 rounded-r-md border-l-2 border-transparent px-3 py-2.5 text-left text-sm text-(--muted) transition-colors hover:text-(--ink) aria-[current=page]:border-(--stage-accent) aria-[current=page]:bg-(--slip) aria-[current=page]:font-semibold aria-[current=page]:text-(--stage-accent);
+  }
+  .stage-list {
+    @apply divide-y divide-(--rule) rounded-xl border border-(--rule) bg-(--slip);
+  }
+  .stage-caption {
+    @apply mb-2 px-1 text-xs font-semibold tracking-widest text-(--muted);
+  }
+  .stage-segment {
+    @apply inline-flex flex-wrap gap-0.5 rounded-lg border border-(--rule) bg-white/5 p-0.5;
+  }
+  .stage-segment > button {
+    @apply rounded-md px-3 py-1.5 text-sm text-(--muted) transition-colors hover:text-(--ink) disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-(--stage-accent) aria-pressed:font-semibold aria-pressed:text-(--stage-on-accent);
   }
 }

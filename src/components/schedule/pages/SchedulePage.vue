@@ -24,7 +24,7 @@
           <Trash2 :size="16" />
         </button>
         <span
-          class="grid size-10 place-items-center rounded-full border border-(--rose)/50 text-(--rose)"
+          class="grid size-10 place-items-center rounded-full border border-(--stage-accent)/50 text-(--stage-accent)"
         >
           <FolderKanban :size="19" :stroke-width="1.6" />
         </span>

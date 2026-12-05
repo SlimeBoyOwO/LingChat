@@ -1267,6 +1267,34 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: { title: "文本与对话", desc: "字体、文字速度、台词合并与回复长度" },
+      style: { title: "样式", desc: "明暗模式与对话输入布局" },
+      extra: { title: "额外功能", desc: "健康提醒、语音服务与对话记录" },
+      sync: { title: "同步与更新", desc: "版本更新、数据同步与局域网同步" },
+    },
+    accent: {
+      title: "主题色",
+      desc: "按钮、开关、滑块和选中项的颜色",
+      custom: "自定义颜色",
+      reset: "恢复默认",
+      presets: {
+        sky: "天青",
+        mint: "薄荷",
+        lilac: "丁香",
+        mist: "雾蓝",
+        amber: "琥珀",
+        coral: "珊瑚",
+        sakura: "樱粉",
+      },
+    },
+    groups: {
+      display: "文字显示",
+      merge: "台词合并",
+      conversation: "对话",
+      voice: "语音",
+      history: "对话记录",
+    },
     font: {
       title: "界面字体",
       selectHint: "选择界面显示字体",
@@ -1388,10 +1416,13 @@ export default {
       successMessage: "对话历史已清除",
       errorTitle: "清除失败",
       errorMessage: "清除历史对话失败",
+      desc: "清空当前自由对话的全部记录，建议先存档",
     },
     refreshTts: {
       success: "刷新TTS成功，将会在TTS可用的时候自动调用",
       error: "刷新TTS失败",
+      desc: "语音服务没有声音或中途断开时，重新连接一次",
+      button: "刷新",
     },
   },
   sound: {
