@@ -37,7 +37,10 @@
     <!-- 右栏：详情 -->
     <section class="min-h-0 flex-1 overflow-y-auto p-4">
       <!-- 工具条 -->
-      <div class="mb-4 flex flex-wrap items-center gap-3">
+      <div
+        data-setting-anchor="memory-overview"
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-lg"
+      >
         <h3 class="text-brand text-base font-bold">
           {{ snapshot?.displayName || $t("settings.memoryDebug.title") }}
         </h3>
@@ -61,7 +64,11 @@
         </Button>
       </div>
 
-      <details class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4">
+      <details
+        ref="recallDetailsRef"
+        data-setting-anchor="memory-recall"
+        class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4"
+      >
         <summary class="cursor-pointer text-sm font-semibold text-white">
           {{ $t("settings.memoryDebug.recallTitle") }}
         </summary>
@@ -88,7 +95,10 @@
       <!-- 守卫直接判 runtime（而非 snapshot）：模板里 v-else 无法为 computed 收窄类型 -->
       <template v-else-if="runtime">
         <!-- 压缩状态 -->
-        <div class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4">
+        <div
+          data-setting-anchor="memory-compaction"
+          class="mb-4 rounded-xl border border-white/10 bg-black/15 p-4"
+        >
           <h4 class="mb-1 text-sm font-semibold text-white">
             {{ $t("settings.memoryDebug.triggerTitle") }}
           </h4>
@@ -138,7 +148,10 @@
         </div>
 
         <!-- ① 存储真源 -->
-        <div class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4">
+        <div
+          data-setting-anchor="memory-store"
+          class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4"
+        >
           <button
             class="flex w-full cursor-pointer items-center justify-between text-left"
             @click="showStore = !showStore"
@@ -196,7 +209,10 @@
         </div>
 
         <!-- ② 注入视图 -->
-        <div class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4">
+        <div
+          data-setting-anchor="memory-injected"
+          class="mb-3 rounded-xl border border-white/10 bg-black/15 p-4"
+        >
           <button
             class="flex w-full cursor-pointer items-center justify-between text-left"
             @click="showInjected = !showInjected"
@@ -239,7 +255,10 @@
         </div>
 
         <!-- ③ 真实上下文 -->
-        <div class="rounded-xl border border-white/10 bg-black/15 p-4">
+        <div
+          data-setting-anchor="memory-context"
+          class="rounded-xl border border-white/10 bg-black/15 p-4"
+        >
           <button
             class="flex w-full cursor-pointer items-center justify-between text-left"
             @click="showContext = !showContext"
@@ -296,10 +315,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import { Button } from "../../base";
 import { ChevronDown, RefreshCw } from "@lucide/vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
+import { useJumpRevealer } from "@/components/settings/search/advanceJump";
 import { i18n } from "@/locales";
 import {
   getMemoryDebugOverview,
@@ -325,6 +345,22 @@ const error = ref("");
 const showStore = ref(true);
 const showInjected = ref(false);
 const showContext = ref(false);
+const recallDetailsRef = ref<HTMLDetailsElement | null>(null);
+
+let refreshInFlight: Promise<void> | null = null;
+
+useJumpRevealer("memory", async (target) => {
+  if (target.anchor === "memory-recall" && recallDetailsRef.value) {
+    recallDetailsRef.value.open = true;
+  }
+  if (target.anchor === "memory-store") showStore.value = true;
+  if (target.anchor === "memory-injected") showInjected.value = true;
+  if (target.anchor === "memory-context") showContext.value = true;
+  if (refreshInFlight) {
+    await refreshInFlight;
+  }
+  await nextTick();
+});
 
 const roles = computed<MemoryDebugRole[]>(() => overview.value?.roles ?? []);
 const runtime = computed<MemorySystemSnapshot | null>(() => snapshot.value?.runtime ?? null);
@@ -429,7 +465,7 @@ const selectRole = async (roleId: number) => {
   await loadSnapshot(roleId);
 };
 
-const refreshAll = async () => {
+const doRefreshAll = async () => {
   loading.value = true;
   error.value = "";
   recallSnapshot.value = null;
@@ -462,6 +498,14 @@ const refreshAll = async () => {
   } finally {
     loading.value = false;
   }
+};
+
+const refreshAll = (): Promise<void> => {
+  const task = doRefreshAll();
+  refreshInFlight = task;
+  return task.finally(() => {
+    if (refreshInFlight === task) refreshInFlight = null;
+  });
 };
 
 onMounted(refreshAll);

@@ -50,4 +50,51 @@ export default {
       "Toggle the affection system? When disabled, affection evaluation stops and the affection panel is hidden immediately.",
     affectionToggleFailed: "Failed to toggle the affection system, please try again later",
   },
+  search: {
+    placeholder: "Search advanced settings: models, TTS, ASR, tools, cast, memory, or config keys…",
+    clear: "Clear search",
+    resultCount: "{count} matching settings",
+    resultCountCapped: "Showing top {shown} of {total} results",
+    loadingDynamic: "Indexing all advanced config keys…",
+    emptyTitle: "No matching settings found",
+    emptyHint:
+      "Try an advanced setting, tool name, or config key (e.g. LLM, timeout, CosyVoice, hotword, cast, memory)",
+    shortcutHint: "Ctrl+K Focus · ↑↓ Select · Enter Jump · Esc Clear",
+    jumpLabel: "Open",
+    restartTag: "Restart required",
+    sections: {
+      menu: "Main Menu",
+      llm: "LLM Providers",
+      tts: "TTS Settings",
+      asr: "Speech Recognition",
+      tools: "Tool Settings",
+      cast: "Screen Cast",
+      memory: "Memory Debug",
+      other: "Other Advanced",
+    },
+    descs: {
+      menuLanguage: "Switch the UI display language; applies immediately and auto-saves",
+      menuAffection: "Master switch for the affection system; applies immediately on save",
+      menuGuide: "View the built-in TTS setup guide and tutorial",
+      llmList: "Inspect, add, edit, delete, and test configured LLM endpoints",
+      llmAdd: "Create a new OpenAI-compatible, LM Studio, or Codex provider",
+      llmRoleChat: "Choose the primary model used for main conversations",
+      llmRoleTranslate: "Choose the model used for bilingual dialogue translation",
+      llmRoleVision:
+        "Choose the multimodal model for screen perception and image/video understanding",
+      llmRoleAudio: "Choose the multimodal model for audio understanding and recognition",
+      llmRoleImage: "Choose the default image generation provider for scenes and photography",
+      llmRoleVideo: "Video recognition model assignment (coming soon)",
+      llmRoleGodBasic:
+        "Choose the basic God Agent tier for speaker picking and tool recommendations",
+      llmRoleGodMedium:
+        "Choose the intermediate God Agent tier for affection checks, memory compaction, and photography",
+      llmRoleGodAdvanced:
+        "Choose the advanced God Agent tier for director sidebar and background director tasks",
+      ttsSwitch: "Enable or disable the offline local TTS engine",
+      ttsInstalled: "Manage installed local character voice models",
+      toolsWebSearch:
+        "Configure Keenable / Kimi / BoCha / DeepSeek / Tavily / Codex and proxy settings",
+    },
+  },
 };

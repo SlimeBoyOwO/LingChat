@@ -1,6 +1,9 @@
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="mb-4 flex shrink-0 items-center justify-between">
+    <div
+      data-setting-anchor="llm-list"
+      class="mb-4 flex shrink-0 items-center justify-between rounded-lg"
+    >
       <h3 class="text-base font-semibold text-white">
         {{ $t("settings.llmProviders.list.title") }}
       </h3>
@@ -26,6 +29,7 @@
         </button>
         <div class="relative">
           <button
+            data-setting-anchor="llm-add"
             class="bg-brand hover:bg-brand/80 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors"
             @click="addMenuOpen = !addMenuOpen"
           >
@@ -57,6 +61,7 @@
         <div
           v-for="p in group.items"
           :key="p.id"
+          :data-setting-anchor="`llm-provider-${p.id}`"
           class="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-4 py-3.5 transition-colors hover:border-white/20"
           :class="{ 'border-brand/40 bg-brand/5': selectedId === p.id }"
           @click="openEdit(p)"
@@ -119,6 +124,7 @@
         <div
           v-for="item in imageProfiles"
           :key="item.id"
+          :data-setting-anchor="`llm-image-${item.id}`"
           class="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-4 py-3.5 transition-colors hover:border-white/20"
           :class="{ 'border-brand/40 bg-brand/5': selectedId === item.id }"
           @click="openImage('edit', item)"
@@ -173,7 +179,10 @@
         <div
           v-for="row in roleRows"
           :key="row.kind === 'llm' ? row.role : row.kind"
-          class="flex flex-col gap-1.5"
+          :data-setting-anchor="
+            row.kind === 'llm' ? `llm-role-${row.role}` : `llm-role-${row.kind}`
+          "
+          class="flex flex-col gap-1.5 rounded-lg"
         >
           <div class="flex items-center justify-between gap-2">
             <label class="text-xs font-medium text-white/60">{{ row.label }}</label>
