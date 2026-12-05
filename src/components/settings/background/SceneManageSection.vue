@@ -88,8 +88,17 @@
         @edit="openEditScene"
         @toggle-favorite="handleToggleFavorite"
         @context-menu="openSceneContextMenu"
+        @music="openSceneMusic"
       />
     </div>
+
+    <AudioPickerModal
+      :value="musicScene ? sceneBinding(musicScene.id) : null"
+      :title="musicScene?.scene_name ?? ''"
+      allow-ambient
+      @close="musicScene = null"
+      @save="(v) => musicScene && setBinding(bindingKey('scene', musicScene.id), v)"
+    />
 
     <SceneContextMenu
       :visible="sceneMenu.visible"
@@ -176,6 +185,25 @@ import SceneContextMenu from "./SceneContextMenu.vue";
 import ScenePagination from "./ScenePagination.vue";
 import SceneSortModal from "./SceneSortModal.vue";
 import ImageGenerationDialog from "./ImageGenerationDialog.vue";
+import AudioPickerModal from "@/components/settings/sound/AudioPickerModal.vue";
+import {
+  bindingKey,
+  loadSmartMusicConfig,
+  refreshAudioNames,
+  setBinding,
+  smartMusicConfig,
+  type AudioBinding,
+} from "@/composables/useSmartMusic";
+
+// 场景音乐与环境音绑定（与声音设置里的智能音乐共用一份配置）
+const musicScene = ref<SceneInfo | null>(null);
+const sceneBinding = (id: string): AudioBinding =>
+  smartMusicConfig.value.ambience.bindings[bindingKey("scene", id)] ?? { music: [], ambients: [] };
+function openSceneMusic(scene: SceneInfo) {
+  musicScene.value = scene;
+}
+void loadSmartMusicConfig();
+void refreshAudioNames();
 
 const showImageGeneration = ref(false);
 let stopGenerationListener: (() => void) | undefined;

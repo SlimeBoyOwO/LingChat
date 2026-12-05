@@ -1141,6 +1141,7 @@ export default {
   },
   background: {
     scene: {
+      music: "场景音乐与环境音",
       title: "场景管理",
       current: "当前场景：",
       none: "无",
@@ -1470,6 +1471,27 @@ export default {
       confirmDelete: "确定要删除环境音《{name}》吗？",
       deleteFailed: "删除环境音失败",
       uploadFailed: "部分或全部环境音上传失败",
+    },
+    smart: {
+      open: "打开设置",
+      title: "智能音乐",
+      enabledDesc: "智能音乐总开关：按时段、场景、天气与粒子自动切换音乐和环境音（剧本进行中暂停）",
+      timeSlots: "时段默认音乐",
+      timeSlotsDesc: "进入设定的时间段时，播放该时段的歌单；手动换歌不受影响",
+      addSlot: "添加时段",
+      ambience: "场景、天气与粒子音效",
+      ambienceDesc:
+        "切到对应场景、天气或粒子时自动播放绑定的音乐与环境音，切出即关闭这些环境音，其余环境音不动",
+      weather: "天气",
+      particle: "氛围粒子",
+      scene: "场景",
+      noScenes: "暂无",
+      edit: "设置",
+      clear: "清除绑定",
+      unset: "未设置",
+      pickerMusic: "背景音乐（可多选，作为歌单轮播）",
+      pickerAmbient: "环境音（可多选）",
+      pickerEmpty: "暂无音频",
     },
     meta: {
       musicTitle: "音乐设定",

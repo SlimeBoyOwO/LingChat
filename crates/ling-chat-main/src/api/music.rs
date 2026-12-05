@@ -580,3 +580,25 @@ pub async fn describe_audio_track(
     )
     .await
 }
+
+// ========== 智能音乐配置 ==========
+
+/// 读取智能音乐配置（原样 JSON，未设置时为 null，由前端补默认值）。
+#[tauri::command]
+pub fn get_smart_music_config(app: AppHandle) -> Result<serde_json::Value, String> {
+    let store = app
+        .store(crate::config::STORE_FILE)
+        .map_err(|e| format!("打开存储失败: {e}"))?;
+    Ok(store
+        .get(crate::config::keys::MUSIC_SMART)
+        .unwrap_or(serde_json::Value::Null))
+}
+
+#[tauri::command]
+pub fn set_smart_music_config(app: AppHandle, config: serde_json::Value) -> Result<(), String> {
+    let store = app
+        .store(crate::config::STORE_FILE)
+        .map_err(|e| format!("打开存储失败: {e}"))?;
+    store.set(crate::config::keys::MUSIC_SMART.to_string(), config);
+    store.save().map_err(|e| format!("保存失败: {e}"))
+}

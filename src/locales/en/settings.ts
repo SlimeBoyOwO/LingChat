@@ -893,6 +893,7 @@ export default {
   },
   background: {
     scene: {
+      music: "Scene music & ambient sounds",
       title: "Scene Management",
       current: "Current scene: ",
       none: "None",
@@ -1215,6 +1216,29 @@ export default {
       confirmDelete: 'Are you sure you want to delete the ambient sound "{name}"?',
       deleteFailed: "Failed to delete ambient sound",
       uploadFailed: "Some or all ambient sounds failed to upload",
+    },
+    smart: {
+      open: "Open settings",
+      title: "Smart music",
+      enabledDesc:
+        "Master switch: switch music and ambient sounds automatically by time, scene, weather and particles (paused during stories)",
+      timeSlots: "Default music by time",
+      timeSlotsDesc:
+        "When a time slot begins, play its playlist; picking a song yourself is never undone",
+      addSlot: "Add time slot",
+      ambience: "Scene, weather & particle sounds",
+      ambienceDesc:
+        "Entering a scene, weather or particle effect plays its bound music and ambient sounds; leaving stops those ambient sounds and leaves others alone",
+      weather: "Weather",
+      particle: "Particles",
+      scene: "Scenes",
+      noScenes: "None",
+      edit: "Set",
+      clear: "Clear binding",
+      unset: "Not set",
+      pickerMusic: "Music (multi-select, played as a playlist)",
+      pickerAmbient: "Ambient sounds (multi-select)",
+      pickerEmpty: "No audio",
     },
     meta: {
       musicTitle: "Music settings",

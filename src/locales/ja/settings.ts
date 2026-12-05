@@ -878,6 +878,7 @@ export default {
   },
   background: {
     scene: {
+      music: "シーンの音楽と環境音",
       title: "シーン管理",
       current: "現在のシーン：",
       none: "なし",
@@ -1203,6 +1204,29 @@ export default {
       confirmDelete: "本当に環境音《{name}》を削除しますか？",
       deleteFailed: "環境音の削除に失敗しました",
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
+    },
+    smart: {
+      open: "設定を開く",
+      title: "スマートミュージック",
+      enabledDesc:
+        "時間帯・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
+      timeSlots: "時間帯ごとの既定音楽",
+      timeSlotsDesc:
+        "設定した時間帯に入るとそのプレイリストを再生します。手動で選んだ曲は戻されません",
+      addSlot: "時間帯を追加",
+      ambience: "シーン・天気・パーティクルの音",
+      ambienceDesc:
+        "対応するシーン・天気・パーティクルに切り替わると紐付けた音楽と環境音を再生し、離れるとその環境音だけを止めます",
+      weather: "天気",
+      particle: "パーティクル",
+      scene: "シーン",
+      noScenes: "なし",
+      edit: "設定",
+      clear: "紐付けを解除",
+      unset: "未設定",
+      pickerMusic: "BGM（複数選択でプレイリスト再生）",
+      pickerAmbient: "環境音（複数選択可）",
+      pickerEmpty: "音声がありません",
     },
     meta: {
       musicTitle: "音楽の設定",

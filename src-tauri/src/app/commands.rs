@@ -116,6 +116,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::music::open_music_folder,
         api::music::set_audio_meta,
         api::music::describe_audio_track,
+        api::music::get_smart_music_config,
+        api::music::set_smart_music_config,
         api::locale::get_locale_messages,
         api::ambient::get_ambient_list,
         api::ambient::upload_ambient,

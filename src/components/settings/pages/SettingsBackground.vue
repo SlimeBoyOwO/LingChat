@@ -212,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, type Component } from "vue";
+import { ref, onMounted, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { MenuPage, MenuItem } from "../../ui";
 import { Button, Toggle } from "../../base";
@@ -221,20 +221,9 @@ import { useDialogStore } from "../../../stores/modules/ui/dialog";
 import { useSettingsStore } from "../../../stores/modules/settings";
 import { isWindows } from "@/utils/platform";
 import { relaunch } from "@tauri-apps/plugin-process";
-import {
-  Ban,
-  Sparkles,
-  Flower2,
-  PartyPopper,
-  Sun,
-  CloudDrizzle,
-  CloudRain,
-  CloudLightning,
-  CloudSnow,
-  Snowflake,
-  CloudFog,
-} from "@lucide/vue";
+import { Ban } from "@lucide/vue";
 import { PARTICLE_EFFECTS, WEATHER_EFFECTS } from "@/components/game/standard/particles";
+import { particleIcon, weatherIcon } from "@/components/game/standard/particles/icons";
 import {
   selectBackgroundEffect,
   selectWeatherEffect,
@@ -269,38 +258,22 @@ const { t } = useI18n();
 // 粒子选项来自注册表，与桌宠设置页读同一份真相。
 // 从前这里是六个硬编码按钮：星辉（BA）并入主界面可选项时只接了渲染分支，
 // 没补进这份列表，于是设置页选不到它。改成读注册表后就不会再漏。
-const PARTICLE_ICONS: Record<string, Component> = {
-  StarField: Sparkles,
-  Sakura: Flower2,
-  Fireworks: PartyPopper,
-  BA: Sun,
-};
-
 const particleOptions = computed(() => [
   { label: t("settings.background.particle.none"), value: "None", icon: Ban },
   ...PARTICLE_EFFECTS.map((p) => ({
     label: t(`settings.background.particle.${p.i18n}`),
     value: p.key,
-    icon: PARTICLE_ICONS[p.key] ?? Sparkles,
+    icon: particleIcon(p.key),
   })),
 ]);
 
 // 天气层同理，只是词条前缀不同
-const WEATHER_ICONS: Record<string, Component> = {
-  Drizzle: CloudDrizzle,
-  Rain: CloudRain,
-  Thunderstorm: CloudLightning,
-  Snow: Snowflake,
-  Blizzard: CloudSnow,
-  Fog: CloudFog,
-};
-
 const weatherOptions = computed(() => [
   { label: t("settings.background.weather.none"), value: "None", icon: Ban },
   ...WEATHER_EFFECTS.map((p) => ({
     label: t(`settings.background.weather.${p.i18n}`),
     value: p.key,
-    icon: WEATHER_ICONS[p.key] ?? CloudLightning,
+    icon: weatherIcon(p.key),
   })),
 ]);
 

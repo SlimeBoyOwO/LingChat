@@ -27,6 +27,9 @@ pub const LLM_IMAGE_PROVIDER_ID: &str = "llm.image_provider_id";
 pub const IMAGE_PROVIDERS: &str = "image.providers";
 pub const IMAGE_PHOTOGRAPHY: &str = "image.photography";
 
+// ========== 智能音乐（时段音乐、场景/天气/粒子音效绑定、选曲 Agent） ==========
+pub const MUSIC_SMART: &str = "music.smart";
+
 // ========== 上帝 Agent 分级深度思考 ==========
 pub const GOD_AGENT_BASIC_THINKING: &str = "god_agent.basic_thinking";
 pub const GOD_AGENT_MEDIUM_THINKING: &str = "god_agent.medium_thinking";

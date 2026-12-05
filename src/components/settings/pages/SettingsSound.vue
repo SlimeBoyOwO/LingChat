@@ -131,6 +131,26 @@
       </div>
     </MenuItem>
 
+    <!-- 智能音乐 -->
+    <MenuItem :title="$t('settings.sound.smart.title')">
+      <template #header>
+        <Wand2 :size="20" class="text-fuchsia-400" />
+      </template>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <Toggle
+          class="min-w-0 flex-1"
+          :checked="smartMusicConfig.enabled"
+          @change="(v: boolean) => (smartMusicConfig.enabled = v)"
+        >
+          {{ $t("settings.sound.smart.enabledDesc") }}
+        </Toggle>
+        <Button type="big" class="flex items-center gap-1" @click="showSmartMusic = true">
+          <SlidersHorizontal :size="16" /> {{ $t("settings.sound.smart.open") }}
+        </Button>
+      </div>
+      <SmartMusicModal :show="showSmartMusic" @close="showSmartMusic = false" />
+    </MenuItem>
+
     <!-- 背景音乐设置部分 -->
     <MenuItem :title="$t('settings.sound.bgm.title')">
       <template #header>
@@ -522,6 +542,8 @@ import { Button, Slider, Toggle } from "../../base";
 import { MenuItem, MenuPage } from "../../ui";
 import PluginTag from "@/components/ui/PluginTag.vue";
 import AudioMetaModal from "../sound/AudioMetaModal.vue";
+import SmartMusicModal from "../sound/SmartMusicModal.vue";
+import { loadSmartMusicConfig, smartMusicConfig } from "@/composables/useSmartMusic";
 import { musicDialogFilters } from "@/utils/dialogFilters";
 import { unlockAchievement } from "@/api/services/achievement";
 import {
@@ -580,6 +602,7 @@ import {
   FolderOpen,
   Earth,
   SlidersHorizontal,
+  Wand2,
 } from "@lucide/vue";
 
 const uiStore = useUIStore();
@@ -646,6 +669,9 @@ interface MusicItem {
   volume?: number;
   description?: string;
 }
+
+const showSmartMusic = ref(false);
+void loadSmartMusicConfig();
 
 // 音乐 / 环境音设定弹窗
 const metaItem = ref<MusicItem | AmbientItem | null>(null);
