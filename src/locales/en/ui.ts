@@ -687,6 +687,11 @@ export default {
   affection: {
     title: "Affection",
     journalTitle: "Affection journal",
+    openJournal: "Open affection journal",
+    enterFullscreen: "View full screen",
+    exitFullscreen: "Exit full screen",
+    bondStories: "Bond stories",
+    noEntries: "None yet",
     colorModeLabel: "Color mode",
     colorModes: { pet: "Match desktop pet ({mode})", light: "Light", dark: "Dark" },
     noData: "No data yet",

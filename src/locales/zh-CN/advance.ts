@@ -37,7 +37,7 @@ export default {
     memoryDesc: "查看角色当前的记忆库内容与真实上下文，用于排查记忆压缩与注入问题",
     memoryButton: "进入记忆调试界面",
     affectionTitle: "好感度系统",
-    affectionDesc: "好感手记的明暗可在「{tab}」中调整。关闭好感度会隐藏手记并暂停好感评估。",
+    affectionDesc: "好感手记的明暗可在「{tab}」中调整。关闭好感度会隐藏顶栏入口并暂停好感评估，羁绊剧情仍可从菜单打开。",
     affectionMasterToggle: "启用好感度系统",
     affectionToggleConfirm: "确定要切换好感度系统吗？关闭后将立即停止好感度评估并隐藏好感度面板。",
     affectionToggleFailed: "切换好感度系统失败，请稍后重试",

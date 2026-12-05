@@ -1,5 +1,6 @@
 <template>
   <Button
+    v-if="entry === 'toolbar' && enabled"
     v-show="!uiStore.showSettings"
     type="nav"
     :active="open"
@@ -20,201 +21,328 @@
     </span>
   </Button>
 
+  <Button v-else-if="entry === 'stories'" type="big" aria-haspopup="dialog" @click="openJournal">
+    <BookHeart :size="18" /> {{ t("ui.affection.openJournal") }} <ChevronRight :size="15" />
+  </Button>
+
   <Teleport to="body">
     <dialog
       ref="journal"
       :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
-      :aria-labelledby="titleId"
-      class="affection-journal fixed inset-0 m-auto border-0 p-0"
-      @click.self="close"
-      @cancel.prevent="close"
-      @close="open = false"
+      :data-book-backdrop="visible && !fullscreen"
+      :aria-label="t('ui.affection.journalTitle')"
+      class="affection-journal fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0"
+      @cancel.self.prevent="cancelJournal"
+      @close="onClosed"
+      @keydown.esc.prevent.stop="!$event.repeat && cancelJournal()"
       @keydown.stop
+      @touchstart.stop
+      @touchend.stop
     >
-      <div class="spread">
-        <button
-          type="button"
-          autofocus
-          class="close-journal absolute top-3 right-3 z-10 grid size-9 place-items-center rounded-full"
-          :aria-label="t('common.close')"
-          @click="close"
-        >
-          <X :size="18" />
-        </button>
-        <div class="journal-pages">
-          <section class="profile-page">
-            <h2 :id="titleId" class="journal-title flex items-center gap-2">
-              <BookHeart :size="18" :stroke-width="1.7" />
-              {{ t("ui.affection.journalTitle") }}
-            </h2>
-            <div class="profile-content">
-              <figure v-if="role" class="portrait">
-                <div class="portrait-image grid place-items-center overflow-hidden">
-                  <img
-                    v-if="avatarUrl"
-                    :src="avatarUrl"
-                    alt=""
-                    class="size-full object-cover"
-                    @error="avatarUrl = ''"
-                  />
-                  <span v-else aria-hidden="true" class="journal-type text-4xl">
-                    {{ Array.from(role.roleName)[0] || "♡" }}
-                  </span>
-                </div>
-                <figcaption class="journal-type">{{ role.roleName }}</figcaption>
-              </figure>
-
-              <div v-if="tier && average !== null" class="score-block">
-                <p class="score-label">{{ t("ui.affection.average") }}</p>
-                <div class="score-line flex flex-wrap items-baseline gap-x-3">
-                  <strong class="score journal-type tabular-nums">{{ average }}</strong>
-                  <span
-                    class="tier-name inline-flex items-center gap-1.5"
-                    :class="{ troubled: negativePeak > 60 }"
+      <Transition name="journal-fade" @after-leave="finishClose">
+        <div v-if="visible" class="journal-shell relative isolate size-full overflow-hidden">
+          <Transition
+            name="journal-mode"
+            @before-enter="activateView"
+            @before-leave="deactivateView"
+          >
+            <component
+              :is="fullscreen ? FullscreenAffectionJournal : CompactAffectionJournal"
+              :key="fullscreen ? 'fullscreen' : 'compact'"
+              v-bind="viewProps"
+              :dark="appearance.affectionDarkMode"
+              :role="role"
+              @close="close"
+              @toggle-size="toggleSize"
+              @image-error="onImageError"
+            >
+              <template #score="{ compact }">
+                <div
+                  v-if="enabled && tier && average !== null"
+                  class="score-block"
+                  :class="
+                    compact
+                      ? 'journal-narrow:min-w-0 w-full max-w-[185px]'
+                      : 'flex flex-wrap items-baseline justify-between gap-x-[0.6rem] gap-y-1'
+                  "
+                >
+                  <p
+                    class="score-label leading-[1.5] text-(--muted)"
+                    :class="compact ? 'text-[13px]' : 'text-[max(12px,0.8125rem)]'"
                   >
-                    <HeartLiquid
-                      v-if="open"
-                      class="heartbeat self-center"
-                      :style="heartbeatStyle"
-                      :value="average"
-                      :negative="negativePeak"
-                      :wave="settingsStore.affectionWaveEnabled"
-                      :size="16"
-                    />
-                    {{ t("ui.affection.tier." + tier.key) }}
-                  </span>
-                </div>
-                <template v-if="nextTier">
+                    {{ t("ui.affection.average") }}
+                  </p>
                   <div
-                    class="tier-track mt-2 h-[3px] overflow-hidden rounded-full"
+                    class="score-line flex flex-wrap items-baseline gap-x-3"
+                    :class="{ 'ms-auto justify-end': !compact }"
+                  >
+                    <strong
+                      class="score tabular-nums"
+                      :class="
+                        compact
+                          ? 'font-journal journal-narrow:text-[42px] text-[52px] leading-[1.04] font-medium text-(--ink)'
+                          : 'text-[1.45rem] leading-[1.15] font-semibold'
+                      "
+                      >{{ average }}</strong
+                    >
+                    <span
+                      class="tier-name inline-flex items-center gap-1.5"
+                      :class="[
+                        compact ? 'text-[16px] font-[650]' : 'text-[0.875rem] font-semibold',
+                        negativePeak > 60 ? 'text-(--troubled)' : 'text-(--rose)',
+                      ]"
+                    >
+                      <HeartLiquid
+                        v-if="open"
+                        class="heartbeat self-center"
+                        :style="heartbeatStyle"
+                        :value="average"
+                        :negative="negativePeak"
+                        :wave="settingsStore.affectionWaveEnabled"
+                        :size="16"
+                      />
+                      {{ t("ui.affection.tier." + tier.key) }}
+                    </span>
+                  </div>
+                  <div
+                    v-if="nextTier"
+                    class="tier-track overflow-hidden rounded-full"
+                    :class="
+                      compact
+                        ? 'mt-2 h-[3px] bg-(--rule)'
+                        : 'mt-[2px] h-[2px] basis-full bg-(--track)'
+                    "
                     aria-hidden="true"
                   >
-                    <div class="h-full" :style="{ width: nextTier.progress + '%' }"></div>
+                    <div
+                      class="h-full bg-(--binding)"
+                      :style="{ width: nextTier.progress + '%' }"
+                    ></div>
                   </div>
-                  <p class="progress-note">
+                  <p
+                    class="progress-note leading-[1.5] text-(--muted)"
+                    :class="
+                      compact
+                        ? 'mt-[7px] text-[13px]'
+                        : 'basis-full text-end text-[max(11px,0.75rem)]'
+                    "
+                  >
                     {{
-                      t("ui.affection.nextTier", {
-                        tier: t("ui.affection.tier." + nextTier.key),
-                        points: nextTier.points,
-                      })
+                      nextTier
+                        ? t("ui.affection.nextTier", {
+                            tier: t("ui.affection.tier." + nextTier.key),
+                            points: nextTier.points,
+                          })
+                        : t("ui.affection.maxTier")
                     }}
                   </p>
-                </template>
-                <p v-else class="progress-note">{{ t("ui.affection.maxTier") }}</p>
-              </div>
-            </div>
-            <p
-              v-if="negativeSummary.length"
-              class="mood-note flex items-start gap-2"
-              :aria-label="t('ui.affection.negativeTitle')"
-            >
-              <CloudRain :size="15" class="mt-0.5 shrink-0" />
-              <span class="flex flex-wrap gap-x-2">
-                <span v-for="item in negativeSummary" :key="item.key"
-                  >{{ t("ui.affection.neg." + item.key) }} {{ item.value }}</span
-                >
-              </span>
-            </p>
-          </section>
-
-          <section class="entries-page">
-            <template v-if="affection">
-              <div
-                v-if="negative"
-                class="sheet-tabs flex gap-5"
-                role="tablist"
-                :aria-label="t('ui.affection.title')"
-              >
-                <button
-                  v-for="tab in tabs"
-                  :id="titleId + '-' + tab"
-                  :key="tab"
-                  type="button"
-                  role="tab"
-                  :aria-controls="titleId + '-entries'"
-                  :aria-selected="activeTab === tab"
-                  :tabindex="activeTab === tab ? 0 : -1"
-                  @click="activeTab = tab"
-                  @keydown.left.prevent="focusTab(otherTab)"
-                  @keydown.right.prevent="focusTab(otherTab)"
-                  @keydown.home.prevent="focusTab('positive')"
-                  @keydown.end.prevent="focusTab('negative')"
-                >
-                  {{
-                    t("ui.affection." + (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"))
-                  }}
-                </button>
-              </div>
-              <h3 v-else class="sheet-tabs single-title">
-                {{ t("ui.affection.dimensionsTitle") }}
-              </h3>
-              <div
-                :id="titleId + '-entries'"
-                :role="negative ? 'tabpanel' : undefined"
-                :aria-labelledby="negative ? titleId + '-' + activeTab : undefined"
-                :tabindex="negative ? 0 : undefined"
-              >
-                <dl class="reading-list" :class="{ 'feelings-list': activeTab === 'negative' }">
-                  <div v-for="row in readings" :key="row.key" class="reading">
-                    <dt>
-                      <span class="reading-name">{{ row.label }}</span>
-                      <span class="reading-description">{{ row.description }}</span>
-                    </dt>
-                    <dd
-                      class="reading-value"
-                      :class="{ below: row.value < 0, overflow: row.value > 100 }"
-                    >
-                      <span aria-hidden="true" class="reading-track"
-                        ><i :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"></i
-                      ></span>
-                      <span class="tabular-nums">{{ Math.round(row.value) }}</span>
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-              <section v-if="recentChange" class="change-note">
-                <h3 class="flex items-center gap-2 font-semibold">
-                  <PencilLine :size="14" />{{ t("ui.affection.recentChange") }}
-                </h3>
-                <div v-if="recentChange.entries.length" class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                  <span v-for="entry in recentChange.entries" :key="entry.key">
-                    {{ t("ui.affection." + entry.key) }}
-                    <b class="tabular-nums" :class="entry.improved ? 'change-up' : 'change-down'">
-                      {{ entry.delta > 0 ? "+" : "" }}{{ entry.delta }}
-                    </b>
-                  </span>
                 </div>
-                <p v-if="recentChange.reason" class="mt-1 break-words">{{ recentChange.reason }}</p>
-              </section>
-            </template>
-            <p v-else class="empty-entry">{{ t("ui.affection.noData") }}</p>
+              </template>
+              <template #mood="{ compact }">
+                <p
+                  v-if="enabled && negativeSummary.length"
+                  class="mood-note flex items-start gap-2 leading-[1.5] text-(--troubled)"
+                  :class="compact ? 'mt-[16px] text-[13px]' : 'mb-3 text-[max(12px,0.8125rem)]'"
+                  :aria-label="t('ui.affection.negativeTitle')"
+                >
+                  <CloudRain :size="15" class="mt-0.5 shrink-0" />
+                  <span class="flex flex-wrap gap-x-2">
+                    <span v-for="item in negativeSummary" :key="item.key"
+                      >{{ t("ui.affection.neg." + item.key) }} {{ item.value }}</span
+                    >
+                  </span>
+                </p>
+              </template>
+              <template #readings="{ panelId, compact }">
+                <template v-if="affection">
+                  <div
+                    v-if="negative"
+                    class="sheet-tabs flex gap-5"
+                    :class="
+                      compact
+                        ? 'journal-narrow:pr-0 border-b border-(--rule) pr-[60px]'
+                        : 'mb-2 items-center'
+                    "
+                    role="tablist"
+                    :aria-label="t('ui.affection.title')"
+                  >
+                    <button
+                      v-for="tab in tabs"
+                      :id="panelId + '-' + tab"
+                      :key="tab"
+                      type="button"
+                      role="tab"
+                      class="text-(--muted) aria-selected:text-(--rose)"
+                      :class="
+                        compact
+                          ? 'relative cursor-pointer pt-[3px] pb-[10px] text-[16px] leading-[1.4] font-[650] aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:-bottom-px aria-selected:after:h-[3px] aria-selected:after:bg-(--rose)'
+                          : 'border-b-2 border-transparent py-1 text-[max(13px,0.875rem)] font-[550] aria-selected:border-current'
+                      "
+                      :aria-controls="panelId + '-entries'"
+                      :aria-selected="activeTab === tab"
+                      :tabindex="activeTab === tab ? 0 : -1"
+                      @click="activeTab = tab"
+                      @keydown.left.prevent="focusTab(otherTab, panelId)"
+                      @keydown.right.prevent="focusTab(otherTab, panelId)"
+                      @keydown.home.prevent="focusTab('positive', panelId)"
+                      @keydown.end.prevent="focusTab('negative', panelId)"
+                    >
+                      {{
+                        t(
+                          "ui.affection." +
+                            (tab === "positive" ? "dimensionsTitle" : "feelingsTitle"),
+                        )
+                      }}
+                    </button>
+                  </div>
+                  <h3
+                    v-else
+                    class="single-title"
+                    :class="
+                      compact
+                        ? 'journal-narrow:pr-0 border-b border-(--rule) pt-[3px] pr-[60px] pb-[10px] text-[16px] leading-[1.4] font-[650]'
+                        : 'mb-2 flex items-center font-semibold text-(--ink)'
+                    "
+                  >
+                    {{ t("ui.affection.dimensionsTitle") }}
+                  </h3>
+                  <div
+                    :id="panelId + '-entries'"
+                    :role="negative ? 'tabpanel' : undefined"
+                    :aria-labelledby="negative ? panelId + '-' + activeTab : undefined"
+                    :tabindex="negative ? 0 : undefined"
+                  >
+                    <dl class="reading-list">
+                      <div
+                        v-for="row in readings"
+                        :key="row.key"
+                        class="reading flex items-center justify-between gap-[14px]"
+                        :class="
+                          compact
+                            ? 'journal-narrow:min-h-[46px] journal-narrow:py-[6px] min-h-[54px] border-b border-(--rule) py-[8px]'
+                            : 'min-h-[clamp(46px,7.4vh,68px)] py-2'
+                        "
+                      >
+                        <dt>
+                          <span
+                            class="reading-name block"
+                            :class="
+                              compact
+                                ? 'text-[15px] leading-[1.4] font-[650]'
+                                : 'text-[max(12px,0.8125rem)] font-semibold text-(--muted)'
+                            "
+                            >{{ row.label }}</span
+                          >
+                          <span
+                            class="reading-description block"
+                            :class="
+                              compact
+                                ? 'mt-[2px] text-[12px] leading-[1.45] text-(--muted)'
+                                : 'mt-[0.15rem] text-[max(14px,1rem)] leading-[1.55]'
+                            "
+                            >{{ row.description }}</span
+                          >
+                        </dt>
+                        <dd
+                          class="reading-value flex items-center data-overflow:font-extrabold"
+                          :data-overflow="row.value > 100 || undefined"
+                          :class="[
+                            compact
+                              ? 'gap-[10px] text-[18px] font-[650]'
+                              : 'gap-[0.65rem] text-[1.1rem] font-semibold',
+                            activeTab === 'negative' || row.value < 0
+                              ? 'text-(--cool)'
+                              : 'text-(--rose)',
+                          ]"
+                        >
+                          <span
+                            aria-hidden="true"
+                            class="reading-track bg-(--track)"
+                            :class="
+                              compact
+                                ? 'h-[3px] w-[clamp(35px,5vw,68px)]'
+                                : 'h-[2px] w-[clamp(26px,4vw,64px)]'
+                            "
+                            ><i
+                              class="block h-full bg-current transition-[width] duration-250 ease-[ease] motion-reduce:transition-none"
+                              :class="compact ? 'opacity-70' : 'opacity-75'"
+                              :style="{ width: Math.min(100, Math.max(0, row.value)) + '%' }"
+                            ></i
+                          ></span>
+                          <span class="min-w-[2.5ch] text-end tabular-nums">{{
+                            Math.round(row.value)
+                          }}</span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <section
+                    v-if="recentChange"
+                    class="mt-[17px] border-l-2 border-(--binding) pl-[12px] text-[13px] leading-[1.55]"
+                  >
+                    <h3 class="flex items-center gap-2 font-semibold">
+                      <PencilLine :size="14" />{{ t("ui.affection.recentChange") }}
+                    </h3>
+                    <div
+                      v-if="recentChange.entries.length"
+                      class="mt-1 flex flex-wrap gap-x-4 gap-y-1"
+                    >
+                      <span v-for="entry in recentChange.entries" :key="entry.key">
+                        {{ t("ui.affection." + entry.key) }}
+                        <b
+                          class="tabular-nums"
+                          :class="entry.improved ? 'text-(--improved)' : 'text-(--rose)'"
+                        >
+                          {{ entry.delta > 0 ? "+" : "" }}{{ entry.delta }}
+                        </b>
+                      </span>
+                    </div>
+                    <p v-if="recentChange.reason" class="mt-1 break-words">
+                      {{ recentChange.reason }}
+                    </p>
+                  </section>
+                </template>
+                <p v-else class="py-[44px] text-[15px] text-(--muted)">
+                  {{ t("ui.affection.noData") }}
+                </p>
 
-            <details class="journal-help">
-              <summary class="flex cursor-pointer list-none items-center gap-2">
-                <Info :size="14" />{{ t("ui.affection.introTitle")
-                }}<ChevronDown :size="14" class="help-chevron ml-auto" />
-              </summary>
-              <div class="mt-2 space-y-1">
-                <p>{{ t("ui.affection.introEval") }}</p>
-                <p>{{ t("ui.affection.introPersist") }}</p>
-                <p>{{ t("ui.affection.introOverflow") }}</p>
-                <p>{{ t("ui.affection.introNegative") }}</p>
-              </div>
-            </details>
-          </section>
+                <details
+                  class="journal-help group mt-[11px] text-[13px] leading-[1.55] text-(--muted)"
+                >
+                  <summary
+                    class="flex min-h-[30px] cursor-pointer list-none items-center gap-2 hover:text-(--ink)"
+                  >
+                    <Info :size="14" />{{ t("ui.affection.introTitle")
+                    }}<ChevronDown :size="14" class="ml-auto group-open:rotate-180" />
+                  </summary>
+                  <div class="mt-2 space-y-1">
+                    <p>{{ t("ui.affection.introEval") }}</p>
+                    <p>{{ t("ui.affection.introPersist") }}</p>
+                    <p>{{ t("ui.affection.introOverflow") }}</p>
+                    <p>{{ t("ui.affection.introNegative") }}</p>
+                  </div>
+                </details>
+              </template>
+            </component>
+          </Transition>
         </div>
-      </div>
+      </Transition>
     </dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, watch } from "vue";
-import { BookHeart, ChevronDown, CloudRain, Info, PencilLine, X } from "@lucide/vue";
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import { BookHeart, ChevronDown, ChevronRight, CloudRain, Info, PencilLine } from "@lucide/vue";
+import { listen } from "@tauri-apps/api/event";
+import { getEnvConfigByKey } from "@/api/services/config";
+import { backgroundImageUrl } from "@/utils/backgroundImageUrl";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import Button from "../base/widget/Button.vue";
 import HeartLiquid from "./HeartLiquid.vue";
+import CompactAffectionJournal from "./CompactAffectionJournal.vue";
+import FullscreenAffectionJournal, { type JournalSection } from "./FullscreenAffectionJournal.vue";
 import { useAppearanceStore } from "@/stores/modules/appearance";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
@@ -224,6 +352,7 @@ import { getAvatarFile } from "@/api/services/character";
 import { getAffection } from "@/api/services/affection";
 import type { AffectionVector, NegativeVector } from "@/stores/modules/game/state";
 
+const props = withDefaults(defineProps<{ entry?: "toolbar" | "stories" }>(), { entry: "toolbar" });
 const { t } = useI18n();
 const gameStore = useGameStore();
 const uiStore = useUIStore();
@@ -231,15 +360,32 @@ const settingsStore = useSettingsStore();
 const appearance = useAppearanceStore();
 
 const journal = ref<HTMLDialogElement | null>(null);
-const titleId = useId();
 const open = ref(false);
+const visible = ref(false);
+const enabled = ref(true);
+const fullscreen = ref(false);
+const expandedFromCompact = ref(false);
+const initialSection = ref<JournalSection>("affection");
 const avatarUrl = ref("");
+const portraitImage = ref<{ src: string; standing: boolean }>();
 const tabs = ["positive", "negative"] as const;
 type Tab = (typeof tabs)[number];
 const activeTab = ref<Tab>("positive");
 const otherTab = computed(() => (activeTab.value === "positive" ? "negative" : "positive"));
 
-const role = computed(() => gameStore.currentInteractRole);
+const role = computed(() => gameStore.currentInteractRole ?? gameStore.mainRole);
+const viewProps = computed(() =>
+  fullscreen.value
+    ? {
+        portraitImage: portraitImage.value,
+        sceneImage: backgroundImageUrl(uiStore.currentBackground),
+        sceneName: gameStore.currentScene?.scene_name,
+        enabled: enabled.value,
+        initialSection: initialSection.value,
+      }
+    : { avatarUrl: avatarUrl.value },
+);
+
 const affection = computed(() => role.value?.affection);
 const negative = computed(() => role.value?.negative);
 const dimensions = [
@@ -343,25 +489,105 @@ const recentChange = computed(() => {
   return entries.length || change.reason ? { entries, reason: change.reason } : null;
 });
 
-function focusTab(tab: Tab) {
+function focusTab(tab: Tab, panelId: string) {
   activeTab.value = tab;
-  document.getElementById(titleId + "-" + tab)?.focus();
+  document.getElementById(panelId + "-" + tab)?.focus();
 }
 
-function openJournal() {
+async function openJournal() {
+  fullscreen.value = props.entry === "stories";
+  initialSection.value = props.entry === "stories" ? "stories" : "affection";
+  expandedFromCompact.value = false;
   activeTab.value = "positive";
-  journal.value?.showModal();
   open.value = true;
+  visible.value = true;
+  await nextTick();
+  if (visible.value && !journal.value?.open) journal.value?.showModal();
 }
 function close() {
-  journal.value?.close();
+  visible.value = false;
+}
+function finishClose() {
+  if (!visible.value) journal.value?.close();
+}
+function onClosed() {
+  if (journal.value?.open) return;
+  visible.value = false;
+  open.value = false;
+}
+function activateView(el: Element) {
+  (el as HTMLElement).inert = false;
+}
+function deactivateView(el: Element) {
+  (el as HTMLElement).inert = true;
+}
+async function toggleSize(target: JournalSection = "affection") {
+  if (!enabled.value || !visible.value) return;
+  if (!fullscreen.value) initialSection.value = target;
+  fullscreen.value = !fullscreen.value;
+  expandedFromCompact.value = fullscreen.value;
+  await nextTick();
+  if (!visible.value) return;
+  const view = journal.value?.querySelector(".journal-view:not([inert])");
+  const selector =
+    initialSection.value === "affection"
+      ? ".journal-size-toggle"
+      : fullscreen.value
+        ? ".journal-sections [aria-pressed='true']"
+        : `[data-journal-section="${initialSection.value}"]`;
+  view?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+}
+function cancelJournal() {
+  if (fullscreen.value && expandedFromCompact.value && enabled.value) void toggleSize();
+  else close();
+}
+function onImageError(src: string) {
+  if (avatarUrl.value === src) avatarUrl.value = "";
+  if (portraitImage.value?.src === src) {
+    portraitImage.value = avatarUrl.value ? { src: avatarUrl.value, standing: false } : undefined;
+  }
 }
 watch(
   () => uiStore.showSettings,
   (show) => {
-    if (show) close();
+    if (props.entry === "toolbar" ? show : !show) close();
   },
 );
+onDeactivated(() => journal.value?.close());
+
+let disposed = false;
+let unlisten: (() => void) | undefined;
+onMounted(async () => {
+  let changed = false;
+  const stop = await listen<boolean>("affection:enabled-changed", ({ payload }) => {
+    changed = true;
+    enabled.value = payload !== false;
+  });
+  if (disposed) {
+    stop();
+    return;
+  }
+  unlisten = stop;
+  try {
+    const item = await getEnvConfigByKey("affection.enabled");
+    if (!disposed && !changed) enabled.value = item.value !== "false";
+  } catch {
+    /* 配置不可用时使用默认值。 */
+  }
+});
+onBeforeUnmount(() => {
+  disposed = true;
+  unlisten?.();
+  journal.value?.close();
+});
+watch(enabled, (value) => {
+  if (!value && props.entry === "toolbar") close();
+  if (!value && props.entry === "stories" && visible.value && !fullscreen.value) {
+    expandedFromCompact.value = false;
+    initialSection.value = "stories";
+    fullscreen.value = true;
+  }
+});
 watch(
   () => role.value?.roleId,
   () => {
@@ -382,359 +608,109 @@ watch(
     ] as const,
   async ([visible], _, onCleanup) => {
     avatarUrl.value = "";
+    portraitImage.value = undefined;
     const current = role.value;
     if (!visible || !current) return;
     let active = true;
     onCleanup(() => {
       active = false;
     });
-    try {
-      const { characterFolder, clothesName } = avatarFolderParams(current);
-      const path = await getAvatarFile(characterFolder, clothesName);
-      if (active) avatarUrl.value = convertFileSrc(path);
-    } catch {
-      /* 缺少头像时照片框显示角色首字。 */
+    const { characterFolder, clothesName } = avatarFolderParams(current);
+    const [avatar, standing] = await Promise.allSettled([
+      getAvatarFile(characterFolder, clothesName),
+      getAvatarFile(characterFolder, clothesName, "正常"),
+    ]);
+    if (!active) return;
+    if (avatar.status === "fulfilled") avatarUrl.value = convertFileSrc(avatar.value);
+    if (standing.status === "fulfilled") {
+      portraitImage.value = { src: convertFileSrc(standing.value), standing: true };
+    } else if (avatarUrl.value) {
+      portraitImage.value = { src: avatarUrl.value, standing: false };
     }
   },
 );
 
 // 设置页可以修改初始值；打开时刷新，保留请求期间收到的实时变化。
-watch(open, async (visible, _, onCleanup) => {
-  if (!visible) return;
-  let active = true;
-  onCleanup(() => {
-    active = false;
-  });
-  const snapshot = Object.values(gameStore.gameRoles).map((r) => ({
-    role: r,
-    previous: r.affection,
-  }));
-  try {
-    const values = await getAffection();
-    if (!active) return;
-    for (const { role: r, previous } of snapshot) {
-      const fresh = values[r.roleId];
-      if (fresh && r === gameStore.gameRoles[r.roleId] && r.affection === previous) {
-        r.affection = fresh;
-        r.negative = fresh.negative;
+watch(
+  () => open.value && enabled.value,
+  async (shouldRefresh, _, onCleanup) => {
+    if (!shouldRefresh) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    const snapshot = Object.values(gameStore.gameRoles).map((r) => ({
+      role: r,
+      previous: r.affection,
+    }));
+    try {
+      const values = await getAffection();
+      if (!active) return;
+      for (const { role: r, previous } of snapshot) {
+        const fresh = values[r.roleId];
+        if (fresh && r === gameStore.gameRoles[r.roleId] && r.affection === previous) {
+          r.affection = fresh;
+          r.negative = fresh.negative;
+        }
       }
+    } catch (error) {
+      console.warn("[Affection] 刷新好感度失败", error);
     }
-  } catch (error) {
-    console.warn("[Affection] 刷新好感度失败", error);
-  }
-});
+  },
+);
 </script>
 
 <style scoped>
-.affection-journal {
-  --ink: #343c42;
-  --muted: #626b70;
-  --rose: #944d60;
-  --binding: color-mix(in srgb, var(--accent-color) 29%, #53676b);
-  --rule: #d9d6cc;
-  --paper: #fcfaf3;
-  --profile-paper: #f1f0e6;
-  --paper-edge: #d1cdbf;
-  --grid-ink: #526e6e0b;
-  --track: #e8e2da;
-  --cool: #486774;
-  --troubled: #765465;
-  --improved: #426854;
-  --sheet-shadow: 0 3px #e6e1d4, 0 4px #bcb8aa, 0 6px #ddd8cc;
-  color-scheme: light;
-  width: min(790px, calc(100% - 32px - var(--safe-area-inset-left) - var(--safe-area-inset-right)));
-  max-width: none;
-  max-height: none;
-  overflow: visible;
-  color: var(--ink);
-  background: transparent;
-}
 .affection-journal::backdrop {
+  background: rgb(16 23 31 / 0%);
+  backdrop-filter: blur(0);
+  transition:
+    background-color 0.28s ease,
+    backdrop-filter 0.28s ease;
+}
+.affection-journal[data-book-backdrop="true"]::backdrop {
   background: rgb(16 23 31 / 49%);
   backdrop-filter: blur(4px);
 }
-.affection-journal[data-mode="dark"] {
-  color-scheme: dark;
-  --ink: #f0eae3;
-  --muted: #b7bcc3;
-  --rose: #f0acc1;
-  --binding: color-mix(in srgb, var(--accent-color) 40%, #829a9c);
-  --rule: #49515a;
-  --paper: #272b32;
-  --profile-paper: #20272c;
-  --paper-edge: #51565c;
-  --grid-ink: #bfd8dc0c;
-  --track: #47464b;
-  --cool: #9dc9df;
-  --troubled: #e3a8bc;
-  --improved: #9bd3aa;
-  --sheet-shadow: 0 3px #363b41, 0 4px #55595c, 0 6px #32363b;
+@starting-style {
+  .affection-journal[data-book-backdrop="true"]::backdrop {
+    background: rgb(16 23 31 / 0%);
+    backdrop-filter: blur(0);
+  }
 }
-.spread {
-  overflow: hidden;
-  position: relative;
-  border: 1px solid var(--paper-edge);
-  border-radius: 5px 9px 9px 5px;
-  background: var(--paper);
-  box-shadow:
-    var(--sheet-shadow),
-    0 8px var(--binding),
-    0 16px 40px #111a2852;
+.journal-fade-enter-active,
+.journal-fade-leave-active {
+  transition: opacity 0.3s ease;
 }
-.journal-pages {
-  display: grid;
-  grid-template-columns: 35% minmax(0, 1fr);
-  max-height: min(
-    85dvh,
-    calc(100dvh - 30px - var(--safe-area-inset-top) - var(--safe-area-inset-bottom))
-  );
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--binding) transparent;
+.journal-mode-enter-active,
+.journal-mode-leave-active {
+  transition: opacity 0.28s ease-in-out;
 }
-.journal-type {
-  font-family: var(--font-app), Georgia, "Songti SC", SimSun, serif;
-}
-.profile-page {
-  min-width: 0;
-  padding: 26px 29px 30px;
-  border-right: 1px solid var(--rule);
-  background-color: color-mix(in srgb, var(--accent-color) 8%, var(--profile-paper));
-  background-image:
-    linear-gradient(to left, #44545016, transparent 12px),
-    linear-gradient(var(--grid-ink) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px);
-  background-size:
-    auto,
-    15px 15px,
-    15px 15px;
-}
-.journal-title {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.065em;
-}
-.journal-title svg {
-  color: var(--binding);
-}
-.profile-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.portrait {
-  position: relative;
-  width: min(160px, 88%);
-  margin: 32px 0 24px;
-  padding: 7px 7px 0;
-  transform: rotate(-3deg);
-  background: #fffef9;
-  box-shadow:
-    0 1px 2px #41444132,
-    1px 4px 8px #41444117;
-}
-.portrait::before {
-  content: "";
-  position: absolute;
+.journal-mode-enter-active {
   z-index: 1;
-  width: 43%;
-  height: 15px;
-  top: -7px;
-  left: 28%;
-  transform: rotate(3deg);
-  background: repeating-linear-gradient(98deg, #ffffff22 0 2px, transparent 2px 4px), #ddc998b3;
-  clip-path: polygon(0 2%, 100% 0, 98% 28%, 100% 61%, 98% 100%, 0 97%, 2% 57%);
 }
-.portrait-image {
-  aspect-ratio: 1;
-  color: #4c6268;
-  background: #e5e9e5;
+.journal-mode-leave-active {
+  pointer-events: none;
 }
-.portrait figcaption {
-  color: #343c42;
-  padding: 6px 3px 8px;
-  overflow-wrap: anywhere;
-  text-align: center;
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 1.3;
+.journal-fade-enter-from,
+.journal-fade-leave-to,
+.journal-mode-enter-from,
+.journal-mode-leave-to {
+  opacity: 0;
 }
-.score-block {
-  width: 100%;
-  max-width: 185px;
+.journal-mode-enter-active :deep(.spread),
+.journal-mode-leave-active :deep(.spread),
+.journal-mode-enter-active :deep(.entries-page),
+.journal-mode-leave-active :deep(.entries-page) {
+  transition: transform 0.28s ease-out;
 }
-.score-label,
-.progress-note,
-.mood-note {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
+.journal-mode-enter-from :deep(.spread),
+.journal-mode-leave-to :deep(.spread) {
+  transform: scale(0.96);
 }
-.score {
-  color: var(--ink);
-  font-size: 52px;
-  line-height: 1.04;
-  font-weight: 500;
-}
-.tier-name {
-  color: var(--rose);
-  font-size: 16px;
-  font-weight: 650;
-}
-.tier-name.troubled,
-.mood-note {
-  color: var(--troubled);
-}
-.tier-track {
-  background: var(--rule);
-}
-.tier-track > div {
-  background: var(--binding);
-}
-.progress-note {
-  margin-top: 7px;
-}
-.mood-note {
-  margin-top: 16px;
-}
-.entries-page {
-  min-width: 0;
-  padding: 22px 32px 17px;
-  background: linear-gradient(to right, #5b4b320c, transparent 13px);
-}
-.close-journal {
-  color: var(--muted);
-  background: var(--paper);
-  cursor: pointer;
-}
-.close-journal:hover,
-.close-journal:focus-visible {
-  background: color-mix(in srgb, var(--ink) 9%, var(--paper));
-  color: var(--ink);
-}
-.sheet-tabs {
-  padding-right: 25px;
-  border-bottom: 1px solid var(--rule);
-}
-.sheet-tabs button,
-.single-title {
-  font-weight: 650;
-  font-size: 16px;
-  line-height: 1.4;
-}
-.sheet-tabs button {
-  position: relative;
-  padding: 3px 0 10px;
-  color: var(--muted);
-  cursor: pointer;
-}
-.sheet-tabs button[aria-selected="true"] {
-  color: var(--rose);
-}
-.sheet-tabs button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--rose);
-}
-.single-title {
-  padding-block: 3px 10px;
-}
-.reading {
-  min-height: 54px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-}
-.reading-name,
-.reading-description {
-  display: block;
-}
-.reading-name {
-  font-size: 15px;
-  line-height: 1.4;
-  font-weight: 650;
-}
-.reading-description {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-  margin-top: 2px;
-}
-.reading-value {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--rose);
-  font-weight: 650;
-  font-size: 18px;
-}
-.reading-value > span:last-child {
-  min-width: 2.5ch;
-  text-align: right;
-}
-.reading-track {
-  width: clamp(35px, 5vw, 68px);
-  height: 3px;
-  background: var(--track);
-}
-.reading-track i {
-  display: block;
-  height: 100%;
-  background: currentColor;
-  opacity: 0.7;
-  transition: width 0.25s ease;
-}
-.feelings-list .reading-value,
-.reading-value.below {
-  color: var(--cool);
-}
-.reading-value.overflow {
-  font-weight: 800;
-}
-.change-note {
-  border-left: 2px solid var(--binding);
-  margin-top: 17px;
-  padding-left: 12px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.change-up {
-  color: var(--improved);
-}
-.change-down {
-  color: var(--rose);
-}
-.journal-help {
-  color: var(--muted);
-  margin-top: 11px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.journal-help summary {
-  min-height: 30px;
-}
-.journal-help summary:hover {
-  color: var(--ink);
-}
-.journal-help[open] .help-chevron {
-  transform: rotate(180deg);
-}
-.empty-entry {
-  padding: 44px 0;
-  color: var(--muted);
-  font-size: 15px;
-}
-.affection-journal :focus-visible {
-  outline: 2px solid var(--binding);
-  outline-offset: 2px;
+.journal-stage.journal-mode-enter-from :deep(.entries-page),
+.journal-stage.journal-mode-leave-to :deep(.entries-page) {
+  transform: translateX(8px);
 }
 .heartbeat {
   transform-origin: center;
@@ -754,60 +730,14 @@ watch(open, async (visible, _, onCleanup) => {
     transform: scale(1.12);
   }
 }
-@media (max-width: 600px) {
-  .affection-journal {
-    width: calc(100% - 24px - var(--safe-area-inset-left) - var(--safe-area-inset-right));
-  }
-  .journal-pages {
-    grid-template-columns: 1fr;
-    max-height: calc(100dvh - 40px - var(--safe-area-inset-top) - var(--safe-area-inset-bottom));
-  }
-  .profile-page {
-    border-right: 0;
-    border-bottom: 1px solid var(--rule);
-    padding: 17px 22px 18px;
-  }
-  .profile-content {
-    flex-direction: row;
-    gap: clamp(16px, 6vw, 35px);
-    margin-top: 18px;
-  }
-  .portrait {
-    flex: 0 0 32%;
-    max-width: 110px;
-    margin: 0;
-    padding: 5px 5px 0;
-  }
-  .portrait figcaption {
-    font-size: 16px;
-    padding: 3px 2px 5px;
-  }
-  .score-block {
-    min-width: 0;
-  }
-  .score {
-    font-size: 42px;
-  }
-  .entries-page {
-    padding: 13px 22px;
-  }
-  .sheet-tabs {
-    padding-right: 0;
-  }
-  .reading {
-    min-height: 46px;
-    padding-block: 6px;
-  }
-  .close-journal {
-    background: transparent;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
+  .affection-journal::backdrop,
+  .journal-shell,
+  .journal-shell :deep(*),
   .heartbeat {
-    animation: none;
-  }
-  .reading-track i {
-    transition: none;
+    animation: none !important;
+    transition: none !important;
   }
 }
 </style>

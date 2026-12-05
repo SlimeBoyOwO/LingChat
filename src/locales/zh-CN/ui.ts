@@ -666,6 +666,11 @@ export default {
   affection: {
     title: "好感度",
     journalTitle: "好感手记",
+    openJournal: "打开好感手记",
+    enterFullscreen: "全屏查看",
+    exitFullscreen: "退出全屏",
+    bondStories: "羁绊剧情",
+    noEntries: "暂无",
     colorModeLabel: "明暗模式",
     colorModes: { pet: "跟随桌宠（{mode}）", light: "明亮", dark: "暗色" },
     noData: "暂无数据",

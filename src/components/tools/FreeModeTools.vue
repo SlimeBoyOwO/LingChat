@@ -18,18 +18,16 @@
     <!-- 番茄钟暂时从顶栏撤下：组件与后台计时逻辑原样保留在 components/pomodoro/，
          计时状态持久化在 localStorage，重新挂上即按原进度续跑 -->
     <SchedulePanel />
-    <AffectionPanel v-if="affectionEnabled" />
+    <AffectionPanel />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import { listen } from "@tauri-apps/api/event";
+import { computed } from "vue";
 import { Signpost } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { getEnvConfigByKey } from "@/api/services/config";
 import Button from "@/components/base/widget/Button.vue";
 import SchedulePanel from "@/components/schedule/SchedulePanel.vue";
 import AffectionPanel from "@/components/tools/AffectionPanel.vue";
@@ -52,26 +50,4 @@ const openSceneSettings = () => {
   uiStore.toggleSettings(true);
   uiStore.setSettingsTab("background");
 };
-
-// 好感度系统总开关（高级设置→其他高级设置→好感度）：关闭后隐藏面板
-const affectionEnabled = ref(true);
-onMounted(async () => {
-  try {
-    const item = await getEnvConfigByKey("affection.enabled");
-    affectionEnabled.value = item.value !== "false";
-  } catch {
-    affectionEnabled.value = true;
-  }
-});
-
-// 开关保存后后端热更新上帝 Agent 配置并广播最新状态，面板即时显隐
-let unlisten: (() => void) | null = null;
-onMounted(async () => {
-  unlisten = await listen<boolean>("affection:enabled-changed", (event) => {
-    affectionEnabled.value = event.payload !== false;
-  });
-});
-onUnmounted(() => {
-  unlisten?.();
-});
 </script>

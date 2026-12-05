@@ -53,6 +53,7 @@ interface AchievementState {
   current: Achievement | null;
   isVisible: boolean;
   tree: AchievementCategory[];
+  treeRequest: number;
 }
 
 const DEFAULT_DURATION = 3500;
@@ -63,9 +64,16 @@ export const useAchievementStore = defineStore("achievement", {
     current: null,
     isVisible: false,
     tree: [],
+    treeRequest: 0,
   }),
 
   getters: {
+    collectionProgress(state) {
+      const items = state.tree.flatMap((category) =>
+        category.pages.flatMap((page) => page.achievements),
+      );
+      return { unlocked: items.filter((item) => item.unlocked).length, total: items.length };
+    },
     findAchievement: (state) => (id: string) => {
       for (const category of state.tree) {
         for (const page of category.pages) {
@@ -129,8 +137,10 @@ export const useAchievementStore = defineStore("achievement", {
 
     /** 获取成就分类树 */
     async fetchAchievements() {
+      const request = ++this.treeRequest;
       try {
-        this.tree = await getAchievementTree();
+        const tree = await getAchievementTree();
+        if (request === this.treeRequest) this.tree = tree;
       } catch (error) {
         console.error("获取成就列表失败:", error);
       }
