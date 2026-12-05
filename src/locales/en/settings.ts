@@ -76,7 +76,7 @@ export default {
     backtrackTip:
       "Rewind to before this message (this message and everything after it will be cleared)",
     backtrack: "Rewind",
-    thinking: "Thinking ({count} chars)",
+    thinking: "Thought for {count} chars",
     playVoice: "Play Voice",
     generateVoice: "Generate Voice",
     generateVoiceFailed: "Failed to generate voice: {error}",
@@ -87,6 +87,16 @@ export default {
     backtrackConfirmTitle: "Confirm Rewind",
     backtrackFailed: "Rewind failed: {error}",
     emotionTitle: "Emotion: {tag}",
+    opening: "Opening",
+    rounds: "Rounds",
+    search: "Search lines",
+    all: "All",
+    narration: "Narration",
+    hitCount: "{n} results",
+    noHits: "No matching lines",
+    olderHit: "Previous (older)",
+    newerHit: "Next (newer)",
+    backToLatest: "Back to latest",
   },
   achievement: {
     title: "Achievement Journal",
@@ -1173,6 +1183,18 @@ export default {
     },
   },
   sound: {
+    sections: {
+      basic: { title: "Basics", desc: "Output device, volume levels and dialogue sounds" },
+      library: {
+        title: "Music & Ambience",
+        desc: "Background music, categories and ambient tracks",
+      },
+      smart: {
+        title: "Smart Music",
+        desc: "Switch music by time, mood, scene, weather and particles",
+      },
+    },
+    groups: { output: "Output", volume: "Volume" },
     volume: {
       character: "Character Volume",
       bubble: "Bubble Volume",
@@ -1252,8 +1274,6 @@ export default {
       uploadFailed: "Some or all ambient sounds failed to upload",
     },
     smart: {
-      open: "Open settings",
-      title: "Smart music",
       enabledDesc:
         "Master switch: switch music and ambient sounds automatically by time, conversation mood, scene, weather and particles (paused during stories)",
       timeSlots: "Default music by time",

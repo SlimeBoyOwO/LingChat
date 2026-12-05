@@ -73,7 +73,7 @@ export default {
     empty: "而家冇歷史記錄，去同ta傾下偈吖(*^▽^*)",
     backtrackTip: "回溯返呢個訊息之前（會清走呢個訊息同埋之後嘅所有對話）",
     backtrack: "回溯",
-    thinking: "思考過程（{count} 字）",
+    thinking: "思考咗 {count} 字",
     playVoice: "播放語音",
     generateVoice: "生成語音",
     generateVoiceFailed: "生成語音失敗：{error}",
@@ -84,6 +84,16 @@ export default {
     backtrackConfirmTitle: "回溯確認",
     backtrackFailed: "回溯失敗：{error}",
     emotionTitle: "情感: {tag}",
+    opening: "開場",
+    rounds: "輪次目錄",
+    search: "搵對白",
+    all: "全部",
+    narration: "旁白",
+    hitCount: "{n} 個結果",
+    noHits: "冇對得上嘅對白",
+    olderHit: "上一個（較早）",
+    newerHit: "下一個（較新）",
+    backToLatest: "返去最新",
   },
   achievement: {
     title: "成就手記",
@@ -1138,6 +1148,12 @@ export default {
     },
   },
   sound: {
+    sections: {
+      basic: { title: "基礎設定", desc: "輸出裝置、各類音量與對話音效" },
+      library: { title: "音樂與環境音", desc: "背景音樂播放、分類與環境音軌道" },
+      smart: { title: "智能音樂", desc: "按時段、對話氛圍、場景、天氣與粒子自動切換音樂" },
+    },
+    groups: { output: "輸出", volume: "音量" },
     volume: {
       character: "角色音量",
       bubble: "氣泡音量",
@@ -1216,8 +1232,6 @@ export default {
       uploadFailed: "部分或者全部環境音上傳失敗",
     },
     smart: {
-      open: "打開設定",
-      title: "智能音樂",
       enabledDesc:
         "智能音樂總開關：按時段、對話氛圍、場景、天氣與粒子自動切換音樂和環境音（劇本進行中暫停）",
       timeSlots: "時段預設音樂",

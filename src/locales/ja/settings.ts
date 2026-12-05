@@ -74,7 +74,7 @@ export default {
     empty: "会話履歴はまだありません。あの子とおしゃべりしてみよう(*^▽^*)",
     backtrackTip: "このメッセージまで巻き戻します（このメッセージ以降の会話はすべて消去されます）",
     backtrack: "巻き戻し",
-    thinking: "思考プロセス（{count} 文字）",
+    thinking: "{count} 文字の思考",
     playVoice: "音声を再生",
     generateVoice: "音声を生成",
     generateVoiceFailed: "音声の生成に失敗：{error}",
@@ -85,6 +85,16 @@ export default {
     backtrackConfirmTitle: "巻き戻しの確認",
     backtrackFailed: "巻き戻しに失敗しました：{error}",
     emotionTitle: "感情: {tag}",
+    opening: "オープニング",
+    rounds: "ターン一覧",
+    search: "セリフを検索",
+    all: "すべて",
+    narration: "ナレーション",
+    hitCount: "{n} 件ヒット",
+    noHits: "一致するセリフはありません",
+    olderHit: "前へ（古い）",
+    newerHit: "次へ（新しい）",
+    backToLatest: "最新へ戻る",
   },
   achievement: {
     title: "実績手帳",
@@ -1157,6 +1167,15 @@ export default {
     },
   },
   sound: {
+    sections: {
+      basic: { title: "基本設定", desc: "出力デバイス、各種音量と会話効果音" },
+      library: { title: "音楽と環境音", desc: "BGM の再生・カテゴリと環境音トラック" },
+      smart: {
+        title: "スマートミュージック",
+        desc: "時間帯・会話の雰囲気・シーン・天気・パーティクルで BGM を自動切替",
+      },
+    },
+    groups: { output: "出力", volume: "音量" },
     volume: {
       character: "キャラクター音量",
       bubble: "吹き出し音量",
@@ -1237,8 +1256,6 @@ export default {
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
     },
     smart: {
-      open: "設定を開く",
-      title: "スマートミュージック",
       enabledDesc:
         "時間帯・会話の雰囲気・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
       timeSlots: "時間帯ごとの既定音楽",

@@ -312,6 +312,21 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   window.dispatchEvent(new Event("smart-music:resync"));
 }
 
+/**
+ * 去掉玩家侧记录里的系统注入内容：按层级配对大括号，括号内（含嵌套）全部丢弃，
+ * 落单的右括号也一并去掉，保证系统提示不会残留在界面上。
+ */
+export function stripSystemBraces(text: string): string {
+  let depth = 0;
+  let out = "";
+  for (const ch of text) {
+    if (ch === "{") depth++;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out.trim();
+}
+
 /** 将 Rust GameLineInit 转换为前端 GameMessage 列表 */
 export function convertInitLines(lines: GameLineInit[]): GameMessage[] {
   // 工具调用载体行（content 为空 + tool_call）只承载协议，不显示，也不参与 isFinal 判定
@@ -323,7 +338,11 @@ export function convertInitLines(lines: GameLineInit[]): GameMessage[] {
   );
 
   return filtered.map((line, index, array) => {
-    const filteredContent = line.content.replace(/\{[\s\S]*?\}/g, "").trim();
+    // AI 台词沿用与后端补生成语音计数一致的非贪婪规则，避免序号漂移
+    const filteredContent =
+      line.attribute === "user"
+        ? stripSystemBraces(line.content)
+        : line.content.replace(/\{[\s\S]*?\}/g, "").trim();
 
     const isLast = index === array.length - 1;
     const nextLine = isLast ? null : array[index + 1];

@@ -261,7 +261,7 @@ export default {
     empty: "暂无历史记录，去和ta聊聊天叭(*^▽^*)",
     backtrackTip: "回溯到此消息之前（将清除此消息及之后所有对话）",
     backtrack: "回溯",
-    thinking: "思考过程（{count} 字）",
+    thinking: "思考了 {count} 字",
     playVoice: "播放语音",
     generateVoice: "生成语音",
     generateVoiceFailed: "生成语音失败：{error}",
@@ -271,6 +271,16 @@ export default {
     backtrackConfirmTitle: "回溯确认",
     backtrackFailed: "回溯失败：{error}",
     emotionTitle: "情感: {tag}",
+    opening: "开场",
+    rounds: "轮次目录",
+    search: "搜索台词",
+    all: "全部",
+    narration: "旁白",
+    hitCount: "{n} 条结果",
+    noHits: "没有匹配的台词",
+    olderHit: "上一条（更早）",
+    newerHit: "下一条（更新）",
+    backToLatest: "回到最新",
   },
   achievement: {
     title: "成就手记",
@@ -1426,6 +1436,12 @@ export default {
     },
   },
   sound: {
+    sections: {
+      basic: { title: "基础设置", desc: "输出设备、各类音量与对话音效" },
+      library: { title: "音乐与环境音", desc: "背景音乐播放、分类与环境音轨道" },
+      smart: { title: "智能音乐", desc: "按时段、对话氛围、场景、天气与粒子自动切换音乐" },
+    },
+    groups: { output: "输出", volume: "音量" },
     volume: {
       character: "角色音量",
       bubble: "气泡音量",
@@ -1504,8 +1520,6 @@ export default {
       uploadFailed: "部分或全部环境音上传失败",
     },
     smart: {
-      open: "打开设置",
-      title: "智能音乐",
       enabledDesc:
         "智能音乐总开关：按时段、对话氛围、场景、天气与粒子自动切换音乐和环境音（剧本进行中暂停）",
       timeSlots: "时段默认音乐",

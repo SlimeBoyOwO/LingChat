@@ -29,6 +29,7 @@
         <slot name="actions" />
       </header>
       <div
+        ref="body"
         class="min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-y-auto overscroll-contain px-3 py-4 md:px-7 md:py-5"
       >
         <slot />
@@ -38,6 +39,10 @@
 </template>
 
 <script setup lang="ts">
-/** 全屏透明界面的目录 + 正文分栏；pane 指定时只显示其中一栏，供窄屏逐级浏览。 */
+import { useTemplateRef } from "vue";
+
+/** 全屏透明界面的目录 + 正文分栏；pane 指定时只显示其中一栏，供窄屏逐级浏览。body 为正文滚动容器。 */
 defineProps<{ pane?: "index" | "main"; title?: string; subtitle?: string }>();
+const body = useTemplateRef<HTMLDivElement>("body");
+defineExpose({ body });
 </script>
