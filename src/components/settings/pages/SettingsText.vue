@@ -136,7 +136,7 @@
         </p>
       </MenuItem>
 
-      <MenuItem :title="$t('ui.affection.journalTitle')" size="small">
+      <MenuItem :title="$t('ui.affection.appearanceGroup')" size="small">
         <template #header>
           <Heart :size="20" />
         </template>

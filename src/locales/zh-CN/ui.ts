@@ -672,6 +672,8 @@ export default {
     bondStories: "羁绊剧情",
     noEntries: "暂无",
     colorModeLabel: "明暗模式",
+    appearanceGroup: "好感手记、成就与信纸",
+    requiresStory: "完成「{name}」",
     colorModes: { pet: "跟随桌宠（{mode}）", light: "明亮", dark: "暗色" },
     noData: "暂无数据",
     fondness: "好感",

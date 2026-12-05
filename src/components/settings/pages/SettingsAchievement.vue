@@ -1,59 +1,17 @@
 <template>
   <div class="flex items-center justify-center px-3 pt-2 pb-5 sm:px-6 sm:pt-4 sm:pb-7">
-    <section
+    <JournalBook
+      class="achievement-book"
       :class="embedded ? 'max-h-none max-w-[1240px]' : 'max-h-[648px] max-w-[1060px]'"
-      class="achievement-book grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[5px_10px_10px_5px] border border-[#cbc7b9] bg-(--paper) text-(--ink) scheme-light md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]"
-      :aria-label="$t('settings.achievement.title')"
+      :title="$t('settings.achievement.title')"
+      :icon="BookMarked"
+      :stamp="Trophy"
+      :progress-label="$t('settings.achievement.collection')"
+      :completed="store.collectionProgress.unlocked"
+      :total="store.collectionProgress.total"
+      :page-label="currentPage?.name"
     >
-      <aside
-        class="index-paper min-h-0 min-w-0 scrollbar-thin [scrollbar-color:#a5aaa0_transparent] border-b border-(--rule) bg-[#e9eee7] px-4 py-3 md:overflow-y-auto md:border-e md:border-b-0 md:px-5 md:py-7"
-      >
-        <div class="flex items-center justify-between gap-3 md:block">
-          <h2
-            class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl"
-          >
-            <BookMarked :size="20" :stroke-width="1.6" class="shrink-0 text-(--binding)" />
-            {{ $t("settings.achievement.title") }}
-          </h2>
-          <div
-            v-if="store.collectionProgress.total"
-            class="collection-slip md:relative md:mx-[0.2rem] md:mt-[1.7rem] md:mb-[1.4rem] md:-rotate-2 md:bg-[#fffdf5] md:px-[16px] md:pt-[14px] md:pb-[12px]"
-          >
-            <div class="flex items-center justify-between gap-3">
-              <div class="flex items-baseline gap-1.5 md:block">
-                <p class="text-xs font-medium text-(--muted)">
-                  {{ $t("settings.achievement.collection") }}
-                </p>
-                <p class="font-journal flex items-baseline gap-1.5 leading-none tabular-nums">
-                  <strong class="text-2xl font-medium text-(--earned) md:text-[40px]">{{
-                    store.collectionProgress.unlocked
-                  }}</strong>
-                  <span class="text-sm text-(--muted)">/ {{ store.collectionProgress.total }}</span>
-                </p>
-              </div>
-              <span
-                aria-hidden="true"
-                class="collection-stamp hidden size-11 -rotate-12 place-items-center rounded-full border border-dashed border-current text-(--earned) outline outline-offset-2 outline-current md:grid"
-              >
-                <Trophy :size="23" :stroke-width="1.5" />
-              </span>
-            </div>
-            <div
-              aria-hidden="true"
-              class="mt-2.5 hidden h-[3px] overflow-hidden rounded-full bg-(--rule) md:block"
-            >
-              <div
-                class="h-full bg-(--earned)"
-                :style="{
-                  width:
-                    (100 * store.collectionProgress.unlocked) / store.collectionProgress.total +
-                    '%',
-                }"
-              ></div>
-            </div>
-          </div>
-        </div>
-
+      <template #index>
         <nav
           :aria-label="$t('settings.achievement.contents')"
           class="hidden flex-col gap-4 md:flex"
@@ -82,7 +40,7 @@
                 v-for="page in category.pages"
                 :key="page.id"
                 type="button"
-                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-[#52605b] hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-[#fffcf1dc] aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#394a3a16]"
+                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#394a3a16]"
                 :aria-current="page.id === currentPage?.id ? 'page' : undefined"
                 :title="page.name"
                 @click="selectPage(page.id)"
@@ -114,120 +72,117 @@
             </optgroup>
           </select>
         </label>
-      </aside>
-
-      <section class="entries-paper flex min-h-0 min-w-0 flex-col" :aria-label="currentPage?.name">
-        <header
-          v-if="currentPage"
-          class="page-heading relative mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--rose) md:mx-7 md:pt-6 md:pb-3"
+      </template>
+      <header
+        v-if="currentPage"
+        class="page-heading relative mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--rose) md:mx-7 md:pt-6 md:pb-3"
+      >
+        <component
+          :is="iconComponent(currentPage.icon)"
+          :size="19"
+          class="shrink-0 text-(--rose)"
+        />
+        <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
+          {{ currentPage.name }}
+        </h3>
+        <span
+          v-if="currentPage.achievements.length"
+          class="text-xs whitespace-nowrap text-(--muted)"
         >
-          <component
-            :is="iconComponent(currentPage.icon)"
-            :size="19"
-            class="shrink-0 text-(--rose)"
-          />
-          <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
-            {{ currentPage.name }}
-          </h3>
-          <span
-            v-if="currentPage.achievements.length"
-            class="text-xs whitespace-nowrap text-(--muted)"
+          {{ $t("settings.achievement.unlocked") }}
+          <b class="ml-1 text-(--earned) tabular-nums"
+            >{{ unlockedCount(currentPage) }} / {{ currentPage.achievements.length }}</b
           >
-            {{ $t("settings.achievement.unlocked") }}
-            <b class="ml-1 text-(--earned) tabular-nums"
-              >{{ unlockedCount(currentPage) }} / {{ currentPage.achievements.length }}</b
-            >
-          </span>
-          <button
-            v-if="isDev && currentPage.achievements.length"
-            type="button"
-            class="rounded p-1 text-(--muted) hover:text-(--rose)"
-            :aria-label="$t('settings.achievement.resetPage')"
-            :title="$t('settings.achievement.resetPage')"
-            @click="resetCurrentPage"
-          >
-            <RotateCcw :size="14" />
-          </button>
-        </header>
+        </span>
+        <button
+          v-if="isDev && currentPage.achievements.length"
+          type="button"
+          class="rounded p-1 text-(--muted) hover:text-(--rose)"
+          :aria-label="$t('settings.achievement.resetPage')"
+          :title="$t('settings.achievement.resetPage')"
+          @click="resetCurrentPage"
+        >
+          <RotateCcw :size="14" />
+        </button>
+      </header>
 
+      <div
+        :key="currentPage?.id"
+        ref="sheet"
+        class="ruled-sheet journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain bg-local p-3 md:px-6 md:py-4"
+      >
         <div
-          :key="currentPage?.id"
-          ref="sheet"
-          class="ruled-sheet min-h-0 flex-1 scrollbar-thin [scrollbar-color:#a5aaa0_transparent] overflow-auto overscroll-contain bg-local p-3 md:px-6 md:py-4"
+          v-if="!currentPage?.achievements.length"
+          class="flex h-full min-h-24 flex-col items-center justify-center gap-3 text-center text-sm text-(--muted)"
         >
-          <div
-            v-if="!currentPage?.achievements.length"
-            class="flex h-full min-h-24 flex-col items-center justify-center gap-3 text-center text-sm text-(--muted)"
-          >
-            <BookOpen :size="30" :stroke-width="1.4" aria-hidden="true" />
-            <p>{{ $t("settings.achievement.emptyPage") }}</p>
-          </div>
-
-          <!-- 图布局 -->
-          <div
-            v-else-if="isGraph"
-            class="relative mx-auto"
-            :style="{ width: graphSize.width + 'px', height: graphSize.height + 'px' }"
-          >
-            <svg
-              class="pointer-events-none absolute inset-0"
-              aria-hidden="true"
-              :width="graphSize.width"
-              :height="graphSize.height"
-            >
-              <g
-                v-for="edge in graphEdges"
-                :key="edge.key"
-                :class="edge.done ? 'text-(--earned)' : 'text-(--pencil)'"
-              >
-                <path
-                  :d="edge.d"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  :stroke-dasharray="edge.done ? undefined : '3 5'"
-                />
-                <circle
-                  v-for="(pt, i) in edge.ends"
-                  :key="i"
-                  :cx="pt[0]"
-                  :cy="pt[1]"
-                  r="2.5"
-                  fill="currentColor"
-                />
-              </g>
-            </svg>
-            <AchievementNode
-              v-for="ach in currentPage.achievements"
-              :key="ach.id"
-              class="absolute"
-              :style="nodeStyle(ach)"
-              :achievement="ach"
-              :selected="ach.id === selectedId"
-              @select="selectedId = ach.id"
-            />
-          </div>
-
-          <!-- 图标列表 -->
-          <div v-else class="flex flex-wrap gap-x-5 gap-y-7 px-2 py-5 md:gap-x-8">
-            <AchievementNode
-              v-for="ach in currentPage.achievements"
-              :key="ach.id"
-              :achievement="ach"
-              :selected="ach.id === selectedId"
-              @select="selectedId = ach.id"
-            />
-          </div>
+          <BookOpen :size="30" :stroke-width="1.4" aria-hidden="true" />
+          <p>{{ $t("settings.achievement.emptyPage") }}</p>
         </div>
 
-        <AchievementDetail
-          v-if="selectedAchievement"
-          :achievement="selectedAchievement"
-          @close="selectedId = null"
-        />
-      </section>
-    </section>
+        <!-- 图布局 -->
+        <div
+          v-else-if="isGraph"
+          class="relative mx-auto"
+          :style="{ width: graphSize.width + 'px', height: graphSize.height + 'px' }"
+        >
+          <svg
+            class="pointer-events-none absolute inset-0"
+            aria-hidden="true"
+            :width="graphSize.width"
+            :height="graphSize.height"
+          >
+            <g
+              v-for="edge in graphEdges"
+              :key="edge.key"
+              :class="edge.done ? 'text-(--earned)' : 'text-(--pencil)'"
+            >
+              <path
+                :d="edge.d"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                :stroke-dasharray="edge.done ? undefined : '3 5'"
+              />
+              <circle
+                v-for="(pt, i) in edge.ends"
+                :key="i"
+                :cx="pt[0]"
+                :cy="pt[1]"
+                r="2.5"
+                fill="currentColor"
+              />
+            </g>
+          </svg>
+          <AchievementNode
+            v-for="ach in currentPage.achievements"
+            :key="ach.id"
+            class="absolute"
+            :style="nodeStyle(ach)"
+            :achievement="ach"
+            :selected="ach.id === selectedId"
+            @select="selectedId = ach.id"
+          />
+        </div>
+
+        <!-- 图标列表 -->
+        <div v-else class="flex flex-wrap gap-x-5 gap-y-7 px-2 py-5 md:gap-x-8">
+          <AchievementNode
+            v-for="ach in currentPage.achievements"
+            :key="ach.id"
+            :achievement="ach"
+            :selected="ach.id === selectedId"
+            @select="selectedId = ach.id"
+          />
+        </div>
+      </div>
+
+      <AchievementDetail
+        v-if="selectedAchievement"
+        :achievement="selectedAchievement"
+        @close="selectedId = null"
+      />
+    </JournalBook>
   </div>
 </template>
 
@@ -243,6 +198,8 @@ import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { resetAchievements } from "@/api/services/achievement";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { i18n } from "@/locales";
+import { journalEdge } from "@/utils/journalEdge";
+import JournalBook from "@/components/ui/JournalBook.vue";
 import AchievementNode from "./achievement/AchievementNode.vue";
 import AchievementDetail from "./achievement/AchievementDetail.vue";
 import { iconComponent } from "./achievement/icons";
@@ -323,31 +280,14 @@ watch(
   { flush: "post" },
 );
 
-/** 子节点在右侧时从右缘连到左缘，否则从下缘连到上缘 */
 function edgePath(parent: Achievement, child: Achievement) {
-  const p = origin(parent);
-  const c = origin(child);
-  const px = p.left + NODE_HALF_W;
-  const py = p.top + ICON_RADIUS;
-  const cx = c.left + NODE_HALF_W;
-  const cy = c.top + ICON_RADIUS;
-  const r = ICON_RADIUS + EDGE_GAP;
-  let start: [number, number];
-  let end: [number, number];
-  let d: string;
-  if (cx > px) {
-    start = [px + r, py];
-    end = [cx - r, cy];
-    const k = (end[0] - start[0]) / 2;
-    d = `M ${start[0]} ${start[1]} C ${start[0] + k} ${start[1]}, ${end[0] - k} ${end[1]}, ${end[0]} ${end[1]}`;
-  } else {
-    const down = cy >= py ? 1 : -1;
-    start = [px, py + r * down];
-    end = [cx, cy - r * down];
-    const k = (end[1] - start[1]) / 2;
-    d = `M ${start[0]} ${start[1]} C ${start[0]} ${start[1] + k}, ${end[0]} ${end[1] - k}, ${end[0]} ${end[1]}`;
-  }
-  return { d, ends: [start, end] };
+  const from = origin(parent);
+  const to = origin(child);
+  return journalEdge(
+    [from.left + NODE_HALF_W, from.top + ICON_RADIUS],
+    [to.left + NODE_HALF_W, to.top + ICON_RADIUS],
+    ICON_RADIUS + EDGE_GAP,
+  );
 }
 
 const graphEdges = computed(() => {
@@ -386,59 +326,3 @@ onMounted(() => {
   store.fetchAchievements();
 });
 </script>
-
-<style scoped>
-.achievement-book {
-  --ink: #343c42;
-  --muted: #646961;
-  --rose: #934d60;
-  --earned: #416e65;
-  --binding: #567879;
-  --pencil: #a49b84;
-  --rule: #d8d3c5;
-  --paper: #fbf8ef;
-  box-shadow:
-    0 3px #e5dfd0,
-    0 4px #b9b5a5,
-    0 6px #dcd6c7,
-    0 8px var(--binding),
-    0 16px 38px #10182350;
-}
-.achievement-book :deep(:focus-visible) {
-  outline: 2px solid var(--binding);
-  outline-offset: 2px;
-}
-.index-paper {
-  background-image:
-    linear-gradient(to left, #40574c13, transparent 12px),
-    linear-gradient(#536f6a0c 1px, transparent 1px),
-    linear-gradient(90deg, #536f6a0c 1px, transparent 1px);
-  background-size:
-    auto,
-    15px 15px,
-    15px 15px;
-}
-.entries-paper {
-  background: linear-gradient(to right, #77664d0c, transparent 14px), var(--paper);
-}
-.ruled-sheet {
-  background-image: repeating-linear-gradient(transparent 0 27px, #8097ae26 27px 28px);
-}
-@media (min-width: 48rem) {
-  .collection-slip {
-    box-shadow:
-      0 1px 2px #3f4b3e30,
-      1px 3px 7px #3f4b3e14;
-  }
-  .collection-slip::before {
-    content: "";
-    position: absolute;
-    top: -7px;
-    left: calc(50% - 28px);
-    width: 56px;
-    height: 14px;
-    transform: rotate(4deg);
-    background: repeating-linear-gradient(96deg, #ffffff30 0 2px, transparent 2px 4px), #ddc998bf;
-  }
-}
-</style>

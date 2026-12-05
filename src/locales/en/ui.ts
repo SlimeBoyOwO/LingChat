@@ -693,6 +693,8 @@ export default {
     bondStories: "Bond stories",
     noEntries: "None yet",
     colorModeLabel: "Color mode",
+    appearanceGroup: "Affection, achievements and letters",
+    requiresStory: "Complete “{name}”",
     colorModes: { pet: "Match desktop pet ({mode})", light: "Light", dark: "Dark" },
     noData: "No data yet",
     fondness: "Fondness",

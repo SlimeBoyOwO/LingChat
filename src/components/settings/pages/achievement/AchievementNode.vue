@@ -34,7 +34,7 @@
       />
       <span
         v-if="achievement.unlocked"
-        class="absolute right-0 bottom-0 grid size-4 place-items-center rounded-full border border-(--paper) bg-(--seal-ink) text-white"
+        class="absolute right-0 bottom-0 grid size-4 place-items-center rounded-full border border-(--paper) bg-(--seal-ink) text-(--on-seal)"
       >
         <Check :size="11" :stroke-width="3" />
       </span>
@@ -86,19 +86,19 @@ const progressPercent = computed(() => {
 
 <style scoped>
 .achievement-node {
-  --seal-ink: #797362;
-  --seal-line: #b9b19c;
-  --seal-paper: #f5f1e6;
+  --seal-ink: var(--seal-muted);
+  --seal-line: var(--seal-line-muted);
+  --seal-paper: var(--seal-neutral);
 }
 .achievement-node[data-unlocked="true"] {
   --seal-ink: var(--earned);
-  --seal-line: #64877a;
-  --seal-paper: #e7eee3;
+  --seal-line: var(--seal-line-earned);
+  --seal-paper: var(--seal-earned);
 }
 .achievement-node[data-kind="challenge"][data-unlocked="true"] {
-  --seal-ink: #86552d;
-  --seal-line: #aa8555;
-  --seal-paper: #f3e9d3;
+  --seal-ink: var(--challenge-ink);
+  --seal-line: var(--challenge-line);
+  --seal-paper: var(--challenge-paper);
 }
 [data-kind="challenge"] .seal {
   clip-path: polygon(

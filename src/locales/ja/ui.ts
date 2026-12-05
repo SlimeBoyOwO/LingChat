@@ -693,6 +693,8 @@ export default {
     bondStories: "絆ストーリー",
     noEntries: "なし",
     colorModeLabel: "明暗モード",
+    appearanceGroup: "好感度手帳・実績・便箋",
+    requiresStory: "「{name}」をクリア",
     colorModes: { pet: "デスクトップペットに合わせる（{mode}）", light: "ライト", dark: "ダーク" },
     noData: "データなし",
     fondness: "好感",

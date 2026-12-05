@@ -4,11 +4,11 @@
     @click.self="emit('close')"
   >
     <div
-      class="journal-book max-h-none max-w-none overflow-visible bg-transparent text-(--ink) scheme-light data-[mode=dark]:scheme-dark"
+      class="journal-paper journal-book max-h-none max-w-none overflow-visible bg-transparent text-(--ink)"
       :data-mode="dark ? 'dark' : 'light'"
     >
       <div
-        class="spread relative overflow-hidden rounded-[5px_9px_9px_5px] border border-(--paper-edge) bg-(--paper)"
+        class="spread journal-stack relative overflow-hidden rounded-[5px_9px_9px_5px] border border-(--edge) bg-(--paper)"
       >
         <button
           type="button"
@@ -34,7 +34,7 @@
           class="journal-pages journal-narrow:grid-cols-[1fr] grid scrollbar-thin [scrollbar-color:var(--binding)_transparent] grid-cols-[35%_minmax(0,1fr)] overflow-y-auto overscroll-contain"
         >
           <section
-            class="profile-page journal-narrow:border-r-0 journal-narrow:border-b journal-narrow:px-[22px] journal-narrow:pt-[17px] journal-narrow:pb-[18px] min-w-0 border-r border-(--rule) px-[29px] pt-[26px] pb-[30px]"
+            class="profile-page journal-grid journal-narrow:border-r-0 journal-narrow:border-b journal-narrow:px-[22px] journal-narrow:pt-[17px] journal-narrow:pb-[18px] min-w-0 border-r border-(--rule) px-[29px] pt-[26px] pb-[30px]"
           >
             <h2 class="flex items-center gap-2 text-[16px] font-bold tracking-[0.065em]">
               <BookHeart :size="18" :stroke-width="1.7" class="text-(--binding)" />
@@ -45,7 +45,7 @@
             >
               <figure
                 v-if="role"
-                class="portrait journal-narrow:m-0 journal-narrow:max-w-[110px] journal-narrow:flex-[0_0_32%] journal-narrow:px-[5px] journal-narrow:pt-[5px] relative mt-[32px] mb-[24px] w-[min(160px,88%)] -rotate-3 bg-[#fffef9] px-[7px] pt-[7px]"
+                class="portrait journal-narrow:m-0 journal-narrow:max-w-[110px] journal-narrow:flex-[0_0_32%] journal-narrow:px-[5px] journal-narrow:pt-[5px] relative mt-[32px] mb-[24px] w-[min(160px,88%)] -rotate-3 bg-(--photo-mat) px-[7px] pt-[7px]"
               >
                 <div
                   class="portrait-image grid aspect-square place-items-center overflow-hidden bg-[#e5e9e5] text-[#4c6268]"
@@ -62,7 +62,7 @@
                   </span>
                 </div>
                 <figcaption
-                  class="font-journal journal-narrow:px-[2px] journal-narrow:pt-[3px] journal-narrow:pb-[5px] journal-narrow:text-[16px] px-[3px] pt-[6px] pb-[8px] text-center text-[20px] leading-[1.3] font-bold wrap-anywhere text-[#343c42]"
+                  class="font-journal journal-narrow:px-[2px] journal-narrow:pt-[3px] journal-narrow:pb-[5px] journal-narrow:text-[16px] px-[3px] pt-[6px] pb-[8px] text-center text-[20px] leading-[1.3] font-bold wrap-anywhere text-(--photo-ink)"
                 >
                   {{ role.roleName }}
                 </figcaption>
@@ -172,61 +172,19 @@ onMounted(() => achievements.fetchAchievements());
 
 <style scoped>
 .journal-book {
-  --ink: #343c42;
-  --muted: #626b70;
-  --rose: #944d60;
-  --binding: color-mix(in srgb, var(--accent-color) 29%, #53676b);
-  --rule: #d9d6cc;
-  --paper: #fcfaf3;
-  --profile-paper: #f1f0e6;
-  --paper-edge: #d1cdbf;
-  --grid-ink: #526e6e0b;
-  --track: #e8e2da;
-  --cool: #486774;
-  --troubled: #765465;
-  --improved: #426854;
-  --sheet-shadow: 0 3px #e6e1d4, 0 4px #bcb8aa, 0 6px #ddd8cc;
   --action-hover: color-mix(in srgb, var(--ink) 9%, var(--paper));
   width: min(790px, calc(100% - 32px - var(--safe-area-inset-left) - var(--safe-area-inset-right)));
 }
-.journal-book[data-mode="dark"] {
-  --ink: #f0eae3;
-  --muted: #b7bcc3;
-  --rose: #f0acc1;
-  --binding: color-mix(in srgb, var(--accent-color) 40%, #829a9c);
-  --rule: #49515a;
-  --paper: #272b32;
-  --profile-paper: #20272c;
-  --paper-edge: #51565c;
-  --grid-ink: #bfd8dc0c;
-  --track: #47464b;
-  --cool: #9dc9df;
-  --troubled: #e3a8bc;
-  --improved: #9bd3aa;
-  --sheet-shadow: 0 3px #363b41, 0 4px #55595c, 0 6px #32363b;
-}
-.spread {
-  box-shadow:
-    var(--sheet-shadow),
-    0 8px var(--binding),
-    0 16px 40px #111a2852;
+.journal-book[data-mode="light"] {
+  --paper: #fcfaf3;
+  --index-paper: color-mix(in srgb, var(--accent-color) 8%, #f1f0e6);
+  --binding: color-mix(in srgb, var(--accent-color) 29%, #53676b);
 }
 .journal-pages {
   max-height: min(
     85dvh,
     calc(100dvh - 30px - var(--safe-area-inset-top) - var(--safe-area-inset-bottom))
   );
-}
-.profile-page {
-  background-color: color-mix(in srgb, var(--accent-color) 8%, var(--profile-paper));
-  background-image:
-    linear-gradient(to left, #44545016, transparent 12px),
-    linear-gradient(var(--grid-ink) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px);
-  background-size:
-    auto,
-    15px 15px,
-    15px 15px;
 }
 .portrait {
   box-shadow:
@@ -242,11 +200,11 @@ onMounted(() => achievements.fetchAchievements());
   top: -7px;
   left: 28%;
   transform: rotate(3deg);
-  background: repeating-linear-gradient(98deg, #ffffff22 0 2px, transparent 2px 4px), #ddc998b3;
+  background: repeating-linear-gradient(98deg, #ffffff22 0 2px, transparent 2px 4px), var(--tape);
   clip-path: polygon(0 2%, 100% 0, 98% 28%, 100% 61%, 98% 100%, 0 97%, 2% 57%);
 }
 .entries-page {
-  background: linear-gradient(to right, #5b4b320c, transparent 13px);
+  background: linear-gradient(to right, var(--gutter), transparent 13px);
 }
 .journal-book :deep(:focus-visible) {
   outline: 2px solid var(--binding);
