@@ -12,7 +12,7 @@
     @close="emit('close')"
   >
     <article
-      class="note-paper max-h-[calc(100dvh-3rem)] scrollbar-thin overflow-y-auto overscroll-contain rounded-sm border border-(--rule) bg-(--paper) px-5 pt-6 pb-4 sm:px-7"
+      class="note-paper max-h-[calc(100dvh-3rem)] scrollbar-thin overflow-y-auto overscroll-contain rounded-sm border border-(--rule) bg-(--note) px-5 pt-6 pb-4 sm:px-7"
     >
       <header class="flex items-center gap-3 border-b border-(--rule) pb-3">
         <span
@@ -47,7 +47,9 @@
         </button>
       </header>
 
-      <dl class="my-4 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
+      <dl
+        class="my-4 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4 border-b border-(--rule) pb-4"
+      >
         <div>
           <dt class="mb-1 text-sm font-bold text-(--earned)">
             {{ $t("settings.achievement.task") }}

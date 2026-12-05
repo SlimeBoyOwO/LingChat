@@ -41,7 +41,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component 
 import { useSettingsStore } from "../../stores/modules/settings";
 import { useUIStore } from "../../stores/modules/ui/ui";
 import {
-  SettingsAchievement,
   SettingsAdvance,
   SettingsAdventure,
   SettingsBackground,
@@ -208,7 +207,6 @@ const TABS = [
   "background",
   "sound",
   "history",
-  "achievement",
   "save",
   "advance",
   "log",
@@ -223,7 +221,6 @@ const tabComponents: Record<string, Component> = {
   advance: SettingsAdvance,
   adventure: SettingsAdventure,
   history: SettingsHistory,
-  achievement: SettingsAchievement,
   character: SettingsCharacter,
   background: SettingsBackground,
   log: SettingsLog,

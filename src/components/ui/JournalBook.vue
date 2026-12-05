@@ -1,7 +1,12 @@
 <template>
   <section
-    class="journal-paper journal-stack grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[5px_10px_10px_5px] border border-(--edge) bg-(--paper) text-(--ink) md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] max-md:landscape:grid-cols-[minmax(132px,26%)_minmax(0,1fr)] max-md:landscape:grid-rows-[minmax(0,1fr)]"
-    :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
+    class="journal-paper grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden text-(--ink) md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] max-md:landscape:grid-cols-[minmax(132px,26%)_minmax(0,1fr)] max-md:landscape:grid-rows-[minmax(0,1fr)]"
+    :class="
+      glass
+        ? 'gap-x-2'
+        : 'journal-stack rounded-[5px_10px_10px_5px] border border-(--edge) bg-(--paper)'
+    "
+    :data-mode="glass ? 'glass' : appearance.affectionDarkMode ? 'dark' : 'light'"
     :aria-label="title"
   >
     <aside
@@ -14,7 +19,11 @@
         </h2>
         <div
           v-if="total"
-          class="collection-slip md:relative md:mx-[0.2rem] md:mt-[1.7rem] md:mb-[1.4rem] md:-rotate-2 md:bg-(--slip) md:px-[16px] md:pt-[14px] md:pb-[12px]"
+          :class="
+            glass
+              ? 'md:mt-6 md:mb-5 md:rounded-xl md:border md:border-(--rule) md:bg-(--slip) md:px-4 md:pt-3.5 md:pb-3'
+              : 'collection-slip md:relative md:mx-[0.2rem] md:mt-[1.7rem] md:mb-[1.4rem] md:-rotate-2 md:bg-(--slip) md:px-[16px] md:pt-[14px] md:pb-[12px]'
+          "
         >
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-baseline gap-1.5 md:block">
@@ -64,6 +73,7 @@ defineProps<{
   completed: number;
   total: number;
   pageLabel?: string;
+  glass?: boolean;
 }>();
 const appearance = useAppearanceStore();
 </script>

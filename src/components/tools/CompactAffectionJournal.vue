@@ -48,7 +48,7 @@
                 class="portrait journal-narrow:m-0 journal-narrow:max-w-[110px] journal-narrow:flex-[0_0_32%] journal-narrow:px-[5px] journal-narrow:pt-[5px] relative mt-[32px] mb-[24px] w-[min(160px,88%)] -rotate-3 bg-(--photo-mat) px-[7px] pt-[7px]"
               >
                 <div
-                  class="portrait-image grid aspect-square place-items-center overflow-hidden bg-[#e5e9e5] text-[#4c6268]"
+                  class="portrait-image grid aspect-square place-items-center overflow-hidden bg-[#e4e6ef] text-[#4d5d8c]"
                 >
                   <img
                     v-if="avatarUrl"
@@ -174,11 +174,6 @@ onMounted(() => achievements.fetchAchievements());
 .journal-book {
   --action-hover: color-mix(in srgb, var(--ink) 9%, var(--paper));
   width: min(790px, calc(100% - 32px - var(--safe-area-inset-left) - var(--safe-area-inset-right)));
-}
-.journal-book[data-mode="light"] {
-  --paper: #fcfaf3;
-  --index-paper: color-mix(in srgb, var(--accent-color) 8%, #f1f0e6);
-  --binding: color-mix(in srgb, var(--accent-color) 29%, #53676b);
 }
 .journal-pages {
   max-height: min(

@@ -4,6 +4,7 @@
   >
     <JournalBook
       class="max-w-[1240px]"
+      glass
       :title="t('nav.adventure')"
       :icon="BookHeart"
       :stamp="BookOpenCheck"

@@ -1,27 +1,9 @@
 <template>
   <div
-    class="journal-stage journal-view journal-paper absolute inset-0 isolate flex size-full max-h-none max-w-none items-center justify-center overflow-hidden bg-transparent text-(--ink) scheme-light backdrop-blur-[24px] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:bg-[image:var(--wash)] data-[mode=dark]:scheme-dark max-md:portrait:flex-col max-md:portrait:items-stretch max-md:portrait:justify-start max-md:portrait:gap-[0.6rem]"
-    :data-mode="dark ? 'dark' : 'light'"
+    class="journal-stage journal-view journal-paper absolute inset-0 isolate flex size-full max-h-none max-w-none items-center justify-center overflow-hidden bg-transparent text-(--ink) max-md:portrait:flex-col max-md:portrait:items-stretch max-md:portrait:justify-start max-md:portrait:gap-[0.6rem]"
+    data-mode="glass"
     @click.self="emit('close')"
   >
-    <div
-      class="journal-ambient pointer-events-none absolute -inset-[36px] -z-2 blur-[30px]"
-      aria-hidden="true"
-    >
-      <img
-        v-if="sceneImage"
-        class="ambient-scene absolute inset-0 size-full object-cover"
-        :src="sceneImage"
-        alt=""
-      />
-      <img
-        v-if="portraitImage"
-        class="ambient-role absolute inset-0 size-full scale-[1.4] object-contain opacity-[0.76]"
-        :src="portraitImage.src"
-        alt=""
-      />
-    </div>
-
     <button
       v-if="enabled"
       type="button"
@@ -46,7 +28,7 @@
       >
         <PhotoDetailLayout :detail="showDetails" @close="emit('close')">
           <figure
-            class="portrait relative aspect-11/16 overflow-hidden rounded-xl bg-[#74858b] shadow-2xl shadow-black/60"
+            class="portrait relative aspect-11/16 overflow-hidden rounded-xl bg-[#565f80] shadow-2xl shadow-black/60"
             :class="
               showDetails
                 ? 'w-[min(46vw,60.5vh)] max-md:portrait:w-[min(40vw,16.5dvh)] max-md:portrait:-rotate-3'
@@ -152,7 +134,7 @@
         :active="section === 'achievements'"
         @click.self="emit('close')"
       >
-        <SettingsAchievement embedded class="h-full min-h-0 w-full" />
+        <SettingsAchievement class="h-full min-h-0 w-full" />
       </JournalSectionPane>
     </div>
     <nav
@@ -176,7 +158,7 @@
         </button>
         <span
           v-if="indicatorStyle"
-          class="section-indicator pointer-events-none absolute top-0 left-0 h-[2px] bg-(--ink) transition-[transform,width] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          class="section-indicator pointer-events-none absolute top-0 left-0 h-[2px] bg-(--rose) transition-[transform,width] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)]"
           :style="indicatorStyle"
           aria-hidden="true"
         ></span>
@@ -208,7 +190,6 @@ const SettingsAchievement = defineAsyncComponent(
   () => import("@/components/settings/pages/SettingsAchievement.vue"),
 );
 const props = defineProps<{
-  dark: boolean;
   role?: GameRole;
   portraitImage?: { src: string; standing: boolean };
   sceneImage: string;
@@ -220,8 +201,7 @@ const emit = defineEmits<{ close: []; toggleSize: []; imageError: [src: string] 
 const { t } = useI18n();
 const uiStore = useUIStore();
 const panelId = useId();
-const photoActionClass =
-  "inline-flex min-h-[28px] items-center justify-center rounded-lg border border-(--rule) bg-(--button-bg) px-3 py-1 text-[max(12px,0.875rem)] leading-5 text-(--ink) hover:bg-(--button-hover)";
+const photoActionClass = "stage-btn min-h-[28px] py-1 text-[max(12px,0.875rem)] leading-5";
 const showDetails = ref(true);
 export type JournalSection = "affection" | "stories" | "achievements";
 const section = ref<JournalSection>(
@@ -270,21 +250,6 @@ function goToCharacters() {
 </script>
 
 <style scoped>
-.journal-stage[data-mode="light"] {
-  --ink: #2e363b;
-  --muted: #515c60;
-  --rose: #8c465d;
-  --rule: #66747745;
-  --track: #64757548;
-  --wash: linear-gradient(100deg, #dad9d166, #f2eee3d9 56%, #f6f2e9eb);
-  --button-bg: #fbf8f0a8;
-  --button-hover: #fffdf3e6;
-}
-.journal-stage[data-mode="dark"] {
-  --wash: radial-gradient(ellipse at 38% 48%, #151b19a8 8%, #1b211fe6 62%, #171c1bf5);
-  --button-bg: #252d29b8;
-  --button-hover: #59635a88;
-}
 .journal-stage,
 .journal-profile {
   padding: max(3vh, var(--safe-area-inset-top)) max(3vh, var(--safe-area-inset-right))
@@ -295,7 +260,7 @@ function goToCharacters() {
     max(3vh, var(--safe-area-inset-left));
 }
 .portrait-image {
-  background: radial-gradient(ellipse at top, #c1c9bf, #6e858c 75%);
+  background: radial-gradient(ellipse at top, #c9cde0, #59648a 75%);
 }
 .entries-scroll {
   mask-image: linear-gradient(

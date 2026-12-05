@@ -493,18 +493,18 @@ async function download() {
   --code-removed: #52373b;
   --paper-ink: #ece6d9;
   --paper-heading: #f7eddb;
-  --paper-muted: #c2b6a2;
-  --paper-accent: #e4b28a;
-  --paper-line: #696152;
-  --paper-tint: #dec9a31a;
-  --paper-code: #252623;
-  --paper-thumb: #827b6d;
-  box-shadow: 0 14px 36px #10141470;
+  --paper-muted: #b8b6c2;
+  --paper-accent: #eea3b4;
+  --paper-line: #474b5c;
+  --paper-tint: #93a5d61c;
+  --paper-code: #1b1e27;
+  --paper-thumb: #5f6478;
+  box-shadow: 0 14px 36px #0a0c1470;
 }
 .letter-paper[data-mode="dark"][data-paper="classic"] {
-  --paper-bg: #30312d;
-  --paper-ruling: #c7baa027;
-  --paper-tape: #b09963b8;
+  --paper-bg: #22252f;
+  --paper-ruling: #93a5d61c;
+  --paper-tape: #b9808db8;
 }
 .letter-paper[data-mode="dark"][data-paper="cute"] {
   --paper-bg: #362e34;

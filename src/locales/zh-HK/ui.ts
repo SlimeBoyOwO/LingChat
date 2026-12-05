@@ -562,6 +562,8 @@ export default {
   },
   calendarPage: {
     yearMonth: "{year}年 {month}月",
+    prevMonth: "上個月",
+    nextMonth: "下個月",
     week: {
       sun: "日",
       mon: "一",

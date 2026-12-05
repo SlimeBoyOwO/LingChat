@@ -73,16 +73,6 @@
         <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.history") }}</p>
       </Button>
       <Button
-        ref="achievementBtn"
-        type="nav"
-        class="shrink-0"
-        icon="achievement"
-        @click="() => switchTab('achievement', 'achievementBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'achievement' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.achievement") }}</p>
-      </Button>
-      <Button
         ref="saveBtn"
         type="nav"
         class="shrink-0"
@@ -171,7 +161,6 @@ const backgroundBtn = ref<ButtonRef | null>(null);
 const petBtn = ref<ButtonRef | null>(null);
 const soundBtn = ref<ButtonRef | null>(null);
 const historyBtn = ref<ButtonRef | null>(null);
-const achievementBtn = ref<ButtonRef | null>(null);
 const saveBtn = ref<ButtonRef | null>(null);
 const advanceBtn = ref<ButtonRef | null>(null);
 const updateBtn = ref<ButtonRef | null>(null);
@@ -191,7 +180,6 @@ const handleIndicatorMove = (currentRefName: string) => {
     petBtn,
     soundBtn,
     historyBtn,
-    achievementBtn,
     saveBtn,
     advanceBtn,
     updateBtn,
@@ -275,9 +263,6 @@ const initIndicator = () => {
       break;
     case "history":
       activeButton = historyBtn.value;
-      break;
-    case "achievement":
-      activeButton = achievementBtn.value;
       break;
     case "save":
       activeButton = saveBtn.value;

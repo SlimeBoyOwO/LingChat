@@ -1,0 +1,64 @@
+@layer components {
+  /* 全屏透明界面：直接铺在模糊场景与深色遮罩上，好感手记全屏与日程共用 */
+  .glass-stage,
+  .journal-paper[data-mode="glass"] {
+    color-scheme: dark;
+    --paper: transparent;
+    --index-paper: transparent;
+    --slip: #ffffff12;
+    --note: #222532f2;
+    --ink: #f5f2ec;
+    --muted: #ffffffa3;
+    --rose: #f4abbc;
+    --binding: #a9b8e4;
+    --earned: #ebcb88;
+    --pencil: #ffffff55;
+    --rule: #ffffff24;
+    --track: #ffffff26;
+    --cool: #aec4ec;
+    --troubled: #ebb3c7;
+    --improved: #addab8;
+    --grid-ink: transparent;
+    --ruling: #ffffff0a;
+    --gutter: transparent;
+    --edge: transparent;
+    --sheet-shadow: none;
+    --tape: transparent;
+    --thumb: #ffffff40;
+    --seal-muted: #ffffff8c;
+    --seal-neutral: #ffffff0d;
+    --seal-line-muted: #ffffff45;
+    --seal-earned: #ebcb8824;
+    --seal-line-earned: #ebcb88b0;
+    --challenge-ink: #f4abbc;
+    --challenge-paper: #f4abbc24;
+    --challenge-line: #f4abbcb0;
+    --on-seal: #1d2029;
+    --button-hover: #ffffff1a;
+  }
+  .stage-btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-sm text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40;
+  }
+  .stage-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-(--rose) px-4 py-1.5 text-sm font-semibold text-(--on-seal) transition hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
+  }
+  .stage-icon-btn {
+    @apply grid size-8 shrink-0 place-items-center rounded-full text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink);
+  }
+  .stage-card {
+    @apply rounded-xl border border-(--rule) bg-(--slip);
+  }
+  .stage-card-link {
+    @apply cursor-pointer transition-colors hover:border-white/30 hover:bg-white/10;
+  }
+  .stage-field {
+    @apply w-full rounded-lg border border-(--rule) bg-white/5 px-3.5 py-2.5 text-sm text-(--ink) transition-colors outline-none placeholder:text-(--muted) focus:border-(--rose)/70 disabled:opacity-50;
+    color-scheme: dark;
+  }
+  .stage-field option {
+    background: #222532;
+  }
+  .stage-nav-item {
+    @apply flex w-full items-center gap-2.5 rounded-r-md border-l-2 border-transparent px-3 py-2.5 text-left text-sm text-(--muted) transition-colors hover:text-(--ink) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-semibold aria-[current=page]:text-(--rose);
+  }
+}

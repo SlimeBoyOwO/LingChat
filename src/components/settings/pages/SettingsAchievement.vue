@@ -1,8 +1,8 @@
 <template>
   <div class="flex items-center justify-center px-3 pt-2 pb-5 sm:px-6 sm:pt-4 sm:pb-7">
     <JournalBook
-      class="achievement-book"
-      :class="embedded ? 'max-h-none max-w-[1240px]' : 'max-h-[648px] max-w-[1060px]'"
+      class="achievement-book max-w-[1240px]"
+      glass
       :title="$t('settings.achievement.title')"
       :icon="BookMarked"
       :stamp="Trophy"
@@ -40,7 +40,7 @@
                 v-for="page in category.pages"
                 :key="page.id"
                 type="button"
-                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#394a3a16]"
+                class="index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--rose) aria-[current=page]:border-(--rose) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--rose) aria-[current=page]:shadow-[0_1px_2px_#2f334016]"
                 :aria-current="page.id === currentPage?.id ? 'page' : undefined"
                 :title="page.name"
                 @click="selectPage(page.id)"
@@ -61,7 +61,7 @@
         >
           <span class="shrink-0 text-(--muted)">{{ $t("settings.achievement.contents") }}</span>
           <select
-            class="min-w-0 flex-1 rounded-sm bg-(--paper) px-2 py-1 font-semibold"
+            class="min-w-0 flex-1 rounded-sm bg-(--note) px-2 py-1 font-semibold"
             :value="currentPage?.id"
             @change="selectPage(($event.target as HTMLSelectElement).value)"
           >
@@ -194,7 +194,6 @@ import {
   type Achievement,
   type AchievementPage,
 } from "@/stores/modules/ui/achievement";
-import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { resetAchievements } from "@/api/services/achievement";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { i18n } from "@/locales";
@@ -204,9 +203,7 @@ import AchievementNode from "./achievement/AchievementNode.vue";
 import AchievementDetail from "./achievement/AchievementDetail.vue";
 import { iconComponent } from "./achievement/icons";
 
-const props = defineProps<{ embedded?: boolean }>();
 const store = useAchievementStore();
-const dialogStore = useDialogStore();
 const isDev = import.meta.env.DEV;
 
 const collapsed = ref(new Set<string>());
@@ -312,7 +309,7 @@ async function resetCurrentPage() {
   const page = currentPage.value;
   if (!page) return;
   const message = i18n.global.t("settings.achievement.resetConfirm");
-  if (!(await (props.embedded ? ask(message) : dialogStore.confirm(message)))) return;
+  if (!(await ask(message))) return;
   try {
     await resetAchievements(page.achievements.map((a) => a.id));
   } catch (error) {

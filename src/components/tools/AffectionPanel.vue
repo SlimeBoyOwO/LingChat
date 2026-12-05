@@ -29,7 +29,7 @@
     <dialog
       ref="journal"
       :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
-      :data-book-backdrop="visible && !fullscreen"
+      :data-backdrop="visible ? (fullscreen ? 'photo' : 'book') : undefined"
       :aria-label="t('ui.affection.journalTitle')"
       class="affection-journal fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0"
       @cancel.self.prevent="cancelJournal"
@@ -50,7 +50,6 @@
               :is="fullscreen ? FullscreenAffectionJournal : CompactAffectionJournal"
               :key="fullscreen ? 'fullscreen' : 'compact'"
               v-bind="viewProps"
-              :dark="appearance.affectionDarkMode"
               :role="role"
               @close="close"
               @toggle-size="toggleSize"
@@ -383,7 +382,7 @@ const viewProps = computed(() =>
         enabled: enabled.value,
         initialSection: initialSection.value,
       }
-    : { avatarUrl: avatarUrl.value },
+    : { avatarUrl: avatarUrl.value, dark: appearance.affectionDarkMode },
 );
 
 const affection = computed(() => role.value?.affection);
@@ -668,12 +667,16 @@ watch(
     background-color 0.28s ease,
     backdrop-filter 0.28s ease;
 }
-.affection-journal[data-book-backdrop="true"]::backdrop {
+.affection-journal[data-backdrop="book"]::backdrop {
   background: rgb(16 23 31 / 49%);
   backdrop-filter: blur(4px);
 }
+.affection-journal[data-backdrop="photo"]::backdrop {
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(24px);
+}
 @starting-style {
-  .affection-journal[data-book-backdrop="true"]::backdrop {
+  .affection-journal[data-backdrop]::backdrop {
     background: rgb(16 23 31 / 0%);
     backdrop-filter: blur(0);
   }

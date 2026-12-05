@@ -14,7 +14,7 @@
       <!-- 期望间隔是个抽象数字，这里回显它反推出来的兴趣增长范围 -->
       <p
         v-if="setting.key === 'PROACTIVE_EXPECTED_INTERVAL_MINUTES' && growthRange"
-        class="mt-2 text-sm text-gray-400"
+        class="mt-2 text-sm text-(--muted)"
       >
         {{
           $t("ui.proactivePage.growthRangeHint", {
@@ -25,14 +25,11 @@
       </p>
     </div>
 
-    <div class="flex h-auto w-auto items-center gap-2 align-text-bottom">
-      <div
-        class="bg-brand w-18 cursor-pointer rounded-lg border-none px-5 py-2.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-[#0056b3]"
-        @click="saveSettings"
-      >
+    <div class="flex items-center gap-3">
+      <button type="button" class="stage-btn-primary" @click="saveSettings">
         {{ $t("ui.proactivePage.save") }}
-      </div>
-      <p :style="{ color: saveStatus.color }">
+      </button>
+      <p class="text-sm" :style="{ color: saveStatus.color }">
         {{ saveStatus.message }}
       </p>
     </div>
@@ -53,7 +50,7 @@ const uiStore = useUIStore();
 const settings = ref<Record<string, ConfigItem>>({});
 const saveStatus = reactive({
   message: "",
-  color: "#4ade80",
+  color: "#addab8",
 });
 
 const reminderStyleOptions = computed(() => [
@@ -99,12 +96,12 @@ const saveSettings = async () => {
     // 保存成功后实时重载主动系统，让新配置立即生效
     await reloadProactiveSystem();
     saveStatus.message = t("ui.proactivePage.success");
-    saveStatus.color = "#4ade80";
+    saveStatus.color = "#addab8";
 
     await loadConfig();
   } catch (error: any) {
     saveStatus.message = t("ui.proactivePage.error", { message: error.message });
-    saveStatus.color = "red";
+    saveStatus.color = "#fca5a5";
   } finally {
     setTimeout(() => {
       saveStatus.message = "";

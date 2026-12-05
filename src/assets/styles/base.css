@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./journal-paper.css";
+@import "./glass-stage.css";
 
 @theme {
   /* 字体配置 */
