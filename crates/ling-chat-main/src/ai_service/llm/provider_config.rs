@@ -92,10 +92,11 @@ impl LlmProviderConfig {
     }
 
     /// 判断对话协议能否直接承载图片，包括 Codex 的 Responses 输入。
+    /// minimax 走 genai Anthropic 通道，图片需 base64 内联（GenaiProvider 已按协议拆分）。
     pub fn is_native_multimodal_capable(&self) -> bool {
         matches!(
             self.provider.to_lowercase().as_str(),
-            "openai" | "deepseek" | "lmstudio" | "gemini" | "codex"
+            "openai" | "deepseek" | "lmstudio" | "gemini" | "codex" | "minimax"
         )
     }
 

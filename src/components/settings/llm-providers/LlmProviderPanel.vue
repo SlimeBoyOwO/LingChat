@@ -51,6 +51,7 @@
                 {{ $t("settings.llmProviders.form.providerLmstudio") }}
               </option>
               <option value="gemini">Gemini</option>
+              <option value="minimax">MiniMax</option>
               <option value="kimicode">Kimi Code (kimi-for-coding)</option>
               <option value="codex">{{ $t("settings.llmProviders.form.providerCodex") }}</option>
             </select>
@@ -627,6 +628,10 @@ function onProviderChange() {
     editing.model = "kimi-for-coding";
     editing.base_url = "https://api.kimi.com/coding";
     kimicodeAutoFilled.value = true;
+  } else if (editing.provider === "minimax") {
+    // MiniMax 走 Anthropic 兼容通道，国内站默认端点；切到国际站手动改 base_url 即可
+    editing.model = "MiniMax-M3.1-Flash";
+    editing.base_url = "https://api.minimaxi.com/anthropic/v1";
   } else if (editing.provider === "codex") {
     // Codex：OAuth 订阅，无需 key/base_url；模型从登录账号在线发现
     editing.model = "gpt-5.6-sol";
