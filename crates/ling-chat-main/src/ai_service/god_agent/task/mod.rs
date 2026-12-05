@@ -1,7 +1,8 @@
 //! 插件发起的后台导演任务：一次提示词加一个提交工具，在后台跑工具循环。
 //!
 //! 任务内容由插件提供：system prompt、数据载荷、提交工具的名称与参数 schema 都随
-//! 请求传来，宿主不解释具体领域。宿主只负责运行、限时、存档失效与信号通知。
+//! 请求传来，宿主不解释具体领域。插件可用 `tier` 指定上帝 Agent 档位，缺省为中级。
+//! 宿主只负责运行、限时、存档失效与信号通知。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use tokio::sync::{Mutex, watch};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::config::GodTier;
 use crate::ai_service::god_agent::core::{GodAgentCore, tail_lines};
 use crate::ai_service::llm::{LlmClient, slot_snapshot};
 use crate::ai_service::skill_agent::config::SkillAgentConfig;
@@ -382,7 +384,8 @@ pub async fn start(
     request: Value,
 ) -> Result<String, String> {
     let kind = normalize_kind(&kind).ok_or_else(|| "任务类型不合法".to_string())?;
-    let llm = slot_snapshot(&core.llm)
+    let tier = parse_tier(&request)?;
+    let llm = slot_snapshot(core.slot(tier))
         .await
         .ok_or_else(|| "上帝Agent 没有可用的模型".to_string())?;
     let mut prepared = prepare(&request)?;
@@ -401,7 +404,7 @@ pub async fn start(
 
     let context = std::mem::take(&mut prepared.context);
     let task_id = core.tasks.begin(&plugin_id, &kind, context).await?;
-    tracing::info!(task = %task_id, kind = %kind, plugin = %plugin_id, "导演后台任务已受理");
+    tracing::info!(task = %task_id, kind = %kind, plugin = %plugin_id, tier = ?tier, "导演后台任务已受理");
     let core_for_task = core.clone();
     let app_for_task = app.clone();
     let task_id_for_task = task_id.clone();
@@ -427,6 +430,18 @@ pub async fn start(
         core_for_task.tasks.finish(&task_id_for_task, outcome).await;
     });
     Ok(task_id)
+}
+
+/// 插件在请求里用 `tier` 指定上帝 Agent 档位（basic / medium / advanced），省略时用中级。
+fn parse_tier(request: &Value) -> Result<GodTier, String> {
+    match request.get("tier") {
+        None | Some(Value::Null) => Ok(GodTier::Medium),
+        Some(value) => value
+            .as_str()
+            .map(str::trim)
+            .and_then(|tier| GodTier::parse(&tier.to_ascii_lowercase()))
+            .ok_or_else(|| "tier 只能是 basic、medium 或 advanced".to_string()),
+    }
 }
 
 /// 发起时的存档与现在不一致就作废。无档开局被自动建档不算切档。

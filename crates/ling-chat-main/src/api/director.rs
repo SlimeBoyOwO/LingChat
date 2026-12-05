@@ -47,7 +47,7 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
     }
     let (save_id, running, messages) = core.director.state_snapshot().await;
     Ok(DirectorState {
-        available: slot_snapshot(&core.llm).await.is_some(),
+        available: slot_snapshot(&core.director.llm).await.is_some(),
         save_bound: save_id.is_some(),
         save_id,
         running,
@@ -70,7 +70,7 @@ pub async fn director_start_chat(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let llm = slot_snapshot(&core.llm)
+    let llm = slot_snapshot(&core.director.llm)
         .await
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
     let provider = Some(llm.config().provider.clone());
@@ -172,7 +172,7 @@ pub async fn director_get_context(
         let guard = game_status.lock().await;
         DirectorAgent::assemble(&guard, window)
     };
-    let (provider, model) = match slot_snapshot(&core.llm).await {
+    let (provider, model) = match slot_snapshot(&core.director.llm).await {
         Some(llm) => (
             Some(llm.config().provider.clone()),
             Some(llm.config().model.clone()),

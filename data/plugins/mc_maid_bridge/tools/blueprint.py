@@ -197,6 +197,7 @@ def _start(plan, site, inventory, problem="", recipe=""):
             "system_prompt": _system_prompt(plan),
             "prompt": _request_prompt(plan, site, inventory, problem, recipe),
             "include_recent": True,
+            "tier": "advanced",
             "skills": [SKILL],
             "submit": SUBMIT_SPEC,
             "context": plan,

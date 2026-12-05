@@ -72,7 +72,7 @@ pub struct DirectorSession {
 }
 
 pub struct DirectorAgent {
-    /// 与上帝 Agent 共用同一槽位，热切换 LLM 自动生效。
+    /// 与中级上帝 Agent 共用同一槽位，热切换 LLM 自动生效。
     pub llm: LlmSlot,
     pub session: tokio::sync::Mutex<DirectorSession>,
 }

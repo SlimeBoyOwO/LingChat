@@ -24,9 +24,9 @@ use crate::ai_service::types::GameLine;
 use crate::db::entities::line::LineAttribute;
 
 pub struct GodAgentCore {
-    /// 高级档 LLM 槽位（导演对话、后台导演任务），支持运行时热切换。
+    /// 高级档 LLM 槽位（插件指定高级档的后台导演任务），支持运行时热切换。
     pub llm: LlmSlot,
-    /// 中级档 LLM 槽位（好感度评估、拍照构图）。
+    /// 中级档 LLM 槽位（好感度评估、拍照构图、导演对话、后台导演任务默认档）。
     pub medium_llm: LlmSlot,
     /// 初级档 LLM 槽位（多人选人、工具推荐）。
     pub basic_llm: LlmSlot,
@@ -37,7 +37,7 @@ pub struct GodAgentCore {
     registry: Arc<ToolRegistry>,
     /// 交互会话分支：导演。会话状态封在分支内部，中枢只存这一个字段。
     pub director: DirectorAgent,
-    /// 插件发起的后台导演任务（本期是建筑）。单槽位、仅内存。
+    /// 插件发起的后台导演任务，档位由插件在请求里指定。单槽位、仅内存。
     pub tasks: DirectorTaskManager,
 }
 
@@ -49,7 +49,7 @@ impl GodAgentCore {
         config: GodAgentConfig,
     ) -> Self {
         Self {
-            director: DirectorAgent::new(llm.clone()),
+            director: DirectorAgent::new(medium_llm.clone()),
             tasks: DirectorTaskManager::new(),
             llm,
             medium_llm,

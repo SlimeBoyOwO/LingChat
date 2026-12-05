@@ -1071,6 +1071,7 @@ r = director_task_start("building", {
     "system_prompt": "你是……（任务说明与约束）",
     "prompt": "……（本次任务的用户消息）",
     "include_recent": True,          # 由宿主在消息末尾追加最近对话，默认 True
+    "tier": "advanced",              # 可选：上帝 Agent 档位 basic / medium / advanced，默认 medium
     "skills": ["minecraft-builder-skill"],  # 可选：发起插件 skills/ 下的技能
     "submit": {
         "tool": "submit_building_blueprint",
@@ -1085,6 +1086,7 @@ r = director_task_start("building", {
 ```
 
 - 立刻返回；同一时间只跑一个任务，已有任务在跑时返回 `{ok: False, error}`。
+- `tier` 决定用哪一档上帝 Agent 的模型：`basic`（求快）、`medium`（默认，与导演侧栏同档）、`advanced`（复杂任务，如建筑蓝图）。档位对应的模型在「大模型管理」里指派，未指派时按宿主的回退顺序选取；填了其他值直接拒绝。
 - `system_prompt`、`prompt` 与提交工具定义都有体积上限，超过时直接拒绝；技能内容另算，单个技能与总量也有上限。
 - 导演在自己的工具循环里调用 `submit.tool`，整个任务只认一次提交。宿主按字段名取出结果与摘要并保存，不解释内容。
 - 任务进入终态后宿主派发 `director_task` 信号（只发给发起者）；payload 只带 id、状态、摘要与错误。

@@ -113,7 +113,8 @@ def director_task_start(kind: str, request: Dict[str, Any]) -> Dict[str, Any]:
     skills/<name>/SKILL.md，再退回全局技能库；找到后注入 system prompt，并给
     导演一个只读的 skill_read 工具。成功 {ok, task_id}；已有任务在跑时
     {ok: False, error}。任务进入终态后宿主派发 director_task 信号。
-    可选 context: 插件自己的备忘（≤16KB），取结果时原样带回。"""
+    可选 context: 插件自己的备忘（≤16KB），取结果时原样带回。
+    可选 tier: "basic" / "medium" / "advanced"，指定上帝 Agent 档位，默认 medium。"""
 
 def director_task_status(*, task_id: Optional[str] = ...) -> Dict[str, Any]:
     """查导演任务进度；省略 task_id 时查当前插件最近一次任务。

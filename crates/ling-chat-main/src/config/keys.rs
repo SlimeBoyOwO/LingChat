@@ -12,11 +12,11 @@ pub const LLM_BASE_URL: &str = "llm.base_url";
 pub const LLM_PROVIDERS: &str = "llm.providers";
 pub const LLM_CHAT_PROVIDER_ID: &str = "llm.chat_provider_id";
 pub const LLM_TRANSLATE_PROVIDER_ID: &str = "llm.translate_provider_id";
-/// 高级上帝 Agent（导演侧栏、后台导演任务）。
+/// 高级上帝 Agent（插件指定高级档的后台导演任务，如建筑蓝图）。
 pub const LLM_GOD_AGENT_PROVIDER_ID: &str = "llm.god_agent_provider_id";
 /// 初级上帝 Agent（多人选人、工具推荐）。
 pub const LLM_GOD_AGENT_BASIC_PROVIDER_ID: &str = "llm.god_agent_basic_provider_id";
-/// 中级上帝 Agent（好感度评估、记忆压缩、拍照构图）。
+/// 中级上帝 Agent（好感度评估、记忆压缩、拍照构图、导演侧栏、后台导演任务默认档）。
 pub const LLM_GOD_AGENT_MEDIUM_PROVIDER_ID: &str = "llm.god_agent_medium_provider_id";
 pub const LLM_VISION_PROVIDER_ID: &str = "llm.vision_provider_id";
 pub const LLM_AUDIO_PROVIDER_ID: &str = "llm.audio_provider_id";
