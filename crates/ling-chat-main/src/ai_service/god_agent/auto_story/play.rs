@@ -71,7 +71,16 @@ pub async fn spawn(
             gs.current_role_id = gs.auto_story.previous_role_id;
         }
         match result {
-            Ok(()) => gs.auto_story.abandon(),
+            Ok(()) => {
+                let title = gs
+                    .auto_story
+                    .candidate
+                    .as_ref()
+                    .map(|c| c.plan.title.clone())
+                    .unwrap_or_default();
+                gs.auto_story.abandon();
+                gs.auto_story.notice = Some(format!("《{title}》已结束，已回到正常聊天"));
+            },
             Err(error) => {
                 gs.auto_story.phase = StoryPhase::Interrupted;
                 gs.auto_story.last_error = Some(format!("小剧情已中断，不会自动重播：{error}"));

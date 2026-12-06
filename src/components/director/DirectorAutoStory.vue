@@ -4,15 +4,9 @@
     class="mx-3 mb-2 shrink-0 rounded-lg bg-white/5 px-3 py-2 text-xs text-white/70"
   >
     <div class="flex items-center gap-2">
-      <label class="flex cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
-          :checked="state.enabled"
-          :disabled="saving || !store.available"
-          @change="toggle"
-        />
+      <Toggle :checked="state.enabled" :disabled="saving || !store.available" @change="toggle">
         自动小剧情
-      </label>
+      </Toggle>
       <label class="ml-auto flex items-center gap-1">
         每
         <input
@@ -28,14 +22,23 @@
         轮准备
       </label>
     </div>
-    <p class="mt-1.5 text-white/45">{{ status }}</p>
-    <p v-if="state.lastError" class="mt-1 text-amber-200/80">{{ state.lastError }}</p>
+    <p class="mt-1.5 text-white/80" role="status">{{ status }}</p>
+    <p v-if="state.notice" class="mt-1 text-white/60">{{ state.notice }}</p>
+    <p v-if="state.lastError" class="mt-1 text-amber-200/80" role="alert">{{ state.lastError }}</p>
+    <details v-if="state.title" class="mt-2">
+      <summary class="cursor-pointer text-sky-200">剧情大纲 · {{ state.title }}</summary>
+      <div class="mt-2 max-h-48 space-y-2 overflow-y-auto whitespace-pre-wrap">
+        <p>{{ state.outline || "这份旧草稿没有保存大纲，以下是开场要求。" }}</p>
+        <p v-if="state.opening" class="text-white/50">开场要求：{{ state.opening }}</p>
+      </div>
+    </details>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useDirectorStore } from "@/stores/modules/director";
+import Toggle from "@/components/base/widget/Toggle.vue";
 
 const store = useDirectorStore();
 const state = computed(() => store.autoStory);
@@ -44,12 +47,12 @@ const status = computed(() => {
   const story = state.value;
   if (!story?.enabled) return "开启后根据聊天准备小剧情，并自动寻找自然的接入时机。";
   const labels = {
-    idle: `正常聊天 · ${story.completedRounds}/${story.interval} 轮`,
-    generating: "正在后台准备，聊天可以继续",
-    ready: "剧情已就绪，将根据下一轮聊天寻找衔接时机",
-    transition: "结合当前聊天逐轮铺垫",
-    entering: "等待本轮对话自然结束",
-    playing: "小剧情进行中",
+    idle: `${story.lastError ? "上次生成失败 · " : "等待生成 · "}${story.completedRounds}/${story.interval} 轮`,
+    generating: "生成中 · 正在后台准备剧情，聊天可以继续",
+    ready: "已生成 · 等待合适的衔接时机",
+    transition: "过渡中 · 结合当前聊天逐轮铺垫",
+    entering: "准备入场 · 等待本轮对话自然结束",
+    playing: `播放中 · ${story.title ?? "小剧情"}`,
     interrupted: "剧情已中断；关闭后重新开启可继续准备新的剧情",
   };
   return labels[story.phase];
@@ -64,8 +67,8 @@ async function save(enabled: boolean, interval: number) {
     saving.value = false;
   }
 }
-function toggle(event: Event) {
-  void save((event.target as HTMLInputElement).checked, state.value?.interval ?? 8);
+function toggle(enabled: boolean) {
+  void save(enabled, state.value?.interval ?? 8);
 }
 function changeInterval(event: Event) {
   const input = event.target as HTMLInputElement;

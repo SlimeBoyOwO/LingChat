@@ -23,6 +23,24 @@ fn 自动剧情事件集合与现有引擎字典一致() {
     assert_eq!(supported, engine);
 }
 
+#[test]
+fn 草稿缺少事件类型时在提交入口拒绝且旧存档兼容大纲字段() {
+    use crate::ai_service::tools::executor::{Tool, validate_value};
+    let definition = super::tools::SubmitStory.definition();
+    let mut value = json!({
+        "title": "阳台", "opening": "聊天结束后", "outline": "看雨并选择聊天话题",
+        "events": [{"text": "雨停了"}]
+    });
+    assert!(validate_value("story", &definition.function.parameters, &value).is_err());
+    value["events"][0]["type"] = json!("narration");
+    assert!(validate_value("story", &definition.function.parameters, &value).is_ok());
+    value.as_object_mut().unwrap().remove("outline");
+    let plan: StoryPlan = serde_json::from_value(value).unwrap();
+    assert!(plan.outline.is_empty());
+    let state: AutoStoryState = serde_json::from_value(json!({})).unwrap();
+    assert!(state.notice.is_none());
+}
+
 async fn game() -> GameStatus {
     GameStatus::new(GameRoleManager::new(
         std::env::temp_dir(),
@@ -61,6 +79,7 @@ fn candidate() -> StoryCandidate {
         plan: StoryPlan {
             title: "未来剧情标题".into(),
             opening: "角色已经主动提出去阳台".into(),
+            outline: "阳台上的一次交谈，玩家可以选择话题".into(),
             events: vec![json!({"type": "narration", "text": "未发生的后续秘密"})],
             chapters: Default::default(),
             roles: Default::default(),

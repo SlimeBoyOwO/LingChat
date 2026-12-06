@@ -32,6 +32,14 @@ pub const STORY_EVENTS: &[&str] = &[
 
 pub struct SubmitStory;
 
+fn story_event_schema() -> Value {
+    json!({
+        "type": "object", "required": ["type"],
+        "properties": {"type": {"type": "string", "enum": STORY_EVENTS}},
+        "additionalProperties": true
+    })
+}
+
 #[async_trait]
 impl Tool for SubmitStory {
     fn definition(&self) -> ToolDefinition {
@@ -39,12 +47,13 @@ impl Tool for SubmitStory {
             SUBMIT_STORY,
             "提交待演出的小剧本；仅检查和返回草案，不播放、不写人物记忆。",
             json!({
-                "type": "object", "required": ["title", "opening", "events"],
+                "type": "object", "required": ["title", "opening", "outline", "events"],
                 "properties": {
                     "title": {"type": "string"},
+                    "outline": {"type": "string", "description": "给用户查看的简短剧情大纲，概述发展与可能的选择，不把玩家尚未做出的选择写成事实。"},
                     "opening": {"type": "string", "description": "简短开场要求：地点、在场角色、必要前提、希望引出的情境。"},
-                    "events": {"type": "array", "items": {"type": "object"}, "description": "约十个剧本事件，字段按提供的事件字典填写。"},
-                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "object"}}, "description": "可选后续章节，events 为 intro 开场；章节跳转只允许本候选内的章节或 end。"},
+                    "events": {"type": "array", "items": story_event_schema(), "description": "约十个剧本事件。每项必须有 type，其他事件字段与 type 放在同一层。"},
+                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": "可选后续章节，events 为 intro 开场；章节跳转只允许本候选内的章节或 end。"},
                     "roles": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "角色别名到现有 role_id 的映射；MAIN 保留给当前聊天角色，不要重复创建角色。"},
                 },
                 "additionalProperties": false,
@@ -63,11 +72,13 @@ impl Tool for SubmitStory {
             || plan.title.chars().count() > 100
             || plan.opening.trim().is_empty()
             || plan.opening.chars().count() > 1200
+            || plan.outline.trim().is_empty()
+            || plan.outline.chars().count() > 2000
             || plan.events.is_empty()
             || plan.events.len() > 24
         {
             return Err(ToolError::InvalidArguments(
-                "需要标题、简短开场及 1—24 个事件，建议约十个".into(),
+                "需要标题、简短开场、2000 字以内的大纲及 1—24 个事件，建议约十个".into(),
             ));
         }
         let app = context.require_app()?;
@@ -105,7 +116,8 @@ impl Tool for SubmitStory {
             let kind = event
                 .get("type")
                 .and_then(Value::as_str)
-                .unwrap_or("")
+                .filter(|kind| !kind.trim().is_empty())
+                .ok_or_else(|| ToolError::InvalidArguments("剧本事件缺少有效的 type；请使用例如 {\"type\":\"narration\",\"text\":\"旁白\"} 的扁平结构".into()))?
                 .to_string();
             if !STORY_EVENTS.contains(&kind.as_str()) {
                 return Err(ToolError::InvalidArguments(format!(

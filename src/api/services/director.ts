@@ -45,6 +45,9 @@ export interface AutoStoryState {
   completedRounds: number;
   phase: "idle" | "generating" | "ready" | "transition" | "entering" | "playing" | "interrupted";
   title: string | null;
+  opening: string | null;
+  outline: string | null;
+  notice: string | null;
   lastError: string | null;
 }
 

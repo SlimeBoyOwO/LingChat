@@ -95,6 +95,14 @@ pub async fn configure(app: &AppHandle, enabled: bool, interval: u32) -> Result<
         gs.auto_story_cancel = CancellationToken::new();
         gs.auto_story.abandon();
         gs.auto_story.last_error = None;
+        gs.auto_story.notice = Some(
+            if enabled {
+                "已开启，达到设定轮数后准备剧情"
+            } else {
+                "已关闭自动小剧情"
+            }
+            .into(),
+        );
     }
     gs.auto_story.enabled = enabled;
     gs.auto_story.interval = interval;
@@ -244,6 +252,16 @@ pub async fn before_turn(
     let mut turn = TransitionTurn::default();
     let mut narrated = false;
     gs.auto_story.last_error = None;
+    gs.auto_story.notice = Some(format!(
+        "{}：{}",
+        match decision.action {
+            TransitionAction::Wait => "继续等待",
+            TransitionAction::Guide => "正在铺垫",
+            TransitionAction::Enter => "准备进入剧情",
+            TransitionAction::Abandon => "已放弃本次剧情",
+        },
+        decision.reason
+    ));
     match decision.action {
         TransitionAction::Abandon => gs.auto_story.abandon(),
         TransitionAction::Enter => {
@@ -254,6 +272,8 @@ pub async fn before_turn(
             gs.auto_story.candidate.as_mut().unwrap().transition_turns += 1;
             if gs.auto_story.candidate.as_ref().unwrap().transition_turns > 16 {
                 gs.auto_story.abandon();
+                gs.auto_story.notice =
+                    Some("本次剧情未找到合适的接入时机，后续聊天将准备新的剧情".into());
             } else if decision.action == TransitionAction::Guide {
                 gs.auto_story.phase = StoryPhase::Transition;
                 if !decision.narration.trim().is_empty() {
@@ -342,6 +362,7 @@ pub async fn completed_turn(app: AppHandle, generation: u64) {
             gs.auto_story.phase = StoryPhase::Generating;
             gs.auto_story.request_id = Some(id.clone());
             gs.auto_story.last_error = None;
+            gs.auto_story.notice = Some("正在根据近期聊天生成剧情和大纲".into());
             Some((id, gs.auto_story_cancel.clone(), context::capture(&gs)))
         } else {
             None
@@ -395,10 +416,13 @@ async fn generate(
                 narrations: Vec::new(),
             });
             gs.auto_story.phase = StoryPhase::Ready;
+            gs.auto_story.notice =
+                Some("剧情已生成，可展开查看大纲；下一轮聊天开始判断衔接".into());
         },
         Err(error) => {
             gs.auto_story.phase = StoryPhase::Idle;
-            gs.auto_story.last_error = Some(error.to_string());
+            gs.auto_story.last_error = Some(format!("小剧本生成失败：{error}"));
+            gs.auto_story.notice = Some("本次未生成可播放剧情，达到设定轮数后重新准备".into());
         },
     }
     if let Err(error) = persist(&app, &gs).await {
@@ -425,12 +449,13 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
         .iter()
         .filter(|e| STORY_EVENTS.contains(&e.type_key))
         .collect();
-    let task = AgentTask {
+    let mut task = AgentTask {
         system_prompt: "你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场，准备约十个事件的小剧情。\
             规模服从剧情，不要凑数。只用给出的事件和真实素材；不要假设玩家未来会接受邀请或选择选项。\
             当前聊天人物使用 MAIN；其他人物通过 roles 绑定可用角色或现场角色的真实 role_id，先用 modify_character 安排登场与感知。ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
             不要复述刚刚已回答的问题。尽量用动态 AI 对话，旁白只描述现场，不替玩家说话或行动。\
-            opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。\
+            opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。outline 给用户概述剧情发展和可能的选项。\
+            每个事件必须使用 type 字段，值取自字典的 typeKey，事件参数直接平铺在同一个对象中，不包在 args 或 parameters 里。\
             events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
             choices 等真实玩家选择，再用 actions 的 set_var 修改变量；自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
             这只是后台草案，尚未发生；不会立即播放。调用 submit_director_story 提交一次，不调用舞台工具。".into(),
@@ -438,7 +463,19 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };
-    parse_result(&core.run_task(&task, app).await?, SUBMIT_STORY, "plan")
+    let output = core.run_task(&task, app).await?;
+    match parse_result(&output, SUBMIT_STORY, "plan") {
+        Ok(plan) => Ok(plan),
+        Err(error) => {
+            task.payload = json!({
+                "original_request": serde_json::from_str::<Value>(&task.payload)?,
+                "previous_submission": output.calls.iter().filter(|call| call.name == SUBMIT_STORY).map(|call| &call.arguments).collect::<Vec<_>>(),
+                "validation_error": error.to_string(),
+                "instruction": "上次提交未通过校验，尚未执行。请修正格式和内容后重新提交完整剧本一次。"
+            }).to_string();
+            parse_result(&core.run_task(&task, app).await?, SUBMIT_STORY, "plan")
+        },
+    }
 }
 
 pub async fn decide_transition(

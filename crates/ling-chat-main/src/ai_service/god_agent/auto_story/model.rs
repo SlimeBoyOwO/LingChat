@@ -18,6 +18,8 @@ pub enum StoryPhase {
 pub struct StoryPlan {
     pub title: String,
     pub opening: String,
+    #[serde(default)]
+    pub outline: String,
     pub events: Vec<Value>,
     #[serde(default)]
     pub chapters: std::collections::BTreeMap<String, Vec<Value>>,
@@ -119,6 +121,7 @@ pub struct AutoStoryState {
     pub request_id: Option<String>,
     pub candidate: Option<StoryCandidate>,
     pub last_error: Option<String>,
+    pub notice: Option<String>,
     pub previous_role_id: Option<i32>,
     pub progress: Option<StoryProgress>,
 }
@@ -133,6 +136,7 @@ impl Default for AutoStoryState {
             request_id: None,
             candidate: None,
             last_error: None,
+            notice: None,
             previous_role_id: None,
             progress: None,
         }
@@ -216,6 +220,9 @@ pub struct AutoStoryView {
     pub completed_rounds: u32,
     pub phase: StoryPhase,
     pub title: Option<String>,
+    pub opening: Option<String>,
+    pub outline: Option<String>,
+    pub notice: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -227,6 +234,9 @@ impl From<&AutoStoryState> for AutoStoryView {
             completed_rounds: state.completed_rounds,
             phase: state.phase,
             title: state.candidate.as_ref().map(|c| c.plan.title.clone()),
+            opening: state.candidate.as_ref().map(|c| c.plan.opening.clone()),
+            outline: state.candidate.as_ref().map(|c| c.plan.outline.clone()),
+            notice: state.notice.clone(),
             last_error: state.last_error.clone(),
         }
     }
