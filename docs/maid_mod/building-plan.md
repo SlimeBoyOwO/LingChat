@@ -9,17 +9,13 @@
 这条链与导演任务并存，导演产出的蓝图以后接同一条施工帧；细节见下文「先行实现」。
 
 **平台前置（2026-11-27 调整）**：建筑是插件领域能力，宿主不内嵌 blueprint / NBT / Node。
-本轮先做三项通用平台能力，并用独立自检插件验证，暂不改 `mc_maid_bridge`：
+宿主只提供通用能力：导演任务可读插件 `skills/<name>/SKILL.md`（`skills` + `skill_read`）、
+`script_run` / `script_serve` / `script_stop` 跑插件目录内的 Node 脚本、`open_plugin_view`
+把回环页面放进应用内沙箱窗口，以及导演任务的 `context`（发起时附带、取结果时原样带回）。
+示例/自检插件见 `data/plugins/plugin_showcase`。
 
-1. 导演任务可读插件目录下的 `skills/<name>/SKILL.md`（`skills` 请求字段 + 只读 `skill_read`）；
-2. 插件系统提供 `script_run` / `script_serve` / `script_stop`，在插件目录内运行 Node 脚本；
-3. 插件系统提供 `open_plugin_view`，把 `script_serve` 起的回环页面放进应用内沙箱窗口。
-
-建筑闭环的计划是：skill 随 `mc_maid_bridge` 分发 → 导演按 skill 提交 ESM recipe → 插件用
-`script_run` 跑 skill 自带的 `run-build.mjs` 得到 NBT → 插件自带适配脚本把 NBT 转成 cells 并校验
-2048 格 → `script_serve` 起 `preview.mjs`、`open_plugin_view` 在应用内看预览 → 失败按
-`building-retry` 重试一次 → 下一期把 cells 交给模组 `maid_build`。示例/自检插件见
-`data/plugins/plugin_showcase`，建筑侧改动等平台验证通过后再开始。
+**蓝图生成与预览（2026-11-27）**：`maid_plan_building` 已改走「选址扫描 → skill recipe →
+地形预览」，见下文「蓝图生成与预览」。把格子交给模组 `maid_build` 施工留到下一步。
 
 ## 需求
 
@@ -488,7 +484,57 @@ hide 带名字只关那几部分。`/tlml pathing status` 打印阶段、目标�
 - 不做多任务；同一时间只有一张图纸在施工，新指令会顶掉旧的并推一条 `cancelled`；
   只有签名相同的图纸算「接着盖」。
 
-## 蓝图格式（待定）
+## 蓝图生成与预览（2026-11-27）
+
+蓝图格式定为 minecraft-builder-skill（Lodestone）的 ESM recipe → 原版结构 NBT。skill 随
+`mc_maid_bridge/skills/minecraft-builder-skill/` 分发，脚本、查看器与参考文档保持上游原样，
+只把 SKILL.md 改写成导演可用的版本（导演不能跑命令，只能 `skill_read` 和提交 recipe）。
+依赖不入库，首次使用前在该目录 `npm install --omit=dev`；本机要有 Node 20+。
+
+### 流程
+
+```
+女仆 LLM
+  └─ maid_plan_building(prompt, scale…)
+       ├─ maid_site_scan（模组，准星锚点）：建造区 + 四周 6 格的地形
+       ├─ 地形翻成三张网格（地面高度 / 地表方块 / 地上遮挡）写进导演任务
+       └─ director_task_start("building", skills=[minecraft-builder-skill], context=锚点与愿望)
+            └─ 导演：skill_read 查参考 → submit_building_recipe(summary, recipe)
+                 └─ director_task 信号 → hooks.on_director_task → blueprint.on_task_done
+                      ├─ maid_site_scan（模组，按 context 里的原锚点再扫一次）
+                      ├─ script_run run-build.mjs（Node 权限沙箱）→ build.nbt
+                      ├─ script_run scripts/site-preview.mjs → cells.json + preview.nbt
+                      ├─ 失败：报错与上一版 recipe 交回导演重写，最多两次
+                      └─ script_serve preview.mjs + open_plugin_view → 应用内预览窗口
+```
+
+### 建造区坐标
+
+- 结构尺寸固定为 `[宽, 高 + 4, 深]`，导演必须用这个尺寸 `createStructure`，适配脚本会校验。
+- 水平居中对准主人指着的那一格；`y=3` 是那一格地面所在的层，`y=4` 起是地面以上，
+  `y=0..2` 留给低洼处往下补地基。
+- 导演看到的地面高度就是建造区坐标里的 y：`-` 比 y=0 还低、`^` 高过区顶、`?` 区块没加载。
+- 建筑里显式写的空气在预览里会挖掉原地形，施工清单不含空气；门的上半格不列入施工清单。
+- 施工格子 `out/cells.json` 相对锚点那一格（`y=1` 是地面以上第一格），每格带 `block`、
+  可选 `facing` 与完整方块状态 `state`；非空气方块上限 2048。
+
+### 模组接口 `maid_site_scan`
+
+请求 `{maid_id, anchor: {"looked": true} | {x,y,z}, from: [dx,dy,dz], to: [dx,dy,dz]}`，
+范围相对锚点，水平每边最多 64、竖直最多 64。回执 `maid_site_scan_result`：
+`ok`、`dimension`、`anchor`、`origin`（扫描盒最小角的世界坐标）、`size`、`palette`（方块状态串）、
+`blocks`（露在外面的方块，扁平的 `x,y,z,调色板序号`，最多 4 万格，超出标 `truncated`）、
+`ground` / `surface` / `cover`（逐列，`z * size_x + x`：地面 y、地表方块序号、地面以上的
+非可替换方块数；树叶、原木与花草不算地面，`ground = -1` 盒内没有地面、`-2` 区块没加载）、
+`unloaded_columns`。只读世界。
+
+### 本期不做
+
+- 不把格子发给模组施工；`cells.json` 只留在 `data/plugin_runs/mc_maid_bridge/<id>/out/`。
+- 预览窗口关掉就结束，不支持事后重开；蓝图不跨重启保存。
+- 不按背包扣料或报缺料，背包只作为导演挑材料的参考。
+
+## 蓝图格式（选型记录）
 
 本期只约定「插件在提交工具 schema 里声明结果字段，导演提交一份 object」，内部结构
 不锁死。后续从成熟的开源方案里选，避免自造一套没人能复用的格式。选型时要满足：

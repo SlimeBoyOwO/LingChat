@@ -17,6 +17,7 @@ use genai::resolver::{AuthData, Endpoint};
 use reqwest::Client;
 
 use crate::ai_service::llm::provider::{LlmProvider, LlmResponseWithTools};
+use crate::ai_service::llm::vision::audio_needs_data_url;
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
 use crate::ai_service::types::{LlmMessage, ToolDefinition};
 
@@ -32,19 +33,14 @@ pub struct GenaiProvider {
     top_p: Option<f64>,
     enable_thinking: bool,
     reasoning_effort: Option<String>,
-    /// 是否 MiniMax 兼容接口（base_url 或模型名含 minimax）。
-    /// MiniMax 的 OpenAI 兼容 API 只接受 thinking.type = "adaptive" / "disabled"，
-    /// 传 "enabled" 会直接 400 报错（invalid thinking.type），需单独映射。
-    is_minimax: bool,
+    /// 见 vision::audio_needs_data_url
+    audio_as_data_url: bool,
+    /// 走 genai 原生 Anthropic 通道（当前仅 provider=minimax）：不注入 OpenAI 私有
+    /// thinking 字段，且图片必须拆成 base64 内联（adapter 丢弃 URL 图片）。
+    is_anthropic: bool,
 }
 
 /// 规范化 base_url：确保以 `/` 结尾。
-///
-/// genai 的 OpenAI 兼容 adapter 用 `Url::join("chat/completions")` 拼接路径
-/// （不是字符串拼接）。若 base_url 不以 `/` 结尾（如 `https://api.deepseek.com/v1`），
-/// `v1` 会被当作"文件"替换掉，拼出 `https://api.deepseek.com/chat/completions` → 404。
-///
-/// 修复：在传给 genai 前补上尾斜杠（`https://api.deepseek.com/v1/`）。
 pub(crate) fn normalize_base_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -54,7 +50,6 @@ pub(crate) fn normalize_base_url(raw: &str) -> String {
 }
 
 /// 从 `data:image/<type>;base64,<data>` 的 data URL 前缀解析 MIME 类型，
-/// 供 genai 的 Binary content part 使用（`is_image()` 依赖 `image/` 前缀）。
 fn infer_image_mime(data_url: &str) -> String {
     let lower = data_url.trim();
     if let Some(rest) = lower.strip_prefix("data:")
@@ -147,6 +142,21 @@ impl GenaiProvider {
                         });
                 }
             },
+            "minimax" => {
+                let key = cfg.api_key.clone();
+                let base = if cfg.base_url.is_empty() {
+                    "https://api.minimaxi.com/anthropic/v1/".to_string()
+                } else {
+                    normalize_base_url(&cfg.base_url)
+                };
+                builder = builder
+                    .with_adapter_kind(AdapterKind::MiniMax)
+                    .with_auth_resolver_fn(move |_| Ok(Some(AuthData::from_single(key))))
+                    .with_service_target_resolver_fn(move |mut t: ServiceTarget| {
+                        t.endpoint = Endpoint::from_owned(base);
+                        Ok(t)
+                    });
+            },
             other => return Err(anyhow!("GenaiProvider 不支持的 provider: {other}")),
         }
 
@@ -158,8 +168,8 @@ impl GenaiProvider {
             top_p: cfg.top_p,
             enable_thinking: cfg.enable_thinking,
             reasoning_effort: cfg.reasoning_effort.clone(),
-            is_minimax: cfg.base_url.to_lowercase().contains("minimax")
-                || cfg.model.to_lowercase().contains("minimax"),
+            audio_as_data_url: audio_needs_data_url(&cfg.base_url),
+            is_anthropic: cfg.provider.eq_ignore_ascii_case("minimax"),
         })
     }
 
@@ -213,18 +223,43 @@ impl GenaiProvider {
                     let role = match msg.role.as_str() {
                         "assistant" => ChatMessage::assistant(&msg.content),
                         _ => {
-                            // 原生多模态：当该用户消息携带图片时，把文本与图片拼成
-                            // 多 part 内容（OpenAI 兼容 image_url / Gemini inline_data）。
+                            // 原生多模态：当该用户消息携带图片或音频时，把文本与附件拼成
+                            // 多 part 内容（OpenAI 兼容 image_url / input_audio，Gemini inline_data）。
                             if let Some(data_url) = msg.image_data_url.as_deref() {
                                 let mut content = MessageContent::from_parts(Vec::new());
                                 if !msg.content.is_empty() {
                                     content.push(ContentPart::Text(msg.content.clone()));
                                 }
-                                content.push(ContentPart::from_binary_url(
-                                    infer_image_mime(data_url),
-                                    data_url.to_string(),
-                                    None,
-                                ));
+                                // 音频必须以 base64 形式交给 genai，URL 形式会被适配器丢弃；
+                                // genai 把这段内容原样写进 input_audio.data，百炼需要整段 Data URL。
+                                // 图片在 Anthropic 通道同理只能 base64 内联（adapter 丢弃 URL 图片），
+                                // 其余通道沿用 URL 形态以兼容各家 image_url 协议。
+                                let is_audio = data_url
+                                    .strip_prefix("data:")
+                                    .and_then(|rest| rest.split_once(";base64,"))
+                                    .filter(|(mime, _)| mime.starts_with("audio/"));
+                                let as_base64 = is_audio.is_some() || self.is_anthropic;
+                                content.push(
+                                    match data_url
+                                        .strip_prefix("data:")
+                                        .and_then(|rest| rest.split_once(";base64,"))
+                                    {
+                                        Some((mime, data)) if as_base64 => {
+                                            let payload =
+                                                if is_audio.is_some() && self.audio_as_data_url {
+                                                    data_url
+                                                } else {
+                                                    data
+                                                };
+                                            ContentPart::from_binary_base64(mime, payload, None)
+                                        },
+                                        _ => ContentPart::from_binary_url(
+                                            infer_image_mime(data_url),
+                                            data_url.to_string(),
+                                            None,
+                                        ),
+                                    },
+                                );
                                 ChatMessage::user(content)
                             } else {
                                 ChatMessage::user(&msg.content)
@@ -249,18 +284,15 @@ impl GenaiProvider {
 
     // ── 请求记录 ──────────────────────────────────────────────────
 
-    /// 记录一次真实下发的请求：文件日志（受 `log.llm_request_body` 开关控制）+ 内存快照
-    /// （恒开，供调试指令 `/查看原始记忆`）。
+    /// 记录一次真实下发请求的内存快照，供调试指令 `/查看原始记忆`。
     ///
-    /// 记的是 genai `ChatRequest`——所有 system 消息已经合并成一条、worldbook 也注入完毕
+    /// 文件日志不在此处：请求与回复由 `LlmClient` 合并成一次调用一个文件落盘。
+    ///
+    /// 渲染的是 genai `ChatRequest`——所有 system 消息已经合并成一条、worldbook 也注入完毕
     /// 之后的形态。openai / deepseek 系适配器只在此基础上把 `system` 前置成第一条 system
     /// 消息，其余消息的角色与正文原样透传，所以这份摘要与实际发出的消息体一致。
     fn record_request(&self, chat_req: &ChatRequest, opts: &ChatOptions) {
-        if crate::utils::llm_request_logger::file_log_enabled() {
-            let body = serde_json::to_value(chat_req).unwrap_or_default();
-            crate::utils::llm_request_logger::log_request_body(&self.model, &body);
-        }
-        crate::utils::llm_request_logger::push_request_summary(
+        crate::utils::llm_call_logger::push_request_summary(
             self.render_request_summary(chat_req, opts),
         );
     }
@@ -366,9 +398,8 @@ impl GenaiProvider {
         }
 
         // 用户配置的思考等级（low/medium/high/xhigh/max）：仅开启思考模式时生效。
-        // MiniMax 兼容接口不支持调档（thinking.type 只认 adaptive/disabled），不下发。
         // 显式设置 effort 还会让 OpenAI 系 adapter 保留完整模型名，天然规避 #787 的剥名。
-        let user_effort = if self.enable_thinking && !self.is_minimax {
+        let user_effort = if self.enable_thinking {
             self.reasoning_effort
                 .as_deref()
                 .and_then(ReasoningEffort::from_keyword)
@@ -393,34 +424,28 @@ impl GenaiProvider {
         }
 
         // DeepSeek Reasoner 等模型在 thinking 字段缺失时默认启用思考，
-        // 始终注入 thinking 字段，不区分 provider — 与旧 OpenAiProvider 行为一致。
-        // 对不支持该字段的 provider（如纯 OpenAI）通常会被忽略，无害。
+        // 对 OpenAI 兼容通道始终注入 thinking 字段；不支持该字段的 provider 会忽略，无害。
         //
-        // MiniMax 例外：其 OpenAI 兼容接口只接受 "adaptive" / "disabled"，
-        // 传 "enabled" 会返回 400（invalid thinking.type (2013)），启用思考时映射为
-        // "adaptive"（由模型自主决定思考深度），关闭时同样是 "disabled"。
-
-        let thinking_type = if self.is_minimax {
-            if self.enable_thinking {
-                "adaptive"
+        // provider=minimax 走 genai 原生 Anthropic 通道：思考由 adapter 经
+        // output_config.effort 处理，不在此注入 OpenAI 私有 thinking 字段
+        //（MiniMax Anthropic 端点会拒绝），也不发 prompt_cache_key。
+        if !self.is_anthropic {
+            let thinking_type = if self.enable_thinking {
+                "enabled"
             } else {
                 "disabled"
-            }
-        } else if self.enable_thinking {
-            "enabled"
-        } else {
-            "disabled"
-        };
+            };
 
-        // 对话标识：with_extra_body 是整体替换语义，prompt_cache_key 必须并进同一个对象，
-        // 否则会把上面的 thinking 字段覆盖掉。
-        let mut body = serde_json::json!({
-            "thinking": { "type": thinking_type }
-        });
-        if let Some(tag) = tag.filter(|tag| tag.use_body) {
-            body["prompt_cache_key"] = serde_json::Value::String(tag.id.clone());
+            // 对话标识：with_extra_body 是整体替换语义，prompt_cache_key 必须并进同一个对象，
+            // 否则会把上面的 thinking 字段覆盖掉。
+            let mut body = serde_json::json!({
+                "thinking": { "type": thinking_type }
+            });
+            if let Some(tag) = tag.filter(|tag| tag.use_body) {
+                body["prompt_cache_key"] = serde_json::Value::String(tag.id.clone());
+            }
+            opts = opts.with_extra_body(body);
         }
-        opts = opts.with_extra_body(body);
 
         if let Some(tag) = tag.filter(|tag| tag.use_header) {
             opts = opts.with_extra_headers([("X-Session-ID", tag.id.clone())]);
@@ -516,7 +541,6 @@ impl GenaiProvider {
         });
         tracing::debug!(
             model = self.model,
-            is_minimax = self.is_minimax,
             temperature = ?opts.temperature,
             top_p = ?opts.top_p,
             tool_choice = tool_choice_str,
@@ -612,11 +636,7 @@ impl LlmProvider for GenaiProvider {
     }
 
     fn supports_streaming_tools(&self) -> bool {
-        // MiniMax 的 OpenAI 兼容端点在流式工具调用上行为不稳定（实测非流式可
-        // 靠返回 tool_calls，流式下模型常直接给文字回复而不调工具）。先降级到
-        // 非流式工具调用，保证功能可用；后续抓到真实请求/响应后再恢复流式。
-        // TODO: 待拿到 LLM 请求日志并定位流式 tool_calls 解析问题后恢复。
-        !self.is_minimax
+        true
     }
 
     async fn complete_stream_with_tools(
@@ -651,7 +671,6 @@ impl LlmProvider for GenaiProvider {
         });
         tracing::debug!(
             model = self.model,
-            is_minimax = self.is_minimax,
             temperature = ?opts.temperature,
             top_p = ?opts.top_p,
             tool_choice = tool_choice_str,

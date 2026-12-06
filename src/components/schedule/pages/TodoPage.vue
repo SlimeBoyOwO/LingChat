@@ -1,177 +1,185 @@
 <template>
   <div v-if="uiStore.scheduleView === 'todo_groups'" class="space-y-8">
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div
         v-for="(group, id) in todoGroups"
         :key="'group-' + id"
+        class="group stage-card stage-card-link flex items-center gap-3 py-3 ps-4 pe-2"
         @click="selectTodoGroup(id)"
-        class="glass-effect group relative flex cursor-pointer items-center justify-between rounded-2xl border border-slate-100 p-5 shadow-sm transition-all hover:border-cyan-200"
       >
-        <button
-          @click.stop="removeTodoGroup(id)"
-          class="absolute top-1 left-1 z-10 p-1 text-slate-200 hover:text-red-400"
+        <span
+          class="grid size-9 shrink-0 place-items-center rounded-full border border-(--binding)/50 text-(--binding)"
         >
-          <Trash2 :size="18" />
-        </button>
-        <div class="ml-2 flex items-center space-x-4">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500 text-cyan-50 transition-all group-hover:bg-cyan-50 group-hover:text-cyan-500"
-          >
-            <Folder />
-          </div>
-          <div>
-            <h4 class="text-brand font-bold">
-              {{ group.title }}
-            </h4>
-            <p class="text-[10px] font-bold text-white uppercase">
-              {{ $t("ui.todoPage.taskCount", { count: group.todos.length }) }}
-            </p>
-          </div>
+          <Folder :size="17" :stroke-width="1.6" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <h4 class="truncate font-semibold">{{ group.title }}</h4>
+          <p class="text-xs text-(--muted) tabular-nums">
+            {{ $t("ui.todoPage.taskCount", { count: group.todos.length }) }}
+          </p>
         </div>
-        <ChevronRight class="text-slate-200 group-hover:text-cyan-500" />
+        <button
+          type="button"
+          class="stage-icon-btn opacity-0 group-hover:opacity-100 hover:text-red-300 focus-visible:opacity-100"
+          :aria-label="$t('common.delete')"
+          @click.stop="removeTodoGroup(id)"
+        >
+          <Trash2 :size="15" />
+        </button>
+        <ChevronRight :size="17" class="shrink-0 text-(--muted) group-hover:text-(--ink)" />
       </div>
     </div>
 
-    <!-- High Priority Global Tasks -->
-    <div class="space-y-4">
-      <h3 class="flex items-center text-xs font-black tracking-[0.2em] text-slate-50 uppercase">
-        <Zap class="mr-2 h-3 w-3 text-amber-400" />
+    <section class="space-y-2">
+      <h3 class="flex items-center gap-2 text-xs font-semibold tracking-[0.2em] text-(--muted)">
+        <Zap :size="13" class="text-(--earned)" />
         {{ $t("ui.todoPage.globalPending") }}
       </h3>
-      <div
+      <p
         v-if="globalPendingTodos.length === 0"
-        class="text-brand font-blod rounded-3xl border border-dashed border-slate-200 py-10 text-center text-xl"
+        class="rounded-xl border border-dashed border-(--rule) py-10 text-center text-sm text-(--muted)"
       >
         {{ $t("ui.todoPage.noPending") }}
-      </div>
+      </p>
       <div
         v-for="todo in globalPendingTodos"
         :key="'global-' + todo.id"
+        class="stage-card stage-card-link flex items-start gap-3 px-4 py-3"
         @click="openEdit(todo)"
-        class="glass-effect flex cursor-pointer items-center space-x-4 rounded-2xl border-l-4 border-l-cyan-500 p-4 shadow-sm"
       >
         <button
+          type="button"
+          :class="[checkClass, 'border-(--muted) hover:border-(--stage-accent)']"
+          :aria-label="todo.text"
           @click.stop="completeTodo(todo)"
-          class="h-6 w-6 rounded-lg border-2 border-cyan-100 transition-all hover:border-cyan-500"
         ></button>
-
-        <div class="flex-1">
-          <div class="flex items-center space-x-2">
-            <span class="rounded bg-white/80 px-1.5 py-0.5 text-[11px] font-bold text-cyan-500">{{
-              todo.groupTitle
-            }}</span>
-            <p class="font-bold text-cyan-50">{{ todo.text }}</p>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span :class="tagClass">{{ todo.groupTitle }}</span>
+            <p class="font-medium break-words">{{ todo.text }}</p>
           </div>
-          <div class="mt-1 flex items-center">
-            <Star
-              v-for="s in 5"
-              :key="'star-global-' + todo.id + '-' + s"
-              :class="[
-                'h-3 w-3',
-                s <= todo.priority ? 'fill-amber-400 text-amber-400' : 'text-slate-100',
-              ]"
-            />
-          </div>
-          <div
-            v-if="todo.deadline"
-            class="mt-1 flex items-center gap-1 text-[11px] font-bold"
-            :class="isOverdue(todo) ? 'text-red-400' : 'text-cyan-500'"
-          >
-            <CalendarClock class="h-3 w-3" />
-            <span>{{ formatDeadline(todo.deadline) }}</span>
-            <BellRing v-if="todo.remindBeforeMinutes" class="h-3 w-3" />
+          <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span class="flex" :aria-label="String(todo.priority)">
+              <Star
+                v-for="n in 5"
+                :key="n"
+                :size="11"
+                :class="n <= todo.priority ? 'fill-current text-(--earned)' : 'text-(--rule)'"
+              />
+            </span>
+            <span
+              v-if="todo.deadline"
+              class="flex items-center gap-1"
+              :class="isOverdue(todo) ? 'text-red-300' : 'text-(--binding)'"
+            >
+              <CalendarClock :size="12" />
+              {{ formatDeadline(todo.deadline) }}
+              <BellRing v-if="todo.remindBeforeMinutes" :size="12" />
+            </span>
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- Global Completed History -->
-    <div v-if="globalCompletedTodos.length > 0" class="space-y-3">
+    <section v-if="globalCompletedTodos.length > 0" class="space-y-2">
       <button
+        type="button"
+        class="flex items-center gap-1.5 text-xs text-(--muted) hover:text-(--ink)"
+        :aria-expanded="showCompleted"
         @click="showCompleted = !showCompleted"
-        class="flex items-center space-x-2 px-1 text-slate-400 transition-colors hover:text-cyan-600"
       >
-        <component :is="showCompleted ? ChevronDown : ChevronRight" class="h-4 w-4" />
-        <span class="text-[10px] font-black tracking-widest uppercase">{{
-          $t("ui.todoPage.completedHistory", { count: globalCompletedTodos.length })
-        }}</span>
+        <ChevronDown
+          :size="15"
+          class="transition-transform"
+          :class="{ '-rotate-90': !showCompleted }"
+        />
+        {{ $t("ui.todoPage.completedHistory", { count: globalCompletedTodos.length }) }}
       </button>
-      <div v-if="showCompleted" class="space-y-2">
+      <div v-if="showCompleted">
         <div
           v-for="todo in globalCompletedTodos"
           :key="'done-' + todo.id"
-          class="flex items-center space-x-4 rounded-2xl border border-slate-100 bg-slate-50/50 p-4 opacity-50"
+          class="flex items-center gap-3 border-b border-(--rule) px-1 py-2.5 last:border-b-0"
         >
-          <CheckCircle class="h-5 w-5 text-cyan-500" />
-          <div class="flex-1">
-            <div class="flex items-center space-x-2">
-              <span class="text-brand rounded border border-slate-200 px-1.5 py-0.5 text-[9px]">{{
-                todo.groupTitle
-              }}</span>
-              <p class="text-sm text-gray-200 line-through">
-                {{ todo.text }}
-              </p>
-            </div>
-          </div>
+          <CheckCircle :size="17" class="shrink-0 text-(--earned)" />
+          <span :class="tagClass">{{ todo.groupTitle }}</span>
+          <p class="min-w-0 flex-1 truncate text-sm text-(--muted) line-through">
+            {{ todo.text }}
+          </p>
           <button
+            type="button"
+            class="shrink-0 text-xs text-(--binding) hover:underline"
             @click.stop="undoComplete(todo)"
-            class="text-[10px] font-bold text-cyan-600 hover:underline"
           >
             {{ $t("ui.todoPage.undo") }}
           </button>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 
-  <!-- Todo Detail View -->
-  <div v-if="uiStore.scheduleView === 'todo_detail'" class="mx-auto max-w-2xl space-y-4">
-    <div v-if="activeTodoGroup.todos.length === 0" class="py-20 text-center text-slate-300">
-      <Inbox class="mx-auto mb-4 h-10 w-10 opacity-20" />
+  <div v-if="uiStore.scheduleView === 'todo_detail'" class="mx-auto max-w-2xl">
+    <div
+      v-if="activeTodoGroup.todos.length === 0"
+      class="flex flex-col items-center gap-3 py-20 text-sm text-(--muted)"
+    >
+      <Inbox :size="32" :stroke-width="1.4" />
       <p>{{ $t("ui.todoPage.emptyDetail") }}</p>
     </div>
     <div
       v-for="(todo, idx) in activeTodoGroup.todos"
       :key="'detail-todo-' + todo.id"
+      class="group flex cursor-pointer items-start gap-3 border-b border-(--rule) px-1 py-3.5 last:border-b-0"
       @click="openEdit(todo)"
-      class="glass-effect flex cursor-pointer items-center space-x-4 rounded-2xl border border-slate-100 p-4 shadow-sm transition-all"
-      :class="todo.completed ? 'opacity-50' : ''"
     >
       <button
+        type="button"
+        :class="[
+          checkClass,
+          todo.completed
+            ? 'border-(--earned) bg-(--earned) text-(--on-seal)'
+            : 'border-(--muted) hover:border-(--stage-accent)',
+        ]"
+        :aria-label="todo.text"
+        :aria-pressed="todo.completed"
         @click.stop="todo.completed ? undoComplete(todo) : completeTodo(todo)"
-        class="h-6 w-6 rounded-lg border-2 transition-all"
-        :class="
-          todo.completed ? 'border-cyan-500 bg-cyan-500' : 'border-slate-100 hover:border-cyan-500'
-        "
       >
-        <Check v-if="todo.completed" class="h-4 w-4 text-white" />
+        <Check v-if="todo.completed" :size="13" :stroke-width="3" />
       </button>
-      <div class="flex-1">
-        <p :class="['font-medium text-white', todo.completed ? 'line-through' : '']">
+      <div class="min-w-0 flex-1" :class="{ 'opacity-55': todo.completed }">
+        <p
+          class="font-medium break-words group-hover:text-(--stage-accent)"
+          :class="{ 'line-through': todo.completed }"
+        >
           {{ todo.text }}
         </p>
-        <div class="mt-1 flex items-center">
-          <Star
-            v-for="s in 5"
-            :key="'star-detail-' + todo.id + '-' + s"
-            :class="[
-              'h-3 w-3',
-              s <= todo.priority ? 'fill-amber-400 text-amber-400' : 'text-slate-100',
-            ]"
-          />
-        </div>
-        <div
-          v-if="todo.deadline"
-          class="mt-1 flex items-center gap-1 text-[11px] font-bold"
-          :class="isOverdue(todo) ? 'text-red-400' : 'text-cyan-500'"
-        >
-          <CalendarClock class="h-3 w-3" />
-          <span>{{ formatDeadline(todo.deadline) }}</span>
-          <BellRing v-if="todo.remindBeforeMinutes" class="h-3 w-3" />
+        <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span class="flex" :aria-label="String(todo.priority)">
+            <Star
+              v-for="n in 5"
+              :key="n"
+              :size="11"
+              :class="n <= todo.priority ? 'fill-current text-(--earned)' : 'text-(--rule)'"
+            />
+          </span>
+          <span
+            v-if="todo.deadline"
+            class="flex items-center gap-1"
+            :class="isOverdue(todo) ? 'text-red-300' : 'text-(--binding)'"
+          >
+            <CalendarClock :size="12" />
+            {{ formatDeadline(todo.deadline) }}
+            <BellRing v-if="todo.remindBeforeMinutes" :size="12" />
+          </span>
         </div>
       </div>
-      <button @click.stop="removeItem(idx)" class="p-2 text-slate-200 hover:text-red-400">
-        <Trash2 />
+      <button
+        type="button"
+        class="stage-icon-btn hover:text-red-300"
+        :aria-label="$t('common.delete')"
+        @click.stop="removeItem(idx)"
+      >
+        <Trash2 :size="16" />
       </button>
     </div>
   </div>
@@ -179,7 +187,7 @@
   <BaseModal
     :show="showModal"
     :title="modalTitle"
-    theme="glass"
+    theme="stage"
     @close="showModal = false"
     @confirm="confirmCreate"
   >
@@ -188,7 +196,7 @@
       <input
         v-model="formData.groupTitle"
         :placeholder="$t('ui.todoPage.groupNamePlaceholder')"
-        :class="glassField"
+        class="stage-field"
       />
     </template>
 
@@ -197,52 +205,55 @@
       <input
         v-model="formData.todoText"
         :placeholder="$t('ui.todoPage.taskContentPlaceholder')"
-        :class="glassField"
+        class="stage-field"
       />
-      <div class="flex items-center space-x-3 rounded-2xl border border-white/10 bg-white/10 p-2">
-        <span class="pl-2 text-xs font-bold text-white/50 uppercase">{{
+      <div :class="fieldRow">
+        <span class="ps-1.5 pe-1 text-xs text-(--muted)">{{
           $t("ui.todoPage.priorityLabel")
         }}</span>
         <button
           v-for="s in 5"
           :key="'prio-' + s"
           @click="formData.priority = s"
-          class="transform transition-transform focus:outline-none active:scale-125"
+          type="button"
+          class="transition-transform active:scale-125"
         >
           <Star
-            :size="24"
-            :class="[s <= formData.priority ? 'fill-amber-400 text-amber-400' : 'text-white/25']"
+            :size="22"
+            :class="s <= formData.priority ? 'fill-current text-(--earned)' : 'text-(--rule)'"
           />
         </button>
       </div>
 
       <!-- 截止时间（可选） -->
-      <div class="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/10 p-2">
-        <CalendarClock class="ml-2 h-4 w-4 shrink-0 text-white/50" />
+      <div :class="fieldRow">
+        <CalendarClock :size="16" class="ms-1.5 shrink-0 text-(--muted)" />
         <input
           v-model="formData.deadline"
           type="datetime-local"
-          class="min-w-0 flex-1 rounded-xl border-none bg-transparent px-2 py-2 text-sm text-white [color-scheme:dark] outline-none"
+          class="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-sm text-(--ink) outline-none"
         />
         <button
           v-if="formData.deadline"
+          type="button"
+          class="shrink-0 px-2 text-(--muted) hover:text-red-300"
           @click="formData.deadline = ''"
-          class="shrink-0 px-2 text-white/50 hover:text-red-400"
         >
           <X :size="16" />
         </button>
       </div>
 
       <!-- 提前提醒（可选，依赖截止时间） -->
-      <div class="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/10 p-2">
+      <div :class="fieldRow">
         <BellRing
-          class="ml-2 h-4 w-4 shrink-0"
-          :class="formData.deadline ? 'text-white/50' : 'text-white/25'"
+          :size="16"
+          class="ms-1.5 shrink-0"
+          :class="formData.deadline ? 'text-(--muted)' : 'text-(--rule)'"
         />
         <select
           v-model="formData.remindBeforeMinutes"
           :disabled="!formData.deadline"
-          class="select-dark min-w-0 flex-1 rounded-xl border-none bg-transparent px-2 py-2 text-sm text-white [color-scheme:dark] outline-none disabled:text-white/30"
+          class="stage-field min-w-0 flex-1 border-none bg-transparent px-1 py-1.5"
         >
           <option v-for="opt in reminderOptions" :key="String(opt.value)" :value="opt.value">
             {{ opt.label }}
@@ -428,8 +439,12 @@ const formData = reactive({
 });
 
 /** 弹窗内的玻璃态输入框样式，与日程面板的深色毛玻璃风格一致 */
-const glassField =
-  "w-full rounded-2xl border border-white/10 bg-white/10 px-5 py-4 text-sm text-white transition-all outline-none placeholder:text-white/40 focus:border-brand focus:ring-2 focus:ring-cyan-500/30 [color-scheme:dark]";
+const fieldRow =
+  "flex items-center gap-2 rounded-lg border border-(--rule) bg-white/5 p-1.5 [color-scheme:dark]";
+const checkClass =
+  "mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border-[1.5px] transition-colors";
+const tagClass =
+  "shrink-0 rounded-full border border-(--rule) px-2 py-px text-[11px] text-(--binding)";
 
 const reminderOptions = computed(() => [
   { value: null as number | null, label: t("ui.todoPage.reminderOff") },

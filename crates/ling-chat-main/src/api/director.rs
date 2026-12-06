@@ -1,18 +1,21 @@
-//! 导演 Agent 的 Tauri 命令层（director_*）。
-//!
-//! 转接侧栏请求、会话切换保护与主窗口播放回执。
+//! 导演侧栏请求、会话保护与播放回执接口。
 
 use std::sync::Arc;
 
+use serde::Serialize;
 use tauri::Manager;
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::capabilities::photography::{
+    self, PhotoSubject, PhotoTags, PhotoView,
+};
 use crate::ai_service::god_agent::director::{
     DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
 };
+use crate::ai_service::image_generation::album::AlbumPhoto;
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
@@ -66,7 +69,7 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
     core.director.sync_save(&state.db, save_id).await?;
     let (save_id, running, messages) = core.director.state_snapshot().await;
     Ok(DirectorState {
-        available: slot_snapshot(&core.llm).await.is_some(),
+        available: slot_snapshot(&core.director.llm).await.is_some(),
         save_bound: save_id.is_some(),
         save_id,
         running,
@@ -97,7 +100,7 @@ pub async fn director_start_chat(
         .clone()
         .try_lock_owned()
         .map_err(|_| "正在切换会话，请稍候".to_string())?;
-    let llm = slot_snapshot(&core.llm)
+    let llm = slot_snapshot(&core.director.llm)
         .await
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
     let provider = Some(llm.config().provider.clone());
@@ -236,7 +239,7 @@ pub async fn director_get_context(
     }
 
     let window = core.config_snapshot().recent_window;
-    let (provider, model) = match slot_snapshot(&core.llm).await {
+    let (provider, model) = match slot_snapshot(&core.director.llm).await {
         Some(llm) => (
             Some(llm.config().provider.clone()),
             Some(llm.config().model.clone()),
@@ -263,4 +266,105 @@ pub async fn director_get_tool_history(
     let save_id = current_save_id(&state).await;
     core.director.sync_save(&state.db, save_id).await?;
     Ok(core.director.tool_history().await)
+}
+
+// 摄影 Agent
+
+/// 每张照片随存的台词条数。
+const ALBUM_LINES: usize = 10;
+
+async fn photo_view(app: &AppHandle, state: &AppState) -> PhotoView {
+    let window = crate::ai_service::image_generation::profiles::load(app)
+        .photography
+        .recent_window;
+    let game_status = game_status_handle(state).await;
+    let guard = game_status.lock().await;
+    PhotoView::capture(&guard, window)
+}
+
+/// 可入镜的在场角色（附正常表情立绘路径，供勾选）。
+#[derive(Serialize)]
+pub struct PhotoSubjectInfo {
+    #[serde(flatten)]
+    subject: PhotoSubject,
+    avatar: Option<String>,
+}
+
+#[tauri::command]
+pub async fn photography_get_subjects(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<PhotoSubjectInfo>, String> {
+    let view = photo_view(&app, &state).await;
+    Ok(view
+        .subjects
+        .into_iter()
+        .map(|subject| PhotoSubjectInfo {
+            avatar: crate::api::character::get_avatar_file(
+                subject.folder.clone(),
+                "正常".into(),
+                subject.clothes.clone(),
+            )
+            .ok(),
+            subject,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn photography_compose(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    extra: String,
+    role_ids: Vec<i32>,
+    screenshot: Option<String>,
+) -> Result<PhotoTags, String> {
+    let core = state
+        .god_agent
+        .clone()
+        .ok_or_else(|| "摄影服务不可用：未配置可用的对话模型".to_string())?;
+    let view = photo_view(&app, &state).await;
+    let time = state.game_clock.sense_string();
+    photography::compose(&app, &core, &view, &role_ids, time, &extra, screenshot)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 拍摄并暂存，返回预览 data URL；`role_ids` 为参与准确参考的角色。
+#[tauri::command]
+pub async fn photography_shoot(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tags: PhotoTags,
+    role_ids: Vec<i32>,
+) -> Result<String, String> {
+    let view = photo_view(&app, &state).await;
+    let lines = view.recent_lines(ALBUM_LINES);
+    let scene_name = photography::scene_name(view.scene_id.as_deref());
+    let subjects: Vec<PhotoSubject> = view
+        .subjects
+        .into_iter()
+        .filter(|s| role_ids.contains(&s.role_id))
+        .collect();
+    photography::shoot(&app, &tags, &subjects, scene_name, lines)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 构图前前端是否需要隐藏界面截图。
+#[tauri::command]
+pub fn photography_screenshot_enabled(app: AppHandle) -> bool {
+    photography::screenshot_enabled(&app)
+}
+
+#[tauri::command]
+pub async fn photography_save_to_album(title: String) -> Result<AlbumPhoto, String> {
+    photography::save_pending(&title)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn photography_discard() {
+    photography::discard_pending().await;
 }

@@ -175,7 +175,10 @@ data/game_data/characters/*/settings_local.yml.bak
 # 忽略 game_data/musics/ 目录下的所有内容，但保留指定的音效文件
 data/game_data/musics/**
 !data/game_data/musics/
-!data/game_data/musics/夜晚音效.mp3
+
+data/game_data/ambients/**
+!data/game_data/ambients/
+!data/game_data/ambients/夜晚音效.mp3
 # 忽略 game_data/scripts/ 目录下的所有内容，但保留指定的剧本文件
 data/game_data/scripts/**
 !data/game_data/scripts/

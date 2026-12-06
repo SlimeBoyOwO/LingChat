@@ -521,7 +521,7 @@ const selectParticle = async (value: string) => {
   uiStore.setBackgroundEffect(value);
   const appWindow = getCurrentWindow();
   await appWindow.emit("background-effect-changed", { effect: value });
-  // 通知后端同步特效状态并落下"手动优先"锁（失败仅记录，本地显示不受影响）
+  // 通知后端同步特效状态（失败仅记录，本地显示不受影响）
   selectBackgroundEffect(value).catch((e) => console.warn("selectBackgroundEffect 失败:", e));
 };
 

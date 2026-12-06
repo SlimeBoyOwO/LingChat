@@ -1,20 +1,23 @@
 <template>
   <div class="blur-overlay" v-if="shouldShowOverlay" :style="{ opacity: overlayOpacity }"></div>
   <div
-    class="settings-panel flex h-full flex-col"
-    :class="{ 'slide-in-right': slideFromRight && !panelLeaving, 'is-leaving': panelLeaving }"
+    class="settings-panel flex h-full"
+    :class="[
+      navPlacement === 'left' ? 'flex-row' : 'flex-col',
+      { 'slide-in-right': slideFromRight && !panelLeaving, 'is-leaving': panelLeaving },
+    ]"
     v-show="panelVisible"
   >
-    <div class="w-full shrink-0" ref="navWrapRef" :class="{ 'order-last': navAtBottom }">
-      <SettingsNav
-        ref="settingsNavRef"
-        :placement="navAtBottom ? 'bottom' : 'top'"
-        @remove-more-menu-from-a="onAddFromA"
-      />
+    <div
+      class="relative z-10 shrink-0"
+      ref="navWrapRef"
+      :class="[navPlacement === 'left' ? 'h-full' : 'w-full', { 'order-last': navAtBottom }]"
+    >
+      <SettingsNav ref="settingsNavRef" :placement="navPlacement" />
     </div>
 
     <div
-      class="relative w-full flex-1 overflow-hidden"
+      class="relative min-h-0 min-w-0 flex-1 overflow-hidden"
       ref="contentRef"
       @touchstart="onTouchStart"
       @touchend="onTouchEnd"
@@ -26,7 +29,7 @@
             :is="currentTabComponent"
             :key="uiStore.currentSettingsTab"
             class="absolute inset-x-0 bottom-0 overflow-y-auto"
-            :class="navAtBottom ? 'top-(--safe-area-inset-top)' : 'top-0'"
+            :class="navPlacement === 'top' ? 'top-0' : 'top-(--safe-area-inset-top)'"
             ref="settingsAdvanceRef"
             @remove-more-menu-from-b="onAddFromB"
           />
@@ -41,7 +44,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component 
 import { useSettingsStore } from "../../stores/modules/settings";
 import { useUIStore } from "../../stores/modules/ui/ui";
 import {
-  SettingsAchievement,
   SettingsAdvance,
   SettingsAdventure,
   SettingsBackground,
@@ -52,6 +54,7 @@ import {
   SettingsSave,
   SettingsSound,
   SettingsText,
+  SettingsWorkshop,
 } from "./pages";
 import SettingsNav from "./SettingsNav.vue";
 
@@ -69,6 +72,13 @@ const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
 // 导航栏可置于面板底部：桌面端默认顶部，移动端默认底部，用户可在文本设置页改
 const navAtBottom = computed(() => settingsStore.settingsNavAtBottom);
+// 左侧竖栏仅桌面端可用，小屏回落到顶部
+const navPlacement = computed(() => {
+  if (navAtBottom.value) return "bottom";
+  return settingsStore.display.settingsNavPosition === "left" && !uiStore.isSmallScreen
+    ? "left"
+    : "top";
+});
 
 // ========== 导航栏位置切换动效（FLIP）==========
 // 导航栏顶部↔底部靠 flex order 切换，是即时重排，无法用 top/bottom 过渡。
@@ -80,9 +90,9 @@ const navWrapRef = ref<HTMLElement | null>(null);
 const NAV_MOVE_MS = 320;
 let navMoveTimer: number | null = null;
 
-const flipToNewPosition = (el: HTMLElement, dy: number) => {
+const flipToNewPosition = (el: HTMLElement, dx: number, dy: number) => {
   el.style.transition = "none";
-  el.style.transform = `translateY(${dy}px)`;
+  el.style.transform = `translate(${dx}px, ${dy}px)`;
   void el.offsetHeight; // 强制同步重排，让反转位置先落屏
   el.style.transition = `transform ${NAV_MOVE_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`;
   el.style.transform = "";
@@ -108,8 +118,12 @@ watch(
     const contentLast = content.getBoundingClientRect();
     // 滑动途中导航栏盖在内容区上方，避免被平移中的内容区盖住
     nav.style.zIndex = "50";
-    flipToNewPosition(nav, navFirst.top - navLast.top);
-    flipToNewPosition(content, contentFirst.top - contentLast.top);
+    flipToNewPosition(nav, navFirst.left - navLast.left, navFirst.top - navLast.top);
+    flipToNewPosition(
+      content,
+      contentFirst.left - contentLast.left,
+      contentFirst.top - contentLast.top,
+    );
     if (navMoveTimer !== null) clearTimeout(navMoveTimer);
     navMoveTimer = window.setTimeout(() => {
       navMoveTimer = null;
@@ -208,11 +222,11 @@ const TABS = [
   "background",
   "sound",
   "history",
-  "achievement",
   "save",
   "advance",
   "log",
   "plugins",
+  "workshop",
 ] as const;
 
 // 标签 → 组件映射（推入推出转场用 v-if 动态组件）
@@ -223,11 +237,11 @@ const tabComponents: Record<string, Component> = {
   advance: SettingsAdvance,
   adventure: SettingsAdventure,
   history: SettingsHistory,
-  achievement: SettingsAchievement,
   character: SettingsCharacter,
   background: SettingsBackground,
   log: SettingsLog,
   plugins: SettingsPlugins,
+  workshop: SettingsWorkshop,
 };
 const currentTabComponent = computed(() => tabComponents[uiStore.currentSettingsTab]);
 // 转场方向：左滑下一项 → slide-left（新页从右进）；右滑上一项 → slide-right
@@ -304,11 +318,6 @@ const onTouchEnd = (e: TouchEvent) => {
   setTimeout(() => {
     isSwipeAnimating = false;
   }, 300);
-};
-
-// 提供给 SettingsAdvance 的对外暴露接口（示例）
-const onAddFromA = () => {
-  // A 组件转发的事件处理
 };
 
 const onAddFromB = () => {

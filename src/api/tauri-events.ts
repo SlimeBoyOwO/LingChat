@@ -124,23 +124,14 @@ export function initializeTauriEventListeners() {
     });
     const toolLabel = toolDisplayName(payload.tool);
     const uiStore = useUIStore();
-    if (payload.ok) {
-      uiStore.showNotification({
-        type: "success",
-        title: i18n.global.t("ui.toolCalls.callSuccess"),
-        message: `${toolLabel}：${payload.summary}`,
-        duration: 3000,
-        skipTipsCheck: true,
-      });
-    } else {
-      uiStore.showNotification({
-        type: "warning",
-        title: i18n.global.t("ui.toolCalls.callFailed"),
-        message: payload.error || toolLabel,
-        duration: 4000,
-        skipTipsCheck: true,
-      });
-    }
+    uiStore.showNotification({
+      source: "tool-call",
+      type: payload.ok ? "success" : "warning",
+      title: i18n.global.t(payload.ok ? "ui.toolCalls.callSuccess" : "ui.toolCalls.callFailed"),
+      message: payload.ok ? `${toolLabel}：${payload.summary}` : payload.error || toolLabel,
+      duration: payload.ok ? 3000 : 4000,
+      skipTipsCheck: true,
+    });
   });
 
   mainWindow?.listen("chat:command_approval", async (event) => {

@@ -13,7 +13,7 @@ use tauri::AppHandle;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::player_identity::resolve::RelationSource;
 use crate::ai_service::game_system::player_identity::resolve_relation;
-use crate::ai_service::god_agent::config::GodAgentConfig;
+use crate::ai_service::god_agent::config::{GodAgentConfig, GodTier};
 use crate::ai_service::god_agent::director::DirectorAgent;
 use crate::ai_service::god_agent::task::DirectorTaskManager;
 use crate::ai_service::llm::{LlmSlot, slot_snapshot};
@@ -24,8 +24,12 @@ use crate::ai_service::types::GameLine;
 use crate::db::entities::line::LineAttribute;
 
 pub struct GodAgentCore {
-    /// LLM 槽位（支持运行时热切换）。
+    /// 高级档 LLM 槽位（插件指定高级档的后台导演任务），支持运行时热切换。
     pub llm: LlmSlot,
+    /// 中级档 LLM 槽位（好感度评估、拍照构图、导演对话、后台导演任务默认档）。
+    pub medium_llm: LlmSlot,
+    /// 初级档 LLM 槽位（多人选人、工具推荐）。
+    pub basic_llm: LlmSlot,
     /// 运行配置（支持运行时热更新：save_settings 保存 god_agent/affection
     /// 相关设置后立即生效，无需重启；读写走 RwLock 快照）。
     pub config: std::sync::RwLock<GodAgentConfig>,
@@ -33,16 +37,23 @@ pub struct GodAgentCore {
     registry: Arc<ToolRegistry>,
     /// 交互会话分支：导演。会话状态封在分支内部，中枢只存这一个字段。
     pub director: DirectorAgent,
-    /// 插件发起的后台导演任务（本期是建筑）。单槽位、仅内存。
+    /// 插件发起的后台导演任务，档位由插件在请求里指定。单槽位、仅内存。
     pub tasks: DirectorTaskManager,
 }
 
 impl GodAgentCore {
-    pub fn new(llm: LlmSlot, config: GodAgentConfig) -> Self {
+    pub fn new(
+        basic_llm: LlmSlot,
+        medium_llm: LlmSlot,
+        llm: LlmSlot,
+        config: GodAgentConfig,
+    ) -> Self {
         Self {
-            director: DirectorAgent::new(llm.clone()),
+            director: DirectorAgent::new(medium_llm.clone()),
             tasks: DirectorTaskManager::new(),
             llm,
+            medium_llm,
+            basic_llm,
             config: std::sync::RwLock::new(config),
             registry: Arc::new(god_agent_registry()),
         }
@@ -65,9 +76,22 @@ impl GodAgentCore {
         self.config.read().expect("上帝 Agent 配置锁中毒").clone()
     }
 
-    /// 取 LLM 槽位快照后无头运行一个任务。
-    pub async fn run_task(&self, task: &AgentTask, app: &AppHandle) -> Result<AgentOutput> {
-        let llm = slot_snapshot(&self.llm)
+    pub fn slot(&self, tier: GodTier) -> &LlmSlot {
+        match tier {
+            GodTier::Basic => &self.basic_llm,
+            GodTier::Medium => &self.medium_llm,
+            GodTier::Advanced => &self.llm,
+        }
+    }
+
+    /// 取对应档位的 LLM 槽位快照后无头运行一个任务。
+    pub async fn run_task(
+        &self,
+        tier: GodTier,
+        task: &AgentTask,
+        app: &AppHandle,
+    ) -> Result<AgentOutput> {
+        let llm = slot_snapshot(self.slot(tier))
             .await
             .ok_or_else(|| anyhow!("上帝Agent LLM 未配置"))?;
         run_tool_agent(&llm, &self.registry, task, Some(app.clone())).await

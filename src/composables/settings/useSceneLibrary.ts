@@ -81,6 +81,7 @@ export function useSceneLibrary() {
 
     try {
       await selectScene(scene.id);
+      unlockAchievement("first_scene_switch").catch(console.error);
       gameStore.setCurrentScene(scene);
       // 场景没绑背景时同样要落到空背景，否则上一张图会一直留着
       uiStore.setCurrentBackground(scene.background ?? "");

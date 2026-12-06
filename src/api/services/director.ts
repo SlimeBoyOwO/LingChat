@@ -1,4 +1,5 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
+import type { AlbumPhoto } from "./image-generation";
 
 /**
  * 导演 Agent 的后端接口（主聊天页右侧侧栏）。
@@ -124,3 +125,40 @@ export const getDirectorContext = (rebuild = false) =>
   invoke<DirectorContext>("director_get_context", { rebuild });
 
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
+
+// ============================================================
+// 摄影 Agent
+// ============================================================
+
+/** 可入镜的在场角色；avatar 为正常表情立绘的本地路径。 */
+export interface PhotoSubject {
+  role_id: number;
+  name: string;
+  folder: string;
+  clothes: string;
+  avatar: string | null;
+}
+
+export const getPhotoSubjects = () => invoke<PhotoSubject[]>("photography_get_subjects");
+
+/** 按当前现场与入镜角色构图，返回 tags。 */
+/** 画面 tags 与逐角色 tags；角色 tags 作为 NovelAI 的角色提示词单独发送。 */
+export interface PhotoTags {
+  scene: string;
+  characters: { role_id: number; name: string; tags: string }[];
+}
+
+export const composePhoto = (extra: string, roleIds: number[], screenshot: string | null) =>
+  invoke<PhotoTags>("photography_compose", { extra, roleIds, screenshot });
+
+/** 构图前是否需要隐藏界面截图（开启截图且模型支持识图）。 */
+export const photoScreenshotEnabled = () => invoke<boolean>("photography_screenshot_enabled");
+
+/** 拍摄并暂存，返回预览 data URL。 */
+export const shootPhoto = (tags: PhotoTags, roleIds: number[]) =>
+  invoke<string>("photography_shoot", { tags, roleIds });
+
+export const savePhotoToAlbum = (title: string) =>
+  invoke<AlbumPhoto>("photography_save_to_album", { title });
+
+export const discardPhoto = () => invoke<void>("photography_discard");

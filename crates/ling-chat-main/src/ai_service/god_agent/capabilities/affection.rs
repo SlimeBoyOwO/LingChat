@@ -3,6 +3,7 @@
 //! 情感维度的调整、存档落点、事件广播与旁白台词由
 //! `tools::builtin::god_agent::UpdateAffection` 在执行时完成。
 
+use crate::ai_service::god_agent::config::GodTier;
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -99,7 +100,7 @@ pub async fn evaluate_affection(
     }
 
     let task = build_task(npcs, lines);
-    let output = core.run_task(&task, app).await?;
+    let output = core.run_task(GodTier::Medium, &task, app).await?;
     queue_recent_memories(&output, anchor, app).await;
     log_output(&output);
     Ok(())

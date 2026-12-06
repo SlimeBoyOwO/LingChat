@@ -8,15 +8,16 @@
   ></div>
   <div
     v-if="visible && scene"
-    class="fixed z-[9999] min-w-44 rounded-xl border border-white/15 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-xl"
+    class="fixed z-[9999] min-w-44 rounded-xl border border-(--rule) bg-(--note) p-1.5 text-(--ink) shadow-2xl backdrop-blur-xl"
     :style="menuStyle"
     @click.stop
   >
-    <div class="px-2.5 py-1.5 text-xs font-semibold text-white/40">
+    <div class="px-2.5 py-1.5 text-xs font-semibold text-(--muted)">
       {{ $t("settings.background.scene.moveToTitle") }}
     </div>
     <button
-      class="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-white/80 transition-colors hover:bg-white/10"
+      type="button"
+      class="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-white/10"
       @click="$emit('move', null)"
     >
       {{ $t("settings.background.scene.moveToRoot") }}
@@ -24,12 +25,13 @@
     <button
       v-for="cat in categories"
       :key="'move-' + cat"
-      class="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-white/80 transition-colors hover:bg-white/10"
+      type="button"
+      class="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-white/10"
       @click="$emit('move', cat)"
     >
       {{ cat }}
     </button>
-    <div v-if="categories.length === 0" class="px-2.5 py-1.5 text-xs text-white/30">
+    <div v-if="categories.length === 0" class="px-2.5 py-1.5 text-xs text-(--muted)">
       {{ $t("settings.background.scene.moveNoCategory") }}
     </div>
   </div>

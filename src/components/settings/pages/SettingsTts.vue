@@ -1,676 +1,520 @@
 <template>
-  <div
-    class="flex h-full min-h-0 w-full flex-wrap items-start gap-5 overflow-y-auto px-3 py-6 text-white text-shadow-2xs"
-  >
-    <MenuItem :title="t('settings.tts.title')" size="large">
-      <template #header>
-        <AudioLines :size="20" class="text-cyan-300" />
-      </template>
+  <div class="space-y-7">
+    <GlassSection>
+      <GlassRow
+        :title="t('settings.tts.switch.label')"
+        :desc="
+          localTtsEnabled ? t('settings.tts.switch.enabled') : t('settings.tts.switch.disabled')
+        "
+      >
+        <Toggle
+          :checked="localTtsEnabled"
+          :disabled="savingLocalTts"
+          @change="saveLocalTtsSwitch"
+        />
+      </GlassRow>
 
-      <div class="flex min-h-0 flex-col gap-6">
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-white/10 pb-5">
-          <label class="flex items-center gap-3">
-            <input
-              v-model="localTtsEnabled"
-              type="checkbox"
-              class="peer sr-only"
-              :disabled="savingLocalTts"
-              @change="saveLocalTtsSwitch"
-            />
-            <span
-              class="relative h-5 w-9 rounded-full transition-colors"
-              :class="localTtsEnabled ? 'bg-cyan-400/70' : 'bg-white/20'"
-            >
-              <span
-                class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform"
-                :class="localTtsEnabled ? 'translate-x-4' : 'translate-x-0'"
-              ></span>
-            </span>
-            <span>
-              <span class="block text-xs text-white/45">{{ t("settings.tts.switch.label") }}</span>
-              <span class="block text-sm font-medium text-white">
-                {{
-                  localTtsEnabled
-                    ? t("settings.tts.switch.enabled")
-                    : t("settings.tts.switch.disabled")
-                }}
-              </span>
-            </span>
-          </label>
-          <div class="h-8 w-px bg-white/10"></div>
-          <div class="flex items-center gap-2">
-            <span
-              class="h-2.25 w-2.25 shrink-0 rounded-full"
-              :class="
-                engineLoading
-                  ? 'bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.5)]'
-                  : status?.ready
-                    ? 'bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.5)]'
-                    : 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.45)]'
-              "
-            ></span>
-            <div>
-              <p class="text-xs text-white/45">{{ t("settings.tts.engine.label") }}</p>
-              <p class="text-sm font-medium text-white">
-                {{
-                  engineLoading
-                    ? t("settings.tts.engine.loading")
-                    : status?.ready
-                      ? t("settings.tts.engine.ready")
-                      : t("settings.tts.engine.notReady")
-                }}
-              </p>
-            </div>
-          </div>
-          <div class="h-8 w-px bg-white/10"></div>
-          <div class="flex items-center gap-2">
-            <div>
-              <p class="text-xs text-white/45">{{ t("settings.tts.deberta.label") }}</p>
-              <p
-                class="text-sm font-medium"
-                :class="status?.deberta_installed ? 'text-emerald-300' : 'text-red-300'"
-              >
-                {{
-                  status?.deberta_installed
-                    ? t("settings.tts.deberta.installed")
-                    : t("settings.tts.deberta.missing")
-                }}
-              </p>
-            </div>
-            <button
-              class="btn-icon btn-icon-danger"
-              :title="t('settings.tts.deberta.delete')"
-              :disabled="!status?.deberta_installed || busyAction !== null"
-              @click="removeDeberta"
-            >
-              <Trash2 :size="16" />
-            </button>
-          </div>
-          <div class="h-8 w-px bg-white/10"></div>
-          <!-- 推理设备选择：DirectML（Windows）/ WebGPU（Linux）支持 GPU；Android/macOS 只有 CPU，隐藏 -->
-          <div v-if="isWindows || isLinux" class="flex items-center gap-2">
-            <label class="flex flex-col">
-              <span class="text-xs text-white/45">{{ t("settings.tts.device.label") }}</span>
-              <select
-                v-model="inferenceDevice"
-                class="mt-1 rounded-md border border-white/15 bg-white/5 px-2 py-1 text-sm text-white transition-colors outline-none focus:border-cyan-300/40"
-                :disabled="savingDevice"
-                @change="saveInferenceDevice"
-              >
-                <option value="cpu" class="bg-slate-800">{{ t("settings.tts.device.cpu") }}</option>
-                <!-- GPU：DirectML（Windows）/ WebGPU（Linux，Dawn 默认设备）都可选 -->
-                <option v-if="isWindows || isLinux" value="gpu" class="bg-slate-800">
-                  {{
-                    isWindows ? t("settings.tts.device.gpu") : t("settings.tts.device.gpuWebgpu")
-                  }}
-                </option>
-                <!-- 特定显卡列表：Windows（DXGI）/ Linux（Vulkan）都枚举；其他平台无枚举 -->
-                <template v-if="isWindows || isLinux">
-                  <option
-                    v-for="dev in gpuDevices"
-                    :key="dev.id"
-                    :value="`device:${dev.id}`"
-                    class="bg-slate-800"
-                  >
-                    {{ dev.name }}
-                  </option>
-                </template>
-              </select>
-            </label>
-          </div>
-          <div class="h-8 w-px bg-white/10"></div>
+      <div class="flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3.5 md:px-5">
+        <div class="flex items-center gap-2.5">
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="
+              engineLoading ? 'bg-(--earned)' : status?.ready ? 'bg-(--improved)' : 'bg-red-400'
+            "
+          ></span>
           <div>
-            <p class="text-xs text-white/45">{{ t("settings.tts.voices.label") }}</p>
-            <p class="text-sm font-medium text-white">
-              {{ t("settings.tts.voices.count", { count: snapshot.voices.length }) }}
+            <p class="text-xs text-(--muted)">{{ t("settings.tts.engine.label") }}</p>
+            <p class="text-sm font-medium">
+              {{
+                engineLoading
+                  ? t("settings.tts.engine.loading")
+                  : status?.ready
+                    ? t("settings.tts.engine.ready")
+                    : t("settings.tts.engine.notReady")
+              }}
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <div>
+            <p class="text-xs text-(--muted)">{{ t("settings.tts.deberta.label") }}</p>
+            <p
+              class="text-sm font-medium"
+              :class="status?.deberta_installed ? 'text-(--improved)' : 'text-red-300'"
+            >
+              {{
+                status?.deberta_installed
+                  ? t("settings.tts.deberta.installed")
+                  : t("settings.tts.deberta.missing")
+              }}
             </p>
           </div>
           <button
-            class="btn-icon btn-icon-primary ml-auto"
-            :title="t('settings.tts.refresh')"
-            :disabled="loading"
-            @click="refreshAll"
+            type="button"
+            class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+            :title="t('settings.tts.deberta.delete')"
+            :aria-label="t('settings.tts.deberta.delete')"
+            :disabled="!status?.deberta_installed || busyAction !== null"
+            @click="removeDeberta"
           >
-            <RefreshCw :size="16" :class="{ 'animate-spin': loading }" />
+            <Trash2 :size="15" />
           </button>
         </div>
-
-        <div
-          v-if="status && !status.deberta_installed"
-          class="flex items-start gap-3 border-l-2 border-red-400 bg-red-500/8 px-4 py-3 text-sm text-red-100"
-        >
-          <CircleAlert :size="18" class="mt-0.5 shrink-0 text-red-300" />
-          <span>{{ t("settings.tts.deberta.warning") }}</span>
+        <div>
+          <p class="text-xs text-(--muted)">{{ t("settings.tts.voices.label") }}</p>
+          <p class="text-sm font-medium">
+            {{ t("settings.tts.voices.count", { count: snapshot.voices.length }) }}
+          </p>
         </div>
-
-        <p
-          v-if="notice"
-          class="border-l-2 px-3 py-2 text-sm"
-          :class="
-            notice.kind === 'error'
-              ? 'border-red-400 text-red-300'
-              : 'border-emerald-400 text-emerald-300'
-          "
+        <button
+          type="button"
+          class="stage-icon-btn ms-auto disabled:pointer-events-none disabled:opacity-40"
+          :title="t('settings.tts.refresh')"
+          :aria-label="t('settings.tts.refresh')"
+          :disabled="loading"
+          @click="refreshAll"
         >
-          {{ notice.text }}
-        </p>
+          <RefreshCw :size="16" :class="{ 'animate-spin': loading }" />
+        </button>
+      </div>
 
-        <section>
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">
-                {{ t("settings.tts.download.title") }}
-              </h3>
-              <p class="mt-0.5 text-xs text-white/45">{{ t("settings.tts.download.subtitle") }}</p>
-            </div>
-            <FileDown :size="18" class="text-white/40" />
+      <div
+        v-if="status && !status.deberta_installed"
+        class="flex items-start gap-2 px-4 py-3 text-sm text-red-300 md:px-5"
+      >
+        <CircleAlert :size="16" class="mt-0.5 shrink-0" />
+        <span>{{ t("settings.tts.deberta.warning") }}</span>
+      </div>
+
+      <!-- 推理设备：DirectML（Windows）/ WebGPU（Linux）支持 GPU；Android/macOS 只有 CPU，隐藏 -->
+      <GlassRow v-if="isWindows || isLinux" :title="t('settings.tts.device.label')">
+        <select
+          v-model="inferenceDevice"
+          class="stage-field w-56 max-w-full cursor-pointer py-2"
+          :disabled="savingDevice"
+          @change="saveInferenceDevice"
+        >
+          <option value="cpu">{{ t("settings.tts.device.cpu") }}</option>
+          <option value="gpu">
+            {{ isWindows ? t("settings.tts.device.gpu") : t("settings.tts.device.gpuWebgpu") }}
+          </option>
+          <option v-for="dev in gpuDevices" :key="dev.id" :value="`device:${dev.id}`">
+            {{ dev.name }}
+          </option>
+        </select>
+      </GlassRow>
+    </GlassSection>
+
+    <p
+      v-if="notice"
+      class="flex items-start gap-2 rounded-lg px-4 py-2.5 text-sm"
+      :class="
+        notice.kind === 'error'
+          ? 'bg-red-400/15 text-red-300'
+          : 'bg-(--improved)/12 text-(--improved)'
+      "
+    >
+      <CircleAlert v-if="notice.kind === 'error'" :size="16" class="mt-0.5 shrink-0" />
+      <CircleCheck v-else :size="16" class="mt-0.5 shrink-0" />
+      <span>{{ notice.text }}</span>
+    </p>
+
+    <GlassSection
+      v-if="catalog.length > 0"
+      :title="t('settings.tts.download.title')"
+      :desc="t('settings.tts.download.subtitle')"
+    >
+      <div v-for="asset in catalog" :key="asset.id" class="space-y-2 px-4 py-3.5 md:px-5">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div class="min-w-0 flex-1 basis-48">
+            <p class="text-sm font-medium">{{ asset.display_name }}</p>
+            <p class="mt-1 text-xs text-(--muted)">
+              {{ asset.source }} · {{ formatBytes(asset.size_bytes) }} · {{ asset.language }}
+            </p>
           </div>
-
-          <ul class="flex flex-col gap-3">
-            <li
-              v-for="asset in catalog"
-              :key="asset.id"
-              class="flex flex-col gap-2 rounded-lg border border-white/10 bg-white/5 p-4"
-            >
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="font-medium text-white">{{ asset.display_name }}</p>
-                  <p class="text-xs text-white/40">
-                    {{ asset.source }} · {{ formatBytes(asset.size_bytes) }} · {{ asset.language }}
-                  </p>
-                </div>
-                <button
-                  class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white/80 transition-colors duration-200 enabled:hover:border-cyan-300/40 enabled:hover:bg-cyan-300/10 enabled:hover:text-cyan-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="downloadingId === asset.id || rowState(asset.id) === 'installed'"
-                  @click="triggerDownload(asset.id)"
-                >
-                  <LoaderCircle v-if="downloadingId === asset.id" :size="16" class="animate-spin" />
-                  <Check v-else-if="rowState(asset.id) === 'installed'" :size="16" />
-                  <FileDown v-else :size="16" />
-                  <span>{{ rowLabel(asset.id) }}</span>
-                </button>
-              </div>
-              <div v-if="progressByAsset[asset.id] !== undefined" class="flex items-center gap-3">
-                <progress
-                  class="h-2 flex-1 overflow-hidden rounded bg-white/10"
-                  :value="progressByAsset[asset.id]"
-                  max="100"
-                />
-                <span class="w-12 text-right text-xs text-white/40">
-                  {{ Math.round(progressByAsset[asset.id] ?? 0) }}%
-                </span>
-              </div>
-              <p
-                v-if="downloadError[asset.id]"
-                class="border-l-2 border-red-400 px-3 py-1 text-xs text-red-300"
-              >
-                {{ downloadError[asset.id] }}
-              </p>
-            </li>
-          </ul>
-        </section>
-
-        <section>
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">{{ t("settings.tts.import.title") }}</h3>
-              <p class="mt-0.5 text-xs text-white/45">{{ t("settings.tts.import.subtitle") }}</p>
-            </div>
-            <HardDriveDownload :size="18" class="text-white/40" />
-          </div>
-
-          <div class="flex min-w-0 gap-2">
-            <input
-              v-model="importVoiceId"
-              class="w-full min-w-0 flex-1 rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-              maxlength="64"
-              :placeholder="t('settings.tts.import.voiceIdPlaceholder')"
-              :aria-label="t('settings.tts.import.voiceIdPlaceholder')"
-            />
-            <button
-              class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white/80 transition-colors duration-200 enabled:hover:border-cyan-300/40 enabled:hover:bg-cyan-300/10 enabled:hover:text-cyan-50 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="busyAction !== null"
-              @click="pickVoice"
-            >
-              <FileArchive :size="17" />
-              <span>{{ t("settings.tts.import.voice") }}</span>
-            </button>
-          </div>
-        </section>
-
-        <section v-if="voicesMissingStyleVectors.length > 0">
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">
-                {{ t("settings.tts.styleVectors.title") }}
-              </h3>
-              <p class="mt-0.5 text-xs text-white/45">
-                {{ t("settings.tts.styleVectors.subtitle") }}
-              </p>
-            </div>
-            <Wand2 :size="18" class="text-white/40" />
-          </div>
-
-          <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <select
-              v-model="styleVectorsTarget"
-              class="h-9 w-full min-w-0 flex-1 rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45 sm:max-w-72"
-              :disabled="busyAction !== null"
-            >
-              <option value="">{{ t("settings.tts.styleVectors.placeholder") }}</option>
-              <option
-                v-for="voice in voicesMissingStyleVectors"
-                :key="voice.voice_id"
-                :value="voice.voice_id"
-              >
-                {{ voice.display_name || voice.voice_id }} ({{ voice.voice_id }})
-              </option>
-            </select>
-            <button
-              class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white/80 transition-colors duration-200 enabled:hover:border-cyan-300/40 enabled:hover:bg-cyan-300/10 enabled:hover:text-cyan-50 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="busyAction !== null || !styleVectorsTarget"
-              @click="pickStyleVectors"
-            >
-              <FileJson :size="17" />
-              <span>{{ t("settings.tts.styleVectors.import") }}</span>
-            </button>
-          </div>
-        </section>
-
-        <section>
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">
-                {{ t("settings.tts.installed.title") }}
-              </h3>
-              <p class="mt-0.5 text-xs text-white/45">
-                {{ t("settings.tts.installed.subtitle", { count: snapshot.voices.length }) }}
-              </p>
-            </div>
-            <ListMusic :size="18" class="text-white/40" />
-          </div>
-
-          <div
-            v-if="snapshot.voices.length === 0"
-            class="border-y border-white/10 py-5.5 text-center text-[13px] text-white/40"
+          <button
+            type="button"
+            class="stage-btn"
+            :disabled="downloadingId === asset.id || rowState(asset.id) === 'installed'"
+            @click="triggerDownload(asset.id)"
           >
-            {{ t("settings.tts.installed.empty") }}
-          </div>
-          <div v-else class="divide-y divide-white/8 border-y border-white/10">
+            <LoaderCircle v-if="downloadingId === asset.id" :size="15" class="animate-spin" />
+            <Check v-else-if="rowState(asset.id) === 'installed'" :size="15" />
+            <FileDown v-else :size="15" />
+            {{ rowLabel(asset.id) }}
+          </button>
+        </div>
+        <div v-if="progressByAsset[asset.id] !== undefined" class="flex items-center gap-3">
+          <div
+            class="h-1 flex-1 overflow-hidden rounded-full bg-white/10"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="Math.round(progressByAsset[asset.id] ?? 0)"
+          >
             <div
-              v-for="voice in snapshot.voices"
+              class="h-full rounded-full bg-(--stage-accent) transition-[width]"
+              :style="{ width: `${progressByAsset[asset.id]}%` }"
+            ></div>
+          </div>
+          <span class="w-10 text-right text-xs text-(--muted) tabular-nums">
+            {{ Math.round(progressByAsset[asset.id] ?? 0) }}%
+          </span>
+        </div>
+        <p v-if="downloadError[asset.id]" class="text-xs text-red-300">
+          {{ downloadError[asset.id] }}
+        </p>
+      </div>
+    </GlassSection>
+
+    <GlassSection :title="t('settings.tts.import.title')" :desc="t('settings.tts.import.subtitle')">
+      <div class="flex flex-wrap gap-2 px-4 py-3.5 md:px-5">
+        <input
+          v-model="importVoiceId"
+          class="stage-field min-w-40 flex-1 py-2"
+          maxlength="64"
+          :placeholder="t('settings.tts.import.voiceIdPlaceholder')"
+          :aria-label="t('settings.tts.import.voiceIdPlaceholder')"
+        />
+        <button type="button" class="stage-btn" :disabled="busyAction !== null" @click="pickVoice">
+          <FileArchive :size="15" />
+          {{ t("settings.tts.import.voice") }}
+        </button>
+      </div>
+      <GlassRow
+        v-if="voicesMissingStyleVectors.length > 0"
+        :title="t('settings.tts.styleVectors.title')"
+        :desc="t('settings.tts.styleVectors.subtitle')"
+        stack
+      >
+        <div class="flex flex-wrap gap-2">
+          <select
+            v-model="styleVectorsTarget"
+            class="stage-field min-w-40 flex-1 cursor-pointer py-2 sm:max-w-72"
+            :disabled="busyAction !== null"
+          >
+            <option value="">{{ t("settings.tts.styleVectors.placeholder") }}</option>
+            <option
+              v-for="voice in voicesMissingStyleVectors"
               :key="voice.voice_id"
-              class="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3"
+              :value="voice.voice_id"
             >
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium text-white">
-                  {{ voice.display_name || voice.voice_id }}
-                </p>
-                <p class="mt-1 truncate text-xs text-white/45">
-                  {{ voice.voice_id }} · {{ voice.kind.toUpperCase() }} ·
-                  {{ formatBytes(voice.size_bytes) }}
-                </p>
-                <p class="mt-1 flex items-center gap-1.5 text-[11px]">
-                  <span
-                    v-if="voice.kind === 'sbv2'"
-                    class="shrink-0 rounded border border-cyan-300/25 bg-cyan-600/10 px-1 py-px text-[10px] text-cyan-50/75"
-                    :title="t('settings.tts.styleVectors.builtin')"
-                    >{{ t("settings.tts.styleVectors.builtin") }}</span
-                  >
-                  <span
-                    v-else-if="voice.has_style_vectors"
-                    class="shrink-0 rounded border border-cyan-300/25 bg-cyan-600/10 px-1 py-px text-[10px] text-cyan-50/75"
-                    :title="t('settings.tts.styleVectors.configured')"
-                    >{{ t("settings.tts.styleVectors.configured") }}</span
-                  >
-                  <span
-                    v-else
-                    class="shrink-0 rounded border border-red-400/35 bg-red-400/10 px-1 py-px text-[10px] text-red-200"
-                    :title="t('settings.tts.styleVectors.missing')"
-                    >{{ t("settings.tts.styleVectors.missing") }}</span
-                  >
-                </p>
-              </div>
+              {{ voice.display_name || voice.voice_id }} ({{ voice.voice_id }})
+            </option>
+          </select>
+          <button
+            type="button"
+            class="stage-btn"
+            :disabled="busyAction !== null || !styleVectorsTarget"
+            @click="pickStyleVectors"
+          >
+            <FileJson :size="15" />
+            {{ t("settings.tts.styleVectors.import") }}
+          </button>
+        </div>
+      </GlassRow>
+    </GlassSection>
+
+    <GlassSection
+      :title="t('settings.tts.installed.title')"
+      :desc="t('settings.tts.installed.subtitle', { count: snapshot.voices.length })"
+    >
+      <p v-if="snapshot.voices.length === 0" class="py-6 text-center text-sm text-(--muted)">
+        {{ t("settings.tts.installed.empty") }}
+      </p>
+      <div
+        v-for="voice in snapshot.voices"
+        :key="voice.voice_id"
+        class="flex items-center gap-3 px-4 py-3 md:px-5"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-medium">{{ voice.display_name || voice.voice_id }}</p>
+          <p class="mt-1 flex min-w-0 items-center gap-2 text-xs text-(--muted)">
+            <span class="truncate">
+              {{ voice.voice_id }} · {{ voice.kind.toUpperCase() }} ·
+              {{ formatBytes(voice.size_bytes) }}
+            </span>
+            <span
+              class="shrink-0 rounded px-1.5 py-px text-[11px]"
+              :class="
+                voice.kind === 'sbv2' || voice.has_style_vectors
+                  ? 'bg-(--improved)/12 text-(--improved)'
+                  : 'bg-red-400/15 text-red-300'
+              "
+            >
+              {{ styleVectorsLabel(voice) }}
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+          :title="t('settings.tts.installed.deleteVoice')"
+          :aria-label="t('settings.tts.installed.deleteVoice')"
+          :disabled="busyAction !== null"
+          @click="removeVoice(voice)"
+        >
+          <Trash2 :size="15" />
+        </button>
+      </div>
+    </GlassSection>
+
+    <GlassSection
+      :title="t('settings.tts.preview.title')"
+      :desc="t('settings.tts.preview.subtitle')"
+    >
+      <div class="px-4 py-3.5 md:px-5">
+        <textarea
+          v-model="previewText"
+          class="stage-field min-h-28 resize-y"
+          maxlength="500"
+          :placeholder="t('settings.tts.preview.placeholder')"
+          :disabled="!status?.ready"
+        ></textarea>
+      </div>
+      <GlassRow :title="t('settings.tts.preview.voiceModel')">
+        <select
+          v-model="previewVoice"
+          class="stage-field w-56 max-w-full cursor-pointer py-2"
+          :disabled="!status?.ready"
+        >
+          <option value="">{{ t("settings.tts.preview.select") }}</option>
+          <option v-for="voice in snapshot.voices" :key="voice.voice_id" :value="voice.voice_id">
+            {{ voice.display_name || voice.voice_id }}
+          </option>
+        </select>
+      </GlassRow>
+      <GlassRow
+        :title="t('settings.tts.preview.lengthScale', { value: previewSpeed.toFixed(2) })"
+        stack
+      >
+        <Slider v-model="previewSpeed" :min="0.5" :max="2" :step="0.05" />
+      </GlassRow>
+      <GlassRow
+        :title="t('settings.tts.preview.randomness', { value: previewSdp.toFixed(2) })"
+        stack
+      >
+        <Slider v-model="previewSdp" :min="0" :max="1" :step="0.05" />
+      </GlassRow>
+      <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+        <button
+          type="button"
+          class="stage-btn-primary"
+          :disabled="!canPreview || previewing"
+          @click="runPreview"
+        >
+          <LoaderCircle v-if="previewing" :size="15" class="animate-spin" />
+          <Play v-else :size="15" />
+          {{
+            previewing ? t("settings.tts.preview.generating") : t("settings.tts.preview.generate")
+          }}
+        </button>
+        <audio ref="audioRef" controls class="h-9 min-w-48 flex-1" />
+      </div>
+    </GlassSection>
+
+    <!-- 云端语音克隆 TTS（CosyVoice） -->
+    <div class="space-y-7 border-t border-(--rule) pt-7">
+      <div class="flex items-start gap-3 px-1">
+        <Mic2 :size="18" class="mt-0.5 shrink-0 text-(--stage-accent)" />
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold">{{ t("settings.tts.cosyvoice.title") }}</h3>
+          <p class="mt-1 text-xs leading-relaxed text-(--muted)">
+            {{ t("settings.tts.cosyvoice.subtitle") }}
+          </p>
+        </div>
+      </div>
+
+      <GlassSection>
+        <div class="flex flex-wrap items-center gap-2 px-4 py-3.5 md:px-5">
+          <KeyRound :size="16" class="shrink-0 text-(--muted)" />
+          <input
+            v-model="cosyKey"
+            type="password"
+            class="stage-field min-w-40 flex-1 py-2 sm:max-w-80"
+            :placeholder="
+              cosyKeyConfigured
+                ? t('settings.tts.cosyvoice.keyConfigured')
+                : t('settings.tts.cosyvoice.keyPlaceholder')
+            "
+            :disabled="cosyKeyConfigured"
+          />
+          <button
+            v-if="cosyKeyConfigured"
+            type="button"
+            class="stage-btn"
+            @click="cosyKeyConfigured = false"
+          >
+            <KeyRound :size="15" />
+            {{ t("settings.tts.cosyvoice.keyChange") }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="stage-btn-primary"
+            :disabled="!cosyKey.trim()"
+            @click="saveCosyKey"
+          >
+            {{ t("settings.tts.cosyvoice.keySave") }}
+          </button>
+        </div>
+      </GlassSection>
+
+      <GlassSection :title="t('settings.tts.cosyvoice.voicesLabel', { count: cosyVoices.length })">
+        <p v-if="cosyVoices.length === 0" class="py-6 text-center text-sm text-(--muted)">
+          {{ t("settings.tts.cosyvoice.voicesEmpty") }}
+        </p>
+        <div
+          v-for="voice in cosyVoices"
+          :key="voice.voice_id"
+          class="flex items-center gap-3 px-4 py-3 md:px-5"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-medium">{{ voice.name }}</p>
+            <p class="mt-1 truncate text-xs text-(--muted)">
+              {{ voice.voice_id }} · {{ voice.model }}
+            </p>
+            <p class="mt-1 flex items-center gap-2 text-xs">
+              <span :class="statusClass(voice.status)">{{ statusLabel(voice.status) }}</span>
               <button
-                class="btn-icon btn-icon-danger"
-                :title="t('settings.tts.installed.deleteVoice')"
-                :disabled="busyAction !== null"
-                @click="removeVoice(voice)"
+                v-if="statusPaused.has(voice.voice_id)"
+                type="button"
+                class="stage-btn px-2 py-0.5 text-xs"
+                @click="retryVoiceStatus(voice.voice_id)"
               >
-                <Trash2 :size="16" />
+                {{ t("settings.tts.cosyvoice.retryStatus") }}
               </button>
-            </div>
+            </p>
           </div>
-        </section>
+          <button
+            type="button"
+            class="stage-icon-btn disabled:pointer-events-none disabled:opacity-40"
+            :title="t('settings.tts.cosyvoice.previewVoice')"
+            :aria-label="t('settings.tts.cosyvoice.previewVoice')"
+            :disabled="cosyRegistering"
+            @click="previewVoiceFrom(voice)"
+          >
+            <Play :size="15" />
+          </button>
+          <button
+            type="button"
+            class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+            :title="t('settings.tts.cosyvoice.deleteVoice')"
+            :aria-label="t('settings.tts.cosyvoice.deleteVoice')"
+            :disabled="cosyRegistering"
+            @click="removeCosyVoice(voice)"
+          >
+            <Trash2 :size="15" />
+          </button>
+        </div>
+      </GlassSection>
 
-        <section>
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">
-                {{ t("settings.tts.preview.title") }}
-              </h3>
-              <p class="mt-0.5 text-xs text-white/45">{{ t("settings.tts.preview.subtitle") }}</p>
-            </div>
-            <Volume2 :size="18" class="text-white/40" />
-          </div>
-
-          <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
-            <textarea
-              v-model="previewText"
-              class="min-h-28 w-full resize-y rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-              maxlength="500"
-              :placeholder="t('settings.tts.preview.placeholder')"
-              :disabled="!status?.ready"
-            ></textarea>
-
-            <div class="flex flex-col gap-3">
-              <label class="flex flex-col gap-1.5 text-xs text-white/60">
-                <span>{{ t("settings.tts.preview.voiceModel") }}</span>
-                <select
-                  v-model="previewVoice"
-                  class="h-9 w-full rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-                  :disabled="!status?.ready"
-                >
-                  <option value="">{{ t("settings.tts.preview.select") }}</option>
-                  <option
-                    v-for="voice in snapshot.voices"
-                    :key="voice.voice_id"
-                    :value="voice.voice_id"
-                  >
-                    {{ voice.display_name || voice.voice_id }}
-                  </option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1.5 text-xs text-white/60">
-                <span>{{
-                  t("settings.tts.preview.lengthScale", { value: previewSpeed.toFixed(2) })
-                }}</span>
-                <input
-                  v-model.number="previewSpeed"
-                  type="range"
-                  min="0.5"
-                  max="2"
-                  step="0.05"
-                  class="accent-cyan-300"
-                />
-              </label>
-              <label class="flex flex-col gap-1.5 text-xs text-white/60">
-                <span>{{
-                  t("settings.tts.preview.randomness", { value: previewSdp.toFixed(2) })
-                }}</span>
-                <input
-                  v-model.number="previewSdp"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  class="accent-cyan-300"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div class="mt-4 flex flex-wrap items-center gap-3">
+      <GlassSection
+        :title="t('settings.tts.cosyvoice.importTitle')"
+        :desc="t('settings.tts.cosyvoice.importSubtitle')"
+      >
+        <GlassRow :title="t('settings.tts.cosyvoice.voiceNameLabel')">
+          <input
+            v-model="cosyVoiceName"
+            class="stage-field w-56 max-w-full py-2"
+            maxlength="32"
+            :placeholder="t('settings.tts.cosyvoice.voiceNamePlaceholder')"
+            :disabled="!cosyKeyConfigured || cosyRegistering"
+          />
+        </GlassRow>
+        <GlassRow :title="t('settings.tts.cosyvoice.languageLabel')">
+          <select
+            v-model="cosyLang"
+            class="stage-field w-56 max-w-full cursor-pointer py-2"
+            :disabled="!cosyKeyConfigured || cosyRegistering"
+          >
+            <option v-for="lang in COSYVOICE_LANGUAGES" :key="lang" :value="lang">
+              {{ t(`settings.tts.cosyvoice.languages.${lang}`) }}
+            </option>
+          </select>
+        </GlassRow>
+        <div class="space-y-3 px-4 py-3.5 md:px-5">
+          <div class="flex flex-wrap items-center gap-2">
             <button
-              class="inline-flex min-h-9 items-center justify-center gap-1.75 rounded-md border border-cyan-300/40 bg-cyan-600/35 px-3.5 py-2 text-[13px] font-semibold text-cyan-50 transition-colors duration-200 enabled:hover:bg-cyan-600/50 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="!canPreview || previewing"
-              @click="runPreview"
+              type="button"
+              class="stage-btn min-w-0"
+              :disabled="!cosyKeyConfigured || cosyRegistering"
+              @click="pickCosySample"
             >
-              <LoaderCircle v-if="previewing" :size="16" class="animate-spin" />
-              <Play v-else :size="16" />
+              <FileArchive :size="15" class="shrink-0" />
+              <span class="max-w-60 truncate">
+                {{
+                  cosySamplePath
+                    ? cosySamplePath.split(/[\\/]/).pop()
+                    : t("settings.tts.cosyvoice.pickSample")
+                }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="stage-btn-primary"
+              :disabled="!cosyKeyConfigured || cosyRegistering || !cosySamplePath"
+              @click="registerCosyVoice()"
+            >
+              <LoaderCircle v-if="cosyRegistering" :size="15" class="animate-spin" />
+              <Mic2 v-else :size="15" />
               {{
-                previewing
-                  ? t("settings.tts.preview.generating")
-                  : t("settings.tts.preview.generate")
+                cosyRegistering
+                  ? t("settings.tts.cosyvoice.registering")
+                  : t("settings.tts.cosyvoice.register")
               }}
             </button>
-            <audio ref="audioRef" controls class="h-9 min-w-0 flex-1" />
           </div>
-        </section>
+          <p class="text-xs leading-relaxed text-(--muted)">
+            {{ t("settings.tts.cosyvoice.importHint") }}
+          </p>
+        </div>
+      </GlassSection>
 
-        <!-- 云端语音克隆 TTS（CosyVoice） -->
-        <section class="border-t border-white/10 pt-6">
-          <div class="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-white">
-                {{ t("settings.tts.cosyvoice.title") }}
-              </h3>
-              <p class="mt-0.5 text-xs text-white/45">{{ t("settings.tts.cosyvoice.subtitle") }}</p>
-            </div>
-            <Mic2 :size="18" class="text-white/40" />
-          </div>
-
-          <!-- API Key -->
-          <div class="mb-4 flex min-w-0 flex-wrap items-center gap-2">
-            <KeyRound :size="16" class="shrink-0 text-white/40" />
-            <input
-              v-model="cosyKey"
-              type="password"
-              class="w-full min-w-0 flex-1 rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45 sm:max-w-80"
-              :placeholder="
-                cosyKeyConfigured
-                  ? t('settings.tts.cosyvoice.keyConfigured')
-                  : t('settings.tts.cosyvoice.keyPlaceholder')
-              "
-              :disabled="cosyKeyConfigured"
-            />
-            <button
-              v-if="cosyKeyConfigured"
-              class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white/80 transition-colors duration-200 enabled:hover:border-cyan-300/40 enabled:hover:bg-cyan-300/10 enabled:hover:text-cyan-50"
-              @click="cosyKeyConfigured = false"
-            >
-              <KeyRound :size="16" />
-              {{ t("settings.tts.cosyvoice.keyChange") }}
-            </button>
-            <button
-              v-else
-              class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-cyan-300/40 bg-cyan-600/35 px-3.5 py-2 text-[13px] font-semibold text-cyan-50 transition-colors duration-200 enabled:hover:bg-cyan-600/50 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="!cosyKey.trim()"
-              @click="saveCosyKey"
-            >
-              {{ t("settings.tts.cosyvoice.keySave") }}
-            </button>
-          </div>
-
-          <!-- 我的音色 -->
-          <div class="mb-4">
-            <p class="mb-2 text-xs text-white/60">
-              {{ t("settings.tts.cosyvoice.voicesLabel", { count: cosyVoices.length }) }}
-            </p>
-            <div
-              v-if="cosyVoices.length === 0"
-              class="border-t border-white/10 py-5.5 text-center text-[13px] text-white/40"
-            >
-              {{ t("settings.tts.cosyvoice.voicesEmpty") }}
-            </div>
-            <div v-else class="divide-y divide-white/8 border-t border-white/10">
-              <div
-                v-for="voice in cosyVoices"
-                :key="voice.voice_id"
-                class="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3"
-              >
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-medium text-white">{{ voice.name }}</p>
-                  <p class="mt-1 truncate text-xs text-white/45">
-                    {{ voice.voice_id }} · {{ voice.model }}
-                  </p>
-                  <p class="mt-1 flex items-center gap-2 text-[11px]">
-                    <span :class="statusClass(voice.status)">{{ statusLabel(voice.status) }}</span>
-                    <button
-                      v-if="statusPaused.has(voice.voice_id)"
-                      class="rounded border border-white/15 bg-white/5 px-1.5 py-px text-[10px] text-white/70 transition-colors hover:border-cyan-300/40 hover:text-cyan-50"
-                      @click="retryVoiceStatus(voice.voice_id)"
-                    >
-                      {{ t("settings.tts.cosyvoice.retryStatus") }}
-                    </button>
-                  </p>
-                </div>
-                <div class="flex shrink-0 items-center gap-2">
-                  <button
-                    class="btn-icon btn-icon-primary"
-                    :title="t('settings.tts.cosyvoice.previewVoice')"
-                    :disabled="cosyRegistering"
-                    @click="previewVoiceFrom(voice)"
-                  >
-                    <Play :size="16" />
-                  </button>
-                  <button
-                    class="btn-icon btn-icon-danger"
-                    :title="t('settings.tts.cosyvoice.deleteVoice')"
-                    :disabled="cosyRegistering"
-                    @click="removeCosyVoice(voice)"
-                  >
-                    <Trash2 :size="16" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 导入音色(独立小节,与试听小节结构一致):音色名称独占一行,语种/样本/注册在下方 -->
-          <section class="mt-6 border-t border-white/10 pt-6">
-            <div class="mb-3 flex items-center justify-between gap-3">
-              <div>
-                <h3 class="text-sm font-semibold text-white">
-                  {{ t("settings.tts.cosyvoice.importTitle") }}
-                </h3>
-                <p class="mt-0.5 text-xs text-white/45">
-                  {{ t("settings.tts.cosyvoice.importSubtitle") }}
-                </p>
-              </div>
-              <FileAudio :size="18" class="text-white/40" />
-            </div>
-
-            <div class="flex min-w-0 flex-col gap-2">
-              <div class="flex min-w-0 items-center gap-2">
-                <span class="shrink-0 text-xs text-white/60">{{
-                  t("settings.tts.cosyvoice.voiceNameLabel")
-                }}</span>
-                <input
-                  v-model="cosyVoiceName"
-                  class="h-9 w-full min-w-0 flex-1 rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-                  maxlength="32"
-                  :placeholder="t('settings.tts.cosyvoice.voiceNamePlaceholder')"
-                  :disabled="!cosyKeyConfigured || cosyRegistering"
-                />
-              </div>
-              <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <span class="shrink-0 text-xs text-white/60">{{
-                  t("settings.tts.cosyvoice.languageLabel")
-                }}</span>
-                <select
-                  v-model="cosyLang"
-                  class="h-9 rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-                  :disabled="!cosyKeyConfigured || cosyRegistering"
-                >
-                  <option
-                    v-for="lang in COSYVOICE_LANGUAGES"
-                    :key="lang"
-                    :value="lang"
-                    class="bg-slate-800"
-                  >
-                    {{ t(`settings.tts.cosyvoice.languages.${lang}`) }}
-                  </option>
-                </select>
-                <button
-                  class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white/80 transition-colors duration-200 enabled:hover:border-cyan-300/40 enabled:hover:bg-cyan-300/10 enabled:hover:text-cyan-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="!cosyKeyConfigured || cosyRegistering"
-                  @click="pickCosySample"
-                >
-                  <FileArchive :size="17" />
-                  <span>
-                    {{
-                      cosySamplePath
-                        ? cosySamplePath.split(/[\\/]/).pop()
-                        : t("settings.tts.cosyvoice.pickSample")
-                    }}
-                  </span>
-                </button>
-                <button
-                  class="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.75 rounded-md border border-cyan-300/40 bg-cyan-600/35 px-3.5 py-2 text-[13px] font-semibold text-cyan-50 transition-colors duration-200 enabled:hover:bg-cyan-600/50 disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="!cosyKeyConfigured || cosyRegistering || !cosySamplePath"
-                  @click="registerCosyVoice()"
-                >
-                  <LoaderCircle v-if="cosyRegistering" :size="16" class="animate-spin" />
-                  <Mic2 v-else :size="16" />
-                  <span>
-                    {{
-                      cosyRegistering
-                        ? t("settings.tts.cosyvoice.registering")
-                        : t("settings.tts.cosyvoice.register")
-                    }}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <!-- 导入音频要求提示(单行) -->
-            <p class="mt-3 border-l border-white/10 pl-3 text-xs leading-5 text-white/45">
-              {{ t("settings.tts.cosyvoice.importHint") }}
-            </p>
-          </section>
-
-          <!-- 试听(独立小节,与内置 TTS 试听结构一致) -->
-          <section class="mt-6 border-t border-white/10 pt-6">
-            <div class="mb-3 flex items-center justify-between gap-3">
-              <div>
-                <h3 class="text-sm font-semibold text-white">
-                  {{ t("settings.tts.cosyvoice.previewTitle") }}
-                </h3>
-                <p class="mt-0.5 text-xs text-white/45">
-                  {{ t("settings.tts.cosyvoice.previewSubtitle") }}
-                </p>
-              </div>
-              <Volume2 :size="18" class="text-white/40" />
-            </div>
-
-            <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
-              <textarea
-                v-model="previewText"
-                class="min-h-28 w-full resize-y rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-                maxlength="500"
-                :placeholder="t('settings.tts.cosyvoice.previewPlaceholder')"
-                :disabled="!cosyKeyConfigured"
-              ></textarea>
-              <label class="flex flex-col gap-1.5 text-xs text-white/60">
-                <span>{{ t("settings.tts.cosyvoice.previewVoiceLabel") }}</span>
-                <select
-                  v-model="cosyPreviewVoice"
-                  class="h-9 w-full rounded-md border border-white/15 bg-black/25 px-2.5 py-2 text-[13px] text-white transition-colors outline-none focus:border-cyan-300/65 disabled:cursor-not-allowed disabled:opacity-45"
-                  :disabled="!cosyKeyConfigured"
-                >
-                  <option value="">{{ t("settings.tts.cosyvoice.previewSelect") }}</option>
-                  <option
-                    v-for="voice in cosyVoices"
-                    :key="voice.voice_id"
-                    :value="voice.voice_id"
-                    class="bg-slate-800"
-                  >
-                    {{ voice.name }}
-                  </option>
-                </select>
-              </label>
-            </div>
-            <div class="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                class="inline-flex min-h-9 items-center justify-center gap-1.75 rounded-md border border-cyan-300/40 bg-cyan-600/35 px-3.5 py-2 text-[13px] font-semibold text-cyan-50 transition-colors duration-200 enabled:hover:bg-cyan-600/50 disabled:cursor-not-allowed disabled:opacity-40"
-                :disabled="!cosyKeyConfigured || !cosyPreviewVoice || cosyPreviewing"
-                @click="runCosyPreview"
-              >
-                <LoaderCircle v-if="cosyPreviewing" :size="16" class="animate-spin" />
-                <Play v-else :size="16" />
-                {{
-                  cosyPreviewing
-                    ? t("settings.tts.cosyvoice.generating")
-                    : t("settings.tts.cosyvoice.generate")
-                }}
-              </button>
-              <audio ref="cosyAudioRef" controls class="h-9 min-w-0 flex-1" />
-            </div>
-          </section>
-        </section>
-      </div>
-    </MenuItem>
+      <GlassSection
+        :title="t('settings.tts.cosyvoice.previewTitle')"
+        :desc="t('settings.tts.cosyvoice.previewSubtitle')"
+      >
+        <div class="px-4 py-3.5 md:px-5">
+          <textarea
+            v-model="previewText"
+            class="stage-field min-h-28 resize-y"
+            maxlength="500"
+            :placeholder="t('settings.tts.cosyvoice.previewPlaceholder')"
+            :disabled="!cosyKeyConfigured"
+          ></textarea>
+        </div>
+        <GlassRow :title="t('settings.tts.cosyvoice.previewVoiceLabel')">
+          <select
+            v-model="cosyPreviewVoice"
+            class="stage-field w-56 max-w-full cursor-pointer py-2"
+            :disabled="!cosyKeyConfigured"
+          >
+            <option value="">{{ t("settings.tts.cosyvoice.previewSelect") }}</option>
+            <option v-for="voice in cosyVoices" :key="voice.voice_id" :value="voice.voice_id">
+              {{ voice.name }}
+            </option>
+          </select>
+        </GlassRow>
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+          <button
+            type="button"
+            class="stage-btn-primary"
+            :disabled="!cosyKeyConfigured || !cosyPreviewVoice || cosyPreviewing"
+            @click="runCosyPreview"
+          >
+            <LoaderCircle v-if="cosyPreviewing" :size="15" class="animate-spin" />
+            <Play v-else :size="15" />
+            {{
+              cosyPreviewing
+                ? t("settings.tts.cosyvoice.generating")
+                : t("settings.tts.cosyvoice.generate")
+            }}
+          </button>
+          <audio ref="cosyAudioRef" controls class="h-9 min-w-48 flex-1" />
+        </div>
+      </GlassSection>
+    </div>
   </div>
 </template>
 
@@ -681,25 +525,22 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { DialogFilter } from "@tauri-apps/plugin-dialog";
 import {
-  AudioLines,
   Check,
   CircleAlert,
+  CircleCheck,
   FileArchive,
-  FileAudio,
   FileDown,
   FileJson,
-  HardDriveDownload,
   KeyRound,
-  ListMusic,
   LoaderCircle,
   Mic2,
   Play,
   RefreshCw,
   Trash2,
-  Volume2,
-  Wand2,
 } from "@lucide/vue";
-import { MenuItem } from "@/components/ui";
+import { Slider, Toggle } from "@/components/base";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import * as TtsLocal from "@/api/services/tts/tts-local";
@@ -788,13 +629,13 @@ function isTerminalStatus(status: string | null | undefined): boolean {
 function statusClass(status: string | null | undefined): string {
   switch (status?.toLowerCase()) {
     case "ok":
-      return "text-emerald-300";
+      return "text-(--improved)";
     case "undeployed":
       return "text-red-300";
     case "deploying":
-      return "text-amber-300";
+      return "text-(--earned)";
     default:
-      return "text-white/40";
+      return "text-(--muted)";
   }
 }
 
@@ -854,13 +695,13 @@ function stopStatusPolling(): void {
     statusTimer = null;
   }
 }
-// 推理设备（本地 TTS 热切换）：仅 Windows 显示 GPU 选项
+// 推理设备（本地 TTS 热切换）：Windows / Linux 显示 GPU 选项
 const inferenceDevice = ref("cpu");
 const savingDevice = ref(false);
 const isWindows = /win32|windows/i.test(navigator.userAgent);
 // 安卓 WebView 的 UA 也含 "Linux"，需排除（安卓无 GPU 推理后端）
 const isLinux = /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
-// DirectML GPU 列表（device:<id> 选项）
+// 可选的特定显卡列表（device:<id> 选项）
 const gpuDevices = ref<{ id: number; name: string }[]>([]);
 let unlistenProgress: (() => void) | null = null;
 let unlistenInstallComplete: UnlistenFn | null = null;
@@ -923,6 +764,13 @@ const canPreview = computed(() =>
 const voicesMissingStyleVectors = computed(() =>
   snapshot.value.voices.filter((voice) => voice.kind === "onnx" && !voice.has_style_vectors),
 );
+
+function styleVectorsLabel(voice: VoiceRecord): string {
+  if (voice.kind === "sbv2") return t("settings.tts.styleVectors.builtin");
+  return voice.has_style_vectors
+    ? t("settings.tts.styleVectors.configured")
+    : t("settings.tts.styleVectors.missing");
+}
 
 function errorText(error: unknown): string {
   if (typeof error === "string") return error;
@@ -1145,7 +993,8 @@ async function loadLocalTtsSwitch(): Promise<void> {
   }
 }
 
-async function saveLocalTtsSwitch(): Promise<void> {
+async function saveLocalTtsSwitch(enabled: boolean): Promise<void> {
+  localTtsEnabled.value = enabled;
   savingLocalTts.value = true;
   try {
     // 开启时后端会同步 init 引擎（加载 DeBERTa 需数秒），期间显示"加载中"
@@ -1407,11 +1256,6 @@ async function runCosyPreview(): Promise<void> {
     notice.value = { kind: "error", text: t("settings.tts.cosyvoice.notices.needPreviewText") };
     return;
   }
-  console.log("[cosyvoice] 试听开始", {
-    model: voiceModelOf(cosyPreviewVoice.value),
-    voiceId: cosyPreviewVoice.value,
-    textLen: previewText.value.trim().length,
-  });
   cosyPreviewing.value = true;
   notice.value = null;
   try {
@@ -1420,27 +1264,12 @@ async function runCosyPreview(): Promise<void> {
       cosyPreviewVoice.value,
       previewText.value.trim(),
     );
-    console.log(
-      "[cosyvoice] 合成返回",
-      bytes?.byteLength ?? "unknown",
-      "bytes, type:",
-      Object.prototype.toString.call(bytes),
-    );
-    // 统一归一化成 ArrayBuffer(见 toAudioBuffer 注释),否则 Blob 内容会变成逗号字符串
-    const audioBuffer = toAudioBuffer(bytes);
-    console.log("[cosyvoice] Blob 字节数", audioBuffer.byteLength);
     if (cosyAudioUrl) URL.revokeObjectURL(cosyAudioUrl);
-    cosyAudioUrl = URL.createObjectURL(new Blob([audioBuffer], { type: "audio/wav" }));
+    cosyAudioUrl = URL.createObjectURL(new Blob([toAudioBuffer(bytes)], { type: "audio/wav" }));
     await nextTick();
     if (cosyAudioRef.value) {
       cosyAudioRef.value.src = cosyAudioUrl;
-      try {
-        await cosyAudioRef.value.play();
-        console.log("[cosyvoice] 播放中", cosyAudioUrl);
-      } catch (playErr) {
-        console.error("[cosyvoice] 播放失败", playErr);
-        throw playErr;
-      }
+      await cosyAudioRef.value.play();
     }
   } catch (e) {
     console.error("[cosyvoice] 试听失败", e);

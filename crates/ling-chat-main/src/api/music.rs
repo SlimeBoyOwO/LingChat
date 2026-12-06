@@ -26,6 +26,8 @@ pub struct MusicItemInfo {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_id: Option<String>,
+    #[serde(flatten)]
+    pub meta: AudioMeta,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,6 +93,13 @@ pub async fn get_music_list(app: AppHandle) -> Result<Vec<MusicItemInfo>, String
     let allowed_extensions = ["mp3", "wav", "flac", "webm", "weba", "ogg", "oga"];
 
     let mut items: Vec<MusicItemInfo> = Vec::new();
+    let metas = load_audio_meta();
+    let meta_of = |path: &Path| {
+        metas
+            .get(&audio_meta_key(path))
+            .cloned()
+            .unwrap_or_default()
+    };
 
     // 递归扫描音乐目录（含子文件夹/子分类），并记录每个文件所属的分类
     let mut collected: Vec<(std::path::PathBuf, String)> = Vec::new();
@@ -129,6 +138,7 @@ pub async fn get_music_list(app: AppHandle) -> Result<Vec<MusicItemInfo>, String
             category,
             source: "game".to_string(),
             plugin_id: None,
+            meta: meta_of(&path),
         });
     }
     // 合并插件背景音乐
@@ -146,6 +156,7 @@ pub async fn get_music_list(app: AppHandle) -> Result<Vec<MusicItemInfo>, String
             category: "插件".to_string(),
             source: e.plugin_id.clone(),
             plugin_id: Some(e.plugin_id),
+            meta: meta_of(&e.path),
         });
     }
 
@@ -410,6 +421,7 @@ pub async fn delete_music(app: AppHandle, url: String) -> Result<Vec<MusicItemIn
     }
 
     fs::remove_file(&file_path).map_err(|e| format!("删除音乐文件失败: {}", e))?;
+    remove_audio_meta(&file_path);
 
     get_music_list(app).await
 }
@@ -439,5 +451,154 @@ pub fn save_bgm_state(
         crate::config::session::LAST_BGM_MODE.to_string(),
         serde_json::Value::String(mode),
     );
+    store.save().map_err(|e| format!("保存失败: {e}"))
+}
+
+// ========== 音频元数据（显示名、相对音量、描述） ==========
+
+/// 音乐与环境音共用的元数据，存于 game_data/audio_meta.json，键为相对 data 目录的路径。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioMeta {
+    /// 显示名别名，空则用文件名
+    #[serde(default)]
+    pub alias: String,
+    /// 相对音量（0-100），与全局音量相乘
+    #[serde(default = "default_volume")]
+    pub volume: u32,
+    /// 供 AI 选曲参考的描述
+    #[serde(default)]
+    pub description: String,
+}
+
+fn default_volume() -> u32 {
+    100
+}
+
+impl Default for AudioMeta {
+    fn default() -> Self {
+        Self {
+            alias: String::new(),
+            volume: default_volume(),
+            description: String::new(),
+        }
+    }
+}
+
+static AUDIO_META_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn audio_meta_path() -> std::path::PathBuf {
+    super::game_data_dir().join("audio_meta.json")
+}
+
+/// 元数据键：相对 data 目录的路径（统一正斜杠），不在 data 内时用原路径。
+pub(crate) fn audio_meta_key(path: &Path) -> String {
+    let data = super::data_dir();
+    path.strip_prefix(&data)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+pub(crate) fn load_audio_meta() -> std::collections::BTreeMap<String, AudioMeta> {
+    fs::read_to_string(audio_meta_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn update_audio_meta(key: String, meta: Option<AudioMeta>) -> Result<(), String> {
+    let _guard = AUDIO_META_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = load_audio_meta();
+    let changed = match meta {
+        Some(meta) => {
+            all.insert(key, meta);
+            true
+        },
+        None => all.remove(&key).is_some(),
+    };
+    if !changed {
+        return Ok(());
+    }
+    let json = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
+    fs::write(audio_meta_path(), json).map_err(|e| format!("保存音频设定失败：{e}"))
+}
+
+/// 删除音频文件后清掉对应元数据。
+pub(crate) fn remove_audio_meta(path: &Path) {
+    if let Err(e) = update_audio_meta(audio_meta_key(path), None) {
+        tracing::warn!("[AudioMeta] 清理元数据失败: {e}");
+    }
+}
+
+/// 保存一条音乐或环境音的设定；全为默认值时删除该条。
+#[tauri::command]
+pub fn set_audio_meta(
+    url: String,
+    alias: String,
+    volume: u32,
+    description: String,
+) -> Result<(), String> {
+    let meta = AudioMeta {
+        alias: alias.trim().to_string(),
+        volume: volume.min(100),
+        description: description.trim().to_string(),
+    };
+    let is_default = meta.alias.is_empty() && meta.volume == 100 && meta.description.is_empty();
+    update_audio_meta(
+        audio_meta_key(Path::new(&url)),
+        (!is_default).then_some(meta),
+    )
+}
+
+/// 音频识别模型听一段音乐或环境音生成描述。前端以原始字节发来 16kHz 单声道 WAV，
+/// 请求头 x-name 为 base64 编码的显示名，x-kind 为 music 或 ambient。
+#[tauri::command]
+pub async fn describe_audio_track(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("音频数据格式错误".to_string());
+    };
+    if bytes.len() as u64 > super::chat::MAX_AUDIO_BYTES {
+        return Err("音频超过接口上限".to_string());
+    }
+    let header = |key: &str| {
+        request
+            .headers()
+            .get(key)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+    };
+    let name = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, header("x-name"))
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+    let ambient = header("x-kind") == "ambient";
+    crate::ai_service::god_agent::capabilities::audio::describe_track(
+        &app, bytes, "wav", &name, ambient,
+    )
+    .await
+}
+
+// ========== 智能音乐配置 ==========
+
+/// 读取智能音乐配置（原样 JSON，未设置时为 null，由前端补默认值）。
+#[tauri::command]
+pub fn get_smart_music_config(app: AppHandle) -> Result<serde_json::Value, String> {
+    let store = app
+        .store(crate::config::STORE_FILE)
+        .map_err(|e| format!("打开存储失败: {e}"))?;
+    Ok(store
+        .get(crate::config::keys::MUSIC_SMART)
+        .unwrap_or(serde_json::Value::Null))
+}
+
+#[tauri::command]
+pub fn set_smart_music_config(app: AppHandle, config: serde_json::Value) -> Result<(), String> {
+    let store = app
+        .store(crate::config::STORE_FILE)
+        .map_err(|e| format!("打开存储失败: {e}"))?;
+    store.set(crate::config::keys::MUSIC_SMART.to_string(), config);
     store.save().map_err(|e| format!("保存失败: {e}"))
 }

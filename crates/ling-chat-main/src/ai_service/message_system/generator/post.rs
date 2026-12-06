@@ -1,4 +1,4 @@
-//! 生成后的收尾：临时消息清理、上帝 Agent 后选、好感度评估、近期记忆落位、
+//! 生成后的收尾：临时消息清理、上帝 Agent 后选、好感度评估、氛围选曲、近期记忆落位、
 //! 回复纠偏与回复后工具推荐。
 
 use std::sync::Arc;
@@ -8,6 +8,7 @@ use tauri::Manager;
 
 use crate::ai_service::god_agent::capabilities::{
     affection::{self as god_affection, NpcAffectionView},
+    music as god_music,
     speaker::{self as god_speaker, SpeakerView},
     tool_hint as god_tool_hint,
 };
@@ -144,8 +145,43 @@ impl MessageGenerator {
         });
     }
 
-    /// 把待落位的近期记忆写进台词表。剧本路径跳过：那边不进好感度评估，
-    /// 也不持 generation_lock。
+    /// 氛围选曲：智能音乐的 Agent 选曲开启时，每隔若干轮对话后台判断一次要不要换歌。
+    pub(super) async fn maybe_select_music(&self) {
+        if self.deps.is_preview
+            || !matches!(
+                self.deps.source,
+                GeneratorSource::UserChat | GeneratorSource::Proactive
+            )
+        {
+            return;
+        }
+        let Some(god) = &self.deps.god_agent else {
+            return;
+        };
+        let config = god_music::MusicAgentConfig::load(&self.deps.app);
+        if !config.enabled {
+            return;
+        }
+        let snapshot = {
+            let gs = self.deps.game_status.lock().await;
+            if gs.script_status.is_some() || !god_music::tick_round(config.interval) {
+                return;
+            }
+            god_music::capture(&gs, config.window)
+        };
+        let (lines, scene_id) = snapshot;
+        let god = Arc::clone(god);
+        let app = self.deps.app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = god_music::select_music(&god, &lines, scene_id, &app).await {
+                tracing::warn!("[MusicAgent] 选曲失败: {e:#}");
+            }
+        });
+    }
+
+    /// 把待落位的近期记忆写进台词表。剧本路径跳过：剧本不进好感度评估；
+    /// generation_lock 由脚本事件在外层持有，本方法只处理普通聊天的待落位记忆，
+    /// 不重复获取生成锁。
     pub(super) async fn flush_recent_memories(&self) {
         if matches!(
             self.deps.source,

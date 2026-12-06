@@ -12,8 +12,28 @@ pub const LLM_BASE_URL: &str = "llm.base_url";
 pub const LLM_PROVIDERS: &str = "llm.providers";
 pub const LLM_CHAT_PROVIDER_ID: &str = "llm.chat_provider_id";
 pub const LLM_TRANSLATE_PROVIDER_ID: &str = "llm.translate_provider_id";
+/// 高级上帝 Agent（插件指定高级档的后台导演任务，如建筑蓝图）。
 pub const LLM_GOD_AGENT_PROVIDER_ID: &str = "llm.god_agent_provider_id";
+/// 初级上帝 Agent（多人选人、工具推荐）。
+pub const LLM_GOD_AGENT_BASIC_PROVIDER_ID: &str = "llm.god_agent_basic_provider_id";
+/// 中级上帝 Agent（好感度评估、记忆压缩、拍照构图、导演侧栏、后台导演任务默认档）。
+pub const LLM_GOD_AGENT_MEDIUM_PROVIDER_ID: &str = "llm.god_agent_medium_provider_id";
 pub const LLM_VISION_PROVIDER_ID: &str = "llm.vision_provider_id";
+pub const LLM_AUDIO_PROVIDER_ID: &str = "llm.audio_provider_id";
+/// 默认生图供应商（指向 `IMAGE_PROVIDERS` 里的条目）。
+pub const LLM_IMAGE_PROVIDER_ID: &str = "llm.image_provider_id";
+
+// ========== 生图供应商 ==========
+pub const IMAGE_PROVIDERS: &str = "image.providers";
+pub const IMAGE_PHOTOGRAPHY: &str = "image.photography";
+
+// ========== 智能音乐（时段音乐、场景/天气/粒子音效绑定、选曲 Agent） ==========
+pub const MUSIC_SMART: &str = "music.smart";
+
+// ========== 上帝 Agent 分级深度思考 ==========
+pub const GOD_AGENT_BASIC_THINKING: &str = "god_agent.basic_thinking";
+pub const GOD_AGENT_MEDIUM_THINKING: &str = "god_agent.medium_thinking";
+pub const GOD_AGENT_ADVANCED_THINKING: &str = "god_agent.advanced_thinking";
 
 /// Codex 模型目录的固定客户端版本，按提供商 ID 保存。
 pub const CODEX_CLIENT_VERSIONS: &str = "codex.client_versions";
@@ -62,17 +82,14 @@ pub const WEATHER_FIRST_TALK: &str = "features.weather_first_talk";
 /// 自动同步现实天气到天气特效层（需配合 WEATHER_CITY；手动或 AI 切换天气特效时自动关闭）。
 pub const WEATHER_AUTO_SYNC: &str = "features.weather_auto_sync";
 
-// ========== 自动切换（手动优先锁） ==========
-// 值语义：true = 允许 AI 自动切换；用户手动选定后由后端自动翻 false 落锁
-pub const CLOTHES_AUTO_SWITCH: &str = "features.clothes_auto_switch";
-pub const EFFECT_AUTO_SWITCH: &str = "features.effect_auto_switch";
-
 // ========== 自动存档 ==========
 pub const AUTO_SAVE_ENABLED: &str = "features.auto_save_enabled";
 pub const AUTO_SAVE_INTERVAL_SECS: &str = "features.auto_save_interval_secs";
 
 // ========== 功能开关（记忆系统） ==========
 pub const USE_PERSISTENT_MEMORY: &str = "features.use_persistent_memory";
+pub const MEMORY_RAG_ENABLED: &str = "features.memory_rag_enabled";
+pub const MEMORY_RAG_TIMEOUT_MS: &str = "features.memory_rag_timeout_ms";
 pub const MEMORY_UPDATE_INTERVAL: &str = "features.memory_update_interval";
 pub const MEMORY_RECENT_WINDOW: &str = "features.memory_recent_window";
 /// 上下文窗口内没有 user 消息时，是否在裁切后的首条 assistant 前注入一条 user「继续」。
@@ -182,8 +199,8 @@ pub const GITHUB_TOKEN: &str = "workshop.github_token";
 pub const LOG_ENABLE: &str = "log.enable";
 /// 日志文件保留天数（超过此天数的旧日志在启动时自动清理）
 pub const LOG_RETENTION_DAYS: &str = "log.retention_days";
-/// 是否记录 LLM 请求体到文件（完整请求 JSON，默认关闭）
-pub const LOG_LLM_REQUEST_BODY: &str = "log.llm_request_body";
+/// 是否把每次 LLM 调用的请求与回复写入文件（一次调用一个 JSON，默认关闭）
+pub const LOG_LLM_CALL_LOG: &str = "log.llm_call_log";
 /// 是否开启 genai SDK 的调试日志（请求/响应细节，默认关闭）
 pub const LOG_GENAI_DEBUG: &str = "log.genai_debug";
 

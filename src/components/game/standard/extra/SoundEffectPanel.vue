@@ -325,6 +325,7 @@
 <script setup lang="ts">
 import { ambientGetAll, type AmbientItem } from "@/api/services/ambient";
 import { musicGetAll } from "@/api/services/music";
+import { unlockAchievement } from "@/api/services/achievement";
 import Button from "@/components/base/widget/Button.vue";
 import Toggle from "@/components/base/widget/Toggle.vue";
 import {
@@ -393,6 +394,7 @@ const paletteLabel = computed(
 
 const onSpectrumToggle = (enabled: boolean) => {
   settingsStore.update("audio.spectrumEnabled", enabled);
+  if (enabled) unlockAchievement("spectrum_on").catch(console.error);
 };
 
 const setSpectrumStyle = (style: SpectrumStyle) => {
@@ -480,6 +482,7 @@ const playMusic = (music: MusicItem) => {
   uiStore.currentBackgroundMusic = music.url;
   uiStore.bgMusicPaused = false;
   uiStore.bgMusicStoped = false;
+  unlockAchievement("first_bgm").catch(console.error);
 };
 
 /** 前往设置 */
@@ -534,6 +537,7 @@ const playAmbientFromList = (ambient: AmbientItem) => {
     loop: true,
     fade: true,
   });
+  unlockAchievement("first_ambient").catch(console.error);
 };
 
 const handleClickOutside = (e: MouseEvent) => {

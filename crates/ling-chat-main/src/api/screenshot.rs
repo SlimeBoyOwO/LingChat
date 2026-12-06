@@ -5,7 +5,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
-use crate::ai_service::screen_analyzer::capture_screen_raw_jpeg;
+use crate::utils::screen_capture::capture_screen_raw_jpeg;
 
 /// 启动截图流程：捕获全屏 → 存储到临时状态 → 创建全屏覆盖窗口供用户框选。
 #[tauri::command]

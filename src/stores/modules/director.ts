@@ -10,9 +10,14 @@ import { Channel } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
 import type { ToolRun } from "@/stores/modules/agent/state";
 import * as api from "@/api/services/director";
-import type { DirectorAgentEvent, DirectorContext, DirectorMessage } from "@/api/services/director";
+import type {
+  DirectorAgentEvent,
+  DirectorContext,
+  DirectorMessage,
+  PhotoSubject,
+} from "@/api/services/director";
 
-export type DirectorTab = "chat" | "context" | "tools";
+export type DirectorTab = "chat" | "context" | "tools" | "photo";
 
 /** 面板宽度限制：默认 420，最小 320，最大取 min(720, 55vw) 由视图侧钳制。 */
 export const DIRECTOR_DEFAULT_WIDTH = 420;
@@ -48,6 +53,21 @@ export interface DirectorStoreState {
   toolHistory: ToolRun[];
   loadingTools: boolean;
   autoStory: api.AutoStoryState | null;
+
+  /** 摄影：额外要求进 localStorage，其余为运行时状态 */
+  photoExtra: string;
+  photoTags: api.PhotoTags;
+  photoSubjects: PhotoSubject[];
+  photoSelected: number[];
+  photoPreview: string;
+  photoBusy: "" | "compose" | "shoot" | "save";
+  photoError: string;
+  photoSaved: boolean;
+  photoTitle: string;
+  /** 摄影截图进行中，主界面据此隐藏界面层。 */
+  photoCapturing: boolean;
+  /** 收藏后自增，相册据此刷新。 */
+  albumVersion: number;
 }
 
 const emptyMessage = (
@@ -87,6 +107,18 @@ export const useDirectorStore = defineStore("director", {
     toolHistory: [],
     loadingTools: false,
     autoStory: null,
+
+    photoExtra: "",
+    photoTags: { scene: "", characters: [] },
+    photoSubjects: [],
+    photoSelected: [],
+    photoPreview: "",
+    photoBusy: "",
+    photoError: "",
+    photoSaved: false,
+    photoTitle: "",
+    photoCapturing: false,
+    albumVersion: 0,
   }),
 
   persist: {
@@ -108,10 +140,23 @@ export const useDirectorStore = defineStore("director", {
       "toolHistory",
       "loadingTools",
       "autoStory",
+      "photoTags",
+      "photoSubjects",
+      "photoSelected",
+      "photoPreview",
+      "photoBusy",
+      "photoError",
+      "photoSaved",
+      "photoTitle",
+      "photoCapturing",
+      "albumVersion",
     ],
   },
 
   getters: {
+    hasPhotoTags: (state): boolean =>
+      !!state.photoTags.scene.trim() || state.photoTags.characters.some((c) => c.tags.trim()),
+
     /** 状态点：不可用 / 生成中 / 空闲。 */
     statusKind: (state): "unavailable" | "running" | "idle" => {
       if (!state.available) return "unavailable";
@@ -276,7 +321,9 @@ export const useDirectorStore = defineStore("director", {
       this.status = "";
       // 本轮工具调用并入历史，供工具页「历史」段展示
       if (calls.length > 0) {
-        this.toolHistory = [...new Map([...this.toolHistory, ...calls].map((call) => [call.callId, call])).values()];
+        this.toolHistory = [
+          ...new Map([...this.toolHistory, ...calls].map((call) => [call.callId, call])).values(),
+        ];
         this.activeCalls = [];
       }
       opSeq++;
@@ -375,6 +422,84 @@ export const useDirectorStore = defineStore("director", {
         this.loadingTools = false;
       }
     },
+
+    /** 刷新在场角色；新出现的角色默认勾选，离场的移出勾选。 */
+    async loadPhotoSubjects() {
+      try {
+        const subjects = await api.getPhotoSubjects();
+        const known = new Set(this.photoSubjects.map((s) => s.role_id));
+        const ids = new Set(subjects.map((s) => s.role_id));
+        this.photoSelected = [
+          ...this.photoSelected.filter((id) => ids.has(id)),
+          ...subjects.filter((s) => !known.has(s.role_id)).map((s) => s.role_id),
+        ];
+        this.photoSubjects = subjects;
+      } catch (err) {
+        this.photoError = String(err);
+      }
+    },
+
+    /** `screenshot` 为前端隐藏界面后拍下的主窗口截图路径。 */
+    async composePhoto(screenshot: string | null = null) {
+      if (this.photoBusy) return;
+      this.photoBusy = "compose";
+      this.photoError = "";
+      try {
+        this.photoTags = await api.composePhoto(this.photoExtra, this.photoSelected, screenshot);
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    async shootPhoto() {
+      if (this.photoBusy || !this.hasPhotoTags) return;
+      this.photoBusy = "shoot";
+      this.photoError = "";
+      this.photoSaved = false;
+      try {
+        this.photoPreview = await api.shootPhoto(this.photoTags, this.photoSelected);
+        this.photoTitle = "";
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    async savePhoto() {
+      if (this.photoBusy || !this.photoPreview) return;
+      this.photoBusy = "save";
+      this.photoError = "";
+      try {
+        await api.savePhotoToAlbum(this.photoTitle);
+        this.photoSaved = true;
+        this.albumVersion++;
+      } catch (err) {
+        this.photoError = String(err);
+      } finally {
+        this.photoBusy = "";
+      }
+    },
+
+    async discardPhoto() {
+      this.photoPreview = "";
+      this.photoSaved = false;
+      this.photoTitle = "";
+      await api.discardPhoto().catch(() => {});
+    },
+
+    /** 切换角色或存档时清空摄影内容并重新取在场角色。 */
+    async resetPhoto() {
+      this.photoExtra = "";
+      this.photoTags = { scene: "", characters: [] };
+      this.photoSubjects = [];
+      this.photoSelected = [];
+      this.photoError = "";
+      await this.discardPhoto();
+      await this.loadPhotoSubjects();
+    },
   },
 });
 
@@ -384,13 +509,32 @@ let autoSeq = 0;
 
 /** 后端历史在读取时转换为工具卡片数据。 */
 function historyCalls(messages: DirectorMessage[]): ToolRun[] {
-  const results = new Map(messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId, m.content]));
-  return messages.flatMap((message) => (message.toolCalls ?? []).map((call): ToolRun => {
-    const output = results.get(call.id);
-    let args = {};
-    let status: ToolRun["status"] = output === undefined ? "error" : "done";
-    try { args = JSON.parse(call.function.arguments); } catch { /* 原始参数供详情展示 */ }
-    try { if (output && JSON.parse(output).ok === false) status = "error"; } catch { /* 非 JSON 结果按正文展示 */ }
-    return { callId: call.id, tool: call.function.name.replace(/^director_/, ""), args, rawArgs: call.function.arguments, status, output: output ?? "未收到工具执行结果" };
-  }));
+  const results = new Map(
+    messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId, m.content]),
+  );
+  return messages.flatMap((message) =>
+    (message.toolCalls ?? []).map((call): ToolRun => {
+      const output = results.get(call.id);
+      let args = {};
+      let status: ToolRun["status"] = output === undefined ? "error" : "done";
+      try {
+        args = JSON.parse(call.function.arguments);
+      } catch {
+        /* 原始参数供详情展示 */
+      }
+      try {
+        if (output && JSON.parse(output).ok === false) status = "error";
+      } catch {
+        /* 非 JSON 结果按正文展示 */
+      }
+      return {
+        callId: call.id,
+        tool: call.function.name.replace(/^director_/, ""),
+        args,
+        rawArgs: call.function.arguments,
+        status,
+        output: output ?? "未收到工具执行结果",
+      };
+    }),
+  );
 }

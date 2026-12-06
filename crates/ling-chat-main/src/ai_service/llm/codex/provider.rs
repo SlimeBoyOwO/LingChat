@@ -306,7 +306,6 @@ impl CodexProvider {
         if let Some(limit) = max_output_tokens {
             body["max_output_tokens"] = json!(limit.max(1));
         }
-        crate::utils::llm_request_logger::log_request_body("codex", &body);
         let resp = self.send_with_retry(&http, &cred, &body, tag).await?;
 
         let stream = async_stream::try_stream! {

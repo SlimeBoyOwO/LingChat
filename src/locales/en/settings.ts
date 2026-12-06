@@ -1,7 +1,11 @@
 // English language pack, maintained from zh-CN/settings.ts
 export default {
   shared: {
+    aiGenerate: "AI generate",
+    aiGenerating: "Generating…",
     prevPage: "Previous",
+    firstPage: "First page",
+    lastPage: "Last page",
     nextPage: "Next",
     loading: "Loading...",
     pageOf: "Page {current} / {total}",
@@ -9,7 +13,7 @@ export default {
   },
   identity: {
     title: "My Identity",
-    hint: 'Decides who "I" am: name, subtitle, the identity prompt injected into chat, and your relationship with each character (how you see them). You can switch identity at any time; the conversation history is kept (except while a scenario is running).',
+    hint: "Who you are to the characters. Switch anytime — chat history is kept.",
     scriptBlocked:
       "A scenario is running, so the identity cannot be changed. Finish the scenario first.",
     newGame: "New chat with this identity",
@@ -74,7 +78,7 @@ export default {
     backtrackTip:
       "Rewind to before this message (this message and everything after it will be cleared)",
     backtrack: "Rewind",
-    thinking: "Thinking ({count} chars)",
+    thinking: "Thought for {count} chars",
     playVoice: "Play Voice",
     generateVoice: "Generate Voice",
     generateVoiceFailed: "Failed to generate voice: {error}",
@@ -85,16 +89,32 @@ export default {
     backtrackConfirmTitle: "Confirm Rewind",
     backtrackFailed: "Rewind failed: {error}",
     emotionTitle: "Emotion: {tag}",
+    opening: "Opening",
+    rounds: "Rounds",
+    search: "Search lines",
+    all: "All",
+    narration: "Narration",
+    hitCount: "{n} results",
+    noHits: "No matching lines",
+    olderHit: "Previous (older)",
+    newerHit: "Next (newer)",
+    backToLatest: "Back to latest",
   },
   achievement: {
-    title: "Achievements (Experimental)",
-    rare: "Rare",
-    normal: "Normal",
+    title: "Achievement Journal",
+    collection: "Collection progress",
+    contents: "Contents",
+    unlocked: "Completed",
+    kinds: { progress: "Advancement", achievement: "Achievement", challenge: "Challenge" },
+    task: "Task",
+    reward: "Rewards",
+    noReward: "No rewards",
+    resetPage: "Reset page progress",
+    resetConfirm: "Reset progress for all achievements on this page?",
+    emptyPage: "No achievements here yet",
+    unlockedAt: "Completed {time}",
+    locked: "Not completed",
     items: {
-      first_chat: {
-        title: "First Meeting",
-        description: "Had your first conversation with Qinling",
-      },
       chat_master: { title: "Chatterbox", description: "Had 10 conversations with Qinling" },
       first_pomodoro: {
         title: "Focus Time",
@@ -129,18 +149,32 @@ export default {
       noSubtitle: "No subtitle yet",
       switchCharacter: "Switch Character",
     },
+    album: {
+      all: "All characters",
+      count: "{n} photos",
+      empty: "The album is empty",
+      emptyDesc: "Take photos in the director panel's Photo tab and save them here",
+      delete: "Delete",
+      confirmDelete: "Confirm delete",
+      close: "Close",
+      details: "Details",
+      hideDetails: "Hide details",
+      noLines: "No dialogue was kept with this photo",
+    },
     workshop: {
       title: "Workshop",
       enter: "Enter Workshop",
     },
     createScript: {
       title: "Create Your Own Scenario",
+      openEditor: "Script Editor",
       guide: "Visit the Guide Site",
     },
   },
   character: {
     list: {
-      title: "Character List (switching characters starts a brand-new conversation)",
+      title: "Character List",
+      desc: "Switching characters starts a brand-new conversation. Favorites stay at the front.",
       noDesc: "No character description yet",
     },
     openFolder: {
@@ -263,6 +297,7 @@ export default {
       animationDesc: "Some animation settings",
       navAuto: "Auto (top on desktop, bottom on mobile)",
       navTop: "Top",
+      navLeft: "Left (desktop only)",
       navBottom: "Bottom",
       clickEffectBa: "Starglow",
       clickEffectLegacy: "Classic",
@@ -299,6 +334,7 @@ export default {
       创意工坊: "Workshop",
       日志配置: "Log Settings",
       主动对话配置: "Proactive Chat Settings",
+      好感度: "Affection",
     },
     subcategories: {
       高级选项: "Advanced Options",
@@ -312,6 +348,7 @@ export default {
       基础开关: "Basic Switches",
       视觉感知设置: "Visual Perception Settings",
       感知与话题配置: "Perception & Topic Settings",
+      通用: "General",
     },
     subcategoryDescs: {
       高级选项: "Advanced parameters for tuning AI conversation behavior",
@@ -375,8 +412,8 @@ export default {
         enable: "Whether to write runtime logs to files (in the data/log/app/ directory)",
         retention_days:
           "Days to keep log files; older files are cleaned up automatically at startup",
-        llm_request_body:
-          "Log the full request body JSON of every LLM request to the data/log/llm/ directory (off by default)",
+        llm_call_log:
+          "Log each LLM call's request and response to data/log/llm/ (streaming and non-streaming; files older than a day are auto-cleaned; takes effect on save, off by default)",
         genai_debug:
           "Enable genai SDK debug logs (request/response details; takes effect immediately on save, off by default)",
       },
@@ -399,6 +436,13 @@ export default {
   },
   workshop: {
     title: "Workshop",
+    uploadGuide: "Workshop Upload Guide",
+    categories: {
+      character: "Characters",
+      assets: "Asset Packs",
+      scripts: "Stories",
+      other: "Other",
+    },
     all: "All",
     hot: "Hot",
     newest: "Newest",
@@ -427,6 +471,10 @@ export default {
   },
   plugins: {
     title: "Plugins",
+    overview: "Plugin Manager",
+    overviewDesc: "Turn installed plugins on or off, or import a new one from an archive",
+    installed: "Installed",
+    saved: "Configuration saved",
     envHint: "Environment variables (read from the process):",
     envFromProcess: "from process env",
     saveConfig: "Save",
@@ -806,6 +854,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "Pick a scene image first so the AI can describe it",
     title: {
       create: "Add Scene",
       update: "Update Scene",
@@ -870,14 +919,31 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: {
+        title: "Scene Management",
+        desc: "Switch, create and organize scenes; manage background categories and favorites",
+      },
+      effects: {
+        title: "Particles & Weather",
+        desc: "Ambient particles and weather effects are layered and can run together",
+      },
+      extra: {
+        title: "Extra Options",
+        desc: "Scene awareness, display mode and hardware performance",
+        groupDisplay: "Scene & Display",
+      },
+    },
     scene: {
+      music: "Scene music & ambient sounds",
       title: "Scene Management",
-      current: "Current scene: ",
+      current: "Current scene",
       none: "None",
       create: "Create Scene",
       upload: "Upload Background",
       openFolder: "Open Folder",
       delete: "Delete",
+      deleteCurrent: "Delete current scene",
       edit: "Edit Scene",
       noDescription: "No description (selecting it won't trigger narration)",
       location: {
@@ -932,12 +998,9 @@ export default {
       unfavoredZone: "Others",
       onlyAll: 'Switch to the "All" category before adjusting scene order.',
     },
-    pagination: {
-      first: "← First",
-      last: "Last →",
-    },
     particle: {
       title: "Particle Selection",
+      desc: "Ambient particles drawn over the background",
       none: "None",
       starField: "Star Field",
       sakura: "Sakura",
@@ -948,6 +1011,7 @@ export default {
     },
     weather: {
       title: "Weather",
+      desc: "Rain, snow, fog and more; also affects weather narration in dialogue",
       none: "None",
       drizzle: "Drizzle",
       rain: "Rain",
@@ -958,9 +1022,12 @@ export default {
       city: "City",
       cityPlaceholder: "e.g. Chengdu",
       autoSync: "Real-weather Sync",
+      autoSyncDesc:
+        "Follow the real weather of the city you enter; picking a weather manually turns it off",
     },
     animation: {
-      sceneAwareness: "Enable scene awareness (triggers narration when switching scenes)",
+      sceneAwareness: "Scene Awareness",
+      sceneAwarenessDesc: "Trigger a scene narration when the AI switches scenes; stored per save",
     },
     hdr: {
       title: "HDR Display",
@@ -972,12 +1039,13 @@ export default {
     },
     perf: {
       title: "Performance Check",
+      desc: "Detect CPU and GPU performance tiers to suggest an animation frame rate",
       detecting: "Checking hardware performance…",
-      cpuName: "CPU Name: ",
-      gpuName: "Best GPU: ",
-      activeGpuName: "Active GPU: ",
-      combinedTier: "Performance Tier (lowest): ",
-      suggestedFps: "Suggested FPS: ",
+      cpuName: "CPU Name",
+      gpuName: "Best GPU",
+      activeGpuName: "Active GPU",
+      combinedTier: "Performance Tier (lowest)",
+      suggestedFps: "Suggested FPS",
       detectingShort: "Checking…",
       redetect: "Re-check",
       fetchFailed: "Failed to get hardware performance info",
@@ -996,6 +1064,48 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: {
+        title: "Text & Dialogue",
+        desc: "Font, text speed, line merging and reply length",
+      },
+      style: { title: "Style", desc: "Color mode and input layout" },
+      extra: { title: "Extras", desc: "Reminders, voice service and chat history" },
+      sync: { title: "Sync & Updates", desc: "App updates, data sync and LAN sync" },
+    },
+    language: {
+      title: "Interface Language",
+      desc: "Switch the app's display language — applies instantly and saves automatically",
+    },
+    accent: {
+      title: "Theme color",
+      desc: "Color of buttons, switches, sliders and selected items",
+      custom: "Custom color",
+      reset: "Reset",
+      presets: {
+        sky: "Sky",
+        mint: "Mint",
+        lilac: "Lilac",
+        mist: "Mist",
+        amber: "Amber",
+        coral: "Coral",
+        sakura: "Sakura",
+      },
+    },
+    groups: {
+      display: "Text display",
+      merge: "Line merging",
+      conversation: "Conversation",
+      voice: "Voice",
+      history: "Chat history",
+    },
+    zoom: {
+      title: "Interface scale",
+      desc: "You can also hold Ctrl and scroll the mouse wheel to fine-tune it between 50% and 200%",
+      small: "Small",
+      medium: "Medium",
+      large: "Large",
+    },
     font: {
       title: "Interface Font",
       selectHint: "Choose the interface display font",
@@ -1031,6 +1141,10 @@ export default {
     sedentary: {
       title: "Sedentary & Hydration Reminder",
       desc: "When on, a reminder pops up every 40 minutes about sitting too long — just your little health buddy~",
+    },
+    inputDock: {
+      title: "Docked Input Box",
+      desc: "While AI is thinking or replying, the input box smoothly shrinks into a capsule pinned to the dialog bottom, letting you pre-type the next line without losing focus; turn off to keep the old mutually-exclusive input/reply layout",
     },
     memory: {
       title: "Enable Persistent Memory",
@@ -1105,13 +1219,28 @@ export default {
       successMessage: "Chat history cleared",
       errorTitle: "Clear Failed",
       errorMessage: "Failed to clear chat history",
+      desc: "Clears every message in the current free chat. Save first if you want to keep it",
     },
     refreshTts: {
       success: "TTS refreshed successfully; it will be called automatically once available",
       error: "Failed to refresh TTS",
+      desc: "Reconnect when the voice service goes silent or drops",
+      button: "Refresh",
     },
   },
   sound: {
+    sections: {
+      basic: { title: "Basics", desc: "Output device, volume levels and dialogue sounds" },
+      library: {
+        title: "Music & Ambience",
+        desc: "Background music, categories and ambient tracks",
+      },
+      smart: {
+        title: "Smart Music",
+        desc: "Switch music by time, mood, scene, weather and particles",
+      },
+    },
+    groups: { output: "Output", volume: "Volume" },
     volume: {
       character: "Character Volume",
       bubble: "Bubble Volume",
@@ -1190,6 +1319,50 @@ export default {
       deleteFailed: "Failed to delete ambient sound",
       uploadFailed: "Some or all ambient sounds failed to upload",
     },
+    smart: {
+      enabledDesc:
+        "Master switch: switch music and ambient sounds automatically by time, conversation mood, scene, weather and particles (paused during stories)",
+      timeSlots: "Default music by time",
+      timeSlotsDesc:
+        "When a time slot begins, play its playlist; picking a song yourself is never undone",
+      addSlot: "Add time slot",
+      ambience: "Scene, weather & particle sounds",
+      ambienceDesc:
+        "Entering a scene, weather or particle effect plays its bound music and ambient sounds; leaving stops those ambient sounds and leaves others alone",
+      weather: "Weather",
+      particle: "Particles",
+      scene: "Scenes",
+      noScenes: "None",
+      edit: "Set",
+      clear: "Clear binding",
+      unset: "Not set",
+      pickerMusic: "Music (multi-select, played as a playlist)",
+      pickerAmbient: "Ambient sounds (multi-select)",
+      pickerEmpty: "No audio",
+      agent: "Mood-based music",
+      agentDesc:
+        "The medium God Agent switches music to match the recent conversation mood, picking only tracks with descriptions; your own picks are not reverted right away",
+      agentInterval: "Check interval (rounds)",
+      agentIntervalHint: "How many conversation rounds between checks",
+      agentWindow: "Lines to consider",
+      agentWindowHint: "How many recent lines are considered",
+      agentRag: "Search threshold (tracks)",
+      agentRagHint:
+        "When more described tracks exist than this, search this many candidates by mood first",
+    },
+    meta: {
+      musicTitle: "Music settings",
+      ambientTitle: "Ambient sound settings",
+      edit: "Set name, volume and description",
+      alias: "Display name",
+      volume: "Relative volume",
+      volumeHint: "Scales on top of the global volume to balance tracks of different loudness",
+      description: "Description",
+      descriptionPlaceholder:
+        "e.g. A gentle piano piece with classical touches, a graceful melody and a slow tempo, suited to quiet, elegant moments.",
+      save: "Save",
+      cancel: "Cancel",
+    },
     common: {
       delete: "Delete",
       selectedCount: "{count} files selected",
@@ -1206,6 +1379,13 @@ export default {
       empty: 'No models configured yet. Click "Add Model" to get started',
       unnamed: "(Unnamed)",
       modelNotSet: "No model set",
+      groupLlm: "LLMs",
+      groupImage: "Image Generation",
+      groupMedia: "Vision & Audio",
+      groupEmpty: "None yet",
+      addLlm: "LLM",
+      addImage: "Image generation model",
+      addMedia: "Vision & audio model",
     },
     role: {
       chat: "Chat",
@@ -1217,6 +1397,18 @@ export default {
       visionModel: "Vision Model",
       notSelected: "Not Selected",
       followChat: "Follow Chat Model",
+      godAgentBasic: "Basic God Agent",
+      godAgentMedium: "Intermediate God Agent",
+      godAgentAdvanced: "Advanced God Agent",
+      audio: "Audio",
+      image: "Image",
+      audioModel: "Audio Recognition",
+      videoModel: "Video Recognition",
+      imageModel: "Default Image Model",
+      followUpperTier: "Follow next tier up",
+      notSet: "Not set",
+      comingSoon: "Coming soon",
+      thinking: "Deep thinking",
     },
     action: {
       edit: "Edit",
@@ -1231,6 +1423,9 @@ export default {
     },
     form: {
       presets: "Presets (Quick Setup)",
+      sectionConnection: "Connection",
+      sectionParams: "Generation",
+      sectionMultimodal: "Multimodal",
       label: "Name",
       labelPlaceholder: "e.g. DeepSeek V3",
       providerType: "Provider Type",
@@ -1252,10 +1447,16 @@ export default {
       effortXhigh: "Xhigh",
       providerCodex: "OpenAI Codex (ChatGPT subscription)",
       apiKey: "API Key",
+      showApiKey: "Show API key",
+      hideApiKey: "Hide API key",
       baseUrl: "API Base URL",
       temperature: "Temperature (leave empty for default)",
       topP: "Top P (leave empty for default)",
       enableThinking: "Enable Thinking Chain (supported by some models)",
+      category: "Group",
+      supportAudio: "Supports Audio Input",
+      supportAudioHint:
+        "When enabled, audio is sent straight to this chat model instead of being described by the audio model",
       supportVision: "Support Image Understanding (native multimodal)",
       supportVisionHint:
         "When enabled, images/screenshots go directly to this chat model instead of the narrator transcription",
@@ -1287,6 +1488,7 @@ export default {
       chatSwitched: "Chat model switched and active!",
       translateSwitched: "Translation model switched and active!",
       godAgentSwitched: "God Agent switched and active!",
+      roleSwitched: "Role assignment updated!",
       switchFailed: "Switch failed: {error}",
     },
     codex: {
@@ -1312,7 +1514,6 @@ export default {
   },
 
   tts: {
-    title: "TTS Settings",
     switch: {
       label: "Global Local TTS",
       enabled: "Enabled",
@@ -1486,7 +1687,6 @@ export default {
   },
 
   asr: {
-    title: "Speech Recognition",
     sections: { inputMethod: "Input method" },
     pttKey: "Hold-to-talk hotkey",
     pttKeyHint:
@@ -1715,6 +1915,10 @@ export default {
     deleteSelected: "Delete Selected ({count})",
   },
   memoryDebug: {
+    recallTitle: "Historical memory retrieval (RAG)",
+    recallHint:
+      "Shows the latest retrieval status, sources, match explanations and cache use for the current chat. Retrieval requires an active save; snapshots expire when history or the role changes.",
+    recallEmpty: "No valid retrieval snapshot for the current chat.",
     title: "Permanent Memory Debug",
     rolesTitle: "Roles",
     noRoles: "No inspectable role yet (bring a character on stage first)",
@@ -1738,9 +1942,9 @@ export default {
       "The interval / window above are runtime-effective values; changing settings takes effect after a restart.",
     storeTitle: "① Memory bank (stored source)",
     storeHint: "complete, untruncated",
-    charsOf: "{stored} chars / limit {limit}",
-    charsNoLimit: "{stored} chars / no limit",
-    truncatedTag: "truncated when injected",
+    charsOf: "{stored} chars / target {limit}",
+    charsNoLimit: "{stored} chars / no target",
+    truncatedTag: "over compression target",
     metaLine: "pointer {pointer} · updated {updated} · schema v{schema}",
     section: {
       short_term: "Recent recap (short-term summary)",
@@ -1749,7 +1953,7 @@ export default {
       promises: "Promises",
     },
     injectedTitle: "② Injected view",
-    injectedHint: "what the LLM actually receives (truncated by limit)",
+    injectedHint: "what the LLM actually receives (no character truncation)",
     injectedSystem: "system memory block (short-term summary excluded)",
     injectedShortTerm: "short-term recap prefix (prepended to the first user message)",
     injectedShortTermEmpty: "not injected",

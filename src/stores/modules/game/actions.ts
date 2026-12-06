@@ -274,12 +274,13 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
     uiStore.bgMusicMode = gameInfo.last_bgm_mode as "loop-single" | "loop-list" | "random";
   }
 
-  // 恢复环境音轨道（标记为暂停，避免启动时自动播放）
-  if (gameInfo.last_ambient_tracks) {
+  // 恢复上次的环境音轨道（保留各自的播放/暂停状态）。只在冷启动时恢复：切换角色、读档等
+  // 会重新初始化，此时正在播的轨道就是保存的那份，覆盖会打断播放
+  if (gameInfo.last_ambient_tracks && uiStore.ambientTracks.length === 0) {
     try {
       const tracks = JSON.parse(gameInfo.last_ambient_tracks);
       if (Array.isArray(tracks) && tracks.length > 0) {
-        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: true }));
+        uiStore.ambientTracks = tracks.map((t: any) => ({ ...t, paused: t.paused ?? false }));
       }
     } catch (e) {
       console.warn("解析环境音轨道数据失败:", e);
@@ -307,6 +308,23 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   state.runningScript = null;
 
   state.initialized = true;
+  // 会话恢复会覆盖曲目，通知智能音乐按当前场景与时段重新挑选
+  window.dispatchEvent(new Event("smart-music:resync"));
+}
+
+/**
+ * 去掉玩家侧记录里的系统注入内容：按层级配对大括号，括号内（含嵌套）全部丢弃，
+ * 落单的右括号也一并去掉，保证系统提示不会残留在界面上。
+ */
+export function stripSystemBraces(text: string): string {
+  let depth = 0;
+  let out = "";
+  for (const ch of text) {
+    if (ch === "{") depth++;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out.trim();
 }
 
 /** 将 Rust GameLineInit 转换为前端 GameMessage 列表 */
@@ -320,7 +338,11 @@ export function convertInitLines(lines: GameLineInit[]): GameMessage[] {
   );
 
   return filtered.map((line, index, array) => {
-    const filteredContent = line.content.replace(/\{[\s\S]*?\}/g, "").trim();
+    // AI 台词沿用与后端补生成语音计数一致的非贪婪规则，避免序号漂移
+    const filteredContent =
+      line.attribute === "user"
+        ? stripSystemBraces(line.content)
+        : line.content.replace(/\{[\s\S]*?\}/g, "").trim();
 
     const isLast = index === array.length - 1;
     const nextLine = isLast ? null : array[index + 1];

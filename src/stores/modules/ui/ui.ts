@@ -14,6 +14,7 @@ export type ScheduleViewType =
 // 通知状态接口
 interface NotificationState {
   isVisible: boolean;
+  source?: "tool-call";
   type: NotificationType;
   title: string;
   message: string;
@@ -31,7 +32,7 @@ interface UIState {
   showCharacterThinkLine: string;
   showSettings: boolean;
   currentSettingsTab: string;
-  /** 高级设置内的子标签（menu / llm / tts / other / tools） */
+  /** 高级设置内的分区（llm / tts / asr / tools / cast / game / memory / other） */
   advanceTab: string;
 
   /** 关系引导「去填写」的待处理意图：聊天页写入，设置页消费后清空 */
@@ -108,7 +109,7 @@ export const useUIStore = defineStore("ui", {
     showCharacterThinkLine: "Ling Ling Thinking...",
     showSettings: false,
     currentSettingsTab: "text",
-    advanceTab: "menu",
+    advanceTab: "llm",
     pendingRelationGuide: null,
     currentBackgroundTransition: 300,
     currentPresentPic: "",
@@ -255,6 +256,11 @@ export const useUIStore = defineStore("ui", {
     setSettingsTab(tab: string) {
       this.currentSettingsTab = tab;
     },
+    openImageProviders() {
+      this.advanceTab = "llm";
+      this.setSettingsTab("advance");
+      this.toggleSettings(true);
+    },
 
     setPendingRelationGuide(guide: UIState["pendingRelationGuide"]) {
       this.pendingRelationGuide = guide;
@@ -328,6 +334,7 @@ export const useUIStore = defineStore("ui", {
      * 显示通知（通用方法）
      */
     showNotification(options: {
+      source?: NotificationState["source"];
       type?: NotificationType;
       title?: string;
       message?: string;
@@ -374,6 +381,7 @@ export const useUIStore = defineStore("ui", {
       // 更新通知状态
       this.notification = {
         isVisible: true,
+        source: options.source,
         type,
         title,
         message,

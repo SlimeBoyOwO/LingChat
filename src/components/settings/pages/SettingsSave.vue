@@ -1,210 +1,206 @@
 <template>
-  <MenuPage>
-    <MenuItem :title="$t('settings.save.create.title')">
-      <template #header>
-        <PencilLine :size="20" />
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit pane="main" class="max-w-[1240px]" :title="$t('nav.save')">
+      <template #lead>
+        <SaveIcon :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
       </template>
-      <div class="flex gap-2.5">
-        <Input
-          type="text"
-          v-model="newSaveTitle"
-          :placeholder="$t('settings.save.create.placeholder')"
-          @keyup.enter="handleCreateSave"
-        />
-        <button
-          class="w-[10%] min-w-16.25 cursor-pointer rounded-md border border-[rgba(0,255,55,0.3)] bg-[rgba(0,255,55,0.2)] px-4 py-2 whitespace-nowrap text-[#ddd] transition-all duration-200 hover:-translate-y-px hover:bg-[rgba(0,255,55,0.35)] hover:shadow-[0_0_10px_rgba(0,255,55,0.15)]"
-          @click="handleCreateSave"
-          :disabled="actionLoading !== null"
-        >
-          {{
-            actionLoading === -1
-              ? $t("settings.save.create.creating")
-              : $t("settings.save.create.button")
-          }}
-        </button>
-      </div>
 
-      <!-- 本局身份：只读展示 -->
-      <div class="mt-3 flex flex-col gap-1.5">
-        <label class="text-xs font-medium text-white/60">
-          {{ $t("settings.save.create.identityLabel") }}
-        </label>
-        <div class="text-sm text-white/85">
-          {{ gameStore.userName || $t("settings.save.create.identityUnknown") }}
-        </div>
-        <p class="text-[11px] leading-relaxed text-white/40">
-          {{ $t("settings.save.create.identityHint") }}
-        </p>
-      </div>
-    </MenuItem>
-    <MenuItem :title="$t('settings.save.list.title')">
-      <template #header>
-        <LayoutList :size="20" />
-      </template>
-      <div class="flex flex-col">
-        <div class="h-[calc(100dvh-22rem)] min-h-75 overflow-y-auto pr-1 pb-4">
-          <div v-if="loading" class="p-8 text-center text-[#888]">
-            {{ $t("settings.shared.loading") }}
+      <div class="space-y-7">
+        <GlassSection :title="$t('settings.save.create.title')" bare>
+          <div class="stage-card space-y-3 p-4">
+            <!-- 本局身份：只读展示 -->
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-(--muted)">
+              <UserRound :size="13" class="shrink-0" />
+              <span>{{ $t("settings.save.create.identityLabel") }}</span>
+              <span class="font-semibold text-(--ink)">
+                {{ gameStore.userName || $t("settings.save.create.identityUnknown") }}
+              </span>
+            </div>
+            <form class="flex flex-wrap gap-2" @submit.prevent="handleCreateSave">
+              <input
+                v-model="newSaveTitle"
+                type="text"
+                class="stage-field min-w-0 flex-1 basis-56 py-2"
+                :placeholder="$t('settings.save.create.placeholder')"
+                :aria-label="$t('settings.save.create.placeholder')"
+              />
+              <button type="submit" class="stage-btn-primary" :disabled="actionLoading !== null">
+                <LoaderCircle v-if="actionLoading === -1" :size="15" class="animate-spin" />
+                <Plus v-else :size="15" />
+                {{
+                  actionLoading === -1
+                    ? $t("settings.save.create.creating")
+                    : $t("settings.save.create.button")
+                }}
+              </button>
+            </form>
           </div>
+        </GlassSection>
 
-          <div v-else-if="error" class="p-8 text-center text-[#ff6b6b]">
+        <GlassSection :title="$t('settings.save.list.title')" bare>
+          <p
+            v-if="error"
+            class="rounded-xl border border-dashed border-red-400/30 px-6 py-10 text-center text-sm text-red-300"
+          >
             {{ $t("settings.save.list.loadFailed", { error }) }}
-          </div>
+          </p>
+          <p
+            v-else-if="!saves.length"
+            class="rounded-xl border border-dashed border-(--rule) px-6 py-10 text-center text-sm text-(--muted)"
+          >
+            {{ loading ? $t("settings.shared.loading") : $t("settings.save.list.empty") }}
+          </p>
 
-          <div v-else-if="saves.length === 0" class="p-8 text-center text-[#888]">
-            {{ $t("settings.save.list.empty") }}
-          </div>
-
-          <div v-else class="grid grid-cols-1 gap-5 p-1.25 md:grid-cols-2">
+          <div v-else class="space-y-5">
             <div
-              v-for="(save, index) in saves"
-              :key="save.id"
-              class="flex flex-col rounded-xl border p-4 shadow-[0_8px_32px_rgba(0,0,0,0.2)] transition-all duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)] hover:-translate-y-0.75 hover:bg-[rgba(20,20,20,0.55)]"
-              :class="
-                isCurrentSave(save.id)
-                  ? 'border-pink-400/45 bg-[rgba(40,20,30,0.5)] hover:border-pink-400/60 hover:shadow-[0_12px_40px_rgba(236,72,153,0.12)]'
-                  : 'border-white/10 bg-[rgba(20,20,20,0.45)] hover:border-[rgba(121,217,255,0.35)] hover:shadow-[0_12px_40px_rgba(121,217,255,0.08)]'
-              "
+              class="grid grid-cols-1 gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-3"
+              :class="{ 'opacity-60': loading }"
             >
-              <div class="flex gap-4">
-                <!-- Left: Screenshot Preview -->
+              <article
+                v-for="(save, index) in saves"
+                :key="save.id"
+                class="group stage-card flex flex-col overflow-hidden transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-white/30"
+                :class="{
+                  'border-(--stage-accent)! shadow-[0_0_0_1px_var(--stage-accent),0_0_14px_color-mix(in_srgb,var(--stage-accent)_35%,transparent)]':
+                    isCurrentSave(save.id),
+                }"
+              >
+                <!-- 截图预览 -->
                 <div
-                  class="relative h-48 w-1/2 shrink-0 overflow-hidden rounded-lg border border-white/8 bg-black/40"
+                  class="relative aspect-video overflow-hidden border-b border-(--rule) bg-black/40"
                 >
-                  <span
-                    v-if="isCurrentSave(save.id)"
-                    class="absolute top-1.5 left-1.5 rounded-full bg-pink-500/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
-                  >
-                    {{ $t("settings.save.list.current") }}
-                  </span>
                   <img
                     v-if="save.screenshot"
                     :src="`${convertFileSrc(save.screenshot)}?v=${save.update_date}`"
-                    class="h-full w-full animate-[fadeIn_0.4s_ease] object-cover"
+                    class="size-full animate-[fadeIn_0.4s_ease] object-cover"
                     alt="game screenshot"
                   />
                   <div
                     v-else
-                    class="flex h-full w-full flex-col items-center justify-center bg-white/2"
+                    class="flex size-full flex-col items-center justify-center gap-1 text-(--muted)/70"
                   >
-                    <SaveIcon :size="24" class="mb-1 text-white/20" />
-                    <span class="text-[10px] font-semibold text-white/30">{{
-                      $t("settings.save.list.noScreenshot")
-                    }}</span>
+                    <SaveIcon :size="24" />
+                    <span class="text-xs">{{ $t("settings.save.list.noScreenshot") }}</span>
                   </div>
+                  <span
+                    v-if="isCurrentSave(save.id)"
+                    class="absolute top-2 left-2 rounded-full bg-(--stage-accent) px-2 py-0.5 text-[11px] font-semibold text-(--stage-on-accent) shadow-md"
+                  >
+                    {{ $t("settings.save.list.current") }}
+                  </span>
                 </div>
 
-                <!-- Right: Save Info -->
-                <div class="flex flex-1 flex-col justify-between overflow-hidden">
-                  <!-- Line 1: Index & Time -->
-                  <div class="flex items-center justify-between font-mono text-xs text-white/40">
-                    <span class="font-bold">No.{{ index + 1 }}</span>
+                <!-- 存档信息 -->
+                <div class="flex flex-1 flex-col gap-2 p-3.5">
+                  <div
+                    class="flex items-center justify-between gap-2 text-xs text-(--muted) tabular-nums"
+                  >
+                    <span class="font-semibold">No.{{ pageOffset + index + 1 }}</span>
                     <span class="flex items-center gap-1">
-                      <Clock :size="10" />
+                      <Clock :size="11" />
                       {{ formatDate(save.update_date) }}
                     </span>
                   </div>
 
-                  <!-- Line 2: Title (Editable on Double Click) -->
-                  <div class="mt-1.5 flex min-h-6.5 items-center">
+                  <!-- 标题：双击修改 -->
+                  <div class="flex min-h-7 items-center">
                     <input
                       v-if="editingSaveId === save.id"
                       v-model="editTitleText"
                       v-focus
+                      class="stage-field px-2 py-1 font-semibold"
                       @blur="handleSaveTitle(save.id)"
                       @keyup.enter="handleSaveTitle(save.id)"
-                      class="w-full rounded border border-[rgba(121,217,255,0.5)] bg-black/50 px-1.5 py-0.5 text-sm font-bold text-white outline-none"
                     />
                     <div
                       v-else
-                      @dblclick="startEditTitle(save)"
-                      class="max-w-full cursor-pointer truncate text-sm font-bold text-white transition-colors duration-200 select-none hover:text-sky-300"
+                      class="max-w-full cursor-pointer truncate font-semibold transition-colors select-none hover:text-(--stage-accent)"
                       :title="$t('settings.save.list.editTitleTip')"
+                      @dblclick="startEditTitle(save)"
                     >
                       {{ save.title || $t("settings.save.list.untitled") }}
                     </div>
                   </div>
 
-                  <!-- Separator -->
-                  <div class="my-2 w-full border-b border-dashed border-white/15"></div>
-
-                  <!-- Line 3: Last Message -->
-                  <div
-                    class="line-clamp-2 h-8.25 text-xs leading-[1.4] text-white/65 italic"
+                  <p
+                    class="line-clamp-2 min-h-[2.8em] text-xs leading-[1.4] text-(--muted) italic"
                     :title="save.last_message"
                   >
                     {{ save.last_message || $t("settings.save.list.noMessage") }}
-                  </div>
+                  </p>
 
-                  <!-- Line 4: Bound identity -->
-                  <div
-                    v-if="save.identity_name"
-                    class="mt-1 truncate text-[11px] text-[#79d9ff]/70"
-                  >
+                  <p v-if="save.identity_name" class="truncate text-xs text-(--earned)/80">
                     {{ $t("settings.save.list.identityLabel", { name: save.identity_name }) }}
+                  </p>
+
+                  <!-- 操作 -->
+                  <div class="mt-auto flex gap-2 border-t border-(--rule) pt-3">
+                    <button
+                      type="button"
+                      class="stage-btn flex-1 px-2 text-xs"
+                      :disabled="actionLoading !== null"
+                      @click="handleLoadSave(save.id)"
+                    >
+                      <FolderOpen :size="14" />
+                      {{
+                        actionLoading === save.id
+                          ? $t("settings.save.action.reading")
+                          : $t("settings.save.action.load")
+                      }}
+                    </button>
+                    <button
+                      type="button"
+                      class="flex-1 px-2 text-xs"
+                      :class="isCurrentSave(save.id) ? 'stage-btn-primary' : 'stage-btn'"
+                      :disabled="actionLoading !== null"
+                      @click="handleSaveGame(save.id)"
+                    >
+                      <SaveIcon :size="14" />
+                      {{
+                        actionLoading === save.id
+                          ? $t("settings.save.action.saving")
+                          : $t(
+                              isCurrentSave(save.id)
+                                ? "settings.save.action.update"
+                                : "settings.save.action.overwrite",
+                            )
+                      }}
+                    </button>
+                    <button
+                      type="button"
+                      class="stage-icon-btn rounded-lg hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+                      :title="$t('settings.save.action.delete')"
+                      :aria-label="$t('settings.save.action.delete')"
+                      :disabled="actionLoading !== null"
+                      @click="handleDeleteSave(save.id)"
+                    >
+                      <LoaderCircle
+                        v-if="actionLoading === save.id"
+                        :size="15"
+                        class="animate-spin"
+                      />
+                      <Trash2 v-else :size="15" />
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              <!-- Bottom: Buttons -->
-              <div class="mt-4 flex gap-2 border-t border-white/5 pt-3">
-                <button
-                  @click="handleLoadSave(save.id)"
-                  class="flex-1 cursor-pointer rounded-md border border-blue-500/40 bg-blue-500/25 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white transition-all duration-200 hover:bg-blue-500/45 hover:shadow-[0_0_10px_rgba(59,130,246,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="actionLoading !== null"
-                >
-                  {{
-                    actionLoading === save.id
-                      ? $t("settings.save.action.reading")
-                      : $t("settings.save.action.load")
-                  }}
-                </button>
-                <button
-                  @click="handleSaveGame(save.id)"
-                  class="flex-1 cursor-pointer rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50"
-                  :class="
-                    isCurrentSave(save.id)
-                      ? 'border-pink-500/40 bg-pink-500/25 hover:bg-pink-500/45 hover:shadow-[0_0_10px_rgba(236,72,153,0.2)]'
-                      : 'border-emerald-500/40 bg-emerald-500/25 hover:bg-emerald-500/45 hover:shadow-[0_0_10px_rgba(16,185,129,0.2)]'
-                  "
-                  :disabled="actionLoading !== null"
-                >
-                  {{
-                    actionLoading === save.id
-                      ? $t("settings.save.action.saving")
-                      : $t(
-                          isCurrentSave(save.id)
-                            ? "settings.save.action.update"
-                            : "settings.save.action.overwrite",
-                        )
-                  }}
-                </button>
-                <button
-                  @click="handleDeleteSave(save.id)"
-                  class="flex-1 cursor-pointer rounded-md border border-red-500/40 bg-red-500/25 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white transition-all duration-200 hover:bg-red-500/45 hover:shadow-[0_0_10px_rgba(239,68,68,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="actionLoading !== null"
-                >
-                  {{
-                    actionLoading === save.id
-                      ? $t("settings.save.action.deleting")
-                      : $t("settings.save.action.delete")
-                  }}
-                </button>
-              </div>
+              </article>
             </div>
+
+            <GlassPagination v-model="page" :total-pages="totalPages" />
           </div>
-        </div>
+        </GlassSection>
       </div>
-    </MenuItem>
-  </MenuPage>
+    </GlassSplit>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { MenuPage, MenuItem } from "../../ui";
-import { Input } from "../../base";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
+import GlassPagination from "@/components/ui/GlassPagination.vue";
 import { useGameStore } from "../../../stores/modules/game";
 import { applyWebInitData } from "../../../stores/modules/game/actions";
 import { useUIStore } from "../../../stores/modules/ui/ui";
@@ -214,7 +210,15 @@ import { eventQueue } from "../../../core/events/event-queue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { SaveInfo } from "../../../types";
 import type { WebInitData } from "../../../api/services/game-info";
-import { Save as SaveIcon, PencilLine, LayoutList, Clock } from "@lucide/vue";
+import {
+  Clock,
+  FolderOpen,
+  LoaderCircle,
+  Plus,
+  Save as SaveIcon,
+  Trash2,
+  UserRound,
+} from "@lucide/vue";
 
 interface SaveListResponse {
   saves: SaveInfo[];
@@ -232,7 +236,14 @@ const dialogStore = useDialogStore();
 const router = useRouter();
 const { t } = useI18n();
 
+const PAGE_SIZE = 6;
 const saves = ref<SaveInfo[]>([]);
+const page = ref(1);
+const total = ref(0);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+const pageOffset = computed(() => (page.value - 1) * PAGE_SIZE);
+/** 请求序号：快速翻页时丢弃过期结果 */
+let fetchSeq = 0;
 const newSaveTitle = ref("");
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -301,20 +312,37 @@ const formatDate = (dateString: string): string => {
 };
 
 const fetchSaves = async () => {
+  const seq = ++fetchSeq;
   loading.value = true;
   error.value = null;
   try {
     const result = await invoke<SaveListResponse>("list_saves", {
-      page: 1,
-      pageSize: 50,
+      page: page.value,
+      pageSize: PAGE_SIZE,
     });
+    if (seq !== fetchSeq) return;
+    total.value = result.total;
+    // 删除后当前页可能越界，退回末页重新拉取
+    if (!result.saves.length && page.value > totalPages.value) {
+      page.value = totalPages.value;
+      return;
+    }
     saves.value = result.saves;
   } catch (e: any) {
+    if (seq !== fetchSeq) return;
     console.error("获取存档列表失败:", e);
     error.value = typeof e === "string" ? e : e.message || t("settings.save.msg.unknownError");
   } finally {
-    loading.value = false;
+    if (seq === fetchSeq) loading.value = false;
   }
+};
+
+watch(page, () => void fetchSaves());
+
+/** 新建或写入的存档按更新时间排在最前，回到第一页显示它 */
+const showLatest = async () => {
+  if (page.value === 1) await fetchSaves();
+  else page.value = 1;
 };
 
 const handleCreateSave = async () => {
@@ -342,7 +370,7 @@ const handleCreateSave = async () => {
       title: t("settings.save.msg.createSuccessTitle"),
       message: t("settings.save.msg.createSuccessMsg"),
     });
-    await fetchSaves();
+    await showLatest();
   } catch (e: any) {
     console.error("创建存档失败:", e);
     uiStore.showError({
@@ -412,7 +440,7 @@ const handleSaveGame = async (saveId: number) => {
         isCurrent ? "settings.save.msg.updateSuccessMsg" : "settings.save.msg.overwriteSuccessMsg",
       ),
     });
-    await fetchSaves();
+    await showLatest();
   } catch (e: any) {
     console.error("保存游戏失败:", e);
     uiStore.showError({

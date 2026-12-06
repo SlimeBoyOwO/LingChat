@@ -1,15 +1,16 @@
 <template>
   <Transition
-    enter-active-class="transition duration-500 ease-out"
+    enter-active-class="transition-[opacity,transform,translate,rotate] duration-500 ease-out motion-reduce:transition-none"
     enter-from-class="translate-x-16 rotate-3 opacity-0"
-    leave-active-class="transition duration-300 ease-in"
+    leave-active-class="transition-[opacity,transform,translate,rotate] duration-300 ease-in motion-reduce:transition-none"
     leave-to-class="translate-x-16 rotate-3 opacity-0"
   >
     <div
       v-if="letter.visible"
       ref="paperRef"
-      class="letter-paper absolute top-20 z-5 flex flex-col"
+      class="letter-paper absolute top-20 z-5 flex flex-col scheme-light data-[mode=dark]:scheme-dark"
       :data-paper="letter.paperStyle"
+      :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
       :class="
         letter.maximized
           ? 'right-[6%] bottom-[26%] left-[6%]'
@@ -26,10 +27,10 @@
       ></div>
       <template v-if="letter.paperStyle === 'cute'">
         <Leaf
-          class="pointer-events-none absolute -top-3 -left-3 h-8 w-8 -rotate-45 fill-pink-300 text-pink-400 opacity-80"
+          class="pointer-events-none absolute -top-3 -left-3 h-8 w-8 -rotate-45 fill-(--petal) text-(--petal-outline) opacity-80"
         />
         <Leaf
-          class="pointer-events-none absolute right-3 bottom-3 h-9 w-9 rotate-[100deg] fill-pink-200 text-pink-300 opacity-50"
+          class="pointer-events-none absolute right-3 bottom-3 h-9 w-9 rotate-[100deg] fill-(--petal-light) text-(--petal) opacity-50"
         />
       </template>
 
@@ -49,9 +50,7 @@
           <span class="text-sm font-semibold tracking-widest text-(--paper-ink)">{{
             t("ui.letterPaper.title")
           }}</span>
-          <span class="font-serif text-xs tracking-wide italic"
-            >· {{ t("ui.letterPaper.subtitle") }}</span
-          >
+          <span class="text-xs tracking-wide italic">· {{ t("ui.letterPaper.subtitle") }}</span>
         </div>
         <div class="ml-auto flex items-center gap-0.5">
           <template v-if="letter.current">
@@ -137,8 +136,8 @@
       >
         <Transition
           mode="out-in"
-          enter-active-class="transition duration-200 ease-out"
-          leave-active-class="transition duration-150 ease-in"
+          enter-active-class="transition-[opacity,transform,translate,rotate] duration-200 ease-out motion-reduce:transition-none"
+          leave-active-class="transition-[opacity,transform,translate,rotate] duration-150 ease-in motion-reduce:transition-none"
           :enter-from-class="
             turnForward
               ? 'translate-x-10 rotate-y-12 opacity-0'
@@ -224,6 +223,7 @@ import {
   type LetterStyle,
   useLetterStore,
 } from "@/stores/modules/letter";
+import { useAppearanceStore } from "@/stores/modules/appearance";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { renderLetterMarkdown } from "@/utils/letter-markdown";
 import { isMobile } from "@/utils/platform";
@@ -241,6 +241,7 @@ const MIN_HEIGHT = 220;
 
 const { t } = useI18n();
 const letter = useLetterStore();
+const appearance = useAppearanceStore();
 const uiStore = useUIStore();
 const mobile = isMobile();
 
@@ -397,6 +398,15 @@ async function download() {
 <style scoped>
 /* 三款信纸共用一套颜色变量，正文、按钮和滚动条都跟着款式走 */
 .letter-paper {
+  --code-keyword: #ad3549;
+  --code-title: #674486;
+  --code-constant: #315d88;
+  --code-string: #48643e;
+  --code-symbol: #865126;
+  --code-comment: #57645d;
+  --code-tag: #356754;
+  --code-added: #e1edda;
+  --code-removed: #f5dfdb;
   background-color: var(--paper-bg);
   color: var(--paper-ink);
 }
@@ -404,18 +414,19 @@ async function download() {
   --paper-bg: #fdf8ec;
   --paper-ink: #3b3226;
   --paper-heading: #2c241a;
-  --paper-muted: #8a7a63;
+  --paper-muted: #796b57;
   --paper-accent: #b5562f;
   --paper-line: rgba(90, 70, 40, 0.2);
   --paper-tint: rgba(90, 70, 40, 0.08);
   --paper-code: #f6f1e4;
   --paper-thumb: rgba(140, 110, 70, 0.4);
   --paper-tape: rgba(253, 230, 138, 0.6);
+  --paper-ruling: rgba(120, 150, 190, 0.18);
   background-image: repeating-linear-gradient(
     transparent 0,
     transparent calc(1.75rem - 1px),
-    rgba(120, 150, 190, 0.18) calc(1.75rem - 1px),
-    rgba(120, 150, 190, 0.18) 1.75rem
+    var(--paper-ruling) calc(1.75rem - 1px),
+    var(--paper-ruling) 1.75rem
   );
   border-radius: 0.375rem;
   box-shadow: 0 18px 40px rgba(30, 20, 5, 0.35);
@@ -424,12 +435,18 @@ async function download() {
   --paper-bg: #fff7f6;
   --paper-ink: #5a3d48;
   --paper-heading: #c2416f;
-  --paper-muted: #c48a9e;
-  --paper-accent: #e0608a;
+  --paper-muted: #8b586b;
+  --paper-accent: #a53e65;
   --paper-line: rgba(224, 96, 138, 0.25);
   --paper-tint: rgba(244, 143, 177, 0.14);
   --paper-code: #fffafc;
   --paper-thumb: rgba(236, 128, 163, 0.5);
+  --paper-ruling: rgba(236, 128, 163, 0.18);
+  --paper-wash: #ffe6ee;
+  --paper-wash-end: #fffaf6;
+  --petal: var(--color-pink-300);
+  --petal-outline: var(--color-pink-400);
+  --petal-light: var(--color-pink-200);
   --paper-tape: repeating-linear-gradient(
     45deg,
     rgba(249, 168, 196, 0.85) 0 6px,
@@ -439,11 +456,11 @@ async function download() {
     repeating-linear-gradient(
       transparent 0,
       transparent calc(2rem - 1px),
-      rgba(236, 128, 163, 0.18) calc(2rem - 1px),
-      rgba(236, 128, 163, 0.18) 2rem
+      var(--paper-ruling) calc(2rem - 1px),
+      var(--paper-ruling) 2rem
     ),
-    linear-gradient(#ffe6ee, #fffaf6 70%);
-  border: 1px solid rgba(236, 128, 163, 0.25);
+    linear-gradient(var(--paper-wash), var(--paper-wash-end) 70%);
+  border: 1px solid var(--paper-line);
   border-radius: 1rem;
   box-shadow: 0 14px 34px rgba(190, 80, 120, 0.25);
 }
@@ -451,17 +468,70 @@ async function download() {
   --paper-bg: #ffffff;
   --paper-ink: #2b2b2b;
   --paper-heading: #111111;
-  --paper-muted: #9a9a9a;
+  --paper-muted: #6f737b;
   --paper-accent: #3f6fd8;
   --paper-line: rgba(0, 0, 0, 0.1);
   --paper-tint: rgba(0, 0, 0, 0.05);
   --paper-code: #f6f8fa;
   --paper-thumb: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--paper-line);
   border-radius: 0.5rem;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
 }
 
+.letter-paper[data-mode="dark"] {
+  --code-keyword: #f0aaa3;
+  --code-title: #dabbea;
+  --code-constant: #aacced;
+  --code-string: #bfd8b1;
+  --code-symbol: #e8c495;
+  --code-comment: #aeb6ae;
+  --code-tag: #a4cfbc;
+  --code-added: #30463c;
+  --code-removed: #52373b;
+  --paper-ink: #ece6d9;
+  --paper-heading: #f7eddb;
+  --paper-muted: #b8b6c2;
+  --paper-accent: #eea3b4;
+  --paper-line: #474b5c;
+  --paper-tint: #93a5d61c;
+  --paper-code: #1b1e27;
+  --paper-thumb: #5f6478;
+  box-shadow: 0 14px 36px #0a0c1470;
+}
+.letter-paper[data-mode="dark"][data-paper="classic"] {
+  --paper-bg: #22252f;
+  --paper-ruling: #93a5d61c;
+  --paper-tape: #b9808db8;
+}
+.letter-paper[data-mode="dark"][data-paper="cute"] {
+  --paper-bg: #362e34;
+  --paper-heading: #f1bbd0;
+  --paper-muted: #d2b5c0;
+  --paper-accent: #edabc6;
+  --paper-line: #72525e;
+  --paper-tint: #dca3b51c;
+  --paper-code: #2a252b;
+  --paper-thumb: #917482;
+  --paper-ruling: #d49aaf24;
+  --paper-wash: #402f39;
+  --paper-wash-end: #322c32;
+  --petal: #b7889e;
+  --petal-outline: #d1a4b7;
+  --petal-light: #ad8196;
+  --paper-tape: repeating-linear-gradient(45deg, #c08ca6c9 0 6px, #ddbecbc9 6px 12px);
+}
+.letter-paper[data-mode="dark"][data-paper="minimal"] {
+  --paper-bg: #282d33;
+  --paper-ink: #e5e9ee;
+  --paper-heading: #f2f4f8;
+  --paper-muted: #b9c2ce;
+  --paper-accent: #a0bdf1;
+  --paper-line: #505861;
+  --paper-tint: #c2cdd915;
+  --paper-code: #20252b;
+  --paper-thumb: #74808d;
+}
 .letter-tape {
   background: var(--paper-tape);
 }
@@ -541,12 +611,75 @@ async function download() {
   border-color: var(--paper-line);
 }
 .letter-body :deep(pre code) {
+  display: block;
+  overflow-x: auto;
   background: transparent;
   font-size: 0.85em;
+}
+.letter-body
+  :deep(
+    :is(
+      .hljs-keyword,
+      .hljs-doctag,
+      .hljs-template-tag,
+      .hljs-template-variable,
+      .hljs-type,
+      .hljs-variable.language_
+    )
+  ) {
+  color: var(--code-keyword);
+}
+.letter-body :deep(.hljs-title) {
+  color: var(--code-title);
+}
+.letter-body
+  :deep(
+    :is(
+      .hljs-attr,
+      .hljs-attribute,
+      .hljs-literal,
+      .hljs-meta,
+      .hljs-number,
+      .hljs-operator,
+      .hljs-variable,
+      .hljs-selector-attr,
+      .hljs-selector-class,
+      .hljs-selector-id,
+      .hljs-section
+    )
+  ) {
+  color: var(--code-constant);
+}
+.letter-body :deep(:is(.hljs-regexp, .hljs-string)) {
+  color: var(--code-string);
+}
+.letter-body :deep(:is(.hljs-built_in, .hljs-symbol, .hljs-bullet)) {
+  color: var(--code-symbol);
+}
+.letter-body :deep(:is(.hljs-code, .hljs-comment, .hljs-formula)) {
+  color: var(--code-comment);
+}
+.letter-body :deep(:is(.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo)) {
+  color: var(--code-tag);
+}
+.letter-body :deep(.hljs-emphasis) {
+  font-style: italic;
+}
+.letter-body :deep(:is(.hljs-strong, .hljs-section)) {
+  font-weight: bold;
+}
+.letter-body :deep(.hljs-addition) {
+  color: var(--code-string);
+  background: var(--code-added);
+}
+.letter-body :deep(.hljs-deletion) {
+  color: var(--code-keyword);
+  background: var(--code-removed);
 }
 .letter-body :deep(blockquote) {
   background: var(--paper-tint);
   color: var(--paper-muted);
+  border-inline-start-color: var(--paper-accent);
 }
 .letter-body :deep(th),
 .letter-body :deep(td) {

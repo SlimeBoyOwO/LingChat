@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ref } from "vue";
 import { i18n } from "@/locales";
-import type { ImageGenerationSettings } from "./image-generation";
 
 /** 网页搜索工具配置（与后端 WebSearchSettings 对应，字段保持 snake_case）。 */
 export interface WebSearchSettings {
@@ -46,12 +45,11 @@ export type ToolAccessMode = "manual" | "auto_approve" | "full_access";
 export type ToolRecommendMode = "off" | "agent" | "rag";
 
 export interface ToolSettings {
-  image_generation: ImageGenerationSettings;
   web_search: WebSearchSettings;
   media_file: MediaFileSettings;
   /** 笔记语义检索与 Tool RAG 的向量化后端 */
   embedding: EmbeddingSettings;
-  /** 分组开关：组名 → 是否启用（schedule/memory/letter/character/scene/status/clock/skills/media/file_ops/command） */
+  /** 分组开关：组名 → 是否启用（schedule/memory/letter/character/scene/music/status/clock/skills/media/file_ops/command） */
   groups: Record<string, boolean>;
   /** 工具级白名单：组名 → 组内已勾选的工具名。缺失某个组时沿用整组开关。 */
   enabled_tools: Record<string, string[]>;
@@ -89,6 +87,7 @@ export const TOOL_GROUP_KEYS = [
   "letter",
   "character",
   "scene",
+  "music",
   "status",
   "clock",
   "skills",
@@ -110,6 +109,7 @@ export const TOOL_PACKAGE_ORDER = [
   "skills",
   "character",
   "scene",
+  "music",
   "status",
   "clock",
   "plugin",

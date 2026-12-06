@@ -1,88 +1,137 @@
 <template>
-  <div>
-    <p class="mb-4 px-1 text-sm text-gray-300">{{ $t("ui.toolCalls.accessModeHint") }}</p>
-    <div class="grid gap-3">
+  <div class="space-y-6">
+    <!-- 访问权限 -->
+    <GlassSection
+      :title="t('ui.toolCalls.accessModeTitle')"
+      :desc="t('ui.toolCalls.accessModeHint')"
+    >
       <button
         v-for="mode in accessModes"
         :key="mode"
         type="button"
-        class="w-full rounded-xl border px-4 py-3 text-left transition-all duration-200"
-        :class="[
-          settings.access_mode === mode
-            ? mode === 'full_access'
-              ? 'border-amber-400/80 bg-amber-400/10 ring-1 ring-amber-400/25'
-              : 'border-brand bg-brand/15 ring-brand/25 ring-1'
-            : 'border-white/15 bg-white/5 hover:bg-white/10',
-        ]"
+        class="flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-white/5 md:px-5"
+        :aria-pressed="settings.access_mode === mode"
         @click="selectAccessMode(mode)"
       >
-        <div class="flex items-center justify-between gap-3">
-          <span class="flex items-center gap-2.5">
-            <span
-              class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-200"
-              :class="
-                settings.access_mode === mode
-                  ? mode === 'full_access'
-                    ? 'border-amber-400'
-                    : 'border-brand'
-                  : 'border-white/30'
-              "
-            >
-              <span
-                v-if="settings.access_mode === mode"
-                class="h-2 w-2 rounded-full"
-                :class="mode === 'full_access' ? 'bg-amber-400' : 'bg-brand'"
-              ></span>
-            </span>
-            <span
-              class="font-semibold"
-              :class="mode === 'full_access' ? 'text-amber-300' : 'text-white'"
-            >
-              {{ $t(`ui.toolCalls.accessModes.${mode}.label`) }}
-            </span>
-          </span>
+        <span
+          class="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border transition-colors"
+          :class="
+            settings.access_mode === mode
+              ? mode === 'full_access'
+                ? 'border-(--earned)'
+                : 'border-(--stage-accent)'
+              : 'border-(--thumb)'
+          "
+        >
           <span
             v-if="settings.access_mode === mode"
-            class="rounded-full border px-2 py-0.5 text-xs"
-            :class="
-              mode === 'full_access'
-                ? 'border-amber-400/60 text-amber-300'
-                : 'border-brand/60 text-brand'
-            "
+            class="size-2 rounded-full"
+            :class="mode === 'full_access' ? 'bg-(--earned)' : 'bg-(--stage-accent)'"
+          />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span
+            class="flex flex-wrap items-center gap-2 text-sm font-medium"
+            :class="mode === 'full_access' ? 'text-(--earned)' : 'text-(--ink)'"
           >
-            {{ $t("ui.toolCalls.accessModeSelected") }}
+            {{ t(`ui.toolCalls.accessModes.${mode}.label`) }}
+            <span
+              v-if="settings.access_mode === mode"
+              class="rounded-full border px-2 py-px text-[11px] font-normal"
+              :class="
+                mode === 'full_access'
+                  ? 'border-(--earned)/60'
+                  : 'border-(--stage-accent)/60 text-(--stage-accent)'
+              "
+            >
+              {{ t("ui.toolCalls.accessModeSelected") }}
+            </span>
           </span>
-        </div>
-        <p class="mt-1 text-sm text-gray-300">
-          {{ $t(`ui.toolCalls.accessModes.${mode}.description`) }}
-        </p>
+          <span class="mt-1 block text-xs leading-relaxed text-(--muted)">
+            {{ t(`ui.toolCalls.accessModes.${mode}.description`) }}
+          </span>
+        </span>
       </button>
-    </div>
 
-    <ToolSettingsCard
-      class="mt-3"
-      :title="$t('ui.toolCalls.maxToolRoundsTitle')"
-      :description="$t('ui.toolCalls.maxToolRoundsHint')"
-    >
-      <template #action>
-        <div class="flex flex-col items-start gap-1 sm:items-end">
-          <label
-            class="focus-within:border-brand flex items-center gap-2 rounded-lg border border-white/20 bg-black/20 px-3 py-2"
+      <p
+        v-if="settings.access_mode === 'full_access'"
+        class="px-4 py-3 text-xs leading-relaxed text-(--earned) md:px-5"
+      >
+        {{ t("ui.toolCalls.fullAccessSettingsWarning") }}
+      </p>
+
+      <!-- 完全访问下的管理员运行状态（仅 Windows） -->
+      <div
+        v-if="settings.access_mode === 'full_access' && windows"
+        class="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3.5 md:px-5"
+      >
+        <div class="min-w-0 flex-1 basis-60">
+          <p class="flex items-center gap-2 text-sm font-medium">
+            <span
+              class="size-2 shrink-0 rounded-full"
+              :class="elevationStatus === 'elevated' ? 'bg-(--improved)' : 'bg-(--earned)'"
+            />
+            {{ t("ui.toolCalls.adminModeTitle") }}
+          </p>
+          <p class="mt-1 text-xs leading-relaxed text-(--muted)">
+            {{
+              t(
+                elevationStatus === "elevated"
+                  ? "ui.toolCalls.adminModeElevated"
+                  : elevationStatus === "checking"
+                    ? "ui.toolCalls.adminModeChecking"
+                    : "ui.toolCalls.adminModeStandard",
+              )
+            }}
+          </p>
+          <p
+            v-if="elevationStatus !== 'elevated'"
+            class="mt-1 text-xs leading-relaxed text-(--muted)/80"
           >
+            {{ t("ui.toolCalls.adminModeHint") }}
+          </p>
+        </div>
+        <button
+          v-if="elevationStatus !== 'elevated'"
+          type="button"
+          class="stage-btn shrink-0 text-(--earned)"
+          :disabled="elevationRestarting || elevationStatus === 'checking'"
+          @click="restartAsAdmin"
+        >
+          <ShieldCheck :size="15" />
+          {{
+            t(
+              elevationRestarting
+                ? "ui.toolCalls.adminModeRestarting"
+                : "ui.toolCalls.adminModeRestart",
+            )
+          }}
+        </button>
+      </div>
+    </GlassSection>
+
+    <!-- 调用与检索 -->
+    <GlassSection>
+      <GlassRow
+        :title="t('ui.toolCalls.maxToolRoundsTitle')"
+        :desc="t('ui.toolCalls.maxToolRoundsHint')"
+      >
+        <div class="flex flex-col items-start gap-1 sm:items-end">
+          <div class="flex items-center gap-2">
             <input
               v-model.number="settings.max_tool_rounds"
               type="number"
               :min="MIN_TOOL_ROUND_LIMIT"
               :max="MAX_TOOL_ROUND_LIMIT"
               step="1"
-              class="w-16 [appearance:textfield] bg-transparent text-center font-semibold text-white outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              :aria-label="$t('ui.toolCalls.maxToolRoundsTitle')"
+              class="stage-field w-24 py-2 text-center"
+              :aria-label="t('ui.toolCalls.maxToolRoundsTitle')"
             />
-            <span class="text-sm text-gray-300">{{ $t("ui.toolCalls.maxToolRoundsUnit") }}</span>
-          </label>
-          <p class="px-1 text-xs text-gray-400">
+            <span class="text-sm text-(--muted)">{{ t("ui.toolCalls.maxToolRoundsUnit") }}</span>
+          </div>
+          <p class="text-xs text-(--muted)">
             {{
-              $t("ui.toolCalls.maxToolRoundsRange", {
+              t("ui.toolCalls.maxToolRoundsRange", {
                 min: MIN_TOOL_ROUND_LIMIT,
                 max: MAX_TOOL_ROUND_LIMIT,
                 default: DEFAULT_TOOL_ROUND_LIMIT,
@@ -90,146 +139,77 @@
             }}
           </p>
         </div>
-      </template>
-    </ToolSettingsCard>
+      </GlassRow>
 
-    <ToolSettingsCard
-      class="mt-3"
-      :title="$t('ui.toolCalls.toolRagTitle')"
-      :description="$t('ui.toolCalls.toolRagHint')"
-    >
-      <template #action>
-        <div class="flex items-center">
-          <Toggle
-            :checked="settings.tool_rag"
-            @change="(value: boolean) => (settings.tool_rag = value)"
-          />
-        </div>
-      </template>
-      <div
+      <GlassRow :title="t('ui.toolCalls.toolRagTitle')" :desc="t('ui.toolCalls.toolRagHint')">
+        <Toggle
+          :checked="settings.tool_rag"
+          @change="(value: boolean) => (settings.tool_rag = value)"
+        />
+      </GlassRow>
+
+      <GlassRow
         v-if="settings.tool_rag"
-        class="mt-3 flex flex-col gap-3 border-t border-white/10 pt-3 sm:flex-row sm:items-center sm:justify-between"
+        :title="t('ui.toolCalls.toolCacheCapacityTitle')"
+        :desc="
+          t('ui.toolCalls.toolCacheCapacityHint', {
+            min: MIN_TOOL_CACHE_CAPACITY,
+            max: MAX_TOOL_CACHE_CAPACITY,
+          })
+        "
       >
-        <div class="min-w-0">
-          <h4 class="text-sm font-semibold text-white">
-            {{ $t("ui.toolCalls.toolCacheCapacityTitle") }}
-          </h4>
-          <p class="mt-1 text-xs leading-relaxed text-gray-400">
-            {{
-              $t("ui.toolCalls.toolCacheCapacityHint", {
-                min: MIN_TOOL_CACHE_CAPACITY,
-                max: MAX_TOOL_CACHE_CAPACITY,
-              })
-            }}
-          </p>
-        </div>
-        <label
-          class="focus-within:border-brand flex shrink-0 items-center gap-2 rounded-lg border border-white/20 bg-black/20 px-3 py-2"
-        >
+        <div class="flex items-center gap-2">
           <input
             v-model.number="settings.tool_cache_capacity"
             type="number"
             :min="MIN_TOOL_CACHE_CAPACITY"
             :max="MAX_TOOL_CACHE_CAPACITY"
             step="1"
-            class="w-14 [appearance:textfield] bg-transparent text-center font-semibold text-white outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-            :aria-label="$t('ui.toolCalls.toolCacheCapacityTitle')"
+            class="stage-field w-20 py-2 text-center"
+            :aria-label="t('ui.toolCalls.toolCacheCapacityTitle')"
           />
-          <span class="text-sm text-gray-300">{{ $t("ui.toolCalls.toolCacheCapacityUnit") }}</span>
-        </label>
-      </div>
-    </ToolSettingsCard>
+          <span class="text-sm text-(--muted)">{{ t("ui.toolCalls.toolCacheCapacityUnit") }}</span>
+        </div>
+      </GlassRow>
 
-    <ToolSettingsCard
-      class="mt-3"
-      :title="$t('ui.toolCalls.toolRecommendTitle')"
-      :description="$t('ui.toolCalls.toolRecommendHint')"
-    >
-      <div class="mt-3 flex flex-wrap gap-2">
-        <button
-          v-for="mode in toolRecommendModes"
-          :key="mode"
-          type="button"
-          class="rounded-lg border px-3 py-1.5 text-sm transition-colors duration-200"
-          :class="
-            settings.tool_recommend_mode === mode
-              ? 'border-brand bg-brand/15 text-white'
-              : 'border-white/15 bg-black/20 text-gray-300 hover:bg-white/10'
-          "
-          @click="settings.tool_recommend_mode = mode"
-        >
-          {{ $t(`ui.toolCalls.toolRecommendModes.${mode}.label`) }}
-        </button>
-      </div>
-      <p class="mt-2 text-xs leading-relaxed text-gray-400">
-        {{ $t(`ui.toolCalls.toolRecommendModes.${settings.tool_recommend_mode}.description`) }}
-      </p>
-    </ToolSettingsCard>
-
-    <div
-      v-if="settings.access_mode === 'full_access'"
-      class="mt-3 rounded-lg border-l-4 border-amber-400/70 bg-amber-400/10 px-4 py-3 text-sm text-amber-200/90"
-    >
-      {{ $t("ui.toolCalls.fullAccessSettingsWarning") }}
-    </div>
-    <div
-      v-if="settings.access_mode === 'full_access' && windows"
-      class="mt-3 rounded-xl border border-white/15 bg-black/20 px-4 py-3"
-    >
-      <div class="flex items-center gap-2 font-semibold text-white">
-        <span
-          class="h-2.5 w-2.5 rounded-full"
-          :class="elevationStatus === 'elevated' ? 'bg-emerald-400' : 'bg-amber-400'"
-        ></span>
-        {{ $t("ui.toolCalls.adminModeTitle") }}
-      </div>
-      <p class="mt-2 text-sm text-gray-300">
-        {{
-          $t(
-            elevationStatus === "elevated"
-              ? "ui.toolCalls.adminModeElevated"
-              : elevationStatus === "checking"
-                ? "ui.toolCalls.adminModeChecking"
-                : "ui.toolCalls.adminModeStandard",
-          )
-        }}
-      </p>
-      <ToolActionButton
-        v-if="elevationStatus !== 'elevated'"
-        class="mt-3"
-        variant="warning"
-        :disabled="elevationRestarting || elevationStatus === 'checking'"
-        @click="restartAsAdmin"
+      <GlassRow
+        :title="t('ui.toolCalls.toolRecommendTitle')"
+        :desc="t('ui.toolCalls.toolRecommendHint')"
+        stack
       >
-        {{
-          $t(
-            elevationRestarting
-              ? "ui.toolCalls.adminModeRestarting"
-              : "ui.toolCalls.adminModeRestart",
-          )
-        }}
-      </ToolActionButton>
-      <p v-if="elevationStatus !== 'elevated'" class="mt-2 text-xs text-gray-400">
-        {{ $t("ui.toolCalls.adminModeHint") }}
-      </p>
-    </div>
+        <div class="stage-segment">
+          <button
+            v-for="mode in toolRecommendModes"
+            :key="mode"
+            type="button"
+            :aria-pressed="settings.tool_recommend_mode === mode"
+            @click="settings.tool_recommend_mode = mode"
+          >
+            {{ t(`ui.toolCalls.toolRecommendModes.${mode}.label`) }}
+          </button>
+        </div>
+        <p class="mt-2 text-xs leading-relaxed text-(--muted)">
+          {{ t(`ui.toolCalls.toolRecommendModes.${settings.tool_recommend_mode}.description`) }}
+        </p>
+      </GlassRow>
+    </GlassSection>
 
-    <ToolSettingsCard
-      class="mt-6"
-      tone="warning"
-      :title="$t('ui.toolCalls.resetAll')"
-      :description="$t('ui.toolCalls.resetAllHint')"
-    >
-      <ToolActionButton variant="warning" class="mt-3" @click="resetAll">
-        {{ $t("ui.toolCalls.resetAll") }}
-      </ToolActionButton>
-    </ToolSettingsCard>
+    <!-- 恢复默认 -->
+    <GlassSection>
+      <GlassRow :title="t('ui.toolCalls.resetAll')" :desc="t('ui.toolCalls.resetAllHint')">
+        <button type="button" class="stage-btn text-(--earned)" @click="resetAll">
+          <RotateCcw :size="14" />
+          {{ t("ui.toolCalls.resetAll") }}
+        </button>
+      </GlassRow>
+    </GlassSection>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RotateCcw, ShieldCheck } from "@lucide/vue";
 import {
   getToolElevationStatus,
   restartToolProcessAsAdmin,
@@ -242,8 +222,8 @@ import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { isWindows } from "@/utils/platform";
 import Toggle from "@/components/base/widget/Toggle.vue";
-import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
-import ToolSettingsCard from "@/components/settings/tools/ToolSettingsCard.vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 
 const settings = defineModel<ToolSettings>({ required: true });
 const { t } = useI18n();

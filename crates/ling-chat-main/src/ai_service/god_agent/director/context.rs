@@ -238,19 +238,18 @@ fn build_prior_scripts(prior_scripts: &[LlmMessage], budget: usize) -> String {
     if prior_scripts.is_empty() || budget == 0 {
         return String::new();
     }
-    let mut out = String::from("【最近舞台执行记录】\n");
-    for message in prior_scripts.iter().take(PRIOR_SCRIPT_LIMIT) {
-        let text = message.content.trim();
-        if text.is_empty() {
-            continue;
-        }
-        out.push_str(text);
-        out.push('\n');
+    let content = prior_scripts
+        .iter()
+        .take(PRIOR_SCRIPT_LIMIT)
+        .map(|message| message.content.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if content.is_empty() {
+        String::new()
+    } else {
+        truncate_chars(&format!("【最近舞台执行记录】\n{content}\n"), budget)
     }
-    if out.trim_end() == "【最近舞台执行记录】" {
-        return String::new();
-    }
-    truncate_chars(&out, budget)
 }
 
 fn format_line(gs: &GameStatus, line: &GameLine) -> String {
@@ -317,79 +316,65 @@ fn truncate_chars(s: &str, limit: usize) -> String {
     out
 }
 
-/// 孤立的 tool 消息丢弃；带 tool_calls 的 assistant 只有全部调用都有结果才保留。
+fn message_blocks(mut messages: &[LlmMessage]) -> impl Iterator<Item = &[LlmMessage]> {
+    std::iter::from_fn(move || {
+        let first = messages.first()?;
+        let count = if first.tool_calls.is_some() {
+            1 + messages[1..]
+                .iter()
+                .take_while(|m| m.role == "tool")
+                .count()
+        } else {
+            1
+        };
+        let (block, rest) = messages.split_at(count);
+        messages = rest;
+        Some(block)
+    })
+}
+
+/// 仅保留结果齐全的工具调用组，排除孤立结果。
 pub fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
     let mut out = Vec::with_capacity(messages.len());
-    let mut i = 0;
-    while i < messages.len() {
-        let message = &messages[i];
-        if message.role == "tool" {
-            i += 1;
-            continue;
-        }
-        let Some(calls) = &message.tool_calls else {
-            out.push(message.clone());
-            i += 1;
+    for block in message_blocks(messages).filter(|block| block[0].role != "tool") {
+        let Some(calls) = &block[0].tool_calls else {
+            out.push(block[0].clone());
             continue;
         };
-        let mut j = i + 1;
-        let mut results = Vec::new();
-        while j < messages.len() && messages[j].role == "tool" {
-            results.push(messages[j].clone());
-            j += 1;
-        }
-        let paired = !calls.is_empty()
-            && calls.iter().all(|call: &ToolCall| {
-                results
+        let matches = |result: &LlmMessage, call: &ToolCall| {
+            result.tool_call_id.as_deref() == Some(call.id.as_str())
+        };
+        if !calls.is_empty()
+            && calls
+                .iter()
+                .all(|call| block[1..].iter().any(|result| matches(result, call)))
+        {
+            out.push(block[0].clone());
+            out.extend(
+                block[1..]
                     .iter()
-                    .any(|r| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            });
-        if paired {
-            out.push(message.clone());
-            out.extend(results.into_iter().filter(|r| {
-                calls
-                    .iter()
-                    .any(|call| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            }));
+                    .filter(|result| calls.iter().any(|call| matches(result, call)))
+                    .cloned(),
+            );
         }
-        i = j;
     }
     out
 }
 
-/// 从最旧的整块开始丢；最新一块无条件保留，否则预算过小时一条都发不出去。
+/// 按整组裁剪历史，最新一组始终保留。
 pub fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
-    let mut blocks: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0;
-    while i < messages.len() {
-        let start = i;
-        i += 1;
-        if messages[start].tool_calls.is_some() {
-            while i < messages.len() && messages[i].role == "tool" {
-                i += 1;
-            }
-        }
-        blocks.push((start, i));
-    }
-    if blocks.is_empty() {
-        return (Vec::new(), 0);
-    }
-
-    let mut total = 0usize;
-    let mut keep_from = blocks.len();
-    for (idx, (start, end)) in blocks.iter().enumerate().rev() {
-        let len: usize = messages[*start..*end]
-            .iter()
-            .map(|m| m.content.chars().count())
-            .sum();
-        if total + len > budget && keep_from < blocks.len() {
+    let blocks: Vec<_> = message_blocks(messages).collect();
+    let mut total = 0;
+    let mut dropped = messages.len();
+    for block in blocks.into_iter().rev() {
+        let len: usize = block.iter().map(|m| m.content.chars().count()).sum();
+        if total + len > budget && dropped < messages.len() {
             break;
         }
         total += len;
-        keep_from = idx;
+        dropped -= block.len();
     }
-    let dropped: usize = blocks.iter().take(keep_from).map(|(s, e)| e - s).sum();
-    (messages[blocks[keep_from].0..].to_vec(), dropped)
+    (messages[dropped..].to_vec(), dropped)
 }
 
 #[cfg(test)]

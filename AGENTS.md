@@ -11,7 +11,7 @@ LingChat 是一个 AI Galgame 引擎，一个桌面 AI 聊天伴侣 / 桌宠应�
 
 - pnpm tauri dev：以开发模式运行完整桌面应用
 - pnpm dev：仅启动 Vite 开发服务器，针对已在运行的 Rust 后端进行纯前端迭代
-- pnpm build：前端类型检查和生产构建（必须使用此命令检查前端，不得加tail/head等）
+- pnpm build：前端类型检查和生产构建
 - pnpm tauri build：完整桌面打包，生成 NSIS / dmg / deb / AppImage + 更新器产物
 - pnpm format / pnpm format:check：prettier + cargo fmt；format:rs / format:frontend 只处理其中一半
 - pnpm check:rs：`cargo check --workspace`；测试用 `cargo test --workspace`，没有前端测试框架
@@ -63,7 +63,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
   - image_generation：AI 生图
   - worldbook：世界书条目管理，按触发条件注入提示词
   - embedding_remote：云端向量化后端与本地/云端路由；本地嵌入引擎已下沉到 `ling-chat-notes`
-  - screen_analyzer.rs、proactive_system/、god_agent/、skill_agent/、translator.rs、tools/（ToolRegistry + 内置工具定义）
+  - proactive_system/、god_agent/（capabilities/ 含识图 vision、听音 audio、记忆压缩 memory_compression 等无头能力）、skill_agent/、translator.rs、tools/（ToolRegistry + 内置工具定义）
 - db：sea-orm + SQLite；`entities/`+`managers/`（仓库）。迁移位于 `migration/`。插件系统在独立 crate `ling-chat-plugins`（见 `docs/plugin-dev-guide.md`）
 - lan_sync：axum HTTP+WebSocket 服务器 + mDNS 对等发现，manifest 差异推送/拉取
 - cast：投屏（screen-cast）：第二个窗口，镜像主窗口的对话（`cast:mirror`）

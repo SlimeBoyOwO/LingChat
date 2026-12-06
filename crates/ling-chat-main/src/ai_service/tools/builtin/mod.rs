@@ -11,6 +11,8 @@ pub mod god_agent;
 pub mod image_generation;
 pub mod letter;
 pub mod memory;
+pub mod memory_search;
+pub mod music;
 pub mod read_media_file;
 pub mod scene;
 pub mod schedule;
@@ -34,6 +36,7 @@ use character::{CharacterGetClothes, CharacterList, CharacterSetClothes, Charact
 use clock::CurrentTimeTool;
 use letter::{LetterList, LetterRead, LetterUpdate, LetterWrite};
 use memory::{AddNote, DeleteNote, GetCurrentMemory, GetNotes, UpdateNote};
+use music::{SearchMusic, SwitchMusic};
 use read_media_file::ReadMediaFileTool;
 use scene::{SceneList, SceneSwitch};
 use schedule::{AddTodo, DeleteTodo, GetAllSchedule, UpdateTodo};
@@ -49,14 +52,13 @@ use web_search::WebSearchTool;
 
 /// 创建并注册所有内置聊天工具。
 pub fn built_in_registry(
+    app: tauri::AppHandle,
     role_names: impl IntoIterator<Item = (String, String)>,
     tool_settings: SharedToolSettings,
 ) -> Result<ToolRegistry> {
     let data_dir = crate::api::data_dir();
     let registry = ToolRegistry::new();
-    registry.register(Arc::new(image_generation::GenerateImage(
-        tool_settings.clone(),
-    )))?;
+    registry.register(Arc::new(image_generation::GenerateImage(app)))?;
     registry.register(Arc::new(CurrentTimeTool))?;
     registry.register(Arc::new(WebSearchTool::new(tool_settings.clone())))?;
     // Tool RAG 的检索入口：常驻下发（且不归任何设置分组，语义就是「总是可用」），
@@ -67,6 +69,7 @@ pub fn built_in_registry(
     registry.register(Arc::new(UpdateTodo))?;
     registry.register(Arc::new(DeleteTodo))?;
     registry.register(Arc::new(GetCurrentMemory))?;
+    registry.register(Arc::new(memory_search::MemorySearch))?;
     registry.register(Arc::new(GetNotes::new(&data_dir)))?;
     registry.register(Arc::new(AddNote))?;
     registry.register(Arc::new(UpdateNote))?;
@@ -80,6 +83,8 @@ pub fn built_in_registry(
     registry.register(Arc::new(SceneList))?;
     registry.register(Arc::new(SceneSwitch))?;
     registry.register(Arc::new(SetBackgroundEffect))?;
+    registry.register(Arc::new(SearchMusic))?;
+    registry.register(Arc::new(SwitchMusic { by_agent: false }))?;
     registry.register(Arc::new(WeatherTool))?;
     registry.register(Arc::new(CharacterList))?;
     registry.register(Arc::new(CharacterSwitch))?;

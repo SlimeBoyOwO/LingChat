@@ -27,14 +27,20 @@
         @compositionend="isCompsing = false"
       ></textarea>
     </div>
-    <!-- 发送键在输入框外右侧：与输入框垂直居中对齐 -->
+    <!-- 发送键在输入框外右侧：生成中转为停止，外圈转圈 -->
     <button
       type="button"
-      class="flex size-[calc(32px*var(--pet-ui-scale,1))] shrink-0 items-center justify-center rounded-full border border-white/10 bg-linear-to-tr from-cyan-500 to-blue-400 text-white shadow-[0_4px_15px_rgba(6,182,212,0.4)] transition-all duration-300 hover:from-cyan-400 hover:to-blue-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-      :disabled="!isInputEnabled"
-      @click="send"
+      class="relative flex size-[calc(32px*var(--pet-ui-scale,1))] shrink-0 items-center justify-center rounded-full border border-white/10 bg-linear-to-tr from-cyan-500 to-blue-400 text-white shadow-[0_4px_15px_rgba(6,182,212,0.4)] transition-all duration-300 hover:from-cyan-400 hover:to-blue-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+      :disabled="!isInputEnabled && !isSending"
+      :title="isSending ? t('game.dialog.stop') : undefined"
+      @click="isSending ? stop() : send()"
     >
-      <Forward class="size-[calc(15px*var(--pet-ui-scale,1))]" />
+      <span
+        v-if="isSending"
+        class="pointer-events-none absolute -inset-1 animate-spin rounded-full border-2 border-white/40 border-t-white"
+      ></span>
+      <Square v-if="isSending" :size="13" fill="currentColor" />
+      <Forward v-else class="size-[calc(15px*var(--pet-ui-scale,1))]" />
     </button>
   </div>
 </template>
@@ -47,7 +53,7 @@ import { useSettingsStore } from "@/stores/modules/settings";
 import { useChatInput } from "@/composables/chat/useChatInput";
 import { useDialogStatus } from "@/composables/chat/useDialogStatus";
 import { useScreenshot } from "@/composables/useScreenshot";
-import { Forward } from "@lucide/vue";
+import { Forward, Square } from "@lucide/vue";
 
 const { t } = useI18n();
 const uiStore = useUIStore();
@@ -101,7 +107,9 @@ const props = defineProps({
 const {
   text: messageText,
   isComposing: isCompsing,
+  isSending,
   send,
+  stop,
   hasDraft,
 } = useChatInput({
   noModelTitleKey: "views.pet.chatInput.noModelTitle",

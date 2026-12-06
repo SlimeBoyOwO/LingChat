@@ -78,16 +78,25 @@
             {{ t("settings.costumes.remove") }}
           </button>
         </div>
-        <label class="flex flex-col gap-2 text-xs text-white/60">
-          {{ t("settings.costumes.prompt") }}
+        <div class="flex flex-col gap-2 text-xs text-white/60">
+          <div class="flex items-center justify-between gap-2">
+            {{ t("settings.costumes.prompt") }}
+            <AiDescribeButton
+              :loading="describing === costume.name"
+              :disabled="busy || !costume.preview || Boolean(describing)"
+              :title="costume.preview ? undefined : t('settings.costumes.noPreview')"
+              @click="describe(costume)"
+            />
+          </div>
           <textarea
             :value="promptFor(costume.name)"
             :disabled="busy"
             rows="2"
+            :aria-label="t('settings.costumes.prompt')"
             class="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white"
             @input="setPrompt(costume.name, ($event.target as HTMLTextAreaElement).value)"
           ></textarea>
-        </label>
+        </div>
         <label v-if="modelValue.live2d" class="flex flex-col gap-2 text-xs text-white/60">
           {{ t("settings.costumes.model") }}
           <select
@@ -128,7 +137,8 @@
 import { useCharacterEditorApi } from "@/composables/useCharacterEditor";
 const { listCharacterCostumes, manageCharacterCostume } = useCharacterEditorApi();
 import { ref, watch, toRaw } from "vue";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import AiDescribeButton from "@/components/ui/AiDescribeButton.vue";
 import { useI18n } from "vue-i18n";
 import { type CharacterCostumeSummary } from "@/api/services/character";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
@@ -174,6 +184,24 @@ function setPrompt(name: string, prompt: string) {
   if (index < 0) clothes.push({ name, prompt });
   else clothes[index] = { ...clothes[index], prompt };
   emit("update:modelValue", { ...props.modelValue, clothes });
+}
+const describing = ref("");
+async function describe(costume: CharacterCostumeSummary) {
+  if (!costume.preview || describing.value) return;
+  describing.value = costume.name;
+  error.value = "";
+  try {
+    const text = await invoke<string>("describe_costume_image", {
+      imagePath: costume.preview,
+      characterName: String(props.modelValue.ai_name ?? ""),
+      costumeName: costume.name,
+    });
+    setPrompt(costume.name, text);
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    describing.value = "";
+  }
 }
 function setVariant(name: string, variant: string) {
   const live2d = structuredClone(toRaw(props.modelValue.live2d));

@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::GodAgentCore;
+use crate::ai_service::god_agent::{GodAgentCore, config::GodTier};
 use crate::ai_service::tools::agent::{AgentOutput, AgentTask};
 use crate::ai_service::tools::game_status_handle;
 use crate::db::managers::save_repo::SaveRepo;
@@ -86,7 +86,7 @@ pub async fn configure(app: &AppHandle, enabled: bool, interval: u32) -> Result<
         return Err(anyhow!("请在正常聊天中开启自动小剧情"));
     }
     if enabled
-        && crate::ai_service::llm::slot_snapshot(&core.llm)
+        && crate::ai_service::llm::slot_snapshot(&core.medium_llm)
             .await
             .is_none()
     {
@@ -189,6 +189,7 @@ pub async fn before_turn(
     generation: u64,
     eligible: Option<&str>,
     input: &str,
+    round_cancel: &CancellationToken,
 ) -> TransitionTurn {
     use crate::ai_service::game_system::script_engine::responses::{
         NarrationPayload, event_names::SCRIPT_NARRATION,
@@ -234,6 +235,7 @@ pub async fn before_turn(
     };
     let result = tokio::select! {
         _ = cancel.cancelled() => return TransitionTurn::default(),
+        _ = round_cancel.cancelled() => return TransitionTurn::default(),
         result = decide_transition(app, core, context, input, &candidate) => result,
     };
     let Ok(_guard) = core.director.save_gate.try_lock() else {
@@ -241,6 +243,7 @@ pub async fn before_turn(
     };
     let mut gs = handle.lock().await;
     if cancel.is_cancelled()
+        || round_cancel.is_cancelled()
         || gs.preview_generation != generation
         || !gs.auto_story.enabled
         || gs
@@ -514,7 +517,10 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };
-    generate_with_repairs(task, |task| async move { core.run_task(&task, app).await }).await
+    generate_with_repairs(task, |task| async move {
+        core.run_task(GodTier::Medium, &task, app).await
+    })
+    .await
 }
 
 pub(super) async fn generate_with_repairs<F: std::future::Future<Output = Result<AgentOutput>>>(
@@ -623,9 +629,12 @@ pub async fn decide_transition(
         tool_names: vec![SUBMIT_TRANSITION.into()],
         max_rounds: 1,
     };
-    let output = tokio::time::timeout(Duration::from_secs(12), core.run_task(&task, app))
-        .await
-        .map_err(|_| anyhow!("衔接判断超时，本轮继续正常聊天"))??;
+    let output = tokio::time::timeout(
+        Duration::from_secs(12),
+        core.run_task(GodTier::Medium, &task, app),
+    )
+    .await
+    .map_err(|_| anyhow!("衔接判断超时，本轮继续正常聊天"))??;
     parse_result(&output, SUBMIT_TRANSITION, "decision")
 }
 

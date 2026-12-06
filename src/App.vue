@@ -50,6 +50,7 @@ import { useCloseConfirm } from "./composables/app/useCloseConfirm";
 import { cursorFxBaAvailable, useCursorFx } from "./composables/app/useCursorFx";
 import { useDevToolsVisibility } from "./composables/app/useDevToolsVisibility";
 import { useFullscreenHotkey } from "./composables/app/useFullscreenHotkey";
+import { useAccentColor } from "./composables/app/useAccentColor";
 import { useGlobalFont } from "./composables/app/useGlobalFont";
 import { useMacTitlebar } from "./composables/app/useMacTitlebar";
 import { useMobileViewport } from "./composables/app/useMobileViewport";
@@ -105,6 +106,7 @@ useMobileViewport();
 useCloseConfirm();
 
 useGlobalFont();
+useAccentColor();
 useDevToolsVisibility();
 useCastMirror();
 useFullscreenHotkey();
@@ -116,10 +118,8 @@ const { isMacOverlayWindow } = useMacTitlebar();
 <style>
 :root {
   /*全局变量*/
-  --accent-color: #79d9ff;
   --menu-max-width: 1100px;
   --menu-max-width-half: 550px;
-  /* 一个生动的天蓝色，可以根据你的品牌调整 */
 }
 
 /* 拖拽区覆盖整个窗口顶部，让无边框窗口（Overlay 标题栏）仍可用鼠标拖动。

@@ -397,3 +397,16 @@ pub async fn seed_default_role_relations(
     }
     Ok(seeded)
 }
+
+/// 是否存在官方与插件之外的主角色（用户自建或导入）
+pub async fn has_custom_main_role(db: &DatabaseConnection) -> Result<bool> {
+    let roles = role::Entity::find()
+        .filter(role::Column::RoleType.eq(RoleType::Main))
+        .all(db)
+        .await?;
+    Ok(roles.iter().any(|r| {
+        r.resource_folder.as_deref().is_some_and(|folder| {
+            !folder.starts_with("plugin:") && !OFFICIAL_ROLE_ORDER.contains(&folder)
+        })
+    }))
+}

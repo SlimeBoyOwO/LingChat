@@ -36,13 +36,34 @@ impl AchievementTriggerHandler {
         unlocked
     }
 
+    /// 新对话的第一句玩家台词
+    pub fn handle_first_user_line(
+        message: &str,
+        manager: &mut AchievementManager,
+    ) -> Option<Achievement> {
+        if is_galgame_confession(message) {
+            return manager.unlock("galgame_confession");
+        }
+        None
+    }
+
+    /// 一轮完整的 AI 回复
+    pub fn handle_ai_reply(reply: &str, manager: &mut AchievementManager) -> Option<Achievement> {
+        if contains_swear(reply) {
+            return manager.unlock("ai_swear");
+        }
+        None
+    }
+
     fn update_chat_progress(manager: &mut AchievementManager) -> Vec<Achievement> {
         let mut unlocked = Vec::new();
         if let Some(a) = manager.increment_progress("first_chat", 1) {
             unlocked.push(a);
         }
-        if let Some(a) = manager.increment_progress("chat_master", 1) {
-            unlocked.push(a);
+        for id in ["chat_master", "chat_familiar", "old_couple"] {
+            if let Some(a) = manager.increment_progress(id, 1) {
+                unlocked.push(a);
+            }
         }
         unlocked
     }
@@ -65,4 +86,19 @@ impl AchievementTriggerHandler {
         }
         None
     }
+}
+
+/// 去掉空白与标点后比较，容忍「我喜欢你,做我的对象吧！」这类写法
+fn is_galgame_confession(message: &str) -> bool {
+    let normalized: String = message
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace() && !c.is_ascii_punctuation() && !"，。！？、～…".contains(*c)
+        })
+        .collect();
+    normalized == "我喜欢你做我的对象吧"
+}
+
+fn contains_swear(reply: &str) -> bool {
+    reply.contains("你妈")
 }

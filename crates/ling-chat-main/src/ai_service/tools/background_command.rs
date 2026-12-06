@@ -16,6 +16,7 @@ use anyhow::Context;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::message_system::generator::{
@@ -310,6 +311,8 @@ async fn notify_model(
         transient_image: None,
         // 工具完成通知不是玩家发言，不承担近期记忆的锚点。
         round_anchor_hint: None,
+        // 后台工具通知不设停止入口
+        cancel_token: CancellationToken::new(),
     });
     generator.process_notification(notification).await?;
     Ok(())

@@ -1,474 +1,331 @@
 <template>
-  <div class="h-full overflow-y-auto" :class="isMobileView ? 'p-4' : 'py-6'">
-    <!-- 标题与卡片列同宽；桌面端按面板宽度定比留边，缩放窗口时左右留白比例不变 -->
-    <div class="mx-auto" :class="columnClass">
-      <h2 class="text-brand mb-5 text-2xl font-bold">{{ t("settings.asr.title") }}</h2>
-    </div>
-
-    <div class="mx-auto" :class="[columnClass, isMobileView ? 'space-y-3.5' : 'space-y-5']">
-      <!-- 语音输入 -->
-      <AsrSectionCard :title="t('settings.asr.voiceInput')" :icon="Mic">
-        <template #actions>
+  <div class="space-y-7">
+    <!-- 语音输入 -->
+    <GlassSection>
+      <GlassRow
+        :title="t('settings.asr.voiceInput')"
+        :desc="
+          t(isMobileView ? 'settings.asr.voiceInputHintMobile' : 'settings.asr.voiceInputHint')
+        "
+      >
+        <Toggle
+          :checked="localSettings.voice_input_enabled"
+          @change="(v: boolean) => (localSettings.voice_input_enabled = v)"
+        />
+      </GlassRow>
+      <!-- VAD 状态、自动保存反馈与刷新；异常摘要另起一行 -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:px-5">
+        <span class="flex shrink-0 items-center gap-2 text-sm">
           <span
-            v-if="!isMobileView && saveState !== 'idle'"
+            class="size-2 shrink-0 rounded-full"
+            :class="asrStore.vadLoaded ? 'bg-(--improved)' : 'bg-red-400'"
+          />
+          {{ vadStatusLabel }}
+        </span>
+        <div class="ms-auto flex shrink-0 items-center gap-3">
+          <span
+            v-if="saveState !== 'idle'"
             class="flex items-center gap-1 text-xs"
             :class="saveStateClass"
           >
             <Check v-if="saveState === 'saved'" :size="14" />
             {{ saveStateText }}
           </span>
-          <AsrStatusTag :label="vadStatusLabel" :tone="asrStore.vadLoaded ? 'ok' : 'error'" />
-        </template>
-
-        <!-- 总开关与刷新按钮同一行，刷新贴右 -->
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0 flex-1">
-            <Toggle
-              :checked="localSettings.voice_input_enabled"
-              @change="(v: boolean) => (localSettings.voice_input_enabled = v)"
-            >
-              <span class="font-medium">{{ t("settings.asr.voiceInput") }}</span>
-              <span class="mt-0.5 block text-sm text-gray-300">
-                {{
-                  t(
-                    isMobileView
-                      ? "settings.asr.voiceInputHintMobile"
-                      : "settings.asr.voiceInputHint",
-                  )
-                }}
-              </span>
-            </Toggle>
-          </div>
-          <button
-            type="button"
-            class="bg-brand shrink-0 rounded-lg px-3.5 py-1.5 text-sm font-bold text-[#072033] shadow-[0_4px_12px_rgba(121,217,255,0.35)] transition-opacity duration-200 disabled:opacity-30"
-            :disabled="refreshing"
-            @click="refreshStatus"
-          >
+          <button type="button" class="stage-btn" :disabled="refreshing" @click="refreshStatus">
+            <RefreshCw :size="15" :class="{ 'animate-spin': refreshing }" />
             {{ refreshing ? t("settings.asr.refreshing") : t("settings.asr.refreshStatus") }}
           </button>
         </div>
-
-        <!-- 移动端：保存状态单独一行 -->
-        <div
-          v-if="isMobileView && saveState !== 'idle'"
-          class="mt-3 flex items-center justify-between gap-3"
-        >
-          <span class="flex items-center gap-1 text-xs" :class="saveStateClass">
-            <Check v-if="saveState === 'saved'" :size="14" />
-            {{ saveStateText }}
-          </span>
-        </div>
-
         <p
           v-if="serviceState === 'error' && serviceErrorText"
-          class="mt-3 text-xs break-words text-red-400"
+          class="basis-full text-xs break-words text-red-300"
         >
           {{ serviceErrorText }}
         </p>
-      </AsrSectionCard>
+      </div>
+    </GlassSection>
 
-      <!-- 输入方式 -->
-      <AsrSectionCard :title="t('settings.asr.sections.inputMethod')" :icon="Keyboard">
-        <div class="space-y-4">
-          <!-- 语音快捷键；移动端无全局快捷键，前端 keydown 也易被蓝牙键盘误触，整块隐藏 -->
-          <div v-if="!isMobileView">
-            <div class="mb-1.5 flex items-center justify-between">
-              <label class="text-sm font-medium">{{ t("settings.asr.pttKey") }}</label>
+    <!-- 输入方式 -->
+    <GlassSection :title="t('settings.asr.sections.inputMethod')">
+      <!-- 移动端无全局快捷键，前端 keydown 也易被蓝牙键盘误触，快捷键两行整体隐藏 -->
+      <template v-if="!isMobileView">
+        <div>
+          <GlassRow :title="t('settings.asr.pttKey')" :desc="t('settings.asr.pttKeyHint')">
+            <div class="flex items-center gap-2">
               <button
                 type="button"
-                class="hover:text-brand text-xs text-gray-300 transition-colors"
-                @click="resetPttKey"
+                class="stage-field w-auto min-w-36 cursor-pointer py-2 text-left"
+                :class="{ 'border-(--stage-accent)/70 text-(--stage-accent)': capturingPtt }"
+                @click="startPttCapture"
               >
+                {{ capturingPtt ? t("settings.asr.pttKeyCapture") : formatBinding(pttBinding) }}
+              </button>
+              <button type="button" class="stage-btn" @click="resetPttKey">
+                <RotateCcw :size="14" />
                 {{ t("settings.asr.pttKeyReset") }}
               </button>
             </div>
-            <button
-              type="button"
-              :class="[
-                'w-full rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
-                capturingPtt
-                  ? 'border-brand/60 text-brand bg-brand/10'
-                  : 'hover:border-brand/40 border-white/10 bg-white/10 text-white',
-              ]"
-              @click="startPttCapture"
-            >
-              {{ capturingPtt ? t("settings.asr.pttKeyCapture") : formatBinding(pttBinding) }}
-            </button>
-            <p class="mt-1.5 block text-sm text-gray-300">{{ t("settings.asr.pttKeyHint") }}</p>
-            <p v-if="pttCaptureInvalid" class="mt-1 block text-sm text-red-400">
-              {{ t("settings.asr.pttKeyInvalid") }}
-            </p>
-            <!-- 失去焦点快捷键可用（全局注册）：任意应用前台按快捷键均可触发语音输入 -->
-            <div class="mt-4 border-t border-white/10 pt-4">
-              <Toggle
-                :checked="localSettings.ptt_global"
-                @change="(v: boolean) => (localSettings.ptt_global = v)"
-              >
-                <span class="font-medium">{{ t("settings.asr.pttGlobal") }}</span>
-                <span class="mt-0.5 block text-sm text-gray-300">{{
-                  t("settings.asr.pttGlobalHint")
-                }}</span>
-              </Toggle>
-              <p v-if="pttGlobalError" class="mt-1 block text-sm text-red-400">
-                {{ pttGlobalError }}
-              </p>
-            </div>
-          </div>
-
-          <!-- 分隔线与快捷键块同生同灭：移动端卡片顶部不能留一条孤线 -->
-          <div v-if="!isMobileView" class="border-t border-white/10"></div>
-
-          <!-- 自动语音识别开关 -->
-          <Toggle
-            :checked="localSettings.auto_listen"
-            @change="(v: boolean) => (localSettings.auto_listen = v)"
-          >
-            <span class="font-medium">{{ t("settings.asr.autoListen") }}</span>
-            <span class="mt-0.5 block text-sm text-gray-300">{{
-              t("settings.asr.autoListenHint")
-            }}</span>
-          </Toggle>
-
-          <div class="border-t border-white/10"></div>
-
-          <!-- 识别完成后处理方式：整卡可点，原生 radio 隐藏 -->
-          <div>
-            <div class="mb-2 text-sm font-medium text-white">
-              {{ t("settings.asr.sendMode.title") }}
-            </div>
-            <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <label
-                v-for="opt in sendModeOptions"
-                :key="opt.value"
-                class="focus-within:ring-brand/50 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors duration-200 focus-within:ring-1"
-                :class="
-                  localSettings.send_mode === opt.value
-                    ? 'border-brand/55 bg-brand/10'
-                    : 'border-white/10 bg-white/4 hover:bg-white/8'
-                "
-              >
-                <input
-                  type="radio"
-                  :value="opt.value"
-                  v-model="localSettings.send_mode"
-                  class="sr-only"
-                />
-                <span
-                  class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
-                  :class="
-                    localSettings.send_mode === opt.value ? 'border-brand' : 'border-white/30'
-                  "
-                >
-                  <span
-                    v-if="localSettings.send_mode === opt.value"
-                    class="bg-brand h-2 w-2 rounded-full"
-                  />
-                </span>
-                <span class="min-w-0">
-                  <span class="block text-sm font-medium">{{ opt.label }}</span>
-                  <span class="mt-0.5 block text-sm text-gray-300">{{ opt.hint }}</span>
-                </span>
-              </label>
-            </div>
-          </div>
+          </GlassRow>
+          <p v-if="pttCaptureInvalid" class="-mt-1.5 px-4 pb-3.5 text-xs text-red-300 md:px-5">
+            {{ t("settings.asr.pttKeyInvalid") }}
+          </p>
         </div>
-      </AsrSectionCard>
-
-      <!-- 识别服务 -->
-      <AsrSectionCard :title="t('settings.asr.provider.title')" :icon="Server">
+        <!-- 失去焦点快捷键可用（全局注册）：任意应用前台按快捷键均可触发语音输入 -->
         <div>
-          <!-- 两级选择：先选服务，再在表单里选该服务的模型。
-            本地 llama.cpp 的模型清单要从服务端 /v1/models 拉，服务没起就拉不到，
-            故清单为空时模型退化为文本输入。 -->
-          <label class="mb-1.5 block text-sm font-medium">{{
-            t("settings.asr.provider.providerSelect")
-          }}</label>
-          <select
-            v-model="localSettings.active_provider"
-            class="shadow-glass focus:border-brand focus:ring-brand/20 mb-4 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-sky-400 transition-all duration-200 focus:ring-2 focus:outline-none"
-            @change="resetServiceFeedback"
+          <GlassRow :title="t('settings.asr.pttGlobal')" :desc="t('settings.asr.pttGlobalHint')">
+            <Toggle
+              :checked="localSettings.ptt_global"
+              @change="(v: boolean) => (localSettings.ptt_global = v)"
+            />
+          </GlassRow>
+          <p v-if="pttGlobalError" class="-mt-1.5 px-4 pb-3.5 text-xs text-red-300 md:px-5">
+            {{ pttGlobalError }}
+          </p>
+        </div>
+      </template>
+
+      <GlassRow :title="t('settings.asr.autoListen')" :desc="t('settings.asr.autoListenHint')">
+        <Toggle
+          :checked="localSettings.auto_listen"
+          @change="(v: boolean) => (localSettings.auto_listen = v)"
+        />
+      </GlassRow>
+
+      <GlassRow :title="t('settings.asr.sendMode.title')" :desc="sendModeHint">
+        <div class="stage-segment">
+          <button
+            v-for="opt in sendModeOptions"
+            :key="opt.value"
+            type="button"
+            :aria-pressed="localSettings.send_mode === opt.value"
+            @click="localSettings.send_mode = opt.value"
           >
-            <option v-for="p in asrStore.providers" :key="p.id" :value="p.id">
-              {{ p.display_name }}
+            {{ opt.label }}
+          </button>
+        </div>
+      </GlassRow>
+    </GlassSection>
+
+    <!-- 识别服务 -->
+    <GlassSection :title="t('settings.asr.provider.title')">
+      <!-- 两级选择：先选服务，再在表单里选该服务的模型。
+        本地 llama.cpp 的模型清单要从服务端 /v1/models 拉，服务没起就拉不到，
+        故清单为空时模型退化为文本输入。热词能力判据走模型能力位，本地服务无条数上限 -->
+      <GlassRow :title="t('settings.asr.provider.providerSelect')" :desc="hotwordCapabilityText">
+        <select
+          v-model="localSettings.active_provider"
+          class="stage-field w-auto min-w-48 cursor-pointer py-2"
+          @change="resetServiceFeedback"
+        >
+          <option v-for="p in asrStore.providers" :key="p.id" :value="p.id">
+            {{ p.display_name }}
+          </option>
+        </select>
+      </GlassRow>
+
+      <!-- 两列网格：地域与 API Key 并排，端点、模型块与本地字段整行。
+        整行用 col-span-full 而非 col-span-2，移动端单列时才不会多出隐式列 -->
+      <div
+        v-if="activeProviderInfo"
+        class="grid grid-cols-1 gap-x-4 gap-y-3.5 px-4 py-3.5 md:grid-cols-2 md:px-5"
+      >
+        <div
+          v-for="field in renderedFields"
+          :key="field.key"
+          :class="isHalfWidthField(field) ? '' : 'col-span-full'"
+        >
+          <label class="mb-1.5 block text-sm font-medium">
+            {{ field.label }}
+            <!-- 分地域字段标出当前地域，避免切地域后的空框被误读成 Key 丢失 -->
+            <span v-if="field.kind === 'password_map' && activeRegion" class="text-(--muted)">
+              （{{ activeRegion.label }}）
+            </span>
+            <span v-if="field.required" class="text-red-300">*</span>
+          </label>
+          <!-- field.key 是后端动态返回的字符串键，经 providerCfgRecord 桥接后 v-model 可写；
+            field.kind 与后端 ConfigFieldKind 对齐。
+            模型块：清单非空用下拉，否则退化为文本输入并保留已填模型；刷新按钮只给动态清单 -->
+          <div v-if="field.key === 'model'" class="flex gap-2">
+            <select
+              v-if="currentModels.length > 0"
+              v-model="modelSelectValue"
+              class="stage-field min-w-0 flex-1 cursor-pointer"
+            >
+              <option v-for="m in currentModels" :key="m.id" :value="m.id">
+                {{ m.display_name }}
+              </option>
+            </select>
+            <input
+              v-else
+              type="text"
+              v-model="providerCfgRecord.model"
+              :placeholder="field.placeholder"
+              class="stage-field min-w-0 flex-1"
+            />
+            <button
+              v-if="hasDynamicModelList"
+              type="button"
+              class="stage-btn px-2.5"
+              :title="t('settings.asr.provider.modelRefresh')"
+              :aria-label="t('settings.asr.provider.modelRefresh')"
+              @click="refreshModels"
+            >
+              <RefreshCw :size="15" />
+            </button>
+          </div>
+          <input
+            v-else-if="field.kind === 'password'"
+            type="password"
+            v-model="providerCfgRecord[field.key]"
+            class="stage-field"
+          />
+          <!-- 按地域分存的 API Key，只显示当前地域的值 -->
+          <input
+            v-else-if="field.kind === 'password_map'"
+            type="password"
+            v-model="activeApiKey"
+            :placeholder="field.placeholder"
+            class="stage-field"
+          />
+          <input
+            v-else-if="field.kind === 'number'"
+            type="number"
+            v-model="providerCfgRecord[field.key]"
+            :placeholder="field.placeholder"
+            class="stage-field"
+          />
+          <input
+            v-else-if="field.kind === 'boolean'"
+            type="checkbox"
+            v-model="providerCfgRecord[field.key]"
+            class="size-4 cursor-pointer accent-(--stage-accent)"
+          />
+          <!-- 下拉单选（地域等枚举字段）：选项由后端 config_fields[].options 提供 -->
+          <select
+            v-else-if="field.kind === 'select'"
+            v-model="providerCfgRecord[field.key]"
+            class="stage-field cursor-pointer"
+            @change="field.key === 'region' && resetServiceFeedback()"
+          >
+            <option v-for="opt in field.options ?? []" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </option>
           </select>
-
-          <!-- 热词能力：判据走模型能力位；本地服务无条数上限，只提示能力 -->
-          <p v-if="hotwordCapabilityText" class="mt-1.5 text-sm text-gray-300">
-            {{ hotwordCapabilityText }}
+          <input
+            v-else
+            type="text"
+            v-model="providerCfgRecord[field.key]"
+            :placeholder="field.placeholder"
+            class="stage-field"
+          />
+          <!-- 后端 config_field 的 hint，地域、端点等字段依赖它 -->
+          <p
+            v-if="field.hint && shouldShowFieldHint(field)"
+            class="mt-1.5 text-xs leading-relaxed text-(--muted)"
+          >
+            {{ field.hint }}
           </p>
-
-          <div v-if="activeProviderInfo" class="mt-4">
-            <!-- 两列网格：地域与 API Key 并排，端点、模型块与本地字段整行。
-              整行用 col-span-full 而非 col-span-2，移动端单列时才不会多出隐式列 -->
-            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div
-                v-for="field in renderedFields"
-                :key="field.key"
-                :class="isHalfWidthField(field) ? '' : 'col-span-full'"
-              >
-                <label class="mb-1.5 block text-sm font-medium">
-                  {{ field.label }}
-                  <!-- 分地域字段标出当前地域，避免切地域后的空框被误读成 Key 丢失 -->
-                  <span v-if="field.kind === 'password_map' && activeRegion" class="text-gray-400">
-                    （{{ activeRegion.label }}）
-                  </span>
-                  <span v-if="field.required" class="text-red-500">*</span>
-                </label>
-                <!--
-            field.key 是后端动态返回的字符串键（如 'api_key' / 'endpoint'），
-            ProviderConfig 类型只声明了部分键，因此通过 unknown 双步转换为 Record<string, string>
-            再索引（v-model 需要可写）。
-            field.kind 与后端 ConfigFieldKind 对齐：text / password / number / boolean。
-          -->
-                <!-- 模型块：清单非空用下拉，否则退化为文本输入并保留已填模型；刷新按钮只给动态清单 -->
-                <div v-if="field.key === 'model'" class="flex gap-2">
-                  <select
-                    v-if="currentModels.length > 0"
-                    v-model="modelSelectValue"
-                    class="shadow-glass focus:border-brand focus:ring-brand/20 min-w-0 flex-1 rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-sky-400 transition-all duration-200 focus:ring-2 focus:outline-none"
-                  >
-                    <option v-for="m in currentModels" :key="m.id" :value="m.id">
-                      {{ m.display_name }}
-                    </option>
-                  </select>
-                  <input
-                    v-else
-                    type="text"
-                    v-model="providerCfgRecord.model"
-                    :placeholder="field.placeholder"
-                    class="shadow-glass focus:border-brand focus:ring-brand/20 min-w-0 flex-1 rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-                  />
-                  <button
-                    v-if="hasDynamicModelList"
-                    type="button"
-                    :title="t('settings.asr.provider.modelRefresh')"
-                    class="rounded-lg border border-white/15 bg-white/5 px-3 text-white/60 transition-colors hover:bg-white/10 hover:text-white/80"
-                    @click="refreshModels"
-                  >
-                    ↻
-                  </button>
-                </div>
-                <input
-                  v-else-if="field.kind === 'password'"
-                  type="password"
-                  v-model="providerCfgRecord[field.key]"
-                  class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-                />
-                <!-- 按地域分存的 API Key，只显示当前地域的值 -->
-                <input
-                  v-else-if="field.kind === 'password_map'"
-                  type="password"
-                  v-model="activeApiKey"
-                  :placeholder="field.placeholder"
-                  class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-                />
-                <input
-                  v-else-if="field.kind === 'number'"
-                  type="number"
-                  v-model="providerCfgRecord[field.key]"
-                  :placeholder="field.placeholder"
-                  class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-                />
-                <label
-                  v-else-if="field.kind === 'boolean'"
-                  class="flex cursor-pointer items-center gap-2"
-                >
-                  <input
-                    type="checkbox"
-                    v-model="providerCfgRecord[field.key]"
-                    class="h-4 w-4 accent-(--accent-color)"
-                  />
-                </label>
-                <!-- 下拉单选（地域等枚举字段）：选项由后端 config_fields[].options 提供 -->
-                <select
-                  v-else-if="field.kind === 'select'"
-                  v-model="providerCfgRecord[field.key]"
-                  class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-sky-400 transition-all duration-200 focus:ring-2 focus:outline-none"
-                  @change="field.key === 'region' && resetServiceFeedback()"
-                >
-                  <option v-for="opt in field.options ?? []" :key="opt.value" :value="opt.value">
-                    {{ opt.label }}
-                  </option>
-                </select>
-                <input
-                  v-else
-                  type="text"
-                  v-model="providerCfgRecord[field.key]"
-                  :placeholder="field.placeholder"
-                  class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-                />
-                <!-- 后端 config_field 的 hint，地域、端点等字段依赖它 -->
-                <p
-                  v-if="field.hint && shouldShowFieldHint(field)"
-                  class="mt-1.5 block text-sm text-gray-300"
-                >
-                  {{ field.hint }}
-                </p>
-                <p v-if="field.key === 'model' && modelListError" class="mt-1 text-sm text-red-400">
-                  {{ modelListError }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- 流式识别开关：本地服务保留开关但强制关闭置灰；云端按模型能力位判定 -->
-          <div class="mt-4 border-t border-white/10 pt-4">
-            <Toggle
-              :checked="localSettings.stream_enabled && !isLocalProvider"
-              :disabled="streamDisabled"
-              @change="(v: boolean) => (localSettings.stream_enabled = v)"
-            >
-              <span class="font-medium">{{ t("settings.asr.streamMode") }}</span>
-              <span class="mt-0.5 block text-sm text-gray-300">{{ streamHint }}</span>
-            </Toggle>
-          </div>
-
-          <!-- 测试连接：先落盘再录音，成功/失败同时更新识别服务状态标签 -->
-          <div class="mt-4 border-t border-white/10 pt-4">
-            <div :class="isMobileView ? 'flex flex-col gap-2' : 'flex items-center gap-3'">
-              <button
-                type="button"
-                class="rounded-lg border border-white/12 bg-white/8 px-4 py-2 text-sm text-white transition-all duration-200 hover:bg-white/15 disabled:pointer-events-none disabled:opacity-30"
-                :class="isMobileView ? 'w-full' : ''"
-                :disabled="testDisabled"
-                @click="testConnection"
-              >
-                {{
-                  testRecording
-                    ? t("settings.asr.provider.testingStop")
-                    : t("settings.asr.provider.test")
-                }}
-              </button>
-              <p
-                v-if="lastTestResult"
-                class="text-sm break-words"
-                :class="[
-                  lastTestResult.ok ? 'text-green-400' : 'text-red-400',
-                  isMobileView ? '' : 'max-w-md',
-                ]"
-              >
-                {{ lastTestResult.text }}
-              </p>
-            </div>
-          </div>
+          <p v-if="field.key === 'model' && modelListError" class="mt-1.5 text-xs text-red-300">
+            {{ modelListError }}
+          </p>
         </div>
-      </AsrSectionCard>
+      </div>
 
-      <!-- 热词 -->
-      <AsrSectionCard :title="t('settings.asr.hotwords.sectionTitle')" :icon="Tags">
-        <p class="text-sm text-gray-300">{{ t("settings.asr.hotwords.description") }}</p>
+      <!-- 流式识别开关：本地服务保留开关但强制关闭置灰；云端按模型能力位判定 -->
+      <GlassRow :title="t('settings.asr.streamMode')" :desc="streamHint">
+        <Toggle
+          :checked="localSettings.stream_enabled && !isLocalProvider"
+          :disabled="streamDisabled"
+          @change="(v: boolean) => (localSettings.stream_enabled = v)"
+        />
+      </GlassRow>
 
-        <!-- 两行同构的内嵌卡片：图标 + 标题说明 + 右侧「管理」 -->
-        <div class="mt-4 space-y-3">
-          <!-- 全局热词：与场景角色热词取并集参与识别（同词取较高权重） -->
-          <div
-            class="flex items-center gap-3 rounded-[10px] border border-white/[0.08] bg-white/[0.04] p-3.5"
-          >
-            <div
-              class="text-brand flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-white/5"
-            >
-              <Globe :size="18" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">{{ t("settings.asr.globalHotword.title") }}</div>
-              <p class="mt-0.5 text-sm text-gray-300">
-                {{ t("settings.asr.globalHotword.rowHint") }}
-              </p>
-            </div>
-            <button
-              type="button"
-              class="hover:border-brand/40 shrink-0 cursor-pointer rounded-lg border border-white/10 bg-white/8 px-3 py-1.5 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-white/12"
-              @click="showGlobalHotword = true"
-            >
-              {{ t("settings.asr.manage") }}
-            </button>
-          </div>
+      <!-- 测试连接：先落盘再录音，成功/失败同时更新识别服务状态 -->
+      <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+        <button
+          type="button"
+          :class="testRecording ? 'stage-btn-primary' : 'stage-btn'"
+          :disabled="testDisabled"
+          @click="testConnection"
+        >
+          <Square v-if="testRecording" :size="13" />
+          <Mic v-else :size="15" />
+          {{
+            testRecording ? t("settings.asr.provider.testingStop") : t("settings.asr.provider.test")
+          }}
+        </button>
+        <p
+          v-if="lastTestResult"
+          class="min-w-0 flex-1 basis-60 text-sm break-words"
+          :class="lastTestResult.ok ? 'text-(--improved)' : 'text-red-300'"
+        >
+          {{ lastTestResult.text }}
+        </p>
+      </div>
+    </GlassSection>
 
-          <!-- 热词库：素材库，供角色热词与全局热词挑选（拷贝式，不参与识别） -->
-          <div
-            class="flex items-center gap-3 rounded-[10px] border border-white/[0.08] bg-white/[0.04] p-3.5"
-          >
-            <div
-              class="text-brand flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-white/5"
-            >
-              <BookOpen :size="18" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium">{{ t("settings.asr.hotwordLibrary.title") }}</div>
-              <p class="mt-0.5 text-sm text-gray-300">
-                {{ t("settings.asr.hotwordLibrary.rowHint") }}
-              </p>
-            </div>
-            <button
-              type="button"
-              class="hover:border-brand/40 shrink-0 cursor-pointer rounded-lg border border-white/10 bg-white/8 px-3 py-1.5 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-white/12"
-              @click="showHotwordLibrary = true"
-            >
-              {{ t("settings.asr.manage") }}
-            </button>
-          </div>
-        </div>
-      </AsrSectionCard>
+    <!-- 热词 -->
+    <GlassSection
+      :title="t('settings.asr.hotwords.sectionTitle')"
+      :desc="t('settings.asr.hotwords.description')"
+    >
+      <!-- 全局热词：与场景角色热词取并集参与识别（同词取较高权重） -->
+      <GlassRow
+        :title="t('settings.asr.globalHotword.title')"
+        :desc="t('settings.asr.globalHotword.rowHint')"
+      >
+        <button type="button" class="stage-btn" @click="showGlobalHotword = true">
+          <Globe :size="15" />
+          {{ t("settings.asr.manage") }}
+        </button>
+      </GlassRow>
+      <!-- 热词库：素材库，供角色热词与全局热词挑选（拷贝式，不参与识别） -->
+      <GlassRow
+        :title="t('settings.asr.hotwordLibrary.title')"
+        :desc="t('settings.asr.hotwordLibrary.rowHint')"
+      >
+        <button type="button" class="stage-btn" @click="showHotwordLibrary = true">
+          <BookOpen :size="15" />
+          {{ t("settings.asr.manage") }}
+        </button>
+      </GlassRow>
+    </GlassSection>
 
-      <!-- 高级与诊断 -->
-      <AsrSectionCard :title="t('settings.asr.advanced.title')" :icon="SlidersHorizontal">
-        <p class="text-sm text-gray-300">{{ t("settings.asr.advanced.description") }}</p>
-
-        <!-- 两个数字输入：桌面两列，移动端单列整行 -->
-        <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <!-- VAD 静音计时（自动模式：停止说话后等多久才结束录音） -->
-          <div>
-            <label class="mb-1.5 block text-sm font-medium">{{
-              t("settings.asr.vadSilence")
-            }}</label>
-            <input
-              type="number"
-              min="100"
-              max="3000"
-              step="100"
-              v-model.number="localSettings.vad_silence_ms"
-              class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-            />
-            <p class="mt-1.5 block text-sm text-gray-300">
-              {{ t("settings.asr.vadSilenceHint") }}
-            </p>
-          </div>
-
-          <!-- 能量监测缓冲期（自动模式：TTS 播完恢复监听后多久内不触发录音） -->
-          <div>
-            <label class="mb-1.5 block text-sm font-medium">{{
-              t("settings.asr.energyWarmup")
-            }}</label>
-            <input
-              type="number"
-              min="0"
-              max="2000"
-              step="100"
-              v-model.number="localSettings.energy_warmup_ms"
-              class="shadow-glass focus:border-brand focus:ring-brand/20 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white transition-all duration-200 focus:ring-2 focus:outline-none"
-            />
-            <p class="mt-1.5 block text-sm text-gray-300">
-              {{ t("settings.asr.energyWarmupHint") }}
-            </p>
-          </div>
-        </div>
-
-        <!-- 详细 VAD 能量检测日志：逐帧打印 frame/prob/len，默认关闭，随本页自动保存 -->
-        <div class="mt-4 border-t border-white/10 pt-4">
-          <Toggle
-            :checked="localSettings.vad_debug_log"
-            @change="(v: boolean) => (localSettings.vad_debug_log = v)"
-          >
-            <span class="font-medium">{{ t("settings.asr.vadDebugLog") }}</span>
-            <span class="mt-0.5 block text-sm text-gray-300">{{
-              t("settings.asr.vadDebugLogHint")
-            }}</span>
-          </Toggle>
-        </div>
-      </AsrSectionCard>
-    </div>
+    <!-- 高级与诊断 -->
+    <GlassSection
+      :title="t('settings.asr.advanced.title')"
+      :desc="t('settings.asr.advanced.description')"
+    >
+      <!-- VAD 静音计时（自动模式：停止说话后等多久才结束录音） -->
+      <GlassRow :title="t('settings.asr.vadSilence')" :desc="t('settings.asr.vadSilenceHint')">
+        <input
+          type="number"
+          min="100"
+          max="3000"
+          step="100"
+          v-model.number="localSettings.vad_silence_ms"
+          class="stage-field w-28 py-2 text-center"
+        />
+      </GlassRow>
+      <!-- 能量监测缓冲期（自动模式：TTS 播完恢复监听后多久内不触发录音） -->
+      <GlassRow :title="t('settings.asr.energyWarmup')" :desc="t('settings.asr.energyWarmupHint')">
+        <input
+          type="number"
+          min="0"
+          max="2000"
+          step="100"
+          v-model.number="localSettings.energy_warmup_ms"
+          class="stage-field w-28 py-2 text-center"
+        />
+      </GlassRow>
+      <!-- 详细 VAD 能量检测日志：逐帧打印 frame/prob/len，默认关闭，随本页自动保存 -->
+      <GlassRow :title="t('settings.asr.vadDebugLog')" :desc="t('settings.asr.vadDebugLogHint')">
+        <Toggle
+          :checked="localSettings.vad_debug_log"
+          @change="(v: boolean) => (localSettings.vad_debug_log = v)"
+        />
+      </GlassRow>
+    </GlassSection>
 
     <GlobalHotwordDialog :visible="showGlobalHotword" @close="showGlobalHotword = false" />
     <HotwordLibraryDialog :visible="showHotwordLibrary" @close="showHotwordLibrary = false" />
@@ -486,21 +343,12 @@ import {
   type ShortcutBinding,
 } from "@/utils/shortcuts";
 import { listen } from "@tauri-apps/api/event";
-import {
-  BookOpen,
-  Check,
-  Globe,
-  Keyboard,
-  Mic,
-  Server,
-  SlidersHorizontal,
-  Tags,
-} from "@lucide/vue";
+import { BookOpen, Check, Globe, Mic, RefreshCw, RotateCcw, Square } from "@lucide/vue";
 import { isMobile } from "@/utils/platform";
 
 import { Toggle } from "../../base";
-import AsrSectionCard from "@/components/settings/asr/AsrSectionCard.vue";
-import AsrStatusTag from "@/components/settings/asr/AsrStatusTag.vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import GlobalHotwordDialog from "@/components/settings/asr/GlobalHotwordDialog.vue";
 import HotwordLibraryDialog from "@/components/settings/asr/HotwordLibraryDialog.vue";
 import { useAsrStore } from "@/stores/modules/settings/asr";
@@ -531,18 +379,14 @@ const lastTestResult = ref<{ ok: boolean; text: string } | null>(null);
 const showGlobalHotword = ref(false);
 const showHotwordLibrary = ref(false);
 
-/** 移动端（Android/iOS）：隐藏快捷键配置与全局快捷键状态标签 */
+/** 移动端（Android/iOS）：隐藏快捷键配置 */
 const isMobileView = computed(() => isMobile());
-
-/** 内容列宽度：桌面端取外层设置栏宽度的 92%，左右各留 4%，缩放窗口时留白比例恒定 */
-const columnClass = computed(() => (isMobileView.value ? "w-full" : "w-[92%]"));
 
 /** 自动保存的反馈状态；saved 在 2 秒后回到 idle，failed 常驻到下次成功 */
 const saveState = ref<"idle" | "saving" | "saved" | "failed">("idle");
 /** 打开页面时已有运行时错误则直接显示异常，否则等待刷新检查 */
 const serviceState = ref<"unchecked" | "ok" | "error">(asrStore.lastError ? "error" : "unchecked");
 const refreshing = ref(false);
-/** 全局快捷键是否实际注册；inactive / failed 都按未注册显示 */
 
 const saveStateText = computed(() => {
   if (saveState.value === "saving") return t("settings.asr.save.saving");
@@ -552,9 +396,9 @@ const saveStateText = computed(() => {
 });
 
 const saveStateClass = computed(() => {
-  if (saveState.value === "saved") return "text-emerald-300";
-  if (saveState.value === "failed") return "text-red-400";
-  return "text-gray-300";
+  if (saveState.value === "saved") return "text-(--improved)";
+  if (saveState.value === "failed") return "text-red-300";
+  return "text-(--muted)";
 });
 
 /** 当前快捷键绑定：与 useAsrInput 同用 parsePttBinding，Enter / 非法 JSON 回退 F8 */
@@ -704,6 +548,10 @@ const sendModeOptions = computed<{ value: SendMode; label: string; hint: string 
     hint: t("settings.asr.sendMode.autoSendHint"),
   },
 ]);
+
+const sendModeHint = computed(
+  () => sendModeOptions.value.find((o) => o.value === localSettings.value.send_mode)?.hint,
+);
 
 const activeProviderInfo = computed<ProviderInfo | undefined>(() =>
   asrStore.providers.find((p) => p.id === localSettings.value.active_provider),

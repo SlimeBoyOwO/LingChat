@@ -4,6 +4,7 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde_json::Value;
 use tauri::Manager;
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::events::{
@@ -117,8 +118,12 @@ impl ScriptEvent for AIDialogueEvent {
             is_preview: ctx.is_preview,
             transient_image: None,
             round_anchor_hint: None,
+            // 剧本回合由 stop_script 打断，不走本令牌
+            cancel_token: CancellationToken::new(),
         };
 
+        let generation_lock = state.generation_lock.clone();
+        let _generation = generation_lock.lock().await;
         let generator = MessageGenerator::new(deps);
         let result = generator.process_message(None).await;
         if let Some(text) = temporary {

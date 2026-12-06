@@ -1,421 +1,569 @@
 <template>
-  <div class="settings-text-container">
-    <MenuPage>
-      <MenuItem :title="$t('settings.text.font.title')">
-        <template #header>
-          <Type :size="20" />
-        </template>
-        <div class="flex w-full items-stretch gap-2">
-          <select
-            v-model="fontFamily"
-            class="max-w-48 min-w-32 flex-none cursor-pointer appearance-none rounded-lg border border-white/20 bg-white/10 py-2 pr-8 pl-3 text-sm text-white transition-colors outline-none focus:border-(--accent-color)"
-            @change="onFontChange"
-            @focus="ensureSystemFonts"
-            @pointerdown="ensureSystemFonts"
-            :title="$t('settings.text.font.selectHint')"
-          >
-            <option value="">{{ $t("settings.text.font.default") }}</option>
-            <optgroup v-if="importedFonts.length > 0" :label="$t('settings.text.font.imported')">
-              <option v-for="f in importedFonts" :key="f.name" :value="f.name">
-                {{ f.name }}
-              </option>
-            </optgroup>
-            <option v-if="importedFonts.length > 0" disabled>──────────</option>
-            <option v-if="fontsLoading" value="" disabled>
-              {{ $t("settings.text.font.loading") }}
-            </option>
-            <option v-for="f in systemFonts" :key="f" :value="f">{{ f }}</option>
-          </select>
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit
+      class="max-w-[1240px]"
+      :pane="uiStore.isNarrowScreen ? (narrowView === 'menu' ? 'index' : 'main') : undefined"
+      :title="$t(`settings.text.sections.${section}.title`)"
+      :subtitle="$t(`settings.text.sections.${section}.desc`)"
+    >
+      <template #index>
+        <h2 class="flex items-center gap-3 text-lg font-bold md:text-2xl">
+          <SlidersHorizontal
+            :size="22"
+            :stroke-width="1.7"
+            class="shrink-0 text-(--stage-accent)"
+          />
+          {{ $t("nav.text") }}
+        </h2>
+
+        <nav
+          class="mt-5 flex flex-col gap-0.5 border-t border-(--rule) pt-3"
+          :aria-label="$t('nav.text')"
+        >
           <button
-            class="flex flex-none cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 px-[0.6rem] py-[0.35rem] text-white transition-colors hover:border-(--accent-color) hover:bg-white/20 active:bg-white/30"
-            @click="handleImportFont"
-            :title="$t('settings.text.font.importTitle')"
+            v-for="item in SECTIONS"
+            :key="item.key"
+            type="button"
+            class="stage-nav-item"
+            :aria-current="section === item.key ? 'page' : undefined"
+            @click="openSection(item.key)"
           >
-            <Import :size="18" />
+            <component :is="item.icon" :size="16" class="shrink-0" />
+            <span class="truncate">{{ $t(`settings.text.sections.${item.key}.title`) }}</span>
           </button>
-          <div class="font-demo" :style="{ fontFamily: demoFontFamily }">
-            {{ $t("settings.text.font.demo") }}
-          </div>
-        </div>
-      </MenuItem>
+        </nav>
 
-      <MenuItem :title="$t('settings.text.speed.title')">
-        <template #header>
-          <Zap :size="20" />
-        </template>
-        <Slider @change="textSpeedChange" v-model="textSpeed">{{
-          $t("settings.text.speed.label")
-        }}</Slider>
-      </MenuItem>
-
-      <MenuItem :title="$t('settings.text.autoAdvance.title')">
-        <template #header>
-          <Timer :size="20" />
-        </template>
-        <Slider v-model="autoAdvanceDelay" :min="0" :max="2000" :step="100">
-          <template #left>{{ autoAdvanceDelay }}</template>
-          <template #right>ms</template>
-        </Slider>
-      </MenuItem>
-
-      <MenuItem :title="$t('settings.text.sample.title')">
-        <template #header>
-          <ClipboardList :size="20" />
-        </template>
-        <Text :speed="textSpeedSample">{{ $t("settings.text.sample.demo") }}</Text>
-      </MenuItem>
-
-      <!-- 台词合并阈值：同角色连续短句自动合并续打；0=关闭 -->
-      <MenuItem :title="$t('settings.text.mergeLine.title')" size="small">
-        <template #header>
-          <AlignJustify :size="20" />
-        </template>
-        <Slider v-model="mergeLineThreshold" :min="0" :max="100" :step="1">
-          <template #left>{{ mergeLineThreshold }}</template>
-          <template #right>{{ $t("settings.text.mergeLine.unit") }}</template>
-        </Slider>
-      </MenuItem>
-
-      <!-- 台词合并续打延迟：上一句展示完成到接续打下一句之间的停顿 -->
-      <MenuItem :title="$t('settings.text.mergeDelay.title')" size="small">
-        <template #header>
-          <Timer :size="20" />
-        </template>
-        <Slider v-model="mergeLineDelay" :min="0" :max="1000" :step="50">
-          <template #left>{{ mergeLineDelay }}</template>
-          <template #right>ms</template>
-        </Slider>
-      </MenuItem>
-
-      <!-- 动作文本合并方式：append=接在后面显示（| 分隔）/ replace=清空旧动作，独立显示本次动作 -->
-      <MenuItem :title="$t('settings.text.mergeMotion.title')" size="small">
-        <template #header>
-          <Combine :size="20" />
-        </template>
-        <div class="flex items-center gap-2">
-          <Button
-            type="big"
-            :active="mergeMotionMode === 'append'"
-            @click="setMergeMotionMode('append')"
+        <div class="mt-auto grid gap-2 pt-8">
+          <button
+            type="button"
+            class="stage-btn w-full justify-start"
+            :title="$t('settings.text.docs.desc')"
+            @click="openWebsite(DOCS_URL)"
           >
-            {{ $t("settings.text.mergeMotion.append") }}
-          </Button>
-          <Button
-            type="big"
-            :active="mergeMotionMode === 'replace'"
-            @click="setMergeMotionMode('replace')"
+            <BookOpen :size="16" class="shrink-0" />
+            {{ $t("settings.text.docs.button") }}
+          </button>
+          <button type="button" class="stage-btn w-full justify-start" @click="returnToMain">
+            <House :size="16" class="shrink-0" />
+            {{ $t("settings.text.back.button") }}
+          </button>
+        </div>
+      </template>
+
+      <template #lead>
+        <button
+          v-if="uiStore.isNarrowScreen"
+          type="button"
+          class="stage-icon-btn -ms-1"
+          :aria-label="$t('common.back')"
+          @click="narrowView = 'menu'"
+        >
+          <ChevronLeft :size="20" />
+        </button>
+      </template>
+
+      <!-- 文本与对话 -->
+      <div v-if="section === 'dialogue'" class="space-y-7">
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.text.groups.display") }}</h3>
+          <div class="stage-list">
+            <GlassRow :title="$t('settings.text.zoom.title')" :desc="$t('settings.text.zoom.desc')">
+              <div class="flex items-center gap-3">
+                <span class="text-sm text-(--muted) tabular-nums">
+                  {{ Math.round(currentZoom * 100) }}%
+                </span>
+                <div class="stage-segment">
+                  <button
+                    v-for="preset in ZOOM_PRESETS"
+                    :key="preset.key"
+                    type="button"
+                    :aria-pressed="currentZoom === preset.value"
+                    @click="setUiZoom(preset.value)"
+                  >
+                    {{ $t(`settings.text.zoom.${preset.key}`) }}
+                  </button>
+                </div>
+              </div>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.font.title')" stack>
+              <div class="flex flex-wrap items-stretch gap-2">
+                <select
+                  v-model="fontFamily"
+                  class="stage-field w-auto max-w-56 min-w-36 flex-none cursor-pointer py-2"
+                  :title="$t('settings.text.font.selectHint')"
+                  @focus="ensureSystemFonts"
+                  @pointerdown="ensureSystemFonts"
+                >
+                  <option value="">{{ $t("settings.text.font.default") }}</option>
+                  <optgroup
+                    v-if="importedFonts.length > 0"
+                    :label="$t('settings.text.font.imported')"
+                  >
+                    <option v-for="f in importedFonts" :key="f.name" :value="f.name">
+                      {{ f.name }}
+                    </option>
+                  </optgroup>
+                  <option v-if="importedFonts.length > 0" disabled>──────────</option>
+                  <option v-if="fontsLoading" value="" disabled>
+                    {{ $t("settings.text.font.loading") }}
+                  </option>
+                  <option v-for="f in systemFonts" :key="f" :value="f">{{ f }}</option>
+                </select>
+                <button
+                  type="button"
+                  class="stage-btn px-2.5"
+                  :title="$t('settings.text.font.importTitle')"
+                  :aria-label="$t('settings.text.font.importTitle')"
+                  @click="handleImportFont"
+                >
+                  <Import :size="16" />
+                </button>
+                <div
+                  class="min-w-40 flex-1 truncate rounded-lg border border-dashed border-(--rule) px-3 py-2 text-sm"
+                  :style="{ fontFamily: demoFontFamily }"
+                >
+                  {{ $t("settings.text.font.demo") }}
+                </div>
+              </div>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.speed.title')" stack>
+              <Slider v-model="textSpeed" @change="textSpeedChange">{{
+                $t("settings.text.speed.label")
+              }}</Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.autoAdvance.title')" stack>
+              <Slider v-model="autoAdvanceDelay" :min="0" :max="2000" :step="100">
+                <template #left>{{ autoAdvanceDelay }}</template>
+                <template #right>ms</template>
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.sample.title')" stack>
+              <div class="rounded-lg bg-black/20 px-4 py-3 text-sm">
+                <Text :speed="textSpeedSample">{{ $t("settings.text.sample.demo") }}</Text>
+              </div>
+            </GlassRow>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.text.groups.merge") }}</h3>
+          <div class="stage-list">
+            <!-- 同角色连续短句自动合并续打，0 为关闭 -->
+            <GlassRow :title="$t('settings.text.mergeLine.title')" stack>
+              <Slider v-model="mergeLineThreshold" :min="0" :max="100" :step="1">
+                <template #left>{{ mergeLineThreshold }}</template>
+                <template #right>{{ $t("settings.text.mergeLine.unit") }}</template>
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.mergeDelay.title')" stack>
+              <Slider v-model="mergeLineDelay" :min="0" :max="1000" :step="50">
+                <template #left>{{ mergeLineDelay }}</template>
+                <template #right>ms</template>
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.mergeMotion.title')">
+              <div class="stage-segment">
+                <button
+                  v-for="mode in MERGE_MOTION_MODES"
+                  :key="mode"
+                  type="button"
+                  :aria-pressed="mergeMotionMode === mode"
+                  @click="mergeMotionMode = mode"
+                >
+                  {{ $t(`settings.text.mergeMotion.${mode}`) }}
+                </button>
+              </div>
+            </GlassRow>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.text.groups.conversation") }}</h3>
+          <div class="stage-list">
+            <!-- 回复台词数量是随存档保存的运行时状态，进入对话后才能调整 -->
+            <GlassRow
+              :title="$t('settings.text.replyLength.title')"
+              :desc="
+                replyLengthMode === null
+                  ? $t('settings.text.replyLength.unavailable')
+                  : $t('settings.text.replyLength.desc')
+              "
+              stack
+            >
+              <div class="stage-segment">
+                <button
+                  v-for="opt in REPLY_LENGTH_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  :aria-pressed="replyLengthMode === opt.value"
+                  :disabled="replyLengthMode === null || replyLengthSaving"
+                  @click="setReplyLengthMode(opt.value)"
+                >
+                  {{ $t(opt.labelKey) }}
+                </button>
+              </div>
+            </GlassRow>
+            <GlassRow
+              v-for="setting in envSettings"
+              :key="setting.key"
+              :title="$t('settings.text.memory.title')"
+              :desc="$t('settings.text.memory.desc')"
+            >
+              <Toggle
+                :checked="setting.value.toLowerCase() === 'true'"
+                @change="handleMemorySettingChange($event, setting)"
+              />
+            </GlassRow>
+          </div>
+        </section>
+      </div>
+
+      <!-- 样式 -->
+      <div v-else-if="section === 'style'" class="stage-list">
+        <GlassRow
+          :title="$t('settings.text.language.title')"
+          :desc="$t('settings.text.language.desc')"
+        >
+          <select
+            :value="locale"
+            class="stage-field w-auto cursor-pointer py-2"
+            @change="setLocale(($event.target as HTMLSelectElement).value as AppLocale)"
           >
-            {{ $t("settings.text.mergeMotion.replace") }}
-          </Button>
-        </div>
-      </MenuItem>
+            <option v-for="opt in SUPPORTED_LOCALES" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+        </GlassRow>
+        <GlassRow
+          :title="$t('settings.text.accent.title')"
+          :desc="$t('settings.text.accent.desc')"
+          stack
+        >
+          <div class="flex flex-wrap items-center gap-3">
+            <button
+              v-for="preset in ACCENT_PRESETS"
+              :key="preset.id"
+              type="button"
+              class="size-8 rounded-full outline-2 outline-offset-3 outline-transparent transition hover:scale-110 aria-pressed:outline-white/80"
+              :style="{ backgroundColor: preset.color }"
+              :aria-pressed="accentColor === preset.color"
+              :aria-label="$t(`settings.text.accent.presets.${preset.id}`)"
+              :title="$t(`settings.text.accent.presets.${preset.id}`)"
+              @click="accentColor = preset.color"
+            />
+            <label
+              class="relative grid size-8 cursor-pointer place-items-center rounded-full outline-2 outline-offset-3 transition hover:scale-110"
+              :class="
+                isCustomAccent
+                  ? 'outline-white/80'
+                  : 'border border-dashed border-white/40 text-(--muted) outline-transparent'
+              "
+              :style="isCustomAccent ? { backgroundColor: accentColor } : undefined"
+              :title="$t('settings.text.accent.custom')"
+            >
+              <Pipette v-if="!isCustomAccent" :size="15" />
+              <input
+                type="color"
+                class="absolute inset-0 cursor-pointer opacity-0"
+                :value="accentColor"
+                :aria-label="$t('settings.text.accent.custom')"
+                @input="accentColor = ($event.target as HTMLInputElement).value"
+              />
+            </label>
+            <button
+              v-if="accentColor !== DEFAULT_ACCENT"
+              type="button"
+              class="stage-btn ms-1"
+              @click="accentColor = DEFAULT_ACCENT"
+            >
+              <RotateCcw :size="14" />
+              {{ $t("settings.text.accent.reset") }}
+            </button>
+          </div>
+        </GlassRow>
+        <GlassRow
+          :title="$t('ui.affection.colorModeLabel')"
+          :desc="$t('ui.affection.appearanceGroup')"
+        >
+          <div class="stage-segment">
+            <button
+              v-for="mode in affectionColorModes"
+              :key="mode"
+              type="button"
+              :aria-pressed="appearance.affectionColorMode === mode"
+              @click="appearance.affectionColorMode = mode"
+            >
+              {{ $t(`ui.affection.colorModes.${mode}`, { mode: petColorModeLabel }) }}
+            </button>
+          </div>
+        </GlassRow>
+        <!-- 生成中输入框化为胶囊可预输入下一句；关闭则沿用输入与回复互斥切换 -->
+        <GlassRow
+          :title="$t('settings.text.inputDock.title')"
+          :desc="$t('settings.text.inputDock.desc')"
+        >
+          <Toggle :checked="settingsStore.text.inputDock" @change="toggleInputDock" />
+        </GlassRow>
+        <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
+        <GlassRow
+          v-if="isDevMode && !isMobileDevice"
+          title="轻量模式（Dev）"
+          desc="卸载角色舞台后隐藏主窗口，点击托盘图标还原。"
+        >
+          <button type="button" class="stage-btn" @click="enterLiteMode">隐藏到托盘</button>
+        </GlassRow>
+      </div>
 
-      <!-- 回复台词数量档位：运行时状态（随存档保存），需要进入对话后才能调整 -->
-      <MenuItem :title="$t('settings.text.replyLength.title')" size="small">
-        <template #header>
-          <MessageSquareText :size="20" />
-        </template>
-        <div class="flex items-center gap-2">
-          <Button
-            v-for="opt in REPLY_LENGTH_OPTIONS"
-            :key="opt.value"
-            type="big"
-            :active="replyLengthMode === opt.value"
-            :disabled="replyLengthMode === null || replyLengthSaving"
-            @click="setReplyLengthMode(opt.value)"
+      <!-- 额外功能 -->
+      <div v-else-if="section === 'extra'" class="space-y-7">
+        <div class="stage-list">
+          <GlassRow
+            :title="$t('settings.text.sedentary.title')"
+            :desc="$t('settings.text.sedentary.desc')"
           >
-            {{ $t(opt.labelKey) }}
-          </Button>
+            <Toggle
+              :checked="settingsStore.text.sedentaryReminder"
+              @change="toggleSedentaryReminder"
+            />
+          </GlassRow>
         </div>
-        <p class="mt-3 text-sm leading-relaxed text-white/50">
-          {{
-            replyLengthMode === null
-              ? $t("settings.text.replyLength.unavailable")
-              : $t("settings.text.replyLength.desc")
-          }}
-        </p>
-      </MenuItem>
 
-      <MenuItem :title="$t('settings.text.sedentary.title')" size="small">
-        <template #header>
-          <GlassWater :size="20" />
-        </template>
-        <Toggle :checked="settingsStore.text.sedentaryReminder" @change="toggleSedentaryReminder">
-          {{ $t("settings.text.sedentary.desc") }}
-        </Toggle>
-      </MenuItem>
-
-      <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
-      <MenuItem v-if="isDevMode && !isMobileDevice" title="轻量模式（Dev）" size="small">
-        <template #header>
-          <Gauge :size="20" />
-        </template>
-        <div class="w-full space-y-2">
-          <p class="text-sm text-gray-50/70">卸载角色舞台后隐藏主窗口，点击托盘图标还原。</p>
-          <Button type="big" @click="enterLiteMode">隐藏到托盘</Button>
-        </div>
-      </MenuItem>
-
-      <MenuItem :title="$t('settings.text.memory.title')" size="small">
-        <div v-for="setting in envSettings" :key="setting.key" class="">
-          <Toggle
-            :checked="setting.value.toLowerCase() === 'true'"
-            @change="handleMemorySettingChange($event, setting)"
-          >
-            {{ $t("settings.text.memory.desc") }}
-          </Toggle>
-        </div>
-        <template #header>
-          <Star :size="20" />
-        </template>
-      </MenuItem>
-
-      <MenuItem :title="$t('settings.text.back.title')" size="small">
-        <template #header>
-          <ArrowBigLeft :size="20" />
-        </template>
-        <div class="flex gap-3">
-          <Button type="big" @click="returnToMain">{{ $t("settings.text.back.button") }}</Button>
-          <Button type="big" @click="refreshTTS">{{ $t("settings.text.back.refreshTts") }}</Button>
-          <Button v-if="isFreeDialogMode" type="big" variant="danger" @click="handleClearHistory">{{
-            $t("settings.text.back.clearHistory")
-          }}</Button>
-        </div>
-      </MenuItem>
-
-      <!-- ─── 语音缓存 ──────────────────────────────── -->
-      <MenuItem :title="$t('settings.text.ttsCache.title')" size="small">
-        <template #header>
-          <HardDrive :size="20" />
-        </template>
-        <div class="w-full space-y-2">
-          <div class="flex items-center justify-between text-base">
-            <span class="text-gray-50">{{ $t("settings.text.ttsCache.current") }}</span>
-            <span class="font-medium text-gray-50">{{ ttsCacheSize }}</span>
-          </div>
-          <div class="text-xs text-gray-50/70">
-            {{ $t("settings.text.ttsCache.files", { count: ttsCacheFiles }) }}
-          </div>
-          <div
-            v-if="lastCleanupInfo && lastCleanupInfo.deleted > 0"
-            class="text-xs text-emerald-300/90"
-          >
-            {{ $t("settings.text.ttsCache.lastCleanup", { count: lastCleanupInfo.deleted }) }}
-          </div>
-          <div class="text-xs text-gray-50/70">
-            {{
-              $t("settings.text.ttsCache.orphan", { count: ttsOrphanFiles, size: ttsOrphanSize })
-            }}
-          </div>
-          <div class="flex gap-3 pt-1">
-            <Button type="big" @click="checkTtsCache">
-              <RefreshCw :size="16" class="mr-1" />
-              {{ $t("settings.text.ttsCache.check") }}
-            </Button>
-            <Button type="big" @click="handleClearTtsCache">
-              <Trash2 :size="16" class="mr-1" />
-              {{ $t("settings.text.ttsCache.clean") }}
-            </Button>
-          </div>
-        </div>
-      </MenuItem>
-
-      <!-- ─── Codex 额度（仅对话模型选择 Codex 提供商时显示） ──────────────── -->
-      <MenuItem v-if="showCodexQuota" :title="$t('settings.text.codexQuota.title')" size="small">
-        <template #header>
-          <Gauge :size="20" />
-        </template>
-        <div class="w-full space-y-2">
-          <template v-if="codexLoggedIn && codexDisplayRows.length > 0">
-            <div v-for="row in codexDisplayRows" :key="row.label" class="space-y-1">
-              <div class="flex items-center justify-between text-base">
-                <span class="text-gray-50">{{ row.label }}</span>
-                <span class="font-medium text-gray-50">
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.text.groups.voice") }}</h3>
+          <div class="stage-list">
+            <GlassRow :title="$t('settings.text.ttsCache.title')" stack>
+              <div class="space-y-1.5 text-sm">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="text-(--muted)">{{ $t("settings.text.ttsCache.current") }}</span>
+                  <span class="text-base font-semibold">{{ ttsCacheSize }}</span>
+                </div>
+                <p class="text-xs text-(--muted)">
+                  {{ $t("settings.text.ttsCache.files", { count: ttsCacheFiles }) }} ·
                   {{
-                    $t("settings.text.codexQuota.remaining", {
-                      percent: Math.round(row.window.remaining_percent),
+                    $t("settings.text.ttsCache.orphan", {
+                      count: ttsOrphanFiles,
+                      size: ttsOrphanSize,
                     })
                   }}
-                </span>
+                </p>
+                <p
+                  v-if="lastCleanupInfo && lastCleanupInfo.deleted > 0"
+                  class="text-xs text-(--improved)"
+                >
+                  {{ $t("settings.text.ttsCache.lastCleanup", { count: lastCleanupInfo.deleted }) }}
+                </p>
+                <div class="flex flex-wrap gap-2 pt-2">
+                  <button type="button" class="stage-btn" @click="checkTtsCache">
+                    <RefreshCw :size="15" />
+                    {{ $t("settings.text.ttsCache.check") }}
+                  </button>
+                  <button type="button" class="stage-btn" @click="handleClearTtsCache">
+                    <Trash2 :size="15" />
+                    {{ $t("settings.text.ttsCache.clean") }}
+                  </button>
+                </div>
               </div>
-              <div class="h-2 w-full overflow-hidden rounded-full bg-slate-700/50">
+            </GlassRow>
+            <GlassRow
+              :title="$t('settings.text.back.refreshTts')"
+              :desc="$t('settings.text.refreshTts.desc')"
+            >
+              <button type="button" class="stage-btn" @click="refreshTTS">
+                <RefreshCw :size="15" />
+                {{ $t("settings.text.refreshTts.button") }}
+              </button>
+            </GlassRow>
+          </div>
+        </section>
+
+        <section v-if="isFreeDialogMode">
+          <h3 class="stage-caption">{{ $t("settings.text.groups.history") }}</h3>
+          <div class="stage-list">
+            <GlassRow
+              :title="$t('settings.text.back.clearHistory')"
+              :desc="$t('settings.text.clearHistory.desc')"
+            >
+              <button
+                type="button"
+                class="stage-btn border-red-300/40 text-red-200 hover:bg-red-400/15 hover:text-red-100"
+                @click="handleClearHistory"
+              >
+                <Trash2 :size="15" />
+                {{ $t("settings.text.back.clearHistory") }}
+              </button>
+            </GlassRow>
+          </div>
+        </section>
+
+        <!-- 仅对话模型选择 Codex 提供商时显示 -->
+        <section v-if="showCodexQuota">
+          <h3 class="stage-caption">{{ $t("settings.text.codexQuota.title") }}</h3>
+          <div class="stage-list space-y-4 px-4 py-4 md:px-5">
+            <template v-if="codexLoggedIn && codexDisplayRows.length > 0">
+              <div v-for="row in codexDisplayRows" :key="row.label" class="space-y-1.5">
+                <div class="flex items-baseline justify-between gap-3 text-sm">
+                  <span>{{ row.label }}</span>
+                  <span class="font-semibold text-(--stage-accent)">
+                    {{
+                      $t("settings.text.codexQuota.remaining", {
+                        percent: Math.round(row.window.remaining_percent),
+                      })
+                    }}
+                  </span>
+                </div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-(--track)">
+                  <div
+                    class="h-full rounded-full bg-(--stage-accent) transition-all duration-300"
+                    :style="{ width: `${row.window.remaining_percent}%` }"
+                  ></div>
+                </div>
+                <p v-if="row.window.reset_at" class="text-xs text-(--muted)">
+                  {{
+                    $t("settings.text.codexQuota.resetAt", {
+                      time: formatResetAt(row.window.reset_at),
+                    })
+                  }}
+                </p>
+              </div>
+            </template>
+            <p v-else-if="!codexLoggedIn" class="text-xs leading-relaxed text-(--muted)">
+              {{ $t("settings.text.codexQuota.notLoggedIn") }}<br />
+              {{ $t("settings.text.codexQuota.loginHint") }}
+            </p>
+            <p v-if="codexQuotaError" class="text-xs text-red-300">
+              {{ $t("settings.text.codexQuota.loadFailed", { error: codexQuotaError }) }}
+            </p>
+            <p v-if="codexFastMode" class="flex items-center gap-1 text-xs text-(--earned)">
+              <Zap :size="12" />
+              {{ $t("settings.text.codexQuota.fastModeHint") }}
+            </p>
+            <button
+              type="button"
+              class="stage-btn"
+              :disabled="codexQuotaLoading"
+              @click="refreshCodexQuota"
+            >
+              <RefreshCw :size="15" :class="{ 'animate-spin': codexQuotaLoading }" />
+              {{ $t("settings.text.codexQuota.refresh") }}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 同步与更新 -->
+      <div v-else class="space-y-7">
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.text.update.title") }}</h3>
+          <div class="stage-list">
+            <GlassRow :title="$t('settings.text.update.appVersion')">
+              <span class="text-base font-semibold">v{{ currentAppVersion }}</span>
+            </GlassRow>
+            <GlassRow :title="$t('settings.text.update.dataVersion')">
+              <span class="text-base font-semibold">v{{ currentDataVersion }}</span>
+            </GlassRow>
+            <div class="space-y-3 px-4 py-3.5 md:px-5">
+              <p v-if="updateStatusText" :class="updateStatusColor" class="text-sm font-medium">
+                {{ updateStatusText }}
+              </p>
+              <div
+                v-if="updatePhase === 'downloading'"
+                class="h-1.5 w-full overflow-hidden rounded-full bg-(--track)"
+              >
                 <div
-                  class="h-full rounded-full bg-cyan-400 transition-all duration-300"
-                  :style="{ width: `${row.window.remaining_percent}%` }"
+                  class="h-full rounded-full bg-(--stage-accent) transition-all duration-300"
+                  :style="{ width: `${downloadProgress}%` }"
                 ></div>
               </div>
-              <div v-if="row.window.reset_at" class="text-xs text-gray-50/70">
-                {{
-                  $t("settings.text.codexQuota.resetAt", {
-                    time: formatResetAt(row.window.reset_at),
-                  })
-                }}
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="stage-btn"
+                  :disabled="updateChecking || updatePhase === 'downloading'"
+                  @click="handleCheckUpdate"
+                >
+                  <RefreshCw :size="15" :class="{ 'animate-spin': updateChecking }" />
+                  {{
+                    updateChecking
+                      ? $t("settings.text.update.checking")
+                      : $t("settings.text.update.checkButton")
+                  }}
+                </button>
+                <button
+                  v-if="updateAvailable"
+                  type="button"
+                  class="stage-btn-primary"
+                  :disabled="updatePhase === 'downloading'"
+                  @click="handleInstallUpdate"
+                >
+                  {{
+                    updatePhase === "downloading"
+                      ? $t("settings.text.update.downloading")
+                      : $t("settings.text.update.updateTo", { version: updateLatestVersion })
+                  }}
+                </button>
+                <button
+                  v-if="resourceSyncAvailable && updatePhase !== 'downloading'"
+                  type="button"
+                  class="stage-btn"
+                  @click="handleCheckResourceSync"
+                >
+                  {{ $t("settings.text.update.syncData") }}
+                </button>
               </div>
             </div>
-          </template>
-          <div v-else-if="!codexLoggedIn" class="text-xs text-gray-50/70">
-            {{ $t("settings.text.codexQuota.notLoggedIn") }}<br />
-            {{ $t("settings.text.codexQuota.loginHint") }}
           </div>
-          <div v-if="codexQuotaError" class="text-xs text-red-300/90">
-            {{ $t("settings.text.codexQuota.loadFailed", { error: codexQuotaError }) }}
-          </div>
-          <div v-if="codexFastMode" class="flex items-center gap-1 text-xs text-amber-300/90">
-            <Zap :size="12" />
-            {{ $t("settings.text.codexQuota.fastModeHint") }}
-          </div>
-          <div class="flex gap-3 pt-1">
-            <Button type="big" :disabled="codexQuotaLoading" @click="refreshCodexQuota">
-              <RefreshCw :size="16" class="mr-1" :class="{ 'animate-spin': codexQuotaLoading }" />
-              {{ $t("settings.text.codexQuota.refresh") }}
-            </Button>
-          </div>
-        </div>
-      </MenuItem>
+        </section>
 
-      <!-- ─── 版本更新 ──────────────────────────────── -->
-      <MenuItem :title="$t('settings.text.update.title')" size="small">
-        <template #header>
-          <RefreshCw :size="20" :class="{ 'animate-spin': updateChecking }" />
-        </template>
-        <div class="w-full space-y-2">
-          <!-- 程序版本 -->
-          <div class="flex items-center justify-between text-base">
-            <span class="text-gray-50">{{ $t("settings.text.update.appVersion") }}</span>
-            <span class="text-gray-50">v{{ currentAppVersion }}</span>
-          </div>
-          <!-- 数据版本 -->
-          <div class="flex items-center justify-between text-base">
-            <span class="text-gray-50">{{ $t("settings.text.update.dataVersion") }}</span>
-            <span class="text-gray-50">v{{ currentDataVersion }}</span>
-          </div>
-          <!-- 状态文字（内联显示，不用 modal） -->
-          <div v-if="updateStatusText" :class="updateStatusColor" class="text-sm font-medium">
-            {{ updateStatusText }}
-          </div>
-          <!-- 下载进度条 -->
-          <div
-            v-if="updatePhase === 'downloading'"
-            class="h-2 w-full overflow-hidden rounded-full bg-slate-700/50"
+        <div class="stage-list">
+          <GlassRow
+            :title="$t('settings.text.lanSync.title')"
+            :desc="$t('settings.text.lanSync.desc')"
           >
-            <div
-              class="h-full rounded-full bg-cyan-400 transition-all duration-300"
-              :style="{ width: `${downloadProgress}%` }"
-            ></div>
-          </div>
-          <div class="flex gap-3 pt-1">
-            <Button
-              type="big"
-              @click="handleCheckUpdate"
-              :disabled="updateChecking || updatePhase === 'downloading'"
-            >
-              {{
-                updateChecking
-                  ? $t("settings.text.update.checking")
-                  : $t("settings.text.update.checkButton")
-              }}
-            </Button>
-            <Button
-              v-if="updateAvailable"
-              type="big"
-              variant="primary"
-              :disabled="updatePhase === 'downloading'"
-              @click="handleInstallUpdate"
-            >
-              {{
-                updatePhase === "downloading"
-                  ? $t("settings.text.update.downloading")
-                  : $t("settings.text.update.updateTo", { version: updateLatestVersion })
-              }}
-            </Button>
-            <Button
-              v-if="resourceSyncAvailable && updatePhase !== 'downloading'"
-              type="big"
-              @click="handleCheckResourceSync"
-            >
-              {{ $t("settings.text.update.syncData") }}
-            </Button>
-          </div>
-          <!-- 资源同步对话框 -->
-          <ResourceSyncDialog
-            :visible="showResourceSyncDialog"
-            :phase="resourceSyncPhase"
-            :sync-info="resourceSyncInfo"
-            :error-message="resourceSyncError"
-            @apply="handleApplyResourceSync"
-            @close="handleResourceSyncClose"
-          />
-        </div>
-      </MenuItem>
-
-      <!-- ─── 局域网同步 ──────────────────────────────── -->
-      <MenuItem :title="$t('settings.text.lanSync.title')" size="small">
-        <template #header>
-          <Wifi :size="20" />
-        </template>
-        <div class="w-full space-y-2">
-          <p class="text-sm text-gray-50/70">
-            {{ $t("settings.text.lanSync.desc") }}
-          </p>
-          <div class="flex gap-3 pt-1">
-            <Button type="big" @click="openLanSync">
+            <button type="button" class="stage-btn" @click="openLanSync">
+              <Wifi :size="15" />
               {{ $t("settings.text.lanSync.open") }}
-            </Button>
-          </div>
-          <!-- 局域网同步对话框 -->
-          <LanSyncDialog
-            :visible="lanSync.dialogVisible.value"
-            :view="lanSyncView"
-            :phase="lanSync.phase.value"
-            :server-port="lanSync.serverPort.value"
-            :peers="lanSync.peers.value"
-            :sync-plan="lanSync.syncPlan.value"
-            :progress="lanSync.progress.value"
-            :last-result="lanSync.lastResult.value"
-            :error-message="lanSync.errorMessage.value"
-            @close="lanSync.closeDialog()"
-            @rescan="lanSync.scanPeers()"
-            @pull="
-              (peer) => {
-                lanSync.selectPeer(peer);
-                lanSync.planPull();
-              }
-            "
-            @push="
-              (peer) => {
-                lanSync.selectPeer(peer);
-                lanSync.planPush();
-              }
-            "
-            @confirm="handleLanSyncConfirm"
-            @cancel="lanSync.reset()"
-            @restart="lanSync.restart()"
-          />
+            </button>
+          </GlassRow>
         </div>
-      </MenuItem>
-      <!-- ─── 相关文档 ──────────────────────────────── -->
-      <MenuItem :title="$t('settings.text.docs.title')" size="small">
-        <template #header>
-          <BookOpen :size="20" />
-        </template>
-        <div class="w-full space-y-2">
-          <p class="text-sm text-gray-50/70">
-            {{ $t("settings.text.docs.desc") }}
-          </p>
-          <div class="flex gap-3 pt-1">
-            <Button
-              type="big"
-              @click="
-                openWebsite(
-                  'https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/',
-                )
-              "
-              >{{ $t("settings.text.docs.button") }}</Button
-            >
-          </div>
-        </div>
-      </MenuItem>
-    </MenuPage>
+      </div>
+    </GlassSplit>
+
+    <ResourceSyncDialog
+      :visible="showResourceSyncDialog"
+      :phase="resourceSyncPhase"
+      :sync-info="resourceSyncInfo"
+      :error-message="resourceSyncError"
+      @apply="handleApplyResourceSync"
+      @close="handleResourceSyncClose"
+    />
+    <LanSyncDialog
+      :visible="lanSync.dialogVisible.value"
+      :view="lanSyncView"
+      :phase="lanSync.phase.value"
+      :server-port="lanSync.serverPort.value"
+      :peers="lanSync.peers.value"
+      :sync-plan="lanSync.syncPlan.value"
+      :progress="lanSync.progress.value"
+      :last-result="lanSync.lastResult.value"
+      :error-message="lanSync.errorMessage.value"
+      @close="lanSync.closeDialog()"
+      @rescan="lanSync.scanPeers()"
+      @pull="
+        (peer) => {
+          lanSync.selectPeer(peer);
+          lanSync.planPull();
+        }
+      "
+      @push="
+        (peer) => {
+          lanSync.selectPeer(peer);
+          lanSync.planPush();
+        }
+      "
+      @confirm="handleLanSyncConfirm"
+      @cancel="lanSync.reset()"
+      @restart="lanSync.restart()"
+    />
   </div>
 </template>
 
@@ -441,6 +589,7 @@ import { clearTtsCache, reactivateTTS } from "@/api/services/game-info";
 import LanSyncDialog from "@/components/LanSyncDialog.vue";
 import ResourceSyncDialog from "@/components/ResourceSyncDialog.vue";
 import { useLanSync } from "@/composables/useLanSync";
+import { currentZoom, setUiZoom } from "@/composables/useZoom";
 import { useUpdater } from "@/composables/useUpdater";
 import { eventQueue } from "@/core/events/event-queue";
 import { applyWebInitData } from "@/stores/modules/game/actions";
@@ -452,42 +601,47 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  AlignJustify,
-  ArrowBigLeft,
   BookOpen,
-  ClipboardList,
-  Combine,
-  Gauge,
-  GlassWater,
-  HardDrive,
+  ChevronLeft,
+  House,
   Import,
   MessageSquareText,
+  Palette,
+  Pipette,
   RefreshCw,
-  Star,
-  Timer,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
-  Type,
   Wifi,
   Zap,
 } from "@lucide/vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { affectionColorModes, useAppearanceStore } from "@/stores/modules/appearance";
 import { useRouter } from "vue-router";
 import { useGameStore } from "../../../stores/modules/game";
 import { useSettingsStore } from "../../../stores/modules/settings";
 import { useDialogStore } from "../../../stores/modules/ui/dialog";
 import { useRoleArchiveStore } from "../../../stores/modules/ui/role-archive";
 import { useUIStore } from "../../../stores/modules/ui/ui";
-import { Button, Slider, Text, Toggle } from "../../base";
-import { MenuItem, MenuPage } from "../../ui";
+import { Slider, Text, Toggle } from "../../base";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import { ACCENT_PRESETS, DEFAULT_ACCENT } from "@/composables/app/useAccentColor";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
+import { SUPPORTED_LOCALES, setLocale, type AppLocale } from "@/locales";
 
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 // 模板里不能用 import.meta（模板表达式按非 module 解析），这里提前取出
 const isDevMode = import.meta.env.DEV;
 const isMobileDevice = isMobile();
 const uiStore = useUIStore();
+const appearance = useAppearanceStore();
+const petColorModeLabel = computed(() =>
+  t(appearance.petDarkMode ? "ui.affection.colorModes.dark" : "ui.affection.colorModes.light"),
+);
 const roleStore = useRoleArchiveStore();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
@@ -499,6 +653,31 @@ const ttsOrphanFiles = ref(0);
 const ttsOrphanSize = ref("0 B");
 const lastCleanupInfo = ref<{ deleted: number; timestamp: number } | null>(null);
 let ttsCacheRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+const DOCS_URL = "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/";
+const SECTIONS = [
+  { key: "dialogue", icon: MessageSquareText },
+  { key: "style", icon: Palette },
+  { key: "extra", icon: Sparkles },
+  { key: "sync", icon: RefreshCw },
+] as const;
+type SectionKey = (typeof SECTIONS)[number]["key"];
+const section = ref<SectionKey>("dialogue");
+/** 窄屏下目录与正文分屏显示 */
+const narrowView = ref<"menu" | "main">("menu");
+
+function openSection(key: SectionKey) {
+  section.value = key;
+  narrowView.value = "main";
+}
+
+/** 主题色，存储时默认色记为空串 */
+const accentColor = computed({
+  get: () => settingsStore.display.accentColor?.toLowerCase() || DEFAULT_ACCENT,
+  set: (val: string) =>
+    settingsStore.update("display.accentColor", val.toLowerCase() === DEFAULT_ACCENT ? "" : val),
+});
+const isCustomAccent = computed(() => !ACCENT_PRESETS.some((p) => p.color === accentColor.value));
 
 /** 轻量模式 demo：先卸载角色舞台让 Pixi/Live2D 释放，再把主窗口隐藏到托盘。
  *  托盘只在桌面端提供，移动端不渲染入口。 */
@@ -621,10 +800,9 @@ const updateStatusText = computed(() => {
 });
 
 const updateStatusColor = computed(() => {
-  if (updatePhase.value === "error") return "text-red-400";
-  if (updateAvailable.value) return "text-amber-400";
-  if (updatePhase.value === "complete") return "text-green-400";
-  return "text-green-400";
+  if (updatePhase.value === "error") return "text-red-300";
+  if (updateAvailable.value) return "text-(--earned)";
+  return "text-(--improved)";
 });
 
 async function loadAppVersion() {
@@ -641,6 +819,8 @@ async function loadDataVersion() {
 
 /** 进入页面时自动检查一次（静默，失败不弹窗） */
 async function autoCheckUpdate() {
+  // dev 构建下跳过自动检查，避免每次启动请求更新源
+  if (isDevMode) return;
   try {
     const hasUpdate = await updater.checkForUpdates();
     if (hasUpdate) {
@@ -924,13 +1104,16 @@ const mergeLineDelay = computed({
 });
 
 // 台词合并时动作文本的处理方式：append=接在后面显示（| 分隔）/ replace=独立显示本次动作
+const MERGE_MOTION_MODES = ["append", "replace"] as const;
+const ZOOM_PRESETS = [
+  { key: "small", value: 0.8 },
+  { key: "medium", value: 1 },
+  { key: "large", value: 1.2 },
+] as const;
 const mergeMotionMode = computed<"append" | "replace">({
   get: () => settingsStore.text.mergeMotionMode ?? "append",
   set: (val) => settingsStore.update("text.mergeMotionMode", val),
 });
-const setMergeMotionMode = (val: "append" | "replace") => {
-  settingsStore.update("text.mergeMotionMode", val);
-};
 
 // ─── 回复台词数量档位 ────────────────────────────────────────
 // 这是随存档保存的运行时状态（存在存档全局变量里），不是应用配置，
@@ -982,13 +1165,10 @@ const fontFamily = computed({
   set: (val: string) => settingsStore.update("text.fontFamily", val),
 });
 const SOFTWARE_DEFAULT_STACK =
-  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const demoFontFamily = computed(() =>
   fontFamily.value ? `'${fontFamily.value}'` : SOFTWARE_DEFAULT_STACK,
 );
-function onFontChange() {
-  // fontFamily 是 computed setter，已写入 store；App.vue 的 watcher 会应用
-}
 async function loadSystemFonts() {
   fontsLoading.value = true;
   try {
@@ -1081,6 +1261,10 @@ const toggleSedentaryReminder = (data: boolean) => {
   settingsStore.update("text.sedentaryReminder", data);
 };
 
+const toggleInputDock = (data: boolean) => {
+  settingsStore.update("text.inputDock", data);
+};
+
 const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {
   const newValue = checked ? "true" : "false";
   setting.value = newValue;
@@ -1158,31 +1342,3 @@ function formatBytes(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
 }
 </script>
-
-<style scoped>
-.settings-text-container {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-
-.font-demo {
-  flex: 1 1 0;
-  min-width: 0;
-  line-height: 1.5rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: rgba(30, 41, 59, 0.6);
-  color: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  border-radius: 0.5rem;
-  padding: 0.35rem 0.6rem;
-  font-size: 0.875rem;
-  outline: none;
-}
-select option {
-  background: #1e293b;
-  color: #f8fafc;
-}
-</style>

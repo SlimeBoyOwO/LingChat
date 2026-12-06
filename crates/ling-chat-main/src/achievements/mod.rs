@@ -28,3 +28,31 @@ pub async fn unlock_and_emit(
         Ok(None)
     }
 }
+
+/// 从任意持有 AppHandle 的位置解锁成就；失败只记日志，不影响调用方流程
+pub async fn unlock_by_id(app: &tauri::AppHandle, achievement_id: &str) {
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    if let Err(e) = unlock_and_emit(app, state.achievement_manager.as_ref(), achievement_id).await {
+        tracing::warn!("解锁成就 {achievement_id} 失败: {e}");
+    }
+}
+
+/// 同步上下文中的解锁入口
+pub fn spawn_unlock(app: &tauri::AppHandle, achievement_id: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        unlock_by_id(&app, achievement_id).await;
+    });
+}
+
+/// 角色列表变化后检测是否已有自定义角色
+pub async fn check_custom_character(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let db = app.state::<crate::AppState>().db.clone();
+    match crate::db::role_sync::has_custom_main_role(&db).await {
+        Ok(true) => unlock_by_id(app, "custom_character").await,
+        Ok(false) => {},
+        Err(e) => tracing::warn!("检测自定义角色失败: {e}"),
+    }
+}

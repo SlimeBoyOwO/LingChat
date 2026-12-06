@@ -1,499 +1,571 @@
 <template>
-  <MenuPage>
-    <!-- 输出音频设备切换（顶部） -->
-    <MenuItem :title="$t('settings.sound.device.title')">
-      <template #header>
-        <Speaker :size="20" class="text-amber-400" />
-      </template>
-      <div v-if="audioOutputSupported" class="flex w-full flex-col gap-2">
-        <div class="flex w-full items-stretch gap-2">
-          <select
-            :value="currentDeviceId"
-            class="output-device-select min-w-0 flex-1 cursor-pointer appearance-none rounded-lg border border-white/20 bg-white/10 py-2 pr-8 pl-3 text-sm text-white transition-colors outline-none focus:border-(--accent-color)"
-            style="color-scheme: dark"
-            @change="onOutputDeviceChange"
-            :title="$t('settings.sound.device.selectTitle')"
-          >
-            <option value="">{{ $t("settings.sound.device.systemDefault") }}</option>
-            <option v-for="d in outputDevices" :key="d.deviceId" :value="d.deviceId">
-              {{ d.label }}{{ d.isDefault ? $t("settings.sound.device.currentDefault") : "" }}
-            </option>
-          </select>
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit
+      class="max-w-[1240px]"
+      :pane="uiStore.isNarrowScreen ? (narrowView === 'menu' ? 'index' : 'main') : undefined"
+      :title="paneTitle"
+      :subtitle="$t(`settings.sound.sections.${section}.desc`)"
+    >
+      <template #index>
+        <h2 class="flex items-center gap-3 text-lg font-bold md:text-2xl">
+          <Volume2 :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
+          {{ $t("nav.sound") }}
+        </h2>
+
+        <nav
+          class="mt-5 flex flex-col gap-0.5 border-t border-(--rule) pt-3"
+          :aria-label="$t('nav.sound')"
+        >
           <button
-            v-if="!labelsAvailable"
+            v-for="item in SECTIONS"
+            :key="item.key"
             type="button"
-            class="inline-flex flex-none cursor-pointer items-center justify-center gap-1 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white transition-colors hover:border-(--accent-color) hover:bg-white/20 active:bg-white/30"
-            @click="requestDeviceLabelsAndRefresh"
-            :title="
-              permissionDenied
-                ? $t('settings.sound.device.retryLabels')
-                : $t('settings.sound.device.getLabels')
-            "
+            class="stage-nav-item"
+            :aria-current="section === item.key ? 'page' : undefined"
+            @click="openSection(item.key)"
           >
-            <ScanLine :size="15" />
-            {{
-              permissionDenied
-                ? $t("settings.sound.device.retryLabels")
-                : $t("settings.sound.device.getLabels")
-            }}
+            <component :is="item.icon" :size="16" class="shrink-0" />
+            <span class="truncate">{{ $t(`settings.sound.sections.${item.key}.title`) }}</span>
           </button>
-        </div>
 
-        <div class="w-full">
-          <span class="block truncate text-xs text-gray-300">{{ currentDeviceLabel }}</span>
-          <p
-            v-if="!labelsAvailable && permissionDenied"
-            class="mt-1 text-xs leading-snug text-amber-400/80"
-          >
-            {{ $t("settings.sound.device.labelsDenied") }}
-          </p>
-        </div>
-      </div>
-      <p v-else class="text-xs text-gray-400">{{ $t("settings.sound.device.unsupported") }}</p>
-    </MenuItem>
-
-    <!-- 音量控制部分 -->
-    <MenuItem :title="$t('settings.sound.volume.character')" size="small">
-      <template #header>
-        <MicVocal :size="20" class="text-indigo-400" />
-      </template>
-      <Slider v-model="characterVolume" @change="updateCharacterVolume">
-        {{ $t("settings.sound.slider.weakStrong") }}
-      </Slider>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.sound.volume.bubble')" size="small">
-      <template #header>
-        <MessageCircle :size="20" class="text-blue-400" />
-      </template>
-      <Slider @change="updateBubbleVolume" v-model="bubbleVolume">
-        {{ $t("settings.sound.slider.weakStrong") }}
-      </Slider>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.sound.volume.background')" size="small">
-      <template #header>
-        <AudioLines :size="20" class="text-green-400" />
-      </template>
-      <Slider @change="updateBackgroundVolume" v-model="backgroundVolume">
-        {{ $t("settings.sound.slider.weakStrong") }}
-      </Slider>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.sound.volume.achievement')" size="small">
-      <template #header>
-        <Trophy :size="20" class="text-yellow-400" />
-      </template>
-      <Slider @change="updateAchievementVolume" v-model="achievementVolume">
-        {{ $t("settings.sound.slider.weakStrong") }}
-      </Slider>
-    </MenuItem>
-
-    <!-- 对话打字音效开关 -->
-    <MenuItem :title="$t('settings.text.voiceSound.title')" size="small">
-      <template #header>
-        <Earth :size="20" class="text-orange-400" />
-      </template>
-      <Toggle
-        :checked="settingsStore.audio.chatEffectSound"
-        @change="(v: boolean) => settingsStore.update('audio.chatEffectSound', v)"
-      >
-        {{ $t("settings.text.voiceSound.desc") }}
-      </Toggle>
-    </MenuItem>
-
-    <!-- 测试声音部分 -->
-    <!-- 环境音音量控制 -->
-    <MenuItem :title="$t('settings.sound.volume.ambient')" size="small">
-      <template #header>
-        <CloudRain :size="20" class="text-cyan-400" />
-      </template>
-      <Slider @change="updateAmbientVolume" v-model="ambientVolume">
-        {{ $t("settings.sound.slider.weakStrong") }}
-      </Slider>
-    </MenuItem>
-
-    <!-- 声音测试 -->
-    <MenuItem :title="$t('settings.sound.test.title')" size="small">
-      <template #header>
-        <FlaskConical :size="20" class="text-pink-400" />
-      </template>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <Button type="big" class="min-w-30 flex-1" @click="playCharacterTestSound">{{
-          $t("settings.sound.test.character")
-        }}</Button>
-        <Button type="big" class="min-w-30 flex-1" @click="playBubbleTestSound">{{
-          $t("settings.sound.test.bubble")
-        }}</Button>
-        <Button type="big" class="min-w-30 flex-1" @click="playAchievementTestSound">{{
-          $t("settings.sound.test.achievement")
-        }}</Button>
-      </div>
-    </MenuItem>
-
-    <!-- 背景音乐设置部分 -->
-    <MenuItem :title="$t('settings.sound.bgm.title')">
-      <template #header>
-        <Headphones :size="20" class="text-purple-400" />
-      </template>
-
-      <!-- 音乐控制台 -->
-      <div
-        class="flex gap-3 rounded-xl border border-white/10 bg-white/5 p-4 max-[640px]:flex-col max-[640px]:gap-2"
-      >
-        <div
-          class="flex w-[60%] items-center justify-between rounded-lg bg-black/20 px-3 py-2 text-sm font-medium text-gray-200 max-[640px]:w-full"
-        >
-          <span class="flex items-center gap-2 truncate">
-            <Music :size="16" class="shrink-0 text-purple-400" />
-            <span class="truncate">{{ currentMusicName }}</span>
-          </span>
-          <span class="ml-2 shrink-0 text-xs text-gray-400">{{
-            modeText[uiStore.bgMusicMode]
-          }}</span>
-        </div>
-
-        <div class="flex w-[40%] items-center gap-2 max-[640px]:w-full max-[640px]:flex-wrap">
-          <Button
-            type="big"
-            @click="handlePlayPause"
-            class="flex items-center justify-center gap-1"
-          >
-            <Play v-if="uiStore.bgMusicPaused" :size="16" />
-            <Pause v-else :size="16" />
-            {{ playPauseButtonText }}
-          </Button>
-          <Button type="big" @click="handleStop" class="flex items-center justify-center gap-1">
-            <Square :size="14" /> {{ $t("settings.sound.bgm.stop") }}
-          </Button>
-          <Button
-            type="big"
-            @click="togglePlaybackMode"
-            class="flex items-center justify-center"
-            :title="modeText[uiStore.bgMusicMode]"
-          >
-            <Repeat1 v-if="uiStore.bgMusicMode === 'loop-single'" :size="18" />
-            <Repeat v-else-if="uiStore.bgMusicMode === 'loop-list'" :size="18" />
-            <Shuffle v-else :size="18" />
-          </Button>
-        </div>
-      </div>
-
-      <!-- 音乐分类管理（子文件夹 = 子分类）：选项卡 + 新建 + 删除 + 刷新 -->
-      <div class="mt-4 mb-2 flex flex-wrap items-center gap-2">
-        <button
-          class="rounded-full border px-3 py-1 text-xs font-semibold transition-all"
-          :class="
-            currentMusicCategory === '全部'
-              ? 'border-purple-400 bg-purple-500/80 text-white'
-              : 'border-white/20 bg-white/10 text-white/70 hover:bg-white/20'
-          "
-          @click="currentMusicCategory = '全部'"
-        >
-          {{ $t("settings.sound.bgm.categoryAll") }}
-        </button>
-        <button
-          v-for="cat in musicCategories"
-          :key="cat"
-          class="rounded-full border px-3 py-1 text-xs font-semibold transition-all"
-          :class="
-            currentMusicCategory === cat
-              ? 'border-purple-400 bg-purple-500/80 text-white'
-              : 'border-white/20 bg-white/10 text-white/70 hover:bg-white/20'
-          "
-          @click="currentMusicCategory = cat"
-        >
-          {{ cat }}
-        </button>
-        <!-- 新建分类 -->
-        <div class="flex items-center gap-1">
-          <input
-            v-model="newMusicCategoryName"
-            :placeholder="$t('settings.sound.bgm.categoryNamePlaceholder')"
-            class="w-28 rounded-lg border border-white/15 bg-black/30 px-2 py-1 text-xs text-white focus:border-purple-400 focus:outline-none"
-            @keyup.enter="handleCreateMusicCategory"
-          />
+          <!-- 智能音乐的分类作为二级目录 -->
           <button
-            class="rounded-full border border-purple-400 bg-purple-500/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-purple-500"
-            @click="handleCreateMusicCategory"
+            type="button"
+            class="stage-nav-item aria-[current=true]:text-(--ink)"
+            :aria-current="section === 'smart' ? 'true' : undefined"
+            @click="openSection('smart')"
           >
-            {{ $t("settings.sound.bgm.categoryAdd") }}
+            <Wand2 :size="16" class="shrink-0" />
+            <span class="truncate">{{ $t("settings.sound.sections.smart.title") }}</span>
           </button>
-        </div>
-        <!-- 删除当前选中的分类 -->
-        <button
-          v-if="currentMusicCategory !== '全部' && !isMusicCategoryReadOnly"
-          class="rounded-full border border-red-400/40 bg-red-500/20 px-2.5 py-1 text-xs font-semibold text-red-300 hover:bg-red-500/30"
-          @click="handleDeleteMusicCategory"
-        >
-          {{ $t("settings.sound.bgm.categoryDelete") }}
-        </button>
-        <!-- 刷新 -->
-        <button
-          class="rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/70 hover:bg-white/20"
-          @click="handleRefreshMusic"
-        >
-          {{ $t("settings.sound.bgm.refresh") }}
-        </button>
-      </div>
-
-      <!-- 音乐列表 -->
-      <div class="mt-4 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/20">
-        <div v-if="filteredMusicList.length === 0" class="py-8 text-center text-sm text-gray-400">
-          {{ $t("settings.sound.bgm.empty") }}
-        </div>
-        <div v-else class="custom-scrollbar max-h-52 space-y-1 overflow-y-auto p-1.5">
-          <div
-            v-for="music in filteredMusicList"
-            :key="music.url"
-            @click="playMusic(music)"
-            class="group flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 transition-all duration-200 hover:bg-white/10"
-            :class="{ 'bg-purple-500/20 text-purple-300': currentMusicName === music.name }"
-          >
-            <div
-              class="flex flex-1 items-center gap-2 overflow-hidden pr-2 text-sm font-medium text-ellipsis whitespace-nowrap"
-            >
-              <button
-                @click.stop="handleToggleMusicFavorite(music.url)"
-                class="shrink-0 rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100"
-                :title="
-                  isMusicFavored(music.url)
-                    ? $t('settings.sound.bgm.unfav')
-                    : $t('settings.sound.bgm.fav')
-                "
-              >
-                <Star
-                  :size="14"
-                  :class="
-                    isMusicFavored(music.url)
-                      ? 'fill-amber-400 text-amber-400'
-                      : 'text-white/60 hover:text-white'
-                  "
-                />
-              </button>
-              <span class="truncate">{{ music.name }}</span>
-              <PluginTag v-if="music.source && music.source !== 'game'" :source="music.source" />
-            </div>
+          <div class="ms-5 flex flex-col gap-0.5 border-s border-(--rule) ps-2">
             <button
-              v-if="!music.source || music.source === 'game'"
-              @click.stop="deleteMusic(music)"
-              class="rounded-md bg-red-500/10 p-1.5 text-red-400 opacity-0 transition-opacity duration-200 group-hover:opacity-100 hover:bg-red-500/80 hover:text-white"
-              :title="$t('settings.sound.common.delete')"
+              v-for="tab in SMART_TABS"
+              :key="tab.key"
+              type="button"
+              class="stage-nav-item py-2"
+              :aria-current="section === 'smart' && smartTab === tab.key ? 'page' : undefined"
+              @click="openSmartTab(tab.key)"
             >
-              <Trash2 :size="14" />
+              <span class="truncate">{{ $t(tab.label) }}</span>
             </button>
           </div>
-        </div>
-      </div>
-
-      <!-- 批量上传区域 -->
-      <div class="mt-4 flex items-center gap-3">
-        <Button
-          type="big"
-          @click="triggerFileUpload"
-          :disabled="isMusicCategoryReadOnly"
-          class="flex flex-1 items-center justify-center gap-2"
-          :class="{ 'cursor-not-allowed opacity-50': isMusicCategoryReadOnly }"
-        >
-          <UploadCloud :size="18" /> {{ $t("settings.sound.bgm.add") }}
-        </Button>
-        <Button
-          type="big"
-          @click="handleOpenMusicFolder"
-          class="flex flex-1 items-center justify-center gap-2"
-        >
-          <FolderOpen :size="18" /> {{ $t("settings.sound.bgm.openFolder") }}
-        </Button>
-        <div class="flex flex-1 items-center justify-between gap-2">
-          <span class="w-24 truncate text-xs text-gray-400" v-if="selectedPaths.length > 0">
-            {{ $t("settings.sound.common.selectedCount", { count: selectedPaths.length }) }}
-          </span>
-          <span class="w-24 truncate text-xs text-gray-500" v-else>{{
-            $t("settings.sound.common.noSelection")
-          }}</span>
-
-          <Button
-            type="big"
-            @click="uploadMusic"
-            :disabled="selectedPaths.length === 0 || isMusicCategoryReadOnly"
-            class="flex-1"
-            :class="{
-              'cursor-not-allowed opacity-50':
-                selectedPaths.length === 0 || isMusicCategoryReadOnly,
-            }"
-          >
-            {{ $t("settings.sound.common.confirmUpload") }}
-          </Button>
-        </div>
-      </div>
-    </MenuItem>
-
-    <!-- 环境音管理 -->
-    <MenuItem :title="$t('settings.sound.ambient.title')">
-      <template #header>
-        <Wind :size="20" class="text-teal-400" />
+        </nav>
       </template>
 
-      <!-- 环境音文件库 -->
-      <div class="mb-2 flex items-center justify-between">
-        <span class="text-xs text-gray-400">{{ $t("settings.sound.ambient.importedFiles") }}</span>
-        <span class="text-xs text-gray-500">{{
-          $t("settings.sound.ambient.fileCount", { count: ambientFileList.length })
-        }}</span>
-      </div>
-      <div class="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/20">
-        <div v-if="ambientFileList.length === 0" class="py-4 text-center text-sm text-gray-400">
-          {{ $t("settings.sound.ambient.empty") }}
-        </div>
-        <div v-else class="custom-scrollbar max-h-32 space-y-1 overflow-y-auto p-1.5">
-          <div
-            v-for="ambient in ambientFileList"
-            :key="ambient.url"
-            class="group flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 transition-all duration-200 hover:bg-white/10"
+      <template #lead>
+        <button
+          v-if="uiStore.isNarrowScreen"
+          type="button"
+          class="stage-icon-btn -ms-1"
+          :aria-label="$t('common.back')"
+          @click="narrowView = 'menu'"
+        >
+          <ChevronLeft :size="20" />
+        </button>
+      </template>
+
+      <template v-if="section === 'smart'" #actions>
+        <Toggle
+          :checked="smartMusicConfig.enabled"
+          :title="$t('settings.sound.smart.enabledDesc')"
+          @change="(v: boolean) => (smartMusicConfig.enabled = v)"
+        />
+      </template>
+
+      <!-- 基础设置 -->
+      <div v-if="section === 'basic'" class="space-y-7">
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.sound.groups.output") }}</h3>
+          <div class="stage-list">
+            <GlassRow
+              :title="$t('settings.sound.device.title')"
+              :desc="
+                audioOutputSupported ? currentDeviceLabel : $t('settings.sound.device.unsupported')
+              "
+              stack
+            >
+              <div v-if="audioOutputSupported" class="space-y-2">
+                <div class="flex flex-wrap items-stretch gap-2">
+                  <select
+                    :value="currentDeviceId"
+                    class="stage-field max-w-96 min-w-48 flex-1 cursor-pointer py-2"
+                    :title="$t('settings.sound.device.selectTitle')"
+                    @change="onOutputDeviceChange"
+                  >
+                    <option value="">{{ $t("settings.sound.device.systemDefault") }}</option>
+                    <option v-for="d in outputDevices" :key="d.deviceId" :value="d.deviceId">
+                      {{ d.label
+                      }}{{ d.isDefault ? $t("settings.sound.device.currentDefault") : "" }}
+                    </option>
+                  </select>
+                  <button
+                    v-if="!labelsAvailable"
+                    type="button"
+                    class="stage-btn"
+                    @click="requestDeviceLabelsAndRefresh"
+                  >
+                    <ScanLine :size="15" />
+                    {{
+                      permissionDenied
+                        ? $t("settings.sound.device.retryLabels")
+                        : $t("settings.sound.device.getLabels")
+                    }}
+                  </button>
+                </div>
+                <p v-if="!labelsAvailable && permissionDenied" class="text-xs text-(--earned)">
+                  {{ $t("settings.sound.device.labelsDenied") }}
+                </p>
+              </div>
+            </GlassRow>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.sound.groups.volume") }}</h3>
+          <div class="stage-list">
+            <GlassRow :title="$t('settings.sound.volume.character')" stack>
+              <Slider v-model="characterVolume" @change="updateCharacterVolume">
+                {{ $t("settings.sound.slider.weakStrong") }}
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.sound.volume.bubble')" stack>
+              <Slider v-model="bubbleVolume" @change="updateBubbleVolume">
+                {{ $t("settings.sound.slider.weakStrong") }}
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.sound.volume.background')" stack>
+              <Slider v-model="backgroundVolume" @change="updateBackgroundVolume">
+                {{ $t("settings.sound.slider.weakStrong") }}
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.sound.volume.achievement')" stack>
+              <Slider v-model="achievementVolume" @change="updateAchievementVolume">
+                {{ $t("settings.sound.slider.weakStrong") }}
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.sound.volume.ambient')" stack>
+              <Slider v-model="ambientVolume" @change="updateAmbientVolume">
+                {{ $t("settings.sound.slider.weakStrong") }}
+              </Slider>
+            </GlassRow>
+            <GlassRow :title="$t('settings.sound.test.title')">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="stage-btn" @click="playCharacterTestSound">
+                  <MicVocal :size="15" /> {{ $t("settings.sound.test.character") }}
+                </button>
+                <button type="button" class="stage-btn" @click="playBubbleTestSound">
+                  <MessageCircle :size="15" /> {{ $t("settings.sound.test.bubble") }}
+                </button>
+                <button type="button" class="stage-btn" @click="playAchievementTestSound">
+                  <Trophy :size="15" /> {{ $t("settings.sound.test.achievement") }}
+                </button>
+              </div>
+            </GlassRow>
+          </div>
+        </section>
+
+        <div class="stage-list">
+          <GlassRow
+            :title="$t('settings.text.voiceSound.title')"
+            :desc="$t('settings.text.voiceSound.desc')"
           >
-            <Wind :size="13" class="shrink-0 text-teal-400/60" />
-            <span class="flex-1 truncate text-sm text-gray-200">{{ ambient.name }}</span>
-            <PluginTag
-              v-if="ambient.source && ambient.source !== 'game'"
-              :source="ambient.source"
+            <Toggle
+              :checked="settingsStore.audio.chatEffectSound"
+              @change="(v: boolean) => settingsStore.update('audio.chatEffectSound', v)"
             />
-            <button
-              @click="addFileToTrack(ambient)"
-              class="rounded bg-teal-500/20 px-2 py-0.5 text-xs text-teal-300 opacity-70 transition-opacity hover:bg-teal-500/40 hover:opacity-100"
-              :title="$t('settings.sound.ambient.addToTrack')"
-            >
-              {{ $t("settings.sound.ambient.play") }}
-            </button>
-            <button
-              v-if="!ambient.source || ambient.source === 'game'"
-              @click.stop="removeAmbientFile(ambient)"
-              class="rounded-md bg-red-500/10 p-1.5 text-red-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/80 hover:text-white"
-              :title="$t('settings.sound.common.delete')"
-            >
-              <Trash2 :size="14" />
-            </button>
-          </div>
+          </GlassRow>
         </div>
       </div>
 
-      <!-- 上传环境音 -->
-      <div class="mt-2 flex items-center gap-3">
-        <Button
-          type="big"
-          @click="triggerAmbientUpload"
-          class="flex flex-1 items-center justify-center gap-2"
-        >
-          <UploadCloud :size="16" /> {{ $t("settings.sound.ambient.add") }}
-        </Button>
-        <div class="flex flex-1 items-center justify-between gap-2">
-          <span class="w-24 truncate text-xs text-gray-400" v-if="selectedAmbientPaths.length > 0">
-            {{ $t("settings.sound.common.selectedCount", { count: selectedAmbientPaths.length }) }}
-          </span>
-          <span class="w-24 truncate text-xs text-gray-500" v-else>{{
-            $t("settings.sound.common.noSelection")
-          }}</span>
-          <Button
-            type="big"
-            @click="uploadAmbientFiles"
-            :disabled="selectedAmbientPaths.length === 0"
-            class="flex-1"
-            :class="{ 'cursor-not-allowed opacity-50': selectedAmbientPaths.length === 0 }"
-          >
-            {{ $t("settings.sound.common.confirmUpload") }}
-          </Button>
-        </div>
-      </div>
+      <!-- 音乐与环境音 -->
+      <div v-else-if="section === 'library'" class="space-y-7">
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.sound.bgm.title") }}</h3>
+          <div class="stage-list">
+            <!-- 播放控制 -->
+            <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+              <Music :size="18" class="shrink-0 text-(--stage-accent)" />
+              <div class="min-w-0 flex-1 basis-40">
+                <p class="truncate text-sm font-medium">{{ currentMusicName }}</p>
+                <p class="mt-0.5 text-xs text-(--muted)">{{ modeText[uiStore.bgMusicMode] }}</p>
+              </div>
+              <div class="flex shrink-0 gap-2">
+                <button type="button" class="stage-btn-primary" @click="handlePlayPause">
+                  <Play v-if="uiStore.bgMusicPaused" :size="15" />
+                  <Pause v-else :size="15" />
+                  {{ playPauseButtonText }}
+                </button>
+                <button type="button" class="stage-btn" @click="handleStop">
+                  <Square :size="13" /> {{ $t("settings.sound.bgm.stop") }}
+                </button>
+                <button
+                  type="button"
+                  class="stage-btn px-2.5"
+                  :title="modeText[uiStore.bgMusicMode]"
+                  :aria-label="modeText[uiStore.bgMusicMode]"
+                  @click="togglePlaybackMode"
+                >
+                  <Repeat1 v-if="uiStore.bgMusicMode === 'loop-single'" :size="16" />
+                  <Repeat v-else-if="uiStore.bgMusicMode === 'loop-list'" :size="16" />
+                  <Shuffle v-else :size="16" />
+                </button>
+              </div>
+            </div>
 
-      <!-- 活跃轨道（带单轨音量控制） -->
-      <div class="mt-4 mb-2 flex items-center justify-between">
-        <span class="text-xs text-gray-400">{{ $t("settings.sound.ambient.playing") }}</span>
-        <span class="text-xs text-gray-500"
-          >{{ uiStore.ambientTracks.length }}/{{ maxAmbientTracks }}</span
-        >
-      </div>
-      <div class="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/20">
-        <div
-          v-if="uiStore.ambientTracks.length === 0"
-          class="py-4 text-center text-sm text-gray-400"
-        >
-          {{ $t("settings.sound.ambient.noPlaying") }}
-        </div>
-        <div v-else class="custom-scrollbar max-h-48 space-y-1 overflow-y-auto p-1.5">
-          <div
-            v-for="track in uiStore.ambientTracks"
-            :key="track.id"
-            class="group flex flex-col gap-1.5 rounded-lg bg-cyan-500/10 px-3 py-2 transition-all duration-200"
-          >
-            <!-- 轨道名 + 控制按钮 -->
-            <div class="flex items-center gap-2">
-              <CloudRain :size="14" class="shrink-0 text-cyan-400" />
-              <span class="flex-1 truncate text-sm text-gray-200">{{
-                getTrackDisplayName(track)
-              }}</span>
-              <button
-                @click="uiStore.toggleAmbientTrackPause(track.id)"
-                class="rounded p-1 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
-                :title="
-                  track.paused
-                    ? $t('settings.sound.ambient.resume')
-                    : $t('settings.sound.ambient.pause')
-                "
+            <!-- 分类（子文件夹 = 子分类） -->
+            <div class="flex flex-wrap items-center gap-2 px-4 py-3 md:px-5">
+              <div class="stage-segment">
+                <button
+                  type="button"
+                  :aria-pressed="currentMusicCategory === '全部'"
+                  @click="currentMusicCategory = '全部'"
+                >
+                  {{ $t("settings.sound.bgm.categoryAll") }}
+                </button>
+                <button
+                  v-for="cat in musicCategories"
+                  :key="cat"
+                  type="button"
+                  :aria-pressed="currentMusicCategory === cat"
+                  @click="currentMusicCategory = cat"
+                >
+                  {{ cat }}
+                </button>
+              </div>
+              <div class="ms-auto flex flex-wrap items-center gap-2">
+                <input
+                  v-model="newMusicCategoryName"
+                  :placeholder="$t('settings.sound.bgm.categoryNamePlaceholder')"
+                  class="stage-field w-32 py-1.5"
+                  @keyup.enter="handleCreateMusicCategory"
+                />
+                <button
+                  type="button"
+                  class="stage-btn px-2.5"
+                  :title="$t('settings.sound.bgm.categoryAdd')"
+                  :aria-label="$t('settings.sound.bgm.categoryAdd')"
+                  @click="handleCreateMusicCategory"
+                >
+                  <FolderPlus :size="15" />
+                </button>
+                <button
+                  v-if="currentMusicCategory !== '全部' && !isMusicCategoryReadOnly"
+                  type="button"
+                  class="stage-btn px-2.5 hover:bg-red-400/15 hover:text-red-300"
+                  :title="$t('settings.sound.bgm.categoryDelete')"
+                  :aria-label="$t('settings.sound.bgm.categoryDelete')"
+                  @click="handleDeleteMusicCategory"
+                >
+                  <FolderMinus :size="15" />
+                </button>
+                <button
+                  type="button"
+                  class="stage-btn px-2.5"
+                  :title="$t('settings.sound.bgm.refresh')"
+                  :aria-label="$t('settings.sound.bgm.refresh')"
+                  @click="handleRefreshMusic"
+                >
+                  <RefreshCw :size="15" />
+                </button>
+              </div>
+            </div>
+
+            <!-- 音乐列表 -->
+            <div>
+              <p
+                v-if="filteredMusicList.length === 0"
+                class="py-8 text-center text-sm text-(--muted)"
               >
-                <Play v-if="track.paused" :size="12" />
-                <Pause v-else :size="12" />
+                {{ $t("settings.sound.bgm.empty") }}
+              </p>
+              <div v-else class="custom-scrollbar max-h-72 space-y-0.5 overflow-y-auto p-1.5">
+                <div
+                  v-for="music in filteredMusicList"
+                  :key="music.url"
+                  class="group flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 transition-colors"
+                  :class="
+                    uiStore.currentBackgroundMusic === music.url
+                      ? 'bg-(--stage-accent)/15 text-(--stage-accent)'
+                      : 'hover:bg-white/8'
+                  "
+                  :title="music.description || undefined"
+                  @click="playMusic(music)"
+                >
+                  <button
+                    type="button"
+                    class="shrink-0 rounded p-0.5 transition-opacity"
+                    :class="isMusicFavored(music.url) ? '' : 'opacity-0 group-hover:opacity-100'"
+                    :title="
+                      isMusicFavored(music.url)
+                        ? $t('settings.sound.bgm.unfav')
+                        : $t('settings.sound.bgm.fav')
+                    "
+                    @click.stop="handleToggleMusicFavorite(music.url)"
+                  >
+                    <Star
+                      :size="14"
+                      :class="
+                        isMusicFavored(music.url)
+                          ? 'fill-(--earned) text-(--earned)'
+                          : 'text-(--muted) hover:text-(--ink)'
+                      "
+                    />
+                  </button>
+                  <span class="min-w-0 flex-1 truncate text-sm">{{
+                    music.alias || music.name
+                  }}</span>
+                  <PluginTag
+                    v-if="music.source && music.source !== 'game'"
+                    :source="music.source"
+                  />
+                  <button
+                    type="button"
+                    class="stage-icon-btn size-7 opacity-0 group-hover:opacity-100"
+                    :title="$t('settings.sound.meta.edit')"
+                    @click.stop="openMeta(music, 'music')"
+                  >
+                    <SlidersHorizontal :size="14" />
+                  </button>
+                  <button
+                    v-if="!music.source || music.source === 'game'"
+                    type="button"
+                    class="stage-icon-btn size-7 opacity-0 group-hover:opacity-100 hover:bg-red-400/15 hover:text-red-300"
+                    :title="$t('settings.sound.common.delete')"
+                    @click.stop="deleteMusic(music)"
+                  >
+                    <Trash2 :size="14" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 上传 -->
+            <div class="flex flex-wrap items-center gap-2 px-4 py-3 md:px-5">
+              <button
+                type="button"
+                class="stage-btn"
+                :disabled="isMusicCategoryReadOnly"
+                @click="triggerFileUpload"
+              >
+                <UploadCloud :size="15" /> {{ $t("settings.sound.bgm.add") }}
               </button>
+              <button type="button" class="stage-btn" @click="handleOpenMusicFolder">
+                <FolderOpen :size="15" /> {{ $t("settings.sound.bgm.openFolder") }}
+              </button>
+              <span class="ms-auto truncate text-xs text-(--muted)">
+                {{
+                  selectedPaths.length > 0
+                    ? $t("settings.sound.common.selectedCount", { count: selectedPaths.length })
+                    : $t("settings.sound.common.noSelection")
+                }}
+              </span>
               <button
-                @click="uiStore.removeAmbientTrack(track.id)"
-                class="rounded bg-red-500/10 p-1 text-red-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/40 hover:text-white"
-                :title="$t('settings.sound.ambient.removeTrack')"
+                type="button"
+                class="stage-btn-primary"
+                :disabled="selectedPaths.length === 0 || isMusicCategoryReadOnly"
+                @click="uploadMusic"
               >
-                <X :size="12" />
+                {{ $t("settings.sound.common.confirmUpload") }}
               </button>
             </div>
-            <!-- 单轨音量滑块 -->
-            <div class="flex items-center gap-2 pl-6">
-              <span class="w-8 shrink-0 text-xs text-gray-400">{{
-                $t("settings.sound.ambient.volumeLabel")
-              }}</span>
-              <Slider
-                :model-value="track.volume"
-                @change="(val: number) => uiStore.updateAmbientTrackVolume(track.id, val)"
-                class="flex-1"
-              />
-              <span class="w-8 shrink-0 text-right text-xs text-gray-400">{{ track.volume }}</span>
+          </div>
+        </section>
+
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.sound.ambient.title") }}</h3>
+          <div class="stage-list">
+            <!-- 文件库 -->
+            <div>
+              <div class="flex items-center justify-between px-4 pt-3 pb-1 text-xs md:px-5">
+                <span class="text-(--muted)">{{ $t("settings.sound.ambient.importedFiles") }}</span>
+                <span class="text-(--muted)">{{
+                  $t("settings.sound.ambient.fileCount", { count: ambientFileList.length })
+                }}</span>
+              </div>
+              <p
+                v-if="ambientFileList.length === 0"
+                class="py-6 text-center text-sm text-(--muted)"
+              >
+                {{ $t("settings.sound.ambient.empty") }}
+              </p>
+              <div v-else class="custom-scrollbar max-h-52 space-y-0.5 overflow-y-auto p-1.5">
+                <div
+                  v-for="ambient in ambientFileList"
+                  :key="ambient.url"
+                  class="group flex items-center gap-2 rounded-lg px-3 py-2 transition-colors hover:bg-white/8"
+                >
+                  <Wind :size="14" class="shrink-0 text-(--muted)" />
+                  <span
+                    class="min-w-0 flex-1 truncate text-sm"
+                    :title="ambient.description || undefined"
+                    >{{ ambient.alias || ambient.name }}</span
+                  >
+                  <PluginTag
+                    v-if="ambient.source && ambient.source !== 'game'"
+                    :source="ambient.source"
+                  />
+                  <button
+                    type="button"
+                    class="stage-icon-btn size-7 opacity-0 group-hover:opacity-100"
+                    :title="$t('settings.sound.meta.edit')"
+                    @click="openMeta(ambient, 'ambient')"
+                  >
+                    <SlidersHorizontal :size="14" />
+                  </button>
+                  <button
+                    v-if="!ambient.source || ambient.source === 'game'"
+                    type="button"
+                    class="stage-icon-btn size-7 opacity-0 group-hover:opacity-100 hover:bg-red-400/15 hover:text-red-300"
+                    :title="$t('settings.sound.common.delete')"
+                    @click.stop="removeAmbientFile(ambient)"
+                  >
+                    <Trash2 :size="14" />
+                  </button>
+                  <button
+                    type="button"
+                    class="stage-btn px-2.5 py-1 text-xs"
+                    :title="$t('settings.sound.ambient.addToTrack')"
+                    @click="addFileToTrack(ambient)"
+                  >
+                    <Play :size="12" /> {{ $t("settings.sound.ambient.play") }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 上传 -->
+            <div class="flex flex-wrap items-center gap-2 px-4 py-3 md:px-5">
+              <button type="button" class="stage-btn" @click="triggerAmbientUpload">
+                <UploadCloud :size="15" /> {{ $t("settings.sound.ambient.add") }}
+              </button>
+              <span class="ms-auto truncate text-xs text-(--muted)">
+                {{
+                  selectedAmbientPaths.length > 0
+                    ? $t("settings.sound.common.selectedCount", {
+                        count: selectedAmbientPaths.length,
+                      })
+                    : $t("settings.sound.common.noSelection")
+                }}
+              </span>
+              <button
+                type="button"
+                class="stage-btn-primary"
+                :disabled="selectedAmbientPaths.length === 0"
+                @click="uploadAmbientFiles"
+              >
+                {{ $t("settings.sound.common.confirmUpload") }}
+              </button>
+            </div>
+
+            <!-- 活跃轨道（带单轨音量） -->
+            <div>
+              <div class="flex items-center justify-between px-4 pt-3 pb-1 text-xs md:px-5">
+                <span class="text-(--muted)">{{ $t("settings.sound.ambient.playing") }}</span>
+                <span class="text-(--muted)"
+                  >{{ uiStore.ambientTracks.length }}/{{ maxAmbientTracks }}</span
+                >
+              </div>
+              <p
+                v-if="uiStore.ambientTracks.length === 0"
+                class="px-4 py-6 text-center text-sm text-(--muted)"
+              >
+                {{ $t("settings.sound.ambient.noPlaying") }}
+              </p>
+              <div v-else class="custom-scrollbar max-h-64 space-y-1 overflow-y-auto p-1.5">
+                <div
+                  v-for="track in uiStore.ambientTracks"
+                  :key="track.id"
+                  class="group space-y-1 rounded-lg bg-(--stage-accent)/8 px-3 py-2"
+                >
+                  <div class="flex items-center gap-2">
+                    <CloudRain :size="14" class="shrink-0 text-(--stage-accent)" />
+                    <span class="min-w-0 flex-1 truncate text-sm">{{
+                      getTrackDisplayName(track)
+                    }}</span>
+                    <button
+                      type="button"
+                      class="stage-icon-btn size-7"
+                      :title="
+                        track.paused
+                          ? $t('settings.sound.ambient.resume')
+                          : $t('settings.sound.ambient.pause')
+                      "
+                      @click="uiStore.toggleAmbientTrackPause(track.id)"
+                    >
+                      <Play v-if="track.paused" :size="13" />
+                      <Pause v-else :size="13" />
+                    </button>
+                    <button
+                      type="button"
+                      class="stage-icon-btn size-7 hover:bg-red-400/15 hover:text-red-300"
+                      :title="$t('settings.sound.ambient.removeTrack')"
+                      @click="uiStore.removeAmbientTrack(track.id)"
+                    >
+                      <X :size="13" />
+                    </button>
+                  </div>
+                  <div class="flex items-center gap-2 ps-6">
+                    <span class="w-8 shrink-0 text-xs text-(--muted)">{{
+                      $t("settings.sound.ambient.volumeLabel")
+                    }}</span>
+                    <Slider
+                      :model-value="track.volume"
+                      class="flex-1"
+                      @change="(val: number) => uiStore.updateAmbientTrackVolume(track.id, val)"
+                    />
+                    <span class="w-8 shrink-0 text-right text-xs text-(--muted)">{{
+                      track.volume
+                    }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="px-4 pt-1 pb-3 md:px-5">
+                <button
+                  type="button"
+                  class="stage-btn w-full"
+                  :disabled="uiStore.ambientTracks.length === 0"
+                  @click="stopAllAmbient"
+                >
+                  <Square :size="13" /> {{ $t("settings.sound.ambient.stopAll") }}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
-      <!-- 全部停止 -->
-      <div class="mt-2">
-        <Button
-          type="big"
-          @click="stopAllAmbient"
-          class="flex w-full items-center justify-center gap-1"
-          :disabled="uiStore.ambientTracks.length === 0"
-        >
-          <Square :size="14" /> {{ $t("settings.sound.ambient.stopAll") }}
-        </Button>
-      </div>
-    </MenuItem>
+      <!-- 智能音乐 -->
+      <SmartMusicPanel v-else :tab="smartTab" />
+    </GlassSplit>
+
+    <AudioMetaModal
+      :item="metaItem"
+      :kind="metaKind"
+      @close="metaItem = null"
+      @saved="onMetaSaved"
+    />
 
     <!-- 音频播放器 (隐藏) -->
     <audio ref="characterTestPlayer"></audio>
     <audio ref="bubbleTestPlayer"></audio>
     <audio ref="achievementTestPlayer"></audio>
-  </MenuPage>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Button, Slider, Toggle } from "../../base";
-import { MenuItem, MenuPage } from "../../ui";
+import { Slider, Toggle } from "../../base";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
 import PluginTag from "@/components/ui/PluginTag.vue";
+import AudioMetaModal from "../sound/AudioMetaModal.vue";
+import SmartMusicPanel, { type SmartMusicTab } from "../sound/SmartMusicPanel.vue";
+import { loadSmartMusicConfig, smartMusicConfig } from "@/composables/useSmartMusic";
 import { musicDialogFilters } from "@/utils/dialogFilters";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   musicDelete,
   musicGetAll,
@@ -526,29 +598,33 @@ import {
 } from "../../../utils/audioOutputManager";
 import { decodePathFileName } from "../../../utils/path";
 import {
-  AudioLines,
-  FlaskConical,
+  ChevronLeft,
+  CloudRain,
+  FolderMinus,
+  FolderOpen,
+  FolderPlus,
+  Library,
   MessageCircle,
   MicVocal,
-  Trophy,
-  Headphones,
-  Play,
+  Music,
   Pause,
-  Square,
+  Play,
+  RefreshCw,
   Repeat,
   Repeat1,
+  ScanLine,
   Shuffle,
+  SlidersHorizontal,
+  Speaker,
+  Square,
+  Star,
   Trash2,
+  Trophy,
   UploadCloud,
-  Music,
-  CloudRain,
+  Volume2,
+  Wand2,
   Wind,
   X,
-  Speaker,
-  ScanLine,
-  Star,
-  FolderOpen,
-  Earth,
 } from "@lucide/vue";
 
 const uiStore = useUIStore();
@@ -556,6 +632,38 @@ const settingsStore = useSettingsStore();
 const dialogStore = useDialogStore();
 const roleStore = useRoleArchiveStore();
 const { t } = useI18n();
+
+const SECTIONS = [
+  { key: "basic", icon: Speaker },
+  { key: "library", icon: Library },
+] as const;
+const SMART_TABS: { key: SmartMusicTab; label: string }[] = [
+  { key: "time", label: "settings.sound.smart.timeSlots" },
+  { key: "agent", label: "settings.sound.smart.agent" },
+  { key: "weather", label: "settings.sound.smart.weather" },
+  { key: "particle", label: "settings.sound.smart.particle" },
+  { key: "scene", label: "settings.sound.smart.scene" },
+];
+type SectionKey = (typeof SECTIONS)[number]["key"] | "smart";
+const section = ref<SectionKey>("basic");
+const smartTab = ref<SmartMusicTab>("time");
+/** 窄屏下目录与正文分屏显示 */
+const narrowView = ref<"menu" | "main">("menu");
+
+function openSection(key: SectionKey) {
+  section.value = key;
+  narrowView.value = "main";
+}
+function openSmartTab(key: SmartMusicTab) {
+  smartTab.value = key;
+  openSection("smart");
+}
+
+const paneTitle = computed(() =>
+  section.value === "smart"
+    ? t(SMART_TABS.find((tab) => tab.key === smartTab.value)!.label)
+    : t(`settings.sound.sections.${section.value}.title`),
+);
 
 // 状态绑定
 const characterVolume = computed({
@@ -611,6 +719,23 @@ interface MusicItem {
   category?: string;
   source?: string;
   plugin_id?: string | null;
+  alias?: string;
+  volume?: number;
+  description?: string;
+}
+
+void loadSmartMusicConfig();
+
+// 音乐 / 环境音设定弹窗
+const metaItem = ref<MusicItem | AmbientItem | null>(null);
+const metaKind = ref<"music" | "ambient">("music");
+function openMeta(item: MusicItem | AmbientItem, kind: "music" | "ambient") {
+  metaKind.value = kind;
+  metaItem.value = item;
+}
+async function onMetaSaved() {
+  if (metaKind.value === "music") await loadMusicList();
+  else await loadAmbientList();
 }
 
 const musicList = ref<MusicItem[]>([]);
@@ -679,7 +804,7 @@ const currentMusicName = computed(() => {
   const currentUrl = uiStore.currentBackgroundMusic;
   if (!currentUrl || currentUrl === "None") return t("settings.sound.bgm.noMusicSelected");
   const matched = musicList.value.find((item) => item.url === currentUrl);
-  return matched?.name || inferMusicNameFromUrl(currentUrl);
+  return matched?.alias || matched?.name || inferMusicNameFromUrl(currentUrl);
 });
 
 // 音量更新逻辑
@@ -809,11 +934,12 @@ const uploadAmbientFiles = async () => {
 const addFileToTrack = (ambient: AmbientItem) => {
   uiStore.addAmbientTrack({
     src: ambient.url,
-    name: ambient.name,
+    name: ambient.alias || ambient.name,
     volume: 80,
     loop: true,
     fade: true,
   });
+  unlockAchievement("first_ambient").catch(console.error);
 };
 
 // 从服务端删除环境音文件
@@ -1017,6 +1143,7 @@ const playPauseButtonText = computed(() =>
 
 const playMusic = async (music: MusicItem) => {
   let musicUrl = music.url;
+  unlockAchievement("first_bgm").catch(console.error);
 
   // 单曲循环的逻辑要更特殊一点
   // if (uiStore.bgMusicMode === 'loop-single') {
@@ -1095,20 +1222,6 @@ onMounted(async () => {
 </script>
 
 <style>
-/* 原生 select 下拉弹层跟随深色主题，避免白底白字 */
-.output-device-select {
-  color-scheme: dark;
-}
-/* 显式设置选项背景，兜底 color-scheme 未生效的情况 */
-.output-device-select option {
-  background-color: #1e1e2e;
-  color: #e2e8f0;
-}
-.output-device-select option:checked {
-  background-color: #3b82f6;
-  color: #ffffff;
-}
-
 /* 仅保留无法用简短 Tailwind 涵盖的自定义滚动条样式 */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;

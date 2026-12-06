@@ -3,87 +3,72 @@
     <Transition name="modal">
       <div
         v-if="visible"
-        class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+        class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
         @click="handleClose"
       >
         <div
-          class="flex h-[70dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/20 bg-[linear-gradient(135deg,rgba(255,255,255,0.15)_0%,rgba(255,255,255,0.05)_100%)] text-white shadow-[0_20px_60px_rgba(0,0,0,0.4),inset_0_0_1px_rgba(255,255,255,0.3)] backdrop-blur-[30px] backdrop-saturate-180"
+          class="glass-stage flex h-[70dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-(--rule) bg-(--note) text-(--ink) shadow-2xl"
           @click.stop
         >
           <div
-            class="flex items-center justify-between border-b border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.1)_0%,rgba(255,255,255,0.05)_100%)] p-6"
+            class="flex shrink-0 items-center justify-between gap-3 border-b border-(--rule) px-5 py-4 sm:px-6"
           >
-            <div class="flex items-center gap-4">
+            <div class="flex min-w-0 items-center gap-3">
               <div
-                class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 shadow-inner"
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-(--slip) text-(--stage-accent)"
               >
-                <Icon icon="mic" />
+                <BookOpen :size="20" />
               </div>
-              <div>
-                <h2 class="m-0 text-xl font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]">
+              <div class="min-w-0">
+                <h2 class="text-lg font-semibold">
                   {{ $t("settings.asr.hotwordLibrary.picker.title") }}
                 </h2>
-                <p class="m-0 text-sm text-white/50">
+                <p class="mt-0.5 text-xs text-(--muted) sm:text-sm">
                   {{ $t("settings.asr.hotwordLibrary.picker.selected", { count: picked.size }) }}
                 </p>
               </div>
             </div>
             <button
-              class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-none bg-white/10 text-white transition-all duration-200 hover:rotate-90 hover:bg-white/20"
+              type="button"
+              class="stage-icon-btn"
+              :aria-label="$t('common.close')"
               @click="handleClose"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
+              <X :size="18" />
             </button>
           </div>
 
-          <div class="relative flex-1 overflow-y-auto p-6">
+          <div class="relative flex-1 overflow-y-auto p-5 sm:p-6">
             <div v-if="loading" class="flex h-full items-center justify-center">
               <div
-                class="h-10 w-10 animate-spin rounded-full border-3 border-white/10 border-t-[#5e72e4]"
+                class="size-9 animate-spin rounded-full border-2 border-(--rule) border-t-(--stage-accent)"
               ></div>
             </div>
             <div v-else class="flex h-full flex-col">
               <div class="mb-3 flex items-center gap-2">
                 <select
                   v-model="categoryFilter"
-                  class="hotword-control w-40 shrink-0 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white"
+                  class="stage-field w-40 shrink-0 cursor-pointer py-2"
                 >
-                  <option value="all" class="bg-[#333]">
+                  <option value="all">
                     {{ $t("settings.asr.hotwordLibrary.picker.allCategories") }}
                   </option>
-                  <option :value="CATEGORY_NONE" class="bg-[#333]">
+                  <option :value="CATEGORY_NONE">
                     {{ $t("settings.asr.hotwordLibrary.picker.uncategorized") }}
                   </option>
-                  <option
-                    v-for="(name, index) in categories"
-                    :key="index"
-                    :value="String(index)"
-                    class="bg-[#333]"
-                  >
+                  <option v-for="(name, index) in categories" :key="index" :value="String(index)">
                     {{ name }}
                   </option>
                 </select>
                 <input
                   v-model="search"
                   type="text"
-                  class="hotword-control min-w-0 flex-1 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white"
+                  class="stage-field min-w-0 flex-1 py-2"
                   :placeholder="$t('settings.asr.hotwordLibrary.picker.searchPlaceholder')"
                 />
                 <button
-                  class="shrink-0 cursor-pointer rounded-lg border-none bg-white/10 px-3 py-2 text-xs text-white hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  type="button"
+                  class="stage-btn shrink-0"
                   :disabled="!canToggleAll"
                   @click="toggleAll"
                 >
@@ -99,26 +84,26 @@
                 <div
                   v-for="(row, index) in filtered"
                   :key="index"
-                  class="flex items-center gap-3 rounded-xl px-3 py-2"
-                  :class="row.existing ? 'opacity-50' : 'hover:bg-white/5'"
+                  class="flex items-center gap-3 rounded-lg px-3 py-2 transition-colors"
+                  :class="row.existing ? 'opacity-50' : 'hover:bg-(--slip)'"
                 >
                   <input
                     type="checkbox"
-                    class="shrink-0"
+                    class="size-4 shrink-0 cursor-pointer accent-(--stage-accent) disabled:cursor-not-allowed"
                     :disabled="row.existing || (!picked.has(row.word) && availableSlots === 0)"
                     :checked="picked.has(row.word)"
                     @change="toggle(row.word)"
                   />
                   <span class="min-w-0 flex-1 truncate text-sm">{{ row.word.text }}</span>
-                  <span class="w-8 shrink-0 text-right text-xs text-white/50">
+                  <span class="w-8 shrink-0 text-right text-xs text-(--muted)">
                     {{ row.word.weight }}
                   </span>
-                  <span v-if="row.existing" class="shrink-0 text-xs text-amber-300">
+                  <span v-if="row.existing" class="shrink-0 text-xs text-(--earned)">
                     {{ $t("settings.asr.hotwordLibrary.picker.existing") }}
                   </span>
                 </div>
 
-                <div v-if="filtered.length === 0" class="py-8 text-center text-sm text-white/40">
+                <div v-if="filtered.length === 0" class="py-8 text-center text-sm text-(--muted)">
                   {{ $t("settings.asr.hotwordLibrary.picker.empty") }}
                 </div>
               </div>
@@ -126,28 +111,26 @@
           </div>
 
           <div
-            class="flex items-center justify-between gap-3 border-t border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.05)_0%,rgba(255,255,255,0.1)_100%)] p-4"
+            class="flex shrink-0 items-center justify-between gap-3 border-t border-(--rule) px-5 py-3.5 sm:px-6"
           >
-            <span class="flex flex-wrap items-center gap-x-2 text-sm text-white/60">
+            <span class="flex flex-wrap items-center gap-x-2 text-sm text-(--muted)">
               <span>
                 {{ $t("settings.asr.hotwordLibrary.picker.selected", { count: picked.size }) }}
               </span>
-              <span v-if="availableSlots === 0" class="text-amber-300">
+              <span v-if="availableSlots === 0" class="text-(--earned)">
                 {{ $t("settings.asr.hotwordLibrary.picker.limitReached") }}
               </span>
-              <span v-else class="text-white/40">
+              <span v-else>
                 {{ $t("settings.asr.hotwordLibrary.picker.remaining", { count: availableSlots }) }}
               </span>
             </span>
-            <div class="flex gap-3">
-              <button
-                class="cursor-pointer rounded-[20px] border-none bg-white/10 px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:bg-white/20"
-                @click="handleClose"
-              >
+            <div class="flex shrink-0 gap-2.5">
+              <button type="button" class="stage-btn" @click="handleClose">
                 {{ $t("settings.asr.hotwordLibrary.picker.cancel") }}
               </button>
               <button
-                class="cursor-pointer rounded-[20px] border-none bg-[#5e72e4] px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:enabled:-translate-y-px hover:enabled:bg-[#4a5acf] disabled:cursor-not-allowed disabled:opacity-60"
+                type="button"
+                class="stage-btn-primary"
                 :disabled="picked.size === 0 || loading || overCapacity"
                 @click="confirm"
               >
@@ -164,9 +147,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { BookOpen, X } from "@lucide/vue";
 
 import { getHotwordLibrary, type LibraryWord, type RoleHotword } from "@/api/services/hotword";
-import { Icon } from "@/components/base";
 import { CATEGORY_NONE } from "@/utils/hotwordLibrary";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 

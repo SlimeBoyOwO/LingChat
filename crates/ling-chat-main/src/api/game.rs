@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::Value as JsonValue;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::player_identity::bootstrap::apply_bound_identity_for_role;
@@ -993,6 +994,8 @@ pub async fn notify_player_entry(app: AppHandle) -> Result<(), String> {
         is_preview: false,
         transient_image: None,
         round_anchor_hint: greeting_anchor_hint,
+        // 入场问候不设停止入口
+        cancel_token: CancellationToken::new(),
     };
 
     let generator = MessageGenerator::new(deps);

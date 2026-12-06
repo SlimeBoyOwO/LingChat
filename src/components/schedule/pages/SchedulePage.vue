@@ -1,72 +1,91 @@
 <template>
   <!-- 视图：日程主题列表 -->
   <div v-if="uiStore.scheduleView === 'schedule_groups'">
-    <div v-if="Object.keys(scheduleGroups).length === 0" class="py-20 text-center text-slate-300">
-      <Inbox class="mx-auto mb-4 h-10 w-10 opacity-20" />
+    <div
+      v-if="Object.keys(scheduleGroups).length === 0"
+      class="flex flex-col items-center gap-3 py-20 text-sm text-(--muted)"
+    >
+      <Inbox :size="32" :stroke-width="1.4" />
       <p>{{ $t("ui.schedulePage.emptyGroups") }}</p>
     </div>
-    <div v-else class="grid grid-cols-1 gap-6 sm:grid-cols-1 lg:grid-cols-2">
+    <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <div
         v-for="(group, id) in scheduleGroups"
         :key="id"
+        class="group stage-card stage-card-link relative flex flex-col p-5"
         @click="selectGroup(id)"
-        class="group glass-effect border-brand relative cursor-pointer rounded-3xl border p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl"
       >
         <button
+          type="button"
+          class="stage-icon-btn absolute top-3 right-3 hover:text-red-300"
+          :aria-label="$t('common.delete')"
           @click.stop="removeScheduleGroup(id)"
-          class="absolute top-4 right-4 z-10 p-1 text-slate-300 hover:text-red-400"
         >
-          <Trash2 :size="18" />
+          <Trash2 :size="16" />
         </button>
-        <div
-          class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500 text-cyan-50 transition-colors group-hover:bg-cyan-50 group-hover:text-cyan-500"
+        <span
+          class="grid size-10 place-items-center rounded-full border border-(--stage-accent)/50 text-(--stage-accent)"
         >
-          <FolderKanban></FolderKanban>
-        </div>
-        <h3 class="text-brand text-lg font-bold">
-          {{ group.title }}
-        </h3>
-        <p class="mt-2 line-clamp-2 text-sm text-white">
+          <FolderKanban :size="19" :stroke-width="1.6" />
+        </span>
+        <h3 class="mt-3 pe-8 text-base font-semibold break-words">{{ group.title }}</h3>
+        <p v-if="group.description" class="mt-1 line-clamp-2 text-sm text-(--muted)">
           {{ group.description }}
         </p>
-        <div
-          class="text-brand mt-6 flex items-center justify-between border-t border-slate-50 pt-4 text-xs font-bold"
-        >
-          <span>{{ $t("ui.schedulePage.itemCount", { count: group.items.length }) }}</span>
-          <ArrowRight :size="16" />
+        <div class="mt-auto pt-4">
+          <div
+            class="flex items-center justify-between border-t border-(--rule) pt-3 text-xs text-(--muted)"
+          >
+            <span class="tabular-nums">{{
+              $t("ui.schedulePage.itemCount", { count: group.items.length })
+            }}</span>
+            <ArrowRight :size="15" class="transition-transform group-hover:translate-x-0.5" />
+          </div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- 视图：日程详情列表 -->
-  <div v-if="uiStore.scheduleView === 'schedule_detail'" class="mx-auto max-w-3xl space-y-4">
-    <div v-if="activeGroup.items.length === 0" class="py-20 text-center text-slate-300">
-      <Inbox class="mx-auto mb-4 h-10 w-10 opacity-20" />
+  <ol v-if="uiStore.scheduleView === 'schedule_detail'" class="mx-auto max-w-3xl">
+    <li
+      v-if="activeGroup.items.length === 0"
+      class="flex flex-col items-center gap-3 py-20 text-sm text-(--muted)"
+    >
+      <Inbox :size="32" :stroke-width="1.4" />
       <p>{{ $t("ui.schedulePage.emptyItems") }}</p>
-    </div>
-    <div
+    </li>
+    <li
       v-for="(item, idx) in activeGroup.items"
       :key="idx"
-      class="glass-effect flex items-start space-x-4 rounded-2xl border border-slate-100 p-5 shadow-sm"
+      class="group flex items-start gap-4 border-b border-(--rule) py-4 last:border-b-0"
     >
-      <div class="self-center rounded-lg bg-cyan-500 px-3 py-1 text-xs font-bold text-white">
-        {{ item.time }}
+      <span
+        class="mt-0.5 w-14 shrink-0 text-lg leading-tight font-semibold text-(--binding) tabular-nums"
+        >{{ item.time || "--:--" }}</span
+      >
+      <div class="min-w-0 flex-1">
+        <h4 class="font-semibold break-words">{{ item.name }}</h4>
+        <p v-if="item.content" class="mt-1 text-sm break-words text-(--muted)">
+          {{ item.content }}
+        </p>
       </div>
-      <div class="flex-1">
-        <h4 class="text-brand text-lg font-bold">{{ item.name }}</h4>
-        <p class="mt-1 text-sm text-white">{{ item.content }}</p>
-      </div>
-      <button @click="removeScheduleItem(idx)" class="p-1 text-slate-300 hover:text-red-400">
-        <Trash2 />
+      <button
+        type="button"
+        class="stage-icon-btn hover:text-red-300"
+        :aria-label="$t('common.delete')"
+        @click="removeScheduleItem(idx)"
+      >
+        <Trash2 :size="16" />
       </button>
-    </div>
-  </div>
+    </li>
+  </ol>
 
   <!-- 引入通用模态框 -->
   <BaseModal
     :show="showModal"
     :title="modalTitle"
+    theme="stage"
     @close="showModal = false"
     @confirm="confirmCreate"
   >
@@ -75,13 +94,13 @@
       <input
         v-model="formData.groupTitle"
         :placeholder="$t('ui.schedulePage.groupNamePlaceholder')"
-        class="w-full rounded-2xl border-none bg-slate-100 px-5 py-4 transition-all outline-none focus:ring-2 focus:ring-cyan-500/50"
+        class="stage-field"
       />
       <textarea
         v-model="formData.groupDesc"
         :placeholder="$t('ui.schedulePage.groupDescPlaceholder')"
         rows="3"
-        class="w-full resize-none rounded-2xl border-none bg-slate-100 px-5 py-4 transition-all outline-none focus:ring-2 focus:ring-cyan-500/50"
+        class="stage-field resize-none"
       ></textarea>
     </template>
 
@@ -90,18 +109,14 @@
       <input
         v-model="formData.itemName"
         :placeholder="$t('ui.schedulePage.itemNamePlaceholder')"
-        class="w-full rounded-2xl border-none bg-slate-100 px-5 py-4 transition-all outline-none focus:ring-2 focus:ring-cyan-500/50"
+        class="stage-field"
       />
-      <input
-        v-model="formData.itemTime"
-        type="time"
-        class="w-full rounded-2xl border-none bg-slate-100 px-5 py-4 transition-all outline-none focus:ring-2 focus:ring-cyan-500/50"
-      />
+      <input v-model="formData.itemTime" type="time" class="stage-field" />
       <textarea
         v-model="formData.itemContent"
         :placeholder="$t('ui.schedulePage.itemContentPlaceholder')"
         rows="2"
-        class="w-full resize-none rounded-2xl border-none bg-slate-100 px-5 py-4 transition-all outline-none focus:ring-2 focus:ring-cyan-500/50"
+        class="stage-field resize-none"
       ></textarea>
     </template>
   </BaseModal>

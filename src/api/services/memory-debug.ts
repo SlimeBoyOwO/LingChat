@@ -127,6 +127,101 @@ export interface RoleMemorySnapshot {
   context: LlmMessage[];
 }
 
+/** 与 Rust `ling_chat_notes::memory_retrieval::MatchExplanation` 对应；嵌套结构无 rename_all。 */
+export interface MatchExplanation {
+  lexical_score: number;
+  matched_terms: string[];
+  matched_tags: string[];
+  cosine: number | null;
+  lexical_rank: number | null;
+  tag_rank: number | null;
+  vector_rank: number | null;
+  accepted_by: string[];
+}
+
+export interface MemorySearchSource {
+  kind: "line" | "note";
+  line_id?: number;
+  note_id?: string;
+  version: string;
+}
+
+export interface MemorySearchHit {
+  document_id: string;
+  document_version: string;
+  kind: "raw" | "diary" | "note";
+  recorded_at: string | null;
+  event_time: string | null;
+  event_status: string;
+  chunk: {
+    id: string;
+    document_id: string;
+    ordinal: number;
+    content: string;
+    version: string;
+    sources: MemorySearchSource[];
+  };
+  score: number;
+}
+
+export interface ExplainedMemoryHit {
+  hit: MemorySearchHit;
+  explanation: MatchExplanation;
+  reference: string;
+}
+
+export interface SearchDiagnostics {
+  examined_chunks: number;
+  vector_chunks: number;
+  lexical_candidates: number;
+  tag_candidates: number;
+  vector_candidates: number;
+  rejected_weak: number;
+  rejected_date: number;
+  rejected_duplicate: number;
+  rejected_recent: number;
+  rejected_budget: number;
+  used_characters: number;
+  invalid_query_vector: boolean;
+}
+
+/** 自动回忆 / 记忆检索的完整结果；字段名与 Rust 结构一致（无 rename_all）。 */
+export interface MemorySearchResponse {
+  scope_key: {
+    save_id: number;
+    role_id: number;
+    history_version: string;
+    notes_version: string;
+  };
+  index_version: string;
+  index_is_current: boolean;
+  model: { model: string; dimension: number; preprocessing: string };
+  settings_version: string;
+  query: {
+    original: string;
+    effective: string;
+    recent_context: string;
+    used_recent_context: boolean;
+  };
+  vector_status: string;
+  result: {
+    hits: ExplainedMemoryHit[];
+    diagnostics: SearchDiagnostics;
+  };
+  cache: { query_vector_hit: boolean; result_hit: boolean };
+}
+
+/** 当前会话最近一次历史检索快照；历史变化后后端返回空值。 */
+export interface MemoryRecallSnapshot {
+  status: string;
+  save_id: number | null;
+  role_id: number;
+  response: MemorySearchResponse | null;
+}
+
+export const getMemoryRecallSnapshot = (): Promise<MemoryRecallSnapshot | null> =>
+  invoke("get_memory_recall_snapshot");
+
 export const getMemoryDebugOverview = async (): Promise<MemoryDebugOverview> => {
   try {
     return (await invoke("get_memory_debug_overview")) as MemoryDebugOverview;
@@ -146,3 +241,46 @@ export const getRoleMemorySnapshot = async (roleId: number): Promise<RoleMemoryS
     throw error;
   }
 };
+
+/** 与 Rust `ling_chat_notes::Note` 对应；外层 DTO 是 camelCase，笔记本身保持 snake_case。 */
+export interface MemoryNote {
+  id: string;
+  content: string;
+  tags: string[];
+  created_at: string;
+}
+
+export interface RoleMemoryNotes {
+  /** 笔记文件名所用的权威展示名。 */
+  roleName: string;
+  /** `null` = 自由对话，此时只有尚未落档的暂存笔记。 */
+  activeSaveId: number | null;
+  /** 当前存档内所有角色共享的笔记。 */
+  saveNotes: MemoryNote[];
+  /** 该角色跨存档保留的全局笔记。 */
+  roleNotes: MemoryNote[];
+}
+
+export const getRoleMemoryNotes = (roleId: number): Promise<RoleMemoryNotes> =>
+  invoke("get_role_memory_notes", { roleId });
+
+/** 检索缓存统计；Rust 结构无 rename_all，键名为 snake_case。 */
+export interface LruStats {
+  hits: number;
+  misses: number;
+  insertions: number;
+  evictions: number;
+  rejected: number;
+  invalidations: number;
+  entries: number;
+  retained_bytes: number;
+}
+
+export interface MemoryCacheStats {
+  query_vectors: LruStats;
+  results: LruStats;
+  hybrid_searches: number;
+}
+
+export const getMemoryCacheStats = (): Promise<MemoryCacheStats> =>
+  invoke("get_memory_cache_stats");

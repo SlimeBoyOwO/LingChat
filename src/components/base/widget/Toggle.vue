@@ -18,7 +18,7 @@
         class="relative mr-2 inline-block h-6.5 w-12.5 shrink-0 rounded-[13px] transition-all duration-300 ease-in-out"
         :class="[
           internalChecked
-            ? `border-(--accent-color) bg-[rgba(121,217,255,0.3)] shadow-[0_0_10px_rgba(121,217,255,0.3)]`
+            ? `border-(--accent-color) bg-(--accent-color)/30 shadow-[0_0_10px_color-mix(in_srgb,var(--accent-color)_30%,transparent)]`
             : 'border-white/30 bg-white/20',
         ]"
       >
@@ -26,7 +26,7 @@
           class="absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full transition-all duration-300 ease-in-out"
           :class="[
             internalChecked
-              ? `left-6.5 bg-linear-to-br from-(--accent-color) to-[#64b5f6] shadow-[0_3px_8px_rgba(121,217,255,0.4),0_1px_3px_rgba(0,0,0,0.2)]`
+              ? `left-6.5 bg-linear-to-br from-(--accent-color) to-[var(--accent-color-end,#64b5f6)] shadow-[0_3px_8px_color-mix(in_srgb,var(--accent-color)_40%,transparent),0_1px_3px_rgba(0,0,0,0.2)]`
               : `left-1 bg-linear-to-br from-white to-[#f0f0f0] shadow-[0_2px_6px_rgba(0,0,0,0.3),0_1px_2px_rgba(0,0,0,0.1)]`,
           ]"
         ></span>
@@ -70,10 +70,3 @@ const handleChange = (e: Event) => {
   emit("change", target.checked);
 };
 </script>
-
-<style scoped>
-/* 保留CSS变量引用 */
-:deep(*) {
-  --accent-color: var(--accent-color);
-}
-</style>

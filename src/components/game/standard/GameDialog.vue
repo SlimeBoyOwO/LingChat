@@ -8,7 +8,7 @@
     }"
     @wheel="handleWheelHistory"
   >
-    <div :style="{ width: containerWidth + '%' }" class="relative">
+    <div :style="{ width: containerWidth + '%' }" class="relative [--dialog-action-size:44px]">
       <div class="overflow-y-auto">
         <!-- 标题栏 -->
         <div class="mb-2 flex items-baseline">
@@ -57,59 +57,24 @@
                 :class="uiStore.isNarrowScreen ? 'min-w-0 flex-1' : 'shrink-0'"
               >
                 <div class="flex whitespace-nowrap">
-                  <Button
-                    type="nav"
-                    icon="background"
-                    :title="$t('game.dialog.sceneSettings')"
-                    @click="openSceneSettings"
-                  ></Button>
-                  <Button
-                    type="nav"
-                    icon="hand"
-                    :title="$t('game.dialog.touchMode')"
-                    @click="toggleTouchMode"
-                    @contextmenu.prevent="exitTouchMode"
-                  ></Button>
-                  <Button
-                    type="nav"
-                    icon="history"
-                    :title="$t('game.dialog.history')"
-                    @click="openHistory"
-                  ></Button>
-
-                  <!-- 语音输入按钮（auto_listen 开启时变为关闭开关） -->
-                  <Button
-                    type="nav"
-                    :icon="micIconName"
-                    :title="micTitle"
-                    :class="{
-                      'animate-asr-breathe text-blue-500': asrInput.phase.value === 'recording',
-                    }"
-                    :disabled="!micEnabled"
-                    @click="toggleRecording"
-                  ></Button>
-
-                  <ScreenshotButton @start="startScreenshot" @clear="clearScreenshot" />
-
-                  <Button
-                    type="nav"
-                    icon="download"
-                    :title="$t('game.dialog.quickSave')"
-                    @click="quickSave"
-                  ></Button>
-                  <Button
-                    type="nav"
-                    icon="upload"
-                    :title="$t('game.dialog.quickLoad')"
-                    @click="openSaveSettings"
-                  ></Button>
-
-                  <Button
-                    type="nav"
-                    icon="close"
-                    :title="$t('game.dialog.closeDialog')"
-                    @click="removeDialog"
-                  ></Button>
+                  <template v-for="action in dialogActions" :key="action.key">
+                    <ScreenshotButton
+                      v-if="action.isScreenshot"
+                      @start="action.onClick?.()"
+                      @clear="action.onClear?.()"
+                    />
+                    <AttachmentButton v-else-if="action.isAttachment" :disabled="action.disabled" />
+                    <Button
+                      v-else
+                      type="nav"
+                      :icon="action.icon"
+                      :title="action.title"
+                      :class="action.className"
+                      :disabled="action.disabled"
+                      @click="action.onClick?.()"
+                      @contextmenu="handleActionContextmenu(action, $event)"
+                    ></Button>
+                  </template>
                 </div>
 
                 <!-- 附图指示：贴图/截图后常驻；读取中流动，完成后满格，× 移除附图 -->
@@ -127,6 +92,29 @@
                   <button
                     class="shrink-0 cursor-pointer border-none bg-transparent p-0.5 text-white/50 transition-colors hover:text-white"
                     @click="clearScreenshot"
+                  >
+                    <X :size="14" />
+                  </button>
+                </div>
+                <div
+                  v-if="voice.recording.value"
+                  class="mt-1.5 flex items-center gap-2 rounded-md bg-white/8 px-2.5 py-1 text-xs text-white/70"
+                >
+                  <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-400"></span>
+                  <span class="min-w-0 flex-1 truncate">{{
+                    $t("game.dialog.voiceRecording", { time: voiceElapsedText })
+                  }}</span>
+                </div>
+                <div
+                  v-if="attachments.length"
+                  class="mt-1.5 flex items-center gap-2 rounded-md bg-white/8 px-2.5 py-1 text-xs text-white/70"
+                >
+                  <span class="min-w-0 flex-1 truncate">{{
+                    $t("game.dialog.attachedCount", { count: attachments.length })
+                  }}</span>
+                  <button
+                    class="shrink-0 cursor-pointer border-none bg-transparent p-0.5 text-white/50 transition-colors hover:text-white"
+                    @click="clearAttachments"
                   >
                     <X :size="14" />
                   </button>
@@ -158,57 +146,43 @@
         <Transition name="mobile-menu">
           <div v-if="isMobile && showMobileMenu" class="mobile-menu-dropdown">
             <div class="custom-scroll flex gap-1 overflow-x-auto pb-1 whitespace-nowrap">
-              <Button
-                type="nav"
-                icon="background"
-                :title="$t('game.dialog.sceneSettings')"
-                @click="onMobileMenuAction(openSceneSettings)"
-              ></Button>
-              <Button
-                type="nav"
-                icon="hand"
-                :title="$t('game.dialog.touchMode')"
-                @click="onMobileMenuAction(toggleTouchMode)"
-                @contextmenu.prevent="exitTouchMode"
-              ></Button>
-              <Button
-                type="nav"
-                icon="history"
-                :title="$t('game.dialog.history')"
-                @click="onMobileMenuAction(openHistory)"
-              ></Button>
-              <Button
-                type="nav"
-                :icon="micIconName"
-                :title="micTitle"
-                :class="{
-                  'animate-asr-breathe text-blue-500': asrInput.phase.value === 'recording',
-                }"
-                :disabled="!micEnabled"
-                @click="onMobileMenuAction(toggleRecording)"
-              ></Button>
-              <ScreenshotButton
-                @start="onMobileMenuAction(startScreenshot)"
-                @clear="onMobileMenuAction(clearScreenshot)"
-              />
-              <Button
-                type="nav"
-                icon="download"
-                :title="$t('game.dialog.quickSave')"
-                @click="onMobileMenuAction(quickSave)"
-              ></Button>
-              <Button
-                type="nav"
-                icon="upload"
-                :title="$t('game.dialog.quickLoad')"
-                @click="onMobileMenuAction(openSaveSettings)"
-              ></Button>
+              <template v-for="action in mobileDialogActions" :key="action.key">
+                <ScreenshotButton
+                  v-if="action.isScreenshot"
+                  @start="onMobileMenuAction(() => action.onClick?.())"
+                  @clear="onMobileMenuAction(() => action.onClear?.())"
+                />
+                <AttachmentButton v-else-if="action.isAttachment" :disabled="action.disabled" />
+                <Button
+                  v-else
+                  type="nav"
+                  :icon="action.icon"
+                  :title="action.title"
+                  :class="action.className"
+                  :disabled="action.disabled"
+                  @click="onMobileMenuAction(() => action.onClick?.())"
+                  @contextmenu="handleActionContextmenu(action, $event)"
+                ></Button>
+              </template>
             </div>
           </div>
         </Transition>
 
         <!-- 分割线：青蓝色发光线条，亮段从左向右流动（同源桌宠外框 sweep-glow-ring） -->
-        <div class="dialog-divider-glow my-1.5"></div>
+        <div class="dialog-divider-glow relative my-1.5" @animationstart.self="syncDividerSpeed">
+          <span
+            ref="dividerHighlight"
+            class="dialog-divider-progress absolute inset-0 rounded-full"
+            @transitionrun.self="syncDividerSpeed"
+          >
+            <span
+              v-if="isSending && !isHidden && !uiStore.showSettings"
+              class="sr-only"
+              role="progressbar"
+              :aria-label="t('game.dialog.waitingResponse')"
+            ></span>
+          </span>
+        </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
              背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。 -->
@@ -220,29 +194,49 @@
           {{ relationTipText }}
         </button>
 
-        <!-- 输入区 -->
+        <!-- 常驻模式下为回复保留高度；关闭常驻时，输入与回复在这里切换。 -->
         <div
-          class="my-1.25 flex min-h-10 w-full resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none"
+          class="relative my-1.25 flex min-h-10 w-[calc(100%_-_var(--dialog-action-size))] resize-none flex-col border-none bg-transparent text-xl font-bold whitespace-pre-line text-white transition-all duration-300 outline-none sm:w-full"
         >
-          <!-- AI 回复显示区（仅回应状态可见，逐字符淡入+上浮）。
-               两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。
-               动作文本与台词同时显示，各由一个打字机并行打字 -->
+          <!-- 固定撑高层：常驻模式下锁死容器高度，杜绝内容切换导致的高度跳变 -->
+          <div v-if="dockMode" class="h-36 w-full"></div>
+
+          <!-- AI 回复显示区：常驻模式铺满固定容器并用透明度过渡显隐；旧布局保持流式互斥显隐。
+               两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。 -->
           <div
-            v-show="currentStatus === 'responding'"
             ref="inlineDisplayRef"
             tabindex="0"
-            class="response-display my-1.25 max-h-[50dvh] min-h-30 flex-1 resize-none overflow-y-auto border-none bg-transparent font-[inherit] text-xl font-bold break-all whitespace-pre-line outline-none text-shadow-[inherit]"
+            class="response-display resize-none border-none bg-transparent font-[inherit] text-xl font-bold break-all whitespace-pre-line outline-none text-shadow-[inherit]"
+            :class="
+              dockMode
+                ? [
+                    'absolute inset-0 overflow-y-auto transition-opacity duration-300 ease-out',
+                    { 'pointer-events-none opacity-0': !showDisplay, 'pb-13': isDocked },
+                  ]
+                : [
+                    'my-1.25 max-h-[50dvh] min-h-30 flex-1 overflow-y-auto',
+                    { hidden: currentStatus !== 'responding' },
+                  ]
+            "
             @keydown.enter.exact.prevent="sendOrContinue"
             @click="sendOrContinue"
           >
+            <!-- 思考提示：常驻模式下思考时由输出框兜底显示 -->
+            <div
+              v-if="dockMode && currentStatus === 'thinking'"
+              class="whitespace-pre-line text-white/70"
+            >
+              {{ thinkingHint }}
+            </div>
             <!-- 台词区：白字 -->
             <div ref="dialogueLineRef" class="whitespace-pre-line text-white"></div>
             <!-- 动作区：灰字（独立打字机，与台词并行） -->
             <div ref="motionLineRef" class="whitespace-pre-line text-[#9ca3af]"></div>
           </div>
 
-          <!-- 输入框 textarea（非回应状态：思考/输入/展示阶段） -->
+          <!-- 旧分支：输入/回复互斥切换（输入框常驻模式关闭时） -->
           <textarea
+            v-if="!dockMode"
             v-show="currentStatus !== 'responding'"
             id="inputMessage"
             ref="textareaRef"
@@ -255,27 +249,80 @@
           ></textarea>
         </div>
       </div>
-      <!-- 发送按钮（内层右侧外部） -->
-      <button
-        id="sendButton"
-        class="absolute right-0 bottom-0 translate-x-full cursor-pointer rounded-[5px] border-none bg-transparent px-2 py-2 font-[inherit] text-sm font-bold text-[#04bcff] transition-all duration-300 text-shadow-[inherit] hover:bg-transparent hover:text-[rgba(136,255,251,0.827)] disabled:cursor-not-allowed disabled:bg-[#333] disabled:opacity-70"
-        :disabled="isSending"
-        @click="sendOrContinue"
+
+      <!-- 常驻输入框和操作按钮共用底部一行。 -->
+      <div
+        class="pointer-events-none absolute left-0 flex w-full items-center transition-[bottom] duration-300 ease-[ease] sm:w-[calc(100%_+_var(--dialog-action-size))]"
+        :class="[
+          dockMode ? 'mb-1.25 h-11' : 'h-(--dialog-action-size)',
+          isDocked ? 'bottom-1 gap-4' : 'bottom-0',
+        ]"
       >
-        ▼
-      </button>
+        <div class="relative h-full min-w-0 flex-1">
+          <textarea
+            v-if="dockMode"
+            id="inputMessage"
+            ref="textareaRef"
+            class="dock-input pointer-events-auto absolute inset-x-0 bottom-0 z-10 w-full resize-none overflow-hidden border-none pt-2.5 font-[inherit] font-bold outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
+            :class="
+              isDocked
+                ? 'is-full h-full bg-neutral-950/45 px-4 text-base backdrop-blur'
+                : 'h-36 bg-transparent px-0 text-[max(1.25rem,16px)]'
+            "
+            :placeholder="isDocked ? '' : placeholderText"
+            :style="{ opacity: capsuleOpacity }"
+            v-model="inputMessage"
+            @keydown.enter.exact.prevent="sendOrContinue"
+            @paste="onPasteImage"
+            :readonly="!inputEnabled"
+          ></textarea>
+
+          <!-- 胶囊预输入提示：等胶囊收缩到位再淡入（延迟 300ms），避免收缩途中与上方思考提示扫过重叠；输入框有内容即隐藏；有待恢复草稿时让位 -->
+          <div
+            v-if="isDocked && inputMessage === '' && !stashDraft"
+            class="capsule-hint pointer-events-none absolute inset-0 z-20 flex items-center px-4 text-base font-bold text-white/50"
+          >
+            {{ t("game.dialog.preinputPlaceholder") }}
+          </div>
+        </div>
+        <button
+          id="sendButton"
+          type="button"
+          class="enabled:hover:text-brand focus-visible:outline-brand pointer-events-auto inline-flex size-(--dialog-action-size) shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/85 transition-colors focus-visible:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-1 enabled:hover:bg-white/10 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none"
+          :title="actionLabel"
+          :aria-label="actionLabel"
+          :disabled="!isSending && currentStatus !== 'input' && currentStatus !== 'responding'"
+          @click="sendOrContinue"
+        >
+          <Transition name="send-state" mode="out-in">
+            <Square
+              v-if="isSending"
+              :size="14"
+              class="text-brand"
+              fill="currentColor"
+              aria-hidden="true"
+            />
+            <ChevronDown v-else-if="currentStatus === 'responding'" :size="22" aria-hidden="true" />
+            <SendHorizontal v-else :size="20" aria-hidden="true" />
+          </Transition>
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { X } from "@lucide/vue";
+import { ChevronDown, SendHorizontal, Square, X } from "@lucide/vue";
 import { useTypeWriter } from "../../../composables/ui/useTypeWriter";
 import { setMobileMenuOpen, useAsrInput } from "../../../composables/asr";
-import { useChatInput } from "../../../composables/chat/useChatInput";
+import {
+  useChatAttachments,
+  useChatInput,
+  useVoiceRecording,
+} from "../../../composables/chat/useChatInput";
 import { useRelationGuard } from "../../../composables/chat/useRelationGuard";
 import { useDialogAdvance } from "../../../composables/chat/useDialogAdvance";
 import { useDialogStatus } from "../../../composables/chat/useDialogStatus";
@@ -292,15 +339,47 @@ import { charRevealCharHtml } from "../../../utils/typewriter/charHtml";
 import { createCharRevealWriter } from "../../../utils/typewriter/charReveal";
 import { TypeWriter } from "../../../utils/typewriter/TypeWriter";
 import { Button } from "../../base";
+import type { IconType } from "../../base/widget/Icon.vue";
 import ScreenshotButton from "./ScreenshotButton.vue";
+import AttachmentButton from "./AttachmentButton.vue";
+import { isMobile as isMobilePlatform } from "../../../utils/platform";
 
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const inlineDisplayRef = ref<HTMLDivElement | null>(null);
+const dividerHighlight = ref<HTMLSpanElement | null>(null);
+let dividerSpeedFrame = 0;
+
+// 渐变期间让流速跟随亮度，沿用当前动画的播放位置。
+function syncDividerSpeed() {
+  cancelAnimationFrame(dividerSpeedFrame);
+  const highlight = dividerHighlight.value;
+  const sweep = highlight?.parentElement?.getAnimations()[0];
+  if (!highlight || !sweep) return;
+
+  const update = () => {
+    const opacity = Number(getComputedStyle(highlight).opacity);
+    sweep.updatePlaybackRate(1 + 1.5 * opacity);
+    if (highlight.getAnimations().length) dividerSpeedFrame = requestAnimationFrame(update);
+  };
+  update();
+}
+
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const dialogStore = useDialogStore();
 const settingsStore = useSettingsStore();
+
+// 输入框常驻模式（设置-文本）：思考/回复/展示等非输入态都收缩成底部胶囊，
+// 「正在思考中」的提示改由上方输出框承载，避免输入区塌成一条后无从可输入
+const dockMode = computed(() => settingsStore.text.inputDock);
+const isDocked = computed(() => dockMode.value && gameStore.currentStatus !== "input");
+// 回复区是否展开：回应态展开；常驻模式下思考态也展开，用思考提示占位
+const showDisplay = computed(
+  () =>
+    gameStore.currentStatus === "responding" ||
+    (dockMode.value && gameStore.currentStatus === "thinking"),
+);
 
 // 隐藏状态与滚轮/空格交互由 composable 管理
 const { isHidden, hide, handleWheelHistory } = useDialogInteraction({
@@ -341,6 +420,21 @@ const {
   start: startScreenshotRaw,
   clear: clearScreenshot,
 } = useScreenshot();
+const { attachments, clear: clearAttachments } = useChatAttachments();
+
+// 右键麦克风：高级语音输入，录原声作为音频附件（剧本模式与移动端不提供，同上传文件）
+const voice = useVoiceRecording();
+const canRecordVoice = computed(() => !gameStore.runningScript && !isMobilePlatform());
+const voiceElapsedText = computed(() => {
+  const s = voice.elapsed.value;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+});
+const onMicClick = () => (voice.recording.value ? voice.stop() : toggleRecording());
+const onMicContextmenu = (e: MouseEvent) => {
+  e.preventDefault();
+  if (voice.recording.value) voice.stop();
+  else if (canRecordVoice.value) void voice.start();
+};
 
 // 粘贴图片读取中（进度条显隐）
 const pasteLoading = ref(false);
@@ -359,11 +453,6 @@ const updateContainerWidth = () => {
   containerWidth.value = Math.max(60, uiStore.aspectRatio > 1 ? 70 : 90);
   isMobile.value = uiStore.aspectRatio <= 1;
   if (!isMobile.value) showMobileMenu.value = false;
-};
-
-const openSceneSettings = () => {
-  uiStore.toggleSettings(true);
-  uiStore.setSettingsTab("background");
 };
 
 // 存档页：快速读档直接打开它；快速存档无档可更新时也把用户导到这里建新档
@@ -545,9 +634,20 @@ const {
   text: inputMessage,
   isSending,
   send,
+  stop,
+  capsuleOpacity,
+  stashDraft,
 } = useChatInput({
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
+  keepDraft: dockMode,
+});
+
+const actionLabel = computed(() => {
+  if (isSending.value) return t("game.dialog.stop");
+  if (currentStatus.value === "responding") return t("game.dialog.advance");
+  if (currentStatus.value === "input") return t("game.dialog.send");
+  return t("game.dialog.waitingResponse");
 });
 
 const emit = defineEmits(["player-continued", "dialog-proceed"]);
@@ -587,8 +687,88 @@ const exitTouchMode = () => {
   document.removeEventListener("contextmenu", handleRightClick);
 };
 
+// 标题栏操作按钮的唯一事实来源：桌面端整份渲染，移动端下拉菜单渲染去掉关闭按钮后的子集，
+// 新增 / 删改按钮只动这一处，两个渲染块自动同步
+type DialogAction = {
+  key: string;
+  icon?: IconType;
+  title?: string;
+  onClick?: () => void;
+  /** 截图专用：清空附图 */
+  onClear?: () => void;
+  /** 是否用 ScreenshotButton 渲染，而非普通 nav Button */
+  isScreenshot?: boolean;
+  /** 是否用 AttachmentButton（上传文件弹窗）渲染 */
+  isAttachment?: boolean;
+  disabled?: boolean;
+  className?: Record<string, boolean>;
+  /** 右键触发：目前只有触摸模式按钮需要，右键直接退出触摸模式 */
+  onContextmenu?: (e: MouseEvent) => void;
+  /** 移动端下拉菜单里不重复出现（关闭按钮常驻折叠区外层，不进下拉菜单） */
+  hideInMobileMenu?: boolean;
+};
+
+const dialogActions = computed<DialogAction[]>(() => [
+  {
+    key: "touch",
+    icon: "hand",
+    title: t("game.dialog.touchMode"),
+    onClick: toggleTouchMode,
+    onContextmenu: (e) => {
+      e.preventDefault();
+      exitTouchMode();
+    },
+  },
+  { key: "history", icon: "history", title: t("game.dialog.history"), onClick: openHistory },
+  {
+    key: "mic",
+    icon: micIconName.value,
+    title: voice.recording.value
+      ? t("game.dialog.voiceRecordStop")
+      : canRecordVoice.value
+        ? `${micTitle.value}\n${t("game.dialog.voiceRecordHint")}`
+        : micTitle.value,
+    disabled: !micEnabled.value && !canRecordVoice.value && !voice.recording.value,
+    className: {
+      "animate-asr-breathe text-blue-500": asrInput.phase.value === "recording",
+      "animate-asr-breathe text-red-400": voice.recording.value,
+    },
+    onClick: onMicClick,
+    onContextmenu: onMicContextmenu,
+  },
+  { key: "screenshot", isScreenshot: true, onClick: startScreenshot, onClear: clearScreenshot },
+  // 移动端选择器返回的是 content URI，后端无法按路径读取，本期只在桌面端提供
+  ...(isMobilePlatform()
+    ? []
+    : [{ key: "attach", isAttachment: true, disabled: Boolean(gameStore.runningScript) }]),
+  { key: "quickSave", icon: "download", title: t("game.dialog.quickSave"), onClick: quickSave },
+  {
+    key: "quickLoad",
+    icon: "upload",
+    title: t("game.dialog.quickLoad"),
+    onClick: openSaveSettings,
+  },
+  {
+    key: "close",
+    icon: "close",
+    title: t("game.dialog.closeDialog"),
+    onClick: removeDialog,
+    hideInMobileMenu: true,
+  },
+]);
+
+const mobileDialogActions = computed(() =>
+  dialogActions.value.filter((action) => !action.hideInMobileMenu),
+);
+
+function handleActionContextmenu(action: DialogAction, e: MouseEvent): void {
+  if (!action.onContextmenu) return;
+  action.onContextmenu(e);
+}
+
 // 状态判定与 input 可用性来自共享实现；主界面独有的副作用在 onStatusChange 里补齐
 const { placeholderState, isInputEnabled } = useDialogStatus({
+  allowPreinput: dockMode,
   onStatusChange: (status) => {
     // 离开回应状态（input/presenting/error 等）→ 取消未消费的合并武装
     if (status !== "responding") dialogueMerge.armed = false;
@@ -622,6 +802,17 @@ const relationTipText = computed(() => {
     return t("game.relationGuard.tipBar", { name: uiStore.showCharacterTitle });
   }
   return t("game.relationGuard.tipBarMulti", { names: names.join("、") });
+});
+
+// 输出框内的思考提示：常驻模式下思考态由输出框承载「正在思考中」，胶囊输入框只提示预输入
+const thinkingHint = computed(() => {
+  const s = placeholderState.value;
+  if (s.kind === "thinking") {
+    return s.length > 0
+      ? `${s.message}${t("game.dialog.thinkingDepth", { count: s.length })}`
+      : s.message;
+  }
+  return t("game.dialog.waitingResponse");
 });
 
 // 占位符：状态判定来自共享的 useDialogStatus，这里只负责主界面自己的文案
@@ -711,8 +902,15 @@ watch(isTyping, (t) => {
   dialogueMerge.isTyping = t;
 });
 
-// 回复 div 可见时自动聚焦，确保 Enter 键能推进对话（textarea 隐藏后这是唯一 Enter 入口）
+// 回复 div 可见时自动聚焦，确保 Enter 键能推进对话（textarea 隐藏后这是唯一 Enter 入口）。
+// 常驻模式下不抢焦点：输入框常驻可一直打字，回 input 态时把焦点还给输入框
 watch(currentStatus, (status) => {
+  if (dockMode.value) {
+    if (status === "input" && !isHidden.value && document.activeElement !== textareaRef.value) {
+      nextTick(() => textareaRef.value?.focus());
+    }
+    return;
+  }
   if (status === "responding") {
     // setTimeout 确保 v-show 已生效、DOM 已渲染
     setTimeout(() => inlineDisplayRef.value?.focus(), 0);
@@ -737,6 +935,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  cancelAnimationFrame(dividerSpeedFrame);
   // 卸载时清掉打字状态：避免返回主界面后首条回复被当成「续打合并」
   dialogueMerge.isTyping = false;
   // 动作打字机停止并释放（否则 setTimeout 循环可能继续跑）
@@ -779,6 +978,8 @@ function sendOrContinue() {
     send();
   } else if (gameStore.currentStatus === "responding") {
     continueDialog(true);
+  } else if (isSending.value) {
+    stop();
   }
 }
 
@@ -793,7 +994,7 @@ const { continueDialog } = useDialogAdvance({
   },
 });
 
-function removeDialog(_e: Event) {
+function removeDialog() {
   hide();
 }
 
@@ -804,6 +1005,46 @@ defineExpose({
 </script>
 
 <style scoped>
+/* 常驻输入框：底部两角平滑变方（0.3s）；左上/右上在动画 25%（75ms）处突变为直角。
+   right 一并过渡，保证胶囊态右侧留白随收缩/展开动画同步滑入滑出，而不是瞬间跳变 */
+.dock-input {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  transition:
+    height 0.3s ease,
+    background-color 0.3s ease,
+    padding 0.3s ease,
+    font-size 0.3s ease,
+    line-height 0.3s ease,
+    backdrop-filter 0.3s ease,
+    opacity 0.2s ease,
+    border-bottom-left-radius 0.3s ease,
+    border-bottom-right-radius 0.3s ease,
+    border-top-left-radius 0s ease 0.075s,
+    border-top-right-radius 0s ease 0.075s;
+}
+.dock-input.is-full {
+  border-top-left-radius: 9999px;
+  border-top-right-radius: 9999px;
+  border-bottom-left-radius: 9999px;
+  border-bottom-right-radius: 9999px;
+}
+
+/* 胶囊预输入提示：延迟淡入，等胶囊收缩到位后再出现，避免与上方思考提示扫过重叠 */
+.capsule-hint {
+  animation: capsule-hint-in 0.3s ease 0.3s both;
+}
+@keyframes capsule-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* 粘贴图片读取进度条：不定长亮段往复滑动 */
 .paste-progress-bar {
   animation: paste-progress-slide 1.1s ease-in-out infinite;
@@ -815,6 +1056,16 @@ defineExpose({
   100% {
     transform: translateX(400%);
   }
+}
+
+/* 发送、停止和继续图标依次淡出、淡入。 */
+.send-state-enter-active,
+.send-state-leave-active {
+  transition: opacity 0.18s ease;
+}
+.send-state-enter-from,
+.send-state-leave-to {
+  opacity: 0;
 }
 
 /* AI 回复显示区。颜色由两个子容器决定（台词区白、动作区灰），
@@ -845,12 +1096,52 @@ defineExpose({
   box-shadow: 0 0 2px rgba(110, 187, 199, 0.01);
   animation: dialog-divider-flow 3s linear infinite;
 }
+
+.dialog-divider-progress:has(> [role="progressbar"]) {
+  opacity: var(--dialog-wait-opacity, 1);
+}
+.dialog-divider-progress > [role="progressbar"] {
+  display: var(--dialog-wait-display, block);
+}
+
+/* 实色底线和白色亮段沿同一条轨迹流动。 */
+.dialog-divider-progress {
+  opacity: 0;
+  transition: opacity 240ms ease-in-out;
+  background: inherit;
+  background-color: #16b5d6;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    #62efff 25%,
+    white 44% 56%,
+    #62efff 75%,
+    transparent
+  );
+  box-shadow:
+    0 0 4px rgb(54 222 255 / 65%),
+    0 1px 1px #07354a;
+}
+
 @keyframes dialog-divider-flow {
   from {
     background-position: -30% 0;
   }
   to {
     background-position: 130% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send-state-enter-active,
+  .send-state-leave-active,
+  .dialog-divider-progress {
+    transition: none;
+  }
+
+  .dialog-divider-glow {
+    animation: none;
+    background-position: center;
   }
 }
 
@@ -986,6 +1277,20 @@ defineExpose({
 </style>
 
 <style>
+@reference "tailwindcss";
+
+/* 工具提示离场后恢复加速。右上角的执行状态只在宽屏可见。 */
+body:has(> [data-notification-source="tool-call"]) .dialog-divider-glow {
+  --dialog-wait-opacity: 0;
+  --dialog-wait-display: none;
+}
+.main-box:has([data-tool-activity]) .dialog-divider-glow {
+  @variant xl {
+    --dialog-wait-opacity: 0;
+    --dialog-wait-display: none;
+  }
+}
+
 /* 底部 Home 指示器安全区：对话框本体铺到屏幕底（其半透明底盖住背景条带），
      仅内容底部让出 env() 高度，输入框不被 Home 指示器遮挡（桌面/Android 桌面 env=0）。
      外观（渐变底色 / 圆角 / 文字色）固定于此，投屏窗口另有 !important 覆盖。 */

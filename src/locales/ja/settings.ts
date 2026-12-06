@@ -1,6 +1,10 @@
 export default {
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "前へ",
+    firstPage: "最初のページ",
+    lastPage: "最後のページ",
     nextPage: "次へ",
     loading: "読み込み中...",
     pageOf: "{current} / {total} ページ",
@@ -8,7 +12,7 @@ export default {
   },
   identity: {
     title: "わたしの身分",
-    hint: "「わたし」が誰かを決めます：名前・サブタイトル・チャットに注入される身分プロンプト・各キャラとの関係／相手への認識。いつでも途中で切り替えでき、会話履歴は保持されます（シナリオ進行中を除く）。",
+    hint: "キャラクターから見た「わたし」。いつでも切り替えられ、会話履歴は保持されます。",
     scriptBlocked: "シナリオ進行中は身分を変更できません。先にシナリオを終了してください。",
     newGame: "この身分で新しい会話",
     newGameConfirm:
@@ -72,7 +76,7 @@ export default {
     empty: "会話履歴はまだありません。あの子とおしゃべりしてみよう(*^▽^*)",
     backtrackTip: "このメッセージまで巻き戻します（このメッセージ以降の会話はすべて消去されます）",
     backtrack: "巻き戻し",
-    thinking: "思考プロセス（{count} 文字）",
+    thinking: "{count} 文字の思考",
     playVoice: "音声を再生",
     generateVoice: "音声を生成",
     generateVoiceFailed: "音声の生成に失敗：{error}",
@@ -83,13 +87,32 @@ export default {
     backtrackConfirmTitle: "巻き戻しの確認",
     backtrackFailed: "巻き戻しに失敗しました：{error}",
     emotionTitle: "感情: {tag}",
+    opening: "オープニング",
+    rounds: "ターン一覧",
+    search: "セリフを検索",
+    all: "すべて",
+    narration: "ナレーション",
+    hitCount: "{n} 件ヒット",
+    noHits: "一致するセリフはありません",
+    olderHit: "前へ（古い）",
+    newerHit: "次へ（新しい）",
+    backToLatest: "最新へ戻る",
   },
   achievement: {
-    title: "実績一覧（実験的）",
-    rare: "レア",
-    normal: "ノーマル",
+    title: "実績手帳",
+    collection: "収集状況",
+    contents: "目次",
+    unlocked: "達成済み",
+    kinds: { progress: "進捗", achievement: "実績", challenge: "挑戦" },
+    task: "課題",
+    reward: "報酬",
+    noReward: "報酬なし",
+    resetPage: "このページの進捗をリセット",
+    resetConfirm: "このページの実績の進捗をすべてリセットしますか？",
+    emptyPage: "まだ実績がありません",
+    unlockedAt: "達成日時 {time}",
+    locked: "未達成",
     items: {
-      first_chat: { title: "初めまして", description: "钦灵との最初の会話を完了した" },
       chat_master: { title: "おしゃべりさん", description: "钦灵との会話を10回完了した" },
       first_pomodoro: { title: "集中タイム", description: "初めてポモドーロを使った" },
       night_owl: { title: "夜更かし", description: "深夜（23:00-04:00）に钦灵とチャットした" },
@@ -118,18 +141,32 @@ export default {
       noSubtitle: "サブタイトルなし",
       switchCharacter: "キャラクター変更",
     },
+    album: {
+      all: "すべてのキャラクター",
+      count: "{n} 枚",
+      empty: "アルバムはまだ空です",
+      emptyDesc: "ディレクターパネルの「撮影」で撮った写真を保存できます",
+      delete: "削除",
+      confirmDelete: "削除を確認",
+      close: "閉じる",
+      details: "詳細",
+      hideDetails: "詳細を閉じる",
+      noLines: "この写真にはセリフが残っていません",
+    },
     workshop: {
       title: "ワークショップ",
       enter: "ワークショップへ",
     },
     createScript: {
       title: "自分のシナリオを作る",
+      openEditor: "脚本エディター",
       guide: "ガイドサイトを見る",
     },
   },
   character: {
     list: {
-      title: "キャラクター一覧（切り替えると新しい会話が始まります）",
+      title: "キャラクター一覧",
+      desc: "切り替えると新しい会話が始まります。お気に入りは先頭に並びます。",
       noDesc: "キャラクターの説明なし",
     },
     openFolder: {
@@ -251,6 +288,7 @@ export default {
       animationDesc: "アニメーションの設定",
       navAuto: "自動（PC は上、スマホは下）",
       navTop: "上部",
+      navLeft: "左側（PC のみ）",
       navBottom: "下部",
       clickEffectBa: "スターグロー",
       clickEffectLegacy: "クラシック",
@@ -286,6 +324,7 @@ export default {
       创意工坊: "ワークショップ",
       日志配置: "ログ設定",
       主动对话配置: "自動会話設定",
+      好感度: "好感度",
     },
     subcategories: {
       高级选项: "詳細オプション",
@@ -299,6 +338,7 @@ export default {
       基础开关: "基本スイッチ",
       视觉感知设置: "視覚認識設定",
       感知与话题配置: "認識・話題設定",
+      通用: "一般",
     },
     subcategoryDescs: {
       高级选项: "AI の会話動作を調整する詳細パラメータ",
@@ -358,8 +398,8 @@ export default {
       log: {
         enable: "実行ログをファイルに書き込む（data/log/app/ ディレクトリ）",
         retention_days: "ログファイルの保持日数。超過分は起動時に自動削除",
-        llm_request_body:
-          "各 LLM リクエストの完全な JSON を data/log/llm/ に記録（デフォルトオフ）",
+        llm_call_log:
+          "各 LLM リクエストのリクエストとレスポンスを data/log/llm/ に記録（ストリーム／非ストリーム両方、1日超は自動削除、保存後すぐ有効、デフォルトオフ）",
         genai_debug:
           "genai SDK のデバッグログを有効化（リクエスト/レスポンス詳細、保存後すぐ有効、デフォルトオフ）",
       },
@@ -379,6 +419,13 @@ export default {
   },
   workshop: {
     title: "ワークショップ",
+    uploadGuide: "ワークショップ投稿ガイド",
+    categories: {
+      character: "キャラクター",
+      assets: "素材",
+      scripts: "ストーリー",
+      other: "その他",
+    },
     all: "すべて",
     hot: "人気順",
     newest: "新着順",
@@ -407,6 +454,11 @@ export default {
   },
   plugins: {
     title: "プラグイン",
+    overview: "プラグイン管理",
+    overviewDesc:
+      "インストール済みプラグインの有効/無効を切り替え、アーカイブから新しいプラグインを導入します",
+    installed: "インストール済み",
+    saved: "設定を保存しました",
     envHint: "環境変数（プロセスから読取）：",
     envFromProcess: "プロセス環境から",
     saveConfig: "保存",
@@ -788,6 +840,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "AI が画像を見て説明を書けるよう、先にシーン画像を選んでください",
     title: {
       create: "シーンを追加",
       update: "シーンを更新",
@@ -852,14 +905,31 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: {
+        title: "シーン管理",
+        desc: "シーンの切替・作成・整理、背景カテゴリとお気に入り順の管理",
+      },
+      effects: {
+        title: "パーティクルと天気",
+        desc: "雰囲気パーティクルと天気エフェクトは別レイヤーで同時に使えます",
+      },
+      extra: {
+        title: "その他の設定",
+        desc: "シーン感知、表示モード、ハードウェア性能検出",
+        groupDisplay: "シーンと表示",
+      },
+    },
     scene: {
+      music: "シーンの音楽と環境音",
       title: "シーン管理",
-      current: "現在のシーン：",
+      current: "現在のシーン",
       none: "なし",
       create: "シーンを作成",
       upload: "背景をアップロード",
       openFolder: "フォルダーを開く",
       delete: "削除",
+      deleteCurrent: "現在のシーンを削除",
       edit: "シーンを編集",
       noDescription: "説明なし（選択してもナレーションは発生しません）",
       location: {
@@ -916,12 +986,9 @@ export default {
       unfavoredZone: "お気に入り以外",
       onlyAll: "シーン順を変更する前に「すべて」カテゴリに切り替えてください。",
     },
-    pagination: {
-      first: "← 最初",
-      last: "最後 →",
-    },
     particle: {
       title: "パーティクル選択",
+      desc: "背景の上に重なる雰囲気パーティクル",
       none: "なし",
       starField: "星空",
       sakura: "桜",
@@ -932,6 +999,7 @@ export default {
     },
     weather: {
       title: "天気",
+      desc: "雨・雪・霧などの天気効果。会話中の天気ナレーションにも影響します",
       none: "なし",
       drizzle: "小雨",
       rain: "雨",
@@ -942,9 +1010,12 @@ export default {
       city: "都市",
       cityPlaceholder: "例：成都",
       autoSync: "天気同期",
+      autoSyncDesc: "入力した都市の実際の天気に自動で合わせます。手動で天気を選ぶとオフになります",
     },
     animation: {
-      sceneAwareness: "シーン感知を有効化（シーン切替時にナレーションを発生）",
+      sceneAwareness: "シーン感知",
+      sceneAwarenessDesc:
+        "AI がシーンを切り替えたときにシーンのナレーションを発生させます（セーブごとに保存）",
     },
     hdr: {
       title: "HDR 表示",
@@ -956,12 +1027,13 @@ export default {
     },
     perf: {
       title: "性能チェック",
+      desc: "CPU と GPU の性能ランクを検出し、アニメーションの推奨フレームレートを算出します",
       detecting: "ハードウェア性能をチェック中…",
-      cpuName: "CPU 名：",
-      gpuName: "最高性能 GPU：",
-      activeGpuName: "現在使用中の GPU：",
-      combinedTier: "性能ランク（最低値）：",
-      suggestedFps: "推奨フレームレート：",
+      cpuName: "CPU 名",
+      gpuName: "最高性能 GPU",
+      activeGpuName: "現在使用中の GPU",
+      combinedTier: "性能ランク（最低値）",
+      suggestedFps: "推奨フレームレート",
       detectingShort: "チェック中…",
       redetect: "再チェック",
       fetchFailed: "ハードウェア性能情報の取得に失敗しました",
@@ -980,6 +1052,45 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: { title: "テキストと会話", desc: "フォント、表示速度、セリフ結合と返答の長さ" },
+      style: { title: "スタイル", desc: "カラーモードと入力欄のレイアウト" },
+      extra: { title: "その他の機能", desc: "リマインダー、音声サービスと会話履歴" },
+      sync: { title: "同期と更新", desc: "アップデート、データ同期と LAN 同期" },
+    },
+    language: {
+      title: "表示言語",
+      desc: "アプリの表示言語を切り替えます。即時反映され、自動で保存されます",
+    },
+    accent: {
+      title: "テーマカラー",
+      desc: "ボタン、スイッチ、スライダー、選択中の項目の色",
+      custom: "カスタムカラー",
+      reset: "デフォルトに戻す",
+      presets: {
+        sky: "スカイ",
+        mint: "ミント",
+        lilac: "ライラック",
+        mist: "ミスト",
+        amber: "アンバー",
+        coral: "コーラル",
+        sakura: "サクラ",
+      },
+    },
+    groups: {
+      display: "テキスト表示",
+      merge: "セリフ結合",
+      conversation: "会話",
+      voice: "音声",
+      history: "会話履歴",
+    },
+    zoom: {
+      title: "画面の拡大率",
+      desc: "Ctrl を押しながらマウスホイールを回すと、50%〜200% の範囲で自由に調整できます",
+      small: "小",
+      medium: "中",
+      large: "大",
+    },
     font: {
       title: "表示フォント",
       selectHint: "表示するフォントを選択",
@@ -1015,6 +1126,10 @@ export default {
     sedentary: {
       title: "座りっぱなし・水分リマインダー",
       desc: "有効にすると40分ごとにリマインドします。健康のための小さなアシスタントです",
+    },
+    inputDock: {
+      title: "入力欄ドッキングモード",
+      desc: "AIの思考・返信中に入力欄がカプセル状に縮んでダイアログ下部に貼り付き、次のセリフを先に打ち込めます（フォーカスも失いません）。オフにすると従来の入力・返信切り替えレイアウトに戻ります",
     },
     memory: {
       title: "永続メモリを有効化",
@@ -1089,13 +1204,25 @@ export default {
       successMessage: "会話履歴を削除しました",
       errorTitle: "削除失敗",
       errorMessage: "会話履歴の削除に失敗しました",
+      desc: "現在のフリー会話の記録をすべて消去します。先にセーブすることをおすすめします",
     },
     refreshTts: {
       success: "TTSの更新に成功しました。TTSが利用可能になると自動的に呼び出されます",
       error: "TTSの更新に失敗しました",
+      desc: "音声が出ない、または途中で切れたときに再接続します",
+      button: "更新",
     },
   },
   sound: {
+    sections: {
+      basic: { title: "基本設定", desc: "出力デバイス、各種音量と会話効果音" },
+      library: { title: "音楽と環境音", desc: "BGM の再生・カテゴリと環境音トラック" },
+      smart: {
+        title: "スマートミュージック",
+        desc: "時間帯・会話の雰囲気・シーン・天気・パーティクルで BGM を自動切替",
+      },
+    },
+    groups: { output: "出力", volume: "音量" },
     volume: {
       character: "キャラクター音量",
       bubble: "吹き出し音量",
@@ -1175,6 +1302,49 @@ export default {
       deleteFailed: "環境音の削除に失敗しました",
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
     },
+    smart: {
+      enabledDesc:
+        "時間帯・会話の雰囲気・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
+      timeSlots: "時間帯ごとの既定音楽",
+      timeSlotsDesc:
+        "設定した時間帯に入るとそのプレイリストを再生します。手動で選んだ曲は戻されません",
+      addSlot: "時間帯を追加",
+      ambience: "シーン・天気・パーティクルの音",
+      ambienceDesc:
+        "対応するシーン・天気・パーティクルに切り替わると紐付けた音楽と環境音を再生し、離れるとその環境音だけを止めます",
+      weather: "天気",
+      particle: "パーティクル",
+      scene: "シーン",
+      noScenes: "なし",
+      edit: "設定",
+      clear: "紐付けを解除",
+      unset: "未設定",
+      pickerMusic: "BGM（複数選択でプレイリスト再生）",
+      pickerAmbient: "環境音（複数選択可）",
+      pickerEmpty: "音声がありません",
+      agent: "雰囲気で選曲",
+      agentDesc:
+        "中級の神様 Agent が最近の会話の雰囲気に合わせて曲を切り替えます。説明付きの曲だけが対象で、手動で選んだ曲はすぐには戻されません",
+      agentInterval: "判定間隔（ラウンド）",
+      agentIntervalHint: "何ラウンドごとに曲を変えるか判定するか",
+      agentWindow: "参照するセリフ数",
+      agentWindowHint: "判定時に参照する直近のセリフ数",
+      agentRag: "検索しきい値（曲）",
+      agentRagHint: "説明付きの曲がこの数を超えると、雰囲気で候補をこの数だけ検索してから選びます",
+    },
+    meta: {
+      musicTitle: "音楽の設定",
+      ambientTitle: "環境音の設定",
+      edit: "名前・音量・説明を設定",
+      alias: "表示名",
+      volume: "相対音量",
+      volumeHint: "全体の音量に掛け合わせて、音量差のある曲を揃えます",
+      description: "説明",
+      descriptionPlaceholder:
+        "例：クラシックの要素を含む優しいピアノ曲。旋律が美しくテンポはゆったりで、静かで上品な場面に合う。",
+      save: "保存",
+      cancel: "キャンセル",
+    },
     common: {
       delete: "削除",
       selectedCount: "{count} 個のファイルを選択中",
@@ -1191,6 +1361,13 @@ export default {
       empty: '設定済みのモデルはまだありません。"モデルを追加"をクリックして設定を始めましょう',
       unnamed: "(名前未設定)",
       modelNotSet: "モデル未設定",
+      groupLlm: "大規模言語モデル",
+      groupImage: "画像生成モデル",
+      groupMedia: "視覚・音声モデル",
+      groupEmpty: "まだありません",
+      addLlm: "大規模言語モデル",
+      addImage: "画像生成モデル",
+      addMedia: "視覚・音声モデル",
     },
     role: {
       chat: "会話",
@@ -1202,6 +1379,18 @@ export default {
       visionModel: "ビジョンモデル",
       notSelected: "未選択",
       followChat: "会話モデルに従う",
+      godAgentBasic: "初級ゴッドAgent",
+      godAgentMedium: "中級ゴッドAgent",
+      godAgentAdvanced: "上級ゴッドAgent",
+      audio: "音声",
+      image: "画像生成",
+      audioModel: "音声認識モデル",
+      videoModel: "動画認識モデル",
+      imageModel: "既定の画像生成モデル",
+      followUpperTier: "上の階層に従う",
+      notSet: "未設定",
+      comingSoon: "近日対応",
+      thinking: "深い思考",
     },
     action: {
       edit: "編集",
@@ -1216,6 +1405,9 @@ export default {
     },
     form: {
       presets: "プリセット（クイック設定）",
+      sectionConnection: "接続",
+      sectionParams: "生成パラメータ",
+      sectionMultimodal: "マルチモーダル",
       label: "名前",
       labelPlaceholder: "例: DeepSeek V3",
       providerType: "プロバイダータイプ",
@@ -1237,10 +1429,16 @@ export default {
       effortXhigh: "Xhigh（超高）",
       providerCodex: "OpenAI Codex（ChatGPT サブスクリプション）",
       apiKey: "API キー",
+      showApiKey: "API キーを表示",
+      hideApiKey: "API キーを隠す",
       baseUrl: "API URL",
       temperature: "Temperature（空欄ならデフォルト）",
       topP: "Top P（空欄ならデフォルト）",
       enableThinking: "思考チェーンを有効化（一部のモデルのみ対応）",
+      category: "グループ",
+      supportAudio: "音声入力に対応",
+      supportAudioHint:
+        "有効にすると、音声を音声認識モデルで説明せず、この会話モデルへ直接送ります",
       supportVision: "画像認識をサポート（ネイティブマルチモーダル）",
       supportVisionHint:
         "ONにすると画像・スクリーンショットを直接この対話モデルへ送信し、ナレーターの転述を経由しません",
@@ -1272,6 +1470,7 @@ export default {
       chatSwitched: "会話モデルを切り替え、適用しました！",
       translateSwitched: "翻訳モデルを切り替え、適用しました！",
       godAgentSwitched: "ゴッドAgentを切り替え、適用しました！",
+      roleSwitched: "役割の割り当てを更新しました！",
       switchFailed: "切り替えに失敗しました: {error}",
     },
     codex: {
@@ -1297,7 +1496,6 @@ export default {
   },
 
   tts: {
-    title: "TTS 設定",
     switch: {
       label: "グローバルローカル TTS",
       enabled: "有効",
@@ -1470,7 +1668,6 @@ export default {
   },
 
   asr: {
-    title: "音声認識",
     sections: { inputMethod: "入力方法" },
     pttKey: "押して話すショートカット",
     pttKeyHint:
@@ -1702,6 +1899,10 @@ export default {
     deleteSelected: "選択した {count} 件を削除",
   },
   memoryDebug: {
+    recallTitle: "過去の記憶検索（RAG）",
+    recallHint:
+      "現在の会話の最新の検索状態、出典、一致理由、キャッシュ状況を表示します。検索にはセーブが必要です。履歴やキャラクターの変更後は古い情報を表示しません。",
+    recallEmpty: "現在の会話に有効な検索情報はありません。",
     title: "永続記憶デバッグ",
     rolesTitle: "キャラクター",
     noRoles: "確認できるキャラクターがいません（先にキャラクターを登場させてください）",
@@ -1725,9 +1926,9 @@ export default {
       "上の interval / window は実行時の有効値です。設定の変更は再起動後に反映されます。",
     storeTitle: "① 記憶バンク（保存されている実体）",
     storeHint: "完全・切り詰めなし",
-    charsOf: "{stored} 文字 / 上限 {limit} 文字",
-    charsNoLimit: "{stored} 文字 / 上限なし",
-    truncatedTag: "注入時に切り詰め",
+    charsOf: "{stored} 文字 / 圧縮目標 {limit} 文字",
+    charsNoLimit: "{stored} 文字 / 目標なし",
+    truncatedTag: "圧縮目標を超過",
     metaLine: "ポインタ {pointer} · 更新 {updated} · schema v{schema}",
     section: {
       short_term: "直近の振り返り（短期要約）",
@@ -1736,7 +1937,7 @@ export default {
       promises: "約束",
     },
     injectedTitle: "② 注入ビュー",
-    injectedHint: "LLM が実際に受け取る内容（上限で切り詰め済み）",
+    injectedHint: "LLM が実際に受け取る内容（文字数での切り詰めなし）",
     injectedSystem: "system 記憶ブロック（短期要約は含まない）",
     injectedShortTerm: "短期振り返りの接頭辞（最初の user の前に付与）",
     injectedShortTermEmpty: "注入なし",

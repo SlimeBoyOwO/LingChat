@@ -315,3 +315,24 @@ pub(super) async fn notify_costume_change(
     );
     let _ = app.emit("role:list-updated", ());
 }
+
+/// 识图模型看服装立绘，生成服装描述，由前端填进描述框。
+#[tauri::command]
+pub async fn describe_costume_image(
+    app: AppHandle,
+    image_path: String,
+    character_name: String,
+    costume_name: String,
+) -> Result<String, String> {
+    let bytes = tokio::fs::read(&image_path)
+        .await
+        .map_err(|e| format!("读取立绘失败：{e}"))?;
+    crate::ai_service::god_agent::capabilities::vision::describe_costume(
+        &app,
+        &bytes,
+        character_name.trim(),
+        &costume_name,
+    )
+    .await
+    .map_err(|e| format!("生成服装描述失败：{e}"))
+}

@@ -7,48 +7,47 @@
     @cancel.prevent="close"
   >
     <form
-      class="w-full max-w-md space-y-5 rounded-2xl border border-white/20 bg-slate-900 p-6 text-white shadow-2xl"
+      class="glass-stage w-full max-w-md space-y-5 rounded-2xl border border-(--rule) bg-(--note) p-6 text-(--ink) shadow-2xl"
       @submit.prevent="submit"
     >
-      <h2 id="new-character-title" class="text-xl font-bold">
+      <h2 id="new-character-title" class="text-lg font-bold">
         {{ t("settings.character.new.title") }}
       </h2>
-      <p class="text-sm text-white/70">{{ t("settings.character.new.hint") }}</p>
-      <label class="block space-y-2">
-        <span>{{ t("settings.character.new.name") }}</span>
+      <p class="text-sm leading-relaxed text-(--muted)">{{ t("settings.character.new.hint") }}</p>
+      <label class="block space-y-1.5">
+        <span class="text-xs font-medium text-(--muted)">{{
+          t("settings.character.new.name")
+        }}</span>
         <input
           ref="nameInput"
           v-model="name"
           required
           maxlength="100"
           :disabled="creating"
-          class="w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2"
+          class="stage-field py-2"
         />
       </label>
-      <label class="block space-y-2">
-        <span>{{ t("settings.character.new.folder") }}</span>
+      <label class="block space-y-1.5">
+        <span class="text-xs font-medium text-(--muted)">{{
+          t("settings.character.new.folder")
+        }}</span>
         <input
           v-model="folder"
           required
           maxlength="80"
           :disabled="creating"
-          class="w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2"
+          class="stage-field py-2"
         />
       </label>
-      <p v-if="error" role="alert" class="text-sm text-rose-300">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-sm text-red-300">{{ error }}</p>
       <div class="flex justify-end gap-3">
-        <button
-          type="button"
-          :disabled="creating"
-          class="rounded-xl px-4 py-2 hover:bg-white/10 disabled:opacity-50"
-          @click="close"
-        >
+        <button type="button" :disabled="creating" class="stage-btn" @click="close">
           {{ t("settings.character.new.cancel") }}
         </button>
         <button
           type="submit"
           :disabled="creating || !name.trim() || !folder.trim()"
-          class="rounded-xl bg-indigo-500 px-4 py-2 hover:bg-indigo-400 disabled:opacity-50"
+          class="stage-btn-primary"
         >
           {{ t(creating ? "settings.character.new.creating" : "settings.character.new.confirm") }}
         </button>

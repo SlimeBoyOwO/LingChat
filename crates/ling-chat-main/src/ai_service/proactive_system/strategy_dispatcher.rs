@@ -1,36 +1,16 @@
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::god_agent::capabilities::vision::{ImageIntent, deliver_image};
 use crate::ai_service::proactive_system::config::ProactiveConfig;
 use crate::ai_service::proactive_system::types::{
     IntentType, PerceptionResult, ProactivePrompt, UserScheduleSettings, UserState,
 };
-use crate::ai_service::screen_analyzer::{
-    ImageIntent, ScreenAnalyzer, ScreenAnalyzerConfig, capture_screen_as_jpeg, deliver_image,
-};
+use crate::utils::screen_capture::capture_screen_as_jpeg;
 use chrono::Local;
 use rand::RngExt;
-use tokio::sync::Mutex;
 
-pub struct StrategyDispatcher {
-    screen_analyzer: Mutex<ScreenAnalyzer>,
-}
+pub struct StrategyDispatcher;
 
 impl StrategyDispatcher {
-    pub fn new(app_handle: &tauri::AppHandle) -> Self {
-        Self {
-            screen_analyzer: Mutex::new(ScreenAnalyzer::new(ScreenAnalyzerConfig::resolve(
-                app_handle,
-            ))),
-        }
-    }
-
-    /// 更新配置（同时同步 ScreenAnalyzer 的配置，同步执行无需 async）。
-    pub fn update_config(&self, app_handle: &tauri::AppHandle) {
-        // try_lock: update_config 不涉及 async，用同步锁即可
-        if let Ok(mut sa) = self.screen_analyzer.try_lock() {
-            sa.update_config(ScreenAnalyzerConfig::resolve(app_handle));
-        }
-    }
-
     /// 生成主动对话的 Prompt。
     /// 优先顺序: ImportantDay (每天仅一次) > Todo > Screen Observation > Topic
     pub async fn get_proactive_prompt(
@@ -236,22 +216,18 @@ impl StrategyDispatcher {
             .and_then(|role| role.display_name.clone())
             .unwrap_or_else(|| "你".to_string());
 
-        // 桌面截图交给识图投递决定：原生生图当轮直发（不写记忆），否则转述成一段画面描述。
+        // 桌面截图交给识图投递决定：原生识图当轮直发（不写记忆），否则转述成一段画面描述。
         // 两种方式都由投递给出本轮要用的那句 prompt，转述失败时没有 prompt，本轮窥屏作罢。
         let jpeg_bytes = capture_screen_as_jpeg()?;
-        let delivery = {
-            let mut analyzer = self.screen_analyzer.lock().await;
-            deliver_image(
-                app,
-                &mut analyzer,
-                &jpeg_bytes,
-                ImageIntent::PeekDesktop {
-                    ai_name: &ai_name,
-                    user_name,
-                },
-            )
-            .await
-        };
+        let delivery = deliver_image(
+            app,
+            &jpeg_bytes,
+            ImageIntent::PeekDesktop {
+                ai_name: &ai_name,
+                user_name,
+            },
+        )
+        .await;
 
         Some(ProactivePrompt {
             raw_prompt: delivery.text?,

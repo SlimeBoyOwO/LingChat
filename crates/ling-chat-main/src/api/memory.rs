@@ -8,8 +8,47 @@ use serde::Serialize;
 use tauri::Manager;
 
 use crate::AppState;
-use crate::ai_service::game_system::persistent_memory_system::MemorySystemSnapshot;
+use crate::ai_service::game_system::memory::cache::MemoryCacheStats;
+use crate::ai_service::game_system::memory::persistent::MemorySystemSnapshot;
 use crate::ai_service::types::LlmMessage;
+use crate::db::managers::role_repo::RoleRepo;
+use ling_chat_notes::{Note, NotesStore};
+
+/// 只展示仍属于当前角色、存档和来源版本的检索结果。
+#[tauri::command]
+pub async fn get_memory_recall_snapshot(
+    app: tauri::AppHandle,
+) -> Result<Option<crate::ai_service::game_system::memory::recall::RecallDebugSnapshot>, String> {
+    let state = app.state::<AppState>();
+    let snapshot = state.memory_recall.debug_snapshot();
+    let status = {
+        let service = state.ai_service.lock().await;
+        service.game_status.clone()
+    };
+    let snapshot = {
+        let status = status.lock().await;
+        snapshot.filter(|snapshot| snapshot.stamp.matches(&status))
+    };
+    if let Some(snapshot) = &snapshot {
+        if let Some(response) = &snapshot.response {
+            let scope = crate::ai_service::game_system::memory::scope::MemoryScopeSnapshot::load(
+                &state.db,
+                &ling_chat_notes::NotesStore::new(crate::api::data_dir()),
+                response.scope_key.save_id,
+                response.scope_key.role_id,
+                &snapshot.stamp.display_name,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            if scope.key() != &response.scope_key {
+                return Ok(None);
+            }
+        }
+    }
+    // 读取来源期间可能切换会话，返回前再检查一次。
+    let current = status.lock().await;
+    Ok(snapshot.filter(|snapshot| snapshot.stamp.matches(&current)))
+}
 
 /// 角色选择器的一项。刻意只带廉价字段，不含计数与快照
 /// （那些要锁 bank 并扫描台词历史，属于详情接口）。
@@ -112,6 +151,59 @@ pub async fn get_memory_debug_overview(
         roles_from_onstage,
         roles,
     })
+}
+
+/// 某角色可见的手动笔记：当前存档共享的存档笔记 + 该角色的全局笔记。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleMemoryNotes {
+    /// 笔记文件名所用的权威展示名。
+    pub role_name: String,
+    /// `None` = 自由对话，此时只有尚未落档的暂存笔记。
+    pub active_save_id: Option<i32>,
+    pub save_notes: Vec<Note>,
+    pub role_notes: Vec<Note>,
+}
+
+#[tauri::command]
+pub async fn get_role_memory_notes(
+    app: tauri::AppHandle,
+    role_id: i32,
+) -> Result<RoleMemoryNotes, String> {
+    let state = app.state::<AppState>();
+    let role = RoleRepo::get_role_by_id(&state.db, role_id)
+        .await
+        .map_err(|error| format!("读取角色失败: {error}"))?
+        .ok_or_else(|| format!("角色 {role_id} 不存在"))?;
+    let role_name = crate::api::character::read_character_settings(
+        role.resource_folder.as_deref().unwrap_or_default(),
+    )
+    .ai_name;
+    let role_notes = NotesStore::new(crate::api::data_dir())
+        .load(&role_name)
+        .map_err(|error| format!("读取角色笔记失败: {error}"))?;
+
+    let game_status = {
+        let service = state.ai_service.lock().await;
+        service.game_status.clone()
+    };
+    let gs = game_status.lock().await;
+    let (active_save_id, save_notes) = match gs.active_save_id {
+        Some(save_id) => (Some(save_id), gs.save_notes.clone()),
+        None => (None, gs.pending_save_notes.clone()),
+    };
+    Ok(RoleMemoryNotes {
+        role_name,
+        active_save_id,
+        save_notes,
+        role_notes,
+    })
+}
+
+/// 检索缓存的累计命中与占用，只读。
+#[tauri::command]
+pub fn get_memory_cache_stats(app: tauri::AppHandle) -> MemoryCacheStats {
+    app.state::<AppState>().memory_recall.cache_stats()
 }
 
 /// 取某角色永久记忆的只读快照。

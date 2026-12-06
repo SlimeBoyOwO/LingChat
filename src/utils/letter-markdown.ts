@@ -9,7 +9,6 @@ import { Marked, type TokenizerAndRendererExtension } from "marked";
 import katex from "katex";
 import hljs from "highlight.js/lib/common";
 import "katex/dist/katex.min.css";
-import "highlight.js/styles/github.css";
 import { escapeHtml } from "@/utils/escapeHtml";
 
 function renderTex(tex: string, displayMode: boolean): string {

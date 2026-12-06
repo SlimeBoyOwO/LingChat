@@ -6,6 +6,7 @@ export default {
   save: "保存",
   delete: "刪除",
   close: "閂埋",
+  back: "返回",
   loading: "載入緊…",
   exitTitle: "退出確認",
   exitMessage: "真係要退出程式咩？",

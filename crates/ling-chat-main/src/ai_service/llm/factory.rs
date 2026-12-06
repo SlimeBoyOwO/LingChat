@@ -22,7 +22,7 @@ pub fn build_http_client(timeout_secs: u64) -> Result<Client> {
 pub fn create_llm_client(cfg: LlmConfig) -> Result<LlmClient> {
     let http = build_http_client(cfg.timeout_secs)?;
     let provider: Box<dyn LlmProvider> = match cfg.provider.to_lowercase().as_str() {
-        "deepseek" | "openai" | "lmstudio" | "gemini" => {
+        "deepseek" | "openai" | "lmstudio" | "gemini" | "minimax" => {
             Box::new(GenaiProvider::new(&cfg, http.clone())?)
         },
         "kimicode" => Box::new(KimiCodeProvider::from_config(&cfg)?),

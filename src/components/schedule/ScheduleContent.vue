@@ -1,155 +1,72 @@
 <template>
-  <div class="flex w-full flex-1 flex-col overflow-hidden md:flex-row" :class="containerClass">
-    <!-- 导航菜单 (左侧)：宽屏始终可见；窄屏仅在浏览菜单层级时可见 -->
-    <aside
-      v-show="!uiStore.isNarrowScreen || narrowViewLevel === 'menu'"
-      class="flex w-full flex-col border-r border-cyan-300 p-6 md:w-64"
-      :class="{ 'min-h-0 flex-1': uiStore.isNarrowScreen }"
-    >
-      <div
-        class="text-brand inset_0_1px_1px_rgba(255,255,255,0.1)] mb-8 flex items-center space-x-3 rounded-lg px-3.75 py-2.5 text-base font-bold"
-      >
-        <div class="relative">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500 text-white shadow-lg"
-          >
-            <Sparkles :size="20" />
-          </div>
-        </div>
-        <h1 class="text-xl font-bold tracking-tight text-white">LingChat AI</h1>
-      </div>
+  <GlassSplit
+    :pane="uiStore.isNarrowScreen ? (narrowViewLevel === 'menu' ? 'index' : 'main') : undefined"
+    :title="titleInfo.title"
+    :subtitle="titleInfo.subtitle"
+  >
+    <template #index>
+      <h2 class="flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
+        <PawPrint
+          :size="20"
+          :stroke-width="1.7"
+          class="shrink-0 -rotate-12 text-(--stage-accent)"
+        />
+        {{ $t("ui.schedulePanel.title") }}
+      </h2>
 
-      <nav class="min-h-0 w-full flex-1 space-y-2 overflow-y-auto">
+      <nav
+        class="mt-5 flex min-h-0 flex-col gap-0.5 border-t border-(--rule) pt-3"
+        :aria-label="$t('ui.schedulePanel.title')"
+      >
         <button
-          class="adv-nav-link relative z-10 flex w-full items-center space-x-6 rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
-          @click="changeView('schedule_groups')"
+          v-for="item in navItems"
+          :key="item.view"
+          type="button"
+          class="stage-nav-item"
+          :aria-current="uiStore.scheduleView.startsWith(item.prefix) ? 'page' : undefined"
+          @click="changeView(item.view)"
         >
-          <Layers :size="18" />
-          <span>{{ $t("ui.scheduleContent.navSchedule") }}</span>
-        </button>
-        <button
-          class="adv-nav-link relative z-10 flex w-full items-center space-x-6 rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
-          @click="changeView('todo_groups')"
-        >
-          <CheckCircle2 :size="18" />
-          <span>{{ $t("ui.scheduleContent.navTodo") }}</span>
-        </button>
-        <button
-          class="adv-nav-link relative z-10 flex w-full items-center space-x-6 rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
-          @click="changeView('calendar')"
-        >
-          <CalendarDays :size="18" />
-          <span>{{ $t("ui.scheduleContent.navCalendar") }}</span>
-        </button>
-        <button
-          class="adv-nav-link relative z-10 flex w-full items-center space-x-6 rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
-          @click="changeView('proactive_settings')"
-        >
-          <Cat :size="18" />
-          <span>{{ $t("ui.scheduleContent.navProactive") }}</span>
-        </button>
-        <button
-          class="adv-nav-link relative z-10 flex w-full items-center space-x-6 rounded-lg px-5 py-3 text-white no-underline transition-colors duration-200 hover:bg-gray-200 hover:text-black active:font-bold active:text-white"
-          @click="changeView('tool_calls')"
-        >
-          <Wrench :size="18" />
-          <span>{{ $t("ui.scheduleContent.navToolCalls") }}</span>
+          <component :is="item.icon" :size="16" class="shrink-0" />
+          <span class="truncate">{{ $t(item.label) }}</span>
         </button>
       </nav>
 
-      <div class="mt-auto mb-6 rounded-2xl border border-cyan-500/20 bg-cyan-50/10 p-4">
+      <div class="stage-card my-10 px-4 py-3.5">
         <Toggle :checked="widgetOpen" @change="toggleWidget">
-          <span class="text-brand text-xs font-bold">{{
+          <span class="text-sm font-semibold text-(--ink)">{{
             $t("ui.scheduleContent.todoWidgetTitle")
           }}</span>
         </Toggle>
-        <p class="mt-2 text-xs leading-relaxed text-white/70">
+        <p class="mt-2 text-xs leading-relaxed text-(--muted)">
           {{ $t("ui.scheduleContent.todoWidgetTip") }}
         </p>
       </div>
-    </aside>
+    </template>
 
-    <main
-      v-show="!uiStore.isNarrowScreen || narrowViewLevel === 'content'"
-      class="flex w-full flex-1 flex-col overflow-hidden"
-    >
-      <header
-        class="flex shrink-0 items-center justify-between border-b border-cyan-300"
-        :class="uiStore.isNarrowScreen ? 'px-3 py-3' : 'mt-2 p-6'"
+    <template #lead>
+      <button
+        v-if="uiStore.isNarrowScreen || isDetailView"
+        type="button"
+        class="stage-icon-btn -ms-1"
+        :aria-label="$t('common.back')"
+        @click="uiStore.isNarrowScreen && !isDetailView ? (narrowViewLevel = 'menu') : goBack()"
       >
-        <div
-          class="flex min-w-0 items-center"
-          :class="uiStore.isNarrowScreen ? 'space-x-2' : 'space-x-4 pl-4'"
-        >
-          <!-- 窄屏：返回菜单按钮 -->
-          <button
-            v-if="uiStore.isNarrowScreen"
-            @click="narrowViewLevel = 'menu'"
-            class="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <ChevronLeft :size="18" />
-          </button>
-          <!-- 宽屏：返回上级视图（详情 → 分组） -->
-          <button
-            v-show="
-              !uiStore.isNarrowScreen &&
-              (uiStore.scheduleView === 'schedule_detail' || uiStore.scheduleView === 'todo_detail')
-            "
-            @click="goBackToParentView"
-            class="rounded-full p-2 text-cyan-600 transition-all hover:bg-cyan-50"
-          >
-            <ChevronLeft />
-          </button>
-          <div class="min-w-0">
-            <h2
-              class="text-brand truncate font-bold"
-              :class="uiStore.isNarrowScreen ? 'text-base' : 'mb-2 text-2xl'"
-            >
-              {{ titleInfo.title }}
-            </h2>
-            <p v-show="!uiStore.isNarrowScreen" class="mt-0.5 text-xs tracking-wide text-white">
-              {{ titleInfo.subtitle }}
-            </p>
-          </div>
-        </div>
+        <ChevronLeft :size="20" />
+      </button>
+    </template>
+    <template #actions>
+      <button v-if="canCreate" type="button" class="stage-btn-primary" @click="triggerCreate">
+        <Plus :size="16" />
+        <span v-if="!uiStore.isNarrowScreen">{{ $t("ui.scheduleContent.create") }}</span>
+      </button>
+    </template>
 
-        <button
-          v-show="
-            !uiStore.scheduleView.startsWith('proactive') &&
-            !uiStore.scheduleView.startsWith('tool_calls')
-          "
-          @click="triggerCreate"
-          class="flex shrink-0 items-center rounded-xl bg-cyan-500 text-white shadow-lg transition-all hover:bg-cyan-600"
-          :class="uiStore.isNarrowScreen ? 'space-x-1 px-3 py-2 text-sm' : 'space-x-2 px-5 py-2.5'"
-        >
-          <Plus :size="uiStore.isNarrowScreen ? 16 : undefined" />
-          <span class="font-medium" :class="{ hidden: uiStore.isNarrowScreen }">{{
-            $t("ui.scheduleContent.create")
-          }}</span>
-        </button>
-      </header>
-
-      <!-- 内容滚动容器 -->
-      <div
-        class="custom-scrollbar flex-1 overflow-y-auto"
-        :class="uiStore.isNarrowScreen ? 'p-3' : 'p-6'"
-      >
-        <!--日程界面-->
-        <SchedulePage ref="scheduleRef" />
-
-        <!--待办事项界面-->
-        <TodoPage ref="todoRef" />
-
-        <!--日历页面-->
-        <CalendarPage ref="calendarRef" />
-
-        <ProactivePage ref="proactiveRef" />
-
-        <!--工具调用设置界面-->
-        <ToolCallsPage />
-      </div>
-    </main>
-  </div>
+    <SchedulePage ref="scheduleRef" />
+    <TodoPage ref="todoRef" />
+    <CalendarPage ref="calendarRef" />
+    <ProactivePage />
+    <ToolCallsPage />
+  </GlassSplit>
 </template>
 
 <script setup lang="ts">
@@ -168,26 +85,18 @@ import {
   Plus,
   Cat,
   ChevronLeft,
-  Sparkles,
+  PawPrint,
   Wrench,
 } from "@lucide/vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import Toggle from "@/components/base/widget/Toggle.vue";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
 import {
   TODO_WIDGET_STATE_EVENT,
   closeTodoWidget,
   isTodoWidgetOpen,
   openTodoWidget,
 } from "@/utils/todoWidget";
-
-type Variant = "settings" | "popup";
-
-const props = withDefaults(
-  defineProps<{
-    variant?: Variant;
-  }>(),
-  { variant: "settings" },
-);
 
 const uiStore = useUIStore();
 const { t } = useI18n();
@@ -196,6 +105,41 @@ const narrowViewLevel = ref<"menu" | "content">("menu");
 const scheduleRef = ref();
 const todoRef = ref();
 const calendarRef = ref();
+
+const navItems = [
+  {
+    view: "schedule_groups",
+    prefix: "schedule",
+    icon: Layers,
+    label: "ui.scheduleContent.navSchedule",
+  },
+  { view: "todo_groups", prefix: "todo", icon: CheckCircle2, label: "ui.scheduleContent.navTodo" },
+  {
+    view: "calendar",
+    prefix: "calendar",
+    icon: CalendarDays,
+    label: "ui.scheduleContent.navCalendar",
+  },
+  {
+    view: "proactive_settings",
+    prefix: "proactive",
+    icon: Cat,
+    label: "ui.scheduleContent.navProactive",
+  },
+  {
+    view: "tool_calls",
+    prefix: "tool_calls",
+    icon: Wrench,
+    label: "ui.scheduleContent.navToolCalls",
+  },
+];
+const isDetailView = computed(
+  () => uiStore.scheduleView === "schedule_detail" || uiStore.scheduleView === "todo_detail",
+);
+const canCreate = computed(
+  () =>
+    !uiStore.scheduleView.startsWith("proactive") && !uiStore.scheduleView.startsWith("tool_calls"),
+);
 const titleInfo = computed(() => {
   const currentView = uiStore.scheduleView;
 
@@ -257,22 +201,13 @@ const changeView = (view: string) => {
   }
 };
 
-const goBackToParentView = () => {
+const goBack = () => {
   if (uiStore.scheduleView === "schedule_detail") {
     uiStore.scheduleView = "schedule_groups";
   } else if (uiStore.scheduleView === "todo_detail") {
     uiStore.scheduleView = "todo_groups";
   }
 };
-
-const containerClass = computed(() => {
-  // settings：沿用原来的全屏设置页布局
-  if (props.variant === "settings") {
-    return "h-[85dvh] max-w-6xl md:w-[calc(100vw-4rem)] glass-panel bg-white/10 rounded-2xl";
-  }
-  // popup：由父级 modal 控制尺寸和样式，此处填满容器
-  return "w-full h-full";
-});
 
 // ─── TODO 小组件开关 ────────────────────────────────────────
 // 状态以「窗口是否真的开着」为准，而不是本地布尔值：小组件可以自己关掉自己

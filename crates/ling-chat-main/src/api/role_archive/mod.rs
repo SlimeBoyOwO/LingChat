@@ -400,6 +400,7 @@ pub async fn rescan_roles(app: AppHandle) -> Result<Vec<i32>, String> {
         .await
         .map_err(|e| e.to_string())?;
     tracing::info!("[RoleArchive] rescan_roles 完成: 同步 {} 个角色", ids.len());
+    crate::achievements::check_custom_character(&app).await;
     let _ = app.emit("role:list-updated", ());
     Ok(ids)
 }

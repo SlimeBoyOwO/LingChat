@@ -86,10 +86,10 @@ pub fn setup(
     // watch → asr_ptt_global_set_active 命令）。启动停在主菜单（门控未激活），
     // 此处无需注册；按键事件转发见 app::builder 的 with_handler 回调。
 
-    // 初始化文件日志（从设置读取开关和保留天数）+ 应用 genai 调试开关
+    // 初始化文件日志（从设置读取开关和保留天数）+ 应用 LLM 调用日志 / genai 调试开关
     crate::app::logging::apply_log_settings(app, &log_filter);
-    // 热重载 genai 调试日志：settings store 变更时即时生效（无需重启）
-    crate::app::logging::watch_genai_debug(app, log_filter);
+    // 热重载日志开关：settings store 变更时即时生效（无需重启）
+    crate::app::logging::watch_log_settings(app, log_filter);
 
     // 启动时自动清理未被引用的孤立语音文件
     match rt.block_on(voice_cleanup::cleanup_orphan_voice_files(&db, app.handle())) {

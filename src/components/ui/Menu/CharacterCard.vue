@@ -1,222 +1,248 @@
 <template>
-  <div
-    class="group relative flex items-center rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-white/40 hover:shadow-2xl hover:shadow-indigo-500/20"
+  <article
+    class="group stage-card relative flex gap-4 p-4 transition-[border-color,box-shadow] duration-200 hover:border-white/30"
+    :class="{
+      'border-(--stage-accent)! shadow-[0_0_0_1px_var(--stage-accent),0_0_14px_color-mix(in_srgb,var(--stage-accent)_35%,transparent)]':
+        isSelected(),
+    }"
   >
     <div
-      class="text-brand absolute -top-2 -left-2 flex h-6 w-6 -rotate-18 transform items-center justify-center rounded-full shadow-md"
+      class="text-brand absolute -top-2 -left-2 z-10 flex h-6 w-6 -rotate-18 transform items-center justify-center rounded-full shadow-md"
     >
       <Cat :size="20" />
     </div>
-    <button
-      class="absolute top-2 left-2 z-10 rounded-lg bg-black/5 p-1.5 opacity-0 transition-all group-hover:opacity-100 focus-visible:opacity-100"
-      @click.stop="handleToggleFavored"
-      :title="favored ? $t('ui.characterCard.unfav') : $t('ui.characterCard.fav')"
-    >
-      <Star
-        :size="16"
-        :class="favored ? 'fill-amber-400 text-amber-400' : 'text-white/60 hover:text-white'"
-      />
-    </button>
-    <div class="absolute top-3 right-3 z-10 flex items-center gap-2">
-      <RoleExportMenu :role-id="id" :role-name="name" />
-      <button
-        class="flex items-center justify-center rounded-full bg-black/5 p-1 text-white/60 transition-all hover:rotate-90 hover:bg-white/10 hover:text-white"
-        title="角色设置"
-        @click.stop="openSettingsModal"
-      >
-        <Settings :size="24" />
-      </button>
-    </div>
 
-    <div
-      class="flex w-28 shrink-0 flex-col items-center space-y-2 border-r border-white/10 pr-4 md:w-32"
-    >
-      <div
-        class="h-24 w-24 overflow-hidden rounded-full border-2 border-indigo-400/50 shadow-lg md:h-24 md:w-24"
-      >
-        <img
-          v-if="avatar && !avatarFailed"
-          :src="avatar"
-          :alt="name"
-          class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-          @error="avatarFailed = true"
-        />
+    <!-- 头像：双圈头像框，纵向落在约三分之一高度处 -->
+    <div class="flex shrink-0 flex-col items-center">
+      <span class="flex-1" />
+      <div class="relative rounded-full p-1.5">
+        <span class="absolute inset-0 rounded-full border border-white/25" aria-hidden="true" />
         <span
-          v-else
-          class="flex h-full w-full items-center justify-center bg-indigo-500/20 text-3xl text-white/80"
+          class="absolute right-[14.6%] bottom-[14.6%] size-2.5 translate-x-1/2 translate-y-1/2 rounded-full border-[1.5px] border-(--stage-accent) bg-[#1d2029]"
           aria-hidden="true"
-          >{{ Array.from(name || title || "")[0] || "?" }}</span
+        />
+        <div
+          class="size-20 overflow-hidden rounded-full border-2 border-(--stage-accent)/70 shadow-lg md:size-24"
         >
-      </div>
-      <span class="bg-brand mt-1 h-1 w-6 rounded-full"></span>
-      <h4 class="text-md text-center font-bold tracking-wide text-white drop-shadow-md">
-        {{ title }}
-      </h4>
-      <PluginTag :source="source" />
-      <!-- 关系未就绪角标 -->
-      <span
-        v-if="!relationReady"
-        class="mt-1 rounded-full border border-amber-300/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-100"
-      >
-        {{ $t("game.relationGuard.badge") }}
-      </span>
-    </div>
-
-    <div class="flex h-full min-h-36 flex-1 flex-col justify-between pl-4">
-      <div class="pr-8">
-        <div class="flex items-center gap-2">
-          <div class="text-brand mb-3 text-xl font-bold tracking-widest uppercase opacity-80">
-            {{ name }}
-          </div>
-          <div class="text-brand mb-3 text-sm font-medium tracking-widest uppercase opacity-80">
-            {{ subName }}
-          </div>
+          <img
+            v-if="avatar && !avatarFailed"
+            :src="avatar"
+            :alt="name"
+            class="size-full object-cover transition-transform duration-500 group-hover:scale-110"
+            @error="avatarFailed = true"
+          />
+          <span
+            v-else
+            class="grid size-full place-items-center bg-(--stage-accent)/15 text-3xl text-white/80"
+            aria-hidden="true"
+            >{{ Array.from(name || title || "")[0] || "?" }}</span
+          >
         </div>
-        <p class="line-clamp-3 text-base leading-relaxed text-gray-200/90 opacity-80">
-          {{ info || $t("ui.characterCard.noInfo") }}
-        </p>
+      </div>
+      <span class="bg-brand mt-2 h-1 w-6 rounded-full" aria-hidden="true" />
+      <span class="flex-[2]" />
+    </div>
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div class="flex items-start gap-2">
+        <div class="min-w-0 flex-1">
+          <h3 class="flex items-baseline gap-2">
+            <span class="truncate text-lg font-bold tracking-wide">{{ name }}</span>
+            <span v-if="subName" class="truncate text-sm text-(--muted)">{{ subName }}</span>
+          </h3>
+          <p v-if="title && title !== name" class="mt-0.5 truncate text-sm text-(--muted)">
+            {{ title }}
+          </p>
+        </div>
+
+        <div class="-me-1.5 -mt-1 flex shrink-0 items-center">
+          <button
+            type="button"
+            class="stage-icon-btn size-7"
+            :title="favored ? $t('ui.characterCard.unfav') : $t('ui.characterCard.fav')"
+            :aria-label="favored ? $t('ui.characterCard.unfav') : $t('ui.characterCard.fav')"
+            :aria-pressed="favored"
+            @click.stop="handleToggleFavored"
+          >
+            <Star :size="15" :class="{ 'fill-amber-400 text-amber-400': favored }" />
+          </button>
+          <!-- 换装：服装多于一套时才提供 -->
+          <button
+            v-if="clothes.length > 1"
+            type="button"
+            class="stage-icon-btn size-7"
+            :title="$t('ui.characterCard.outfit')"
+            :aria-label="$t('ui.characterCard.outfit')"
+            @click.stop="outfitOpen = true"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 5a2 2 0 1 1 2 2v1.5" />
+              <path d="m12 8.5-8.6 7a1.5 1.5 0 0 0 .95 2.66h15.3a1.5 1.5 0 0 0 .95-2.66z" />
+            </svg>
+          </button>
+          <RoleExportMenu :role-id="id" :role-name="name" />
+          <button
+            type="button"
+            class="stage-icon-btn size-7"
+            :title="$t('ui.characterCard.settings')"
+            :aria-label="$t('ui.characterCard.settings')"
+            @click.stop="openSettingsModal"
+          >
+            <Settings :size="15" />
+          </button>
+        </div>
       </div>
 
-      <div class="mt-4 flex items-center justify-end gap-2">
-        <button
-          @click="showDetailModal"
-          class="rounded-full border border-white/10 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white transition-all hover:bg-white/20"
+      <div
+        v-if="(source && source !== 'game') || !relationReady || (isInScene() && !isSelected())"
+        class="mt-1.5 flex flex-wrap items-center gap-1.5"
+      >
+        <PluginTag :source="source" />
+        <!-- 关系未就绪角标 -->
+        <span
+          v-if="!relationReady"
+          class="rounded-full border border-amber-300/40 bg-amber-500/15 px-2 py-px text-[11px] text-amber-200"
         >
-          {{ $t("ui.characterCard.detail") }}
-        </button>
-        <!-- 加入/退场 切换按钮 -->
-        <button
-          v-if="!isInScene()"
-          @click="joinScene"
-          class="rounded-full border border-cyan-400 bg-cyan-500/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20 transition-all hover:bg-cyan-500"
+          {{ $t("game.relationGuard.badge") }}
+        </span>
+        <span
+          v-if="isInScene() && !isSelected()"
+          class="flex items-center gap-1 rounded-full border border-(--rule) px-2 py-px text-[11px] text-(--muted)"
         >
-          {{ $t("ui.characterCard.join") }}
-        </button>
-        <button
-          v-else-if="!isSelected()"
-          @click="leaveScene"
-          class="rounded-full border border-red-400 bg-red-500/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-red-500/20 transition-all hover:bg-red-500"
-        >
-          {{ $t("ui.characterCard.leave") }}
-        </button>
-        <button
-          v-else
-          disabled
-          class="cursor-not-allowed rounded-full border border-cyan-400/50 bg-cyan-500/50 px-4 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg transition-all"
-        >
+          <span class="size-1.5 rounded-full bg-emerald-400" />
           {{ $t("ui.characterCard.inScene") }}
-        </button>
-        <button
-          @click="selectCharacter"
-          :class="[
-            'rounded-full border px-5 py-1.5 text-xs font-bold shadow-lg transition-all',
-            isSelected()
-              ? 'border-emerald-400 bg-emerald-500/80 text-white shadow-emerald-500/20'
-              : `border-indigo-500 bg-indigo-600/80 text-white shadow-indigo-500/20 hover:bg-indigo-500`,
-          ]"
+        </span>
+      </div>
+
+      <p
+        class="mt-2 line-clamp-3 text-[15px] leading-relaxed text-(--ink)/80"
+        :title="info || undefined"
+      >
+        {{ info || $t("ui.characterCard.noInfo") }}
+      </p>
+
+      <div class="mt-auto flex items-center justify-end gap-2 pt-3">
+        <span
+          v-if="isSelected()"
+          class="flex items-center gap-1.5 text-xs font-semibold text-(--stage-accent)"
         >
-          {{ isSelected() ? $t("ui.characterCard.selected") : $t("ui.characterCard.select") }}
-        </button>
+          <Check :size="14" />
+          {{ $t("ui.characterCard.selected") }}
+        </span>
+        <template v-else>
+          <!-- 多人对话：加入 / 退场 -->
+          <button
+            v-if="!isInScene()"
+            type="button"
+            class="stage-btn px-3 py-1 text-xs"
+            @click="joinScene"
+          >
+            {{ $t("ui.characterCard.join") }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="stage-btn px-3 py-1 text-xs hover:bg-red-400/15 hover:text-red-300"
+            @click="leaveScene"
+          >
+            {{ $t("ui.characterCard.leave") }}
+          </button>
+          <button
+            type="button"
+            class="stage-btn-primary px-3.5 py-1 text-xs"
+            @click="selectCharacter"
+          >
+            {{ $t("ui.characterCard.select") }}
+          </button>
+        </template>
       </div>
     </div>
-  </div>
+  </article>
 
+  <!-- 换装：横排展示各套立绘，点选即换上 -->
   <Transition name="modal">
     <div
-      v-if="isDetailVisible"
+      v-if="outfitOpen"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-md"
-      @click="closeDetailModal"
+      @click="outfitOpen = false"
     >
       <div
         class="relative flex max-h-[85dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/20 bg-slate-900/40 shadow-2xl backdrop-blur-2xl"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="name"
         @click.stop
       >
         <div class="flex items-center gap-4 border-b border-white/10 bg-white/10 p-6">
           <img
+            v-if="avatar && !avatarFailed"
             :src="avatar"
             class="h-16 w-16 rounded-2xl border-2 border-indigo-500/50 object-cover"
           />
           <div class="flex-1">
             <h2 class="text-2xl leading-none font-bold text-white">{{ name }}</h2>
             <p class="mt-1 text-sm tracking-tighter text-indigo-300">
-              {{ $t("ui.characterCard.detailSubtitle") }}
+              {{ $t("ui.characterCard.outfit") }}
             </p>
           </div>
           <button
-            @click="closeDetailModal"
+            type="button"
+            :aria-label="$t('common.close')"
             class="rounded-full p-2 text-white/50 transition-colors hover:bg-red-500/20 hover:text-white"
+            @click="outfitOpen = false"
           >
-            <Icon icon="close" class="h-6 w-6" />
+            <X class="h-6 w-6" />
           </button>
         </div>
 
-        <div class="flex-1 space-y-8 overflow-y-auto p-6">
-          <section>
-            <h3 class="mb-4 flex items-center gap-2 font-bold text-white">
-              <span class="h-4 w-1 rounded-full bg-orange-500"></span>
-              {{ $t("ui.characterCard.basicInfo") }}
-            </h3>
-            <div
-              class="mb-3 text-sm font-bold tracking-widest text-gray-200/90 uppercase opacity-80"
-            >
-              {{ $t("ui.characterCard.nameLabel") }}{{ name }}
-            </div>
-            <div
-              class="mb-3 text-sm font-medium tracking-widest text-gray-200/90 uppercase opacity-80"
-            >
-              {{ $t("ui.characterCard.belongLabel") }}{{ subName }}
-            </div>
-            <div
-              class="mb-1 text-sm font-medium tracking-widest text-gray-200/90 uppercase opacity-80"
-            >
-              {{ $t("ui.characterCard.infoLabel") }}
-            </div>
-            <p
-              class="mb-3 text-sm font-medium tracking-widest text-gray-200/90 uppercase opacity-80"
-            >
-              {{ info || $t("ui.characterCard.noInfo") }}
-            </p>
-          </section>
-
+        <div class="flex-1 overflow-y-auto p-6">
           <section>
             <h3 class="mb-4 flex items-center gap-2 font-bold text-white">
               <span class="h-4 w-1 rounded-full bg-indigo-500"></span>
               {{ $t("ui.characterCard.outfits") }}
             </h3>
-            <div
-              v-if="clothes?.length"
-              class="clothes-scroll flex snap-x gap-4 overflow-x-auto pb-2"
-            >
-              <div
+            <div class="clothes-scroll flex snap-x gap-4 overflow-x-auto pb-2">
+              <button
                 v-for="cloth in clothes"
                 :key="cloth.title"
-                @click="selectClothes(id, cloth.title)"
+                type="button"
                 class="group w-48 shrink-0 cursor-pointer snap-start"
+                :aria-pressed="isClothesSelected(cloth.title)"
+                @click="selectClothes(cloth.title)"
               >
                 <div
                   :class="[
                     'relative mb-2 aspect-1/2 overflow-hidden rounded-xl border-2 transition-all',
-                    isClothesSelected(id, cloth.title)
+                    isClothesSelected(cloth.title)
                       ? 'border-indigo-400 shadow-[0_0_15px_rgba(129,140,248,0.5)]'
                       : 'border-white/10',
                   ]"
                 >
                   <img
                     :src="cloth.avatar"
+                    :alt="cloth.title"
                     class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <div
-                    v-if="isClothesSelected(id, cloth.title)"
+                    v-if="isClothesSelected(cloth.title)"
                     class="absolute top-1 right-1 rounded-full bg-indigo-500 p-1"
                   >
-                    <Check class="h-4 w-4"></Check>
+                    <Check class="h-4 w-4 text-white" />
                   </div>
                 </div>
                 <p class="truncate text-center text-xs text-white/80">{{ cloth.title }}</p>
-              </div>
-            </div>
-            <div v-else class="rounded-xl bg-white/5 p-4 text-center text-sm text-white/40 italic">
-              {{ $t("ui.characterCard.noOutfits") }}
+              </button>
             </div>
           </section>
         </div>
@@ -236,10 +262,9 @@
 </template>
 
 <script setup lang="ts">
-import { onActivated, onMounted, ref, watch } from "vue";
+import { onActivated, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon } from "../../base";
 import SettingsCharacterInfo from "@/components/settings/pages/SettingsCharacterInfo.vue";
 import RoleExportMenu from "@/components/ui/RoleExportMenu.vue";
 import PluginTag from "@/components/ui/PluginTag.vue";
@@ -252,8 +277,7 @@ import { applyWebInitData } from "@/stores/modules/game/actions";
 import { eventQueue } from "@/core/events/event-queue";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { Settings, Star } from "@lucide/vue";
-import { Cat, Check } from "@lucide/vue";
+import { Cat, Check, Settings, Star, X } from "@lucide/vue";
 import type { Clothes } from "@/types";
 
 interface CharacterProps {
@@ -281,7 +305,6 @@ const props = withDefaults(defineProps<CharacterProps>(), {
 
 const emit = defineEmits(["saved", "favoredChange"]);
 
-const isDetailVisible = ref(false);
 const avatarFailed = ref(false);
 watch(
   () => props.avatar,
@@ -300,11 +323,19 @@ const dialogStore = useDialogStore();
 const uiStore = useUIStore();
 
 const isSelected = () => gameStore.mainRoleId === props.id;
-const isClothesSelected = (role_id: number, clothes_name: string) =>
-  gameStore.getGameRole(role_id)?.clothesName === clothes_name;
+const isClothesSelected = (clothes_name: string) =>
+  gameStore.getGameRole(props.id)?.clothesName === clothes_name;
 
-const showDetailModal = () => (isDetailVisible.value = true);
-const closeDetailModal = () => (isDetailVisible.value = false);
+/** 换装弹窗：Esc 关闭 */
+const outfitOpen = ref(false);
+const onOutfitKeydown = (e: KeyboardEvent) => {
+  if (e.key === "Escape") outfitOpen.value = false;
+};
+watch(outfitOpen, (open) => {
+  if (open) window.addEventListener("keydown", onOutfitKeydown);
+  else window.removeEventListener("keydown", onOutfitKeydown);
+});
+onUnmounted(() => window.removeEventListener("keydown", onOutfitKeydown));
 
 const selectCharacter = async () => {
   const confirmed = await dialogStore.confirm(t("ui.characterCard.confirmSwitch"));
@@ -320,12 +351,12 @@ const selectCharacter = async () => {
   }
 };
 
-const selectClothes = async (role_id: number, clothes_name: string) => {
+const selectClothes = async (clothes_name: string) => {
   try {
-    const response = await selectClothesApi(role_id, clothes_name);
+    const response = await selectClothesApi(props.id, clothes_name);
 
     if (response.success) {
-      const role = gameStore.getGameRole(role_id);
+      const role = gameStore.getGameRole(props.id);
       if (role) {
         role.clothesName = clothes_name;
       }

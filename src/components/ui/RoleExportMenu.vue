@@ -1,7 +1,15 @@
 <template>
   <div class="relative">
-    <button class="export-trigger" :title="$t('ui.roleExport.title')" @click.stop="toggle">
-      <Upload :size="24" />
+    <button
+      type="button"
+      class="stage-icon-btn size-7"
+      :class="{ 'bg-white/10 text-(--ink)': open }"
+      :title="$t('ui.roleExport.title')"
+      :aria-label="$t('ui.roleExport.title')"
+      :aria-expanded="open"
+      @click.stop="toggle"
+    >
+      <Upload :size="15" />
     </button>
 
     <Transition name="menu-pop">
@@ -85,32 +93,16 @@ onUnmounted(() => {
 <style scoped>
 @reference "tailwindcss";
 
-.export-trigger {
-  @apply flex items-center justify-center rounded-full p-1;
-  @apply bg-black/5 text-white/60 hover:bg-white/10 hover:text-white;
-  @apply transition-all;
-}
-
 .export-menu {
-  @apply absolute top-full right-0 z-50 min-w-45;
-  @apply overflow-hidden rounded-xl;
-  @apply p-1.5;
-  background: rgba(15, 15, 15, 0.85);
-  backdrop-filter: blur(20px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  @apply absolute top-full right-0 z-50 mt-1.5 min-w-45 overflow-hidden rounded-xl border border-(--rule) bg-(--note) p-1.5 shadow-2xl;
 }
 
 .menu-header {
-  @apply px-3 py-1.5 text-xs font-bold tracking-wider text-white/50;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  margin-bottom: 4px;
+  @apply mb-1 border-b border-(--rule) px-3 py-1.5 text-xs font-semibold text-(--muted);
 }
 
 .menu-item {
-  @apply flex w-full items-center gap-2.5 rounded-lg px-3 py-2;
-  @apply cursor-pointer text-left transition-colors;
-  @apply text-white/80 hover:bg-white/10 hover:text-white;
+  @apply flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-(--ink) transition-colors hover:bg-white/10;
 }
 .menu-item:disabled {
   @apply cursor-not-allowed opacity-50;
@@ -123,14 +115,14 @@ onUnmounted(() => {
   background: #fbbf24;
 }
 .dot-7z {
-  background: #79d9ff;
+  background: var(--stage-accent);
 }
 
 .label {
   @apply w-8 text-sm font-bold;
 }
 .hint {
-  @apply text-xs text-white/40;
+  @apply text-xs text-(--muted);
 }
 
 .menu-pop-enter-active,

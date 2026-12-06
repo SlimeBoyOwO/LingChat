@@ -27,9 +27,11 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use futures_util::{Stream, StreamExt};
 use reqwest::Client;
+use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::ai_service::types::{LlmMessage, ToolDefinition};
+use crate::ai_service::types::{LlmMessage, ToolCall, ToolDefinition};
+use crate::utils::llm_call_logger;
 
 // ============================================================
 // SharedLlmClient —— 支持运行时热替换的 LLM 客户端槽位
@@ -131,6 +133,110 @@ pub struct ConversationTag {
     pub use_header: bool,
 }
 
+// ============================================================
+// 调用日志（受 `log.llm_call_log` 开关控制，一次调用一个文件）
+// ============================================================
+
+/// 把入参渲染成日志的 `request` 段。
+///
+/// 图片/音频 data URL 只留体积：单个附件就上百 KB，原样进日志会把文件撑爆。
+/// tools 完整序列化，与 provider 收到的工具定义一致（`rag_examples` 已被 `#[serde(skip)]` 剔除）。
+fn render_request(messages: &[LlmMessage], tools: Option<&[ToolDefinition]>) -> Value {
+    let mut msgs = serde_json::to_value(messages).unwrap_or_else(|_| json!([]));
+    if let Some(arr) = msgs.as_array_mut() {
+        for msg in arr.iter_mut() {
+            let Some(size) = msg
+                .get("image_data_url")
+                .and_then(|v| v.as_str())
+                .map(str::len)
+            else {
+                continue;
+            };
+            msg["image_data_url"] = json!(format!("<附件数据 {size} 字节>"));
+        }
+    }
+    json!({
+        "messages": msgs,
+        "tools": tools.map(|defs| serde_json::to_value(defs).unwrap_or_default()),
+    })
+}
+
+fn usage_json(usage: &LlmUsage) -> Value {
+    json!({
+        "prompt_tokens": usage.prompt_tokens,
+        "completion_tokens": usage.completion_tokens,
+        "total_tokens": usage.total_tokens,
+        "cached_tokens": usage.cached_tokens,
+    })
+}
+
+/// 流式回复的聚合器：边转发 chunk 边累积正文、思考链、工具调用与用量，
+/// 自身被 drop 时把「请求 + 完整回复」合并落盘。
+///
+/// 流跑到末尾（收到 `StreamEnd` 或正常取空）与消费者提前丢弃都走同一条落盘路径，
+/// 后者会在日志里标 `aborted`，便于区分「模型就这么短」和「中途被打断」。
+struct StreamRecorder {
+    call: llm_call_logger::CallLog,
+    request: Value,
+    content: String,
+    reasoning: String,
+    tool_calls: Vec<ToolCall>,
+    usage: Option<LlmUsage>,
+    finish_reason: Option<String>,
+    error: Option<String>,
+    /// 是否读到了流的末尾
+    completed: bool,
+}
+
+impl StreamRecorder {
+    fn new(call: llm_call_logger::CallLog, request: Value) -> Self {
+        Self {
+            call,
+            request,
+            content: String::new(),
+            reasoning: String::new(),
+            tool_calls: Vec::new(),
+            usage: None,
+            finish_reason: None,
+            error: None,
+            completed: false,
+        }
+    }
+
+    fn observe(&mut self, item: &Result<LlmChunk>) {
+        match item {
+            Ok(chunk) => match chunk {
+                LlmChunk::Content(text) => self.content.push_str(text),
+                LlmChunk::Reasoning(text) => self.reasoning.push_str(text),
+                LlmChunk::ToolCalls(calls) => self.tool_calls.extend(calls.iter().cloned()),
+                LlmChunk::ToolCallProgress { .. } => {},
+                LlmChunk::StreamEnd { reason, usage } => {
+                    self.finish_reason = reason.clone();
+                    self.usage = *usage;
+                    self.completed = true;
+                },
+            },
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+}
+
+impl Drop for StreamRecorder {
+    fn drop(&mut self) {
+        let response = json!({
+            "content": std::mem::take(&mut self.content),
+            "reasoning": std::mem::take(&mut self.reasoning),
+            "tool_calls": std::mem::take(&mut self.tool_calls),
+            "usage": self.usage.as_ref().map(usage_json),
+            "finish_reason": self.finish_reason.take(),
+            "error": self.error.take(),
+            "aborted": !std::mem::replace(&mut self.completed, true),
+        });
+        self.call
+            .finish(std::mem::take(&mut self.request), response);
+    }
+}
+
 /// LLM 客户端：薄包装，把协议细节委托给内部的 `LlmProvider`。
 pub struct LlmClient {
     cfg: LlmConfig,
@@ -151,6 +257,11 @@ impl LlmClient {
         &self.cfg
     }
 
+    /// 开关打开时返回本次调用的日志记录器，关闭时返回 `None`。
+    fn begin_call(&self, stream: bool) -> Option<llm_call_logger::CallLog> {
+        llm_call_logger::begin_call(&self.cfg.provider, &self.cfg.model, stream)
+    }
+
     pub async fn list_models(&self) -> Result<Vec<LlmModelInfo>> {
         self.provider.list_models(&self.http).await
     }
@@ -168,7 +279,21 @@ impl LlmClient {
         if !self.cfg.is_usable() {
             return Err(anyhow!("LLM 未配置 model"));
         }
-        self.provider.complete(&self.http, messages, tag).await
+        let call = self.begin_call(false);
+        let request = if call.is_some() {
+            render_request(messages, None)
+        } else {
+            Value::Null
+        };
+        let result = self.provider.complete(&self.http, messages, tag).await;
+        if let Some(call) = &call {
+            let response = match &result {
+                Ok(text) => json!({ "content": text }),
+                Err(e) => json!({ "error": e.to_string() }),
+            };
+            call.finish(request, response);
+        }
+        result
     }
 
     /// 流式：返回 `AsyncStream<Result<LlmChunk>>`。每个元素是一段内容或思考链片段。
@@ -201,6 +326,12 @@ impl LlmClient {
         if !self.cfg.is_usable() {
             return Err(anyhow!("LLM 未配置 model"));
         }
+        let call = self.begin_call(true);
+        let request = if call.is_some() {
+            render_request(messages, tools.map(|(defs, _)| defs))
+        } else {
+            Value::Null
+        };
         let mut inner = match tools {
             Some((definitions, tool_choice)) => {
                 self.provider
@@ -215,14 +346,26 @@ impl LlmClient {
         };
         let timeout_secs = self.cfg.timeout_secs;
         let idle_timeout = Duration::from_secs(timeout_secs);
+        // 开关关闭时 recorder 为 None，转发路径上不产生任何累积与序列化
+        let mut recorder = call.map(|call| StreamRecorder::new(call, request));
         let stream = async_stream::try_stream! {
             loop {
                 let item = tokio::time::timeout(idle_timeout, inner.next())
                     .await
                     .map_err(|_| anyhow!("LLM 流式响应空闲超时（{timeout_secs} 秒）"))?;
                 match item {
-                    Some(chunk) => yield chunk?,
-                    None => break,
+                    Some(chunk) => {
+                        if let Some(recorder) = recorder.as_mut() {
+                            recorder.observe(&chunk);
+                        }
+                        yield chunk?;
+                    },
+                    None => {
+                        if let Some(recorder) = recorder.as_mut() {
+                            recorder.completed = true;
+                        }
+                        break;
+                    },
                 }
             }
         };
@@ -250,9 +393,28 @@ impl LlmClient {
         if !self.cfg.is_usable() {
             return Err(anyhow!("LLM 未配置 model"));
         }
-        self.provider
+        let call = self.begin_call(false);
+        let request = if call.is_some() {
+            render_request(messages, Some(tools))
+        } else {
+            Value::Null
+        };
+        let result = self
+            .provider
             .complete_with_tools(&self.http, messages, tools, tool_choice, tag)
-            .await
+            .await;
+        if let Some(call) = &call {
+            let response = match &result {
+                Ok(resp) => json!({
+                    "content": resp.content,
+                    "tool_calls": resp.tool_calls,
+                    "usage": resp.usage.as_ref().map(usage_json),
+                }),
+                Err(e) => json!({ "error": e.to_string() }),
+            };
+            call.finish(request, response);
+        }
+        result
     }
 
     /// 绑定对话标识，返回请求视图 [`LlmSession`]。
@@ -303,5 +465,29 @@ impl LlmSession<'_> {
         self.client
             .complete_with_tools_inner(messages, tools, tool_choice, self.tag)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tools_log_tests {
+    use super::*;
+
+    #[test]
+    fn render_request_keeps_full_tool_schema() {
+        let defs = [ToolDefinition::new(
+            "get_weather",
+            "查询城市天气",
+            serde_json::json!({
+                "type": "object",
+                "properties": { "city": { "type": "string" } },
+                "required": ["city"],
+            }),
+        )];
+        let req = render_request(&[LlmMessage::user("hi")], Some(&defs));
+        let tool = &req["tools"][0];
+        assert_eq!(tool["function"]["name"], "get_weather");
+        assert_eq!(tool["function"]["description"], "查询城市天气");
+        assert_eq!(tool["function"]["parameters"]["required"][0], "city");
+        assert!(req["tools"][0]["function"]["parameters"].is_object());
     }
 }

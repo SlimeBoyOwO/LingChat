@@ -154,18 +154,22 @@ input[type="range"]::-webkit-slider-thumb {
   transform-origin: center;
   border: 2px solid rgba(255, 255, 255, 0.8); /* 半透明白色边框 */
   transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
-  background: linear-gradient(135deg, var(--accent-color), #64b5f6); /* 渐变背景 */
+  background: linear-gradient(
+    135deg,
+    var(--accent-color),
+    var(--accent-color-end, #64b5f6)
+  ); /* 渐变背景 */
   box-shadow:
-    0 4px 12px rgba(121, 217, 255, 0.4),
+    0 4px 12px color-mix(in srgb, var(--accent-color) 40%, transparent),
     0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
 input[type="range"]::-webkit-slider-thumb:hover,
 input[type="range"]::-webkit-slider-thumb:active {
   transform: scale(1.15);
-  background: linear-gradient(135deg, #64b5f6, var(--accent-color));
+  background: linear-gradient(135deg, var(--accent-color-end, #64b5f6), var(--accent-color));
   box-shadow:
-    0 6px 20px rgba(121, 217, 255, 0.6),
+    0 6px 20px color-mix(in srgb, var(--accent-color) 60%, transparent),
     0 4px 8px rgba(0, 0, 0, 0.3);
 }
 

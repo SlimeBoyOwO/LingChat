@@ -5,8 +5,8 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use sea_orm::DatabaseConnection;
 
-use crate::ai_service::game_system::memory_builder::MemoryBuilder;
-use crate::ai_service::game_system::persistent_memory_system::{
+use crate::ai_service::game_system::memory::builder::MemoryBuilder;
+use crate::ai_service::game_system::memory::persistent::{
     MemorySectionLimits, MemorySystemSnapshot, PersistentMemorySystem,
 };
 use crate::ai_service::game_system::player_identity::effective_user_alias;
@@ -28,9 +28,10 @@ pub struct GameRoleManager {
     data_dir: PathBuf,
     pub db: DatabaseConnection,
 
-    /// LLM 客户端槽位（支持运行时热切换）。MemoryBank 压缩引擎依赖此字段。
+    /// 记忆压缩专用 LLM 槽位（支持运行时热切换）。绑定上帝 Agent 的模型，
+    /// 上帝 Agent 未配置时回退聊天主模型，由 `switch_llm` 一并热切换。
     /// 槽位本身始终存在，内部值为 None 时表示尚未配置模型。
-    llm: LlmSlot,
+    memory_llm: LlmSlot,
     /// 每个角色的 MemoryBank 后台压缩引擎（惰性构造）。
     /// 用 `Arc` 包装，便于在锁外 `await` 压缩时持有句柄（见 `memory_bank_handles`）。
     memory_bank_systems: HashMap<i32, Arc<PersistentMemorySystem>>,
@@ -65,7 +66,7 @@ impl GameRoleManager {
     pub fn new(
         data_dir: PathBuf,
         db: DatabaseConnection,
-        llm: LlmSlot,
+        memory_llm: LlmSlot,
         tts_config: TtsConfig,
         local_tts: Option<LocalTtsRuntime>,
         use_persistent_memory: bool,
@@ -78,7 +79,7 @@ impl GameRoleManager {
             loaded_roles: HashMap::new(),
             data_dir,
             db,
-            llm,
+            memory_llm,
             memory_bank_systems: HashMap::new(),
             tts_config,
             local_tts,
@@ -563,7 +564,12 @@ impl GameRoleManager {
             return;
         }
         // 仅在 enabled 但 LLM 槽位为空时告警（正常启动流程不应到达）
-        if self.llm.try_read().map(|g| g.is_none()).unwrap_or(true) {
+        if self
+            .memory_llm
+            .try_read()
+            .map(|g| g.is_none())
+            .unwrap_or(true)
+        {
             if enabled {
                 tracing::warn!(
                     "MemoryBank: role_id={} 永久记忆已开启但 LLM 槽位为空",
@@ -577,7 +583,7 @@ impl GameRoleManager {
             Arc::new(PersistentMemorySystem::new(
                 role_id,
                 bank,
-                self.llm.clone(),
+                self.memory_llm.clone(),
                 enabled,
                 update_interval,
                 recent_window,

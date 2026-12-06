@@ -187,6 +187,9 @@ pub async fn save_player_identity(
         .map_err(|e| format!("查询玩家角色失败: {e}"))?
         .ok_or_else(|| "玩家角色未同步".to_string())?;
     let role_id = role.id;
+    if existing.is_none() {
+        crate::achievements::unlock_by_id(&app, "custom_identity").await;
+    }
 
     let relations: HashMap<i32, RoleRelation> = identity
         .relations

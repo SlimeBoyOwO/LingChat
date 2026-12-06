@@ -14,6 +14,11 @@ trigger_proactive = true
 # 允许把建筑愿望交给导演 Agent 在后台生成蓝图（会花掉一轮后台生成）。
 director_task = true
 
+# 导演交回的建筑 recipe 由插件自带的 minecraft-builder-skill 脚本在沙箱里生成结构，
+# 再用它的查看器在应用内窗口里预览（需要本机装有 Node 20+）。
+script_run = true
+plugin_view = true
+
 # 玩家在游戏里说话时，让角色可以「看一眼玩家的屏幕」（maid_see_screen 工具）——
 # 她要知道你搭的爱心是什么形状，光靠文字说不出来。屏幕上是玩家的隐私，所以单独声明。
 capture_screen = true
@@ -105,10 +110,12 @@ signal = "line_shown"
 script = "hooks.py"
 handler = "on_line_shown"
 
+# 完成回调里要跑构建脚本、起预览服务，比普通回调慢得多。
 [[subscribe]]
 signal = "director_task"
 script = "hooks.py"
 handler = "on_director_task"
+timeout_ms = 120000
 
 # 动作、工作模式、攻击、挖掘、放置与查询：让 LLM 指挥游戏里的女仆走过去、坐下、躺床、
 # 换工作、打指定的活物、挖方块、放方块，或问一句她周围有什么。
@@ -191,7 +198,7 @@ timeout_ms = 15000
 [[tools]]
 name = "maid_plan_building"
 examples = ["给我设计一座大宅子", "在这里规划一座塔", "设计一个带院子的别墅", "设计一座大型建筑"]
-description = "把复杂或大型建筑交给导演设计蓝图。简单的小房子用 maid_build_house 直接施工，不要走这里。prompt 写清楚想建什么、做什么用、想要什么风格或材料；scale 选规模等级，custom 时再给宽高深。工具立刻返回，蓝图设计好之后会通知；生成期间可以正常聊天。"
+description = "把复杂或大型建筑交给导演设计蓝图，盖在主人准星指着的那片地上；主人要先看向要盖的地方。简单的小房子用 maid_build_house 直接施工，不要走这里。prompt 写清楚想建什么、做什么用、想要什么风格或材料；scale 选规模等级，custom 时再给宽高深。工具立刻返回，导演会照着那片地的地形设计，设计好后弹出预览窗口；生成期间可以正常聊天。"
 parameters = '{ "type":"object", "properties":{ "prompt":{ "type":"string", "description":"想建什么：类型、用途、风格、希望用的材料" }, "scale":{ "type":"string", "enum":["small","medium","large","custom"], "description":"规模等级：small ≤9×9×9，medium ≤17×17×17，large ≤33×33×33；custom 需另给三边。默认 medium" }, "width":{ "type":"integer", "minimum":1, "maximum":33, "description":"宽（x 轴，方块数）；custom 必填" }, "height":{ "type":"integer", "minimum":1, "maximum":33, "description":"高（y 轴，方块数）；custom 必填" }, "depth":{ "type":"integer", "minimum":1, "maximum":33, "description":"深（z 轴，方块数）；custom 必填" } }, "required":["prompt"] }'
 script = "tools/entry.py"
 timeout_ms = 15000

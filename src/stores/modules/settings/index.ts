@@ -23,7 +23,7 @@ import { defineStore } from "pinia";
  * `auto` = 跟随设备：桌面端在顶部，移动端在底部（拇指可达）；
  * `top` / `bottom` = 用户手动指定后固定，不再随设备变化。
  */
-export type SettingsNavPosition = "auto" | "top" | "bottom";
+export type SettingsNavPosition = "auto" | "top" | "bottom" | "left";
 
 // 默认设置值
 export const DEFAULT_SETTINGS = {
@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS = {
     mergeLineDelay: 200, // 台词合并时上一句展示完成到续打的延迟 (ms)
     mergeMotionMode: "append" as const, // 台词合并时动作文本的处理方式：append=接在后面显示（| 分隔）/ replace=清空旧动作，独立显示本次动作
     sedentaryReminder: false, // 久坐喝水提醒
+    inputDock: true, // 输入框常驻模式（默认开启）：生成中化为胶囊可预输入，关闭则沿用旧的输入/回复互斥切换
     fontFamily: "", // 自定义界面字体名（为空走系统默认栈；初始菜单/加载页不受影响）
     vueDevToolsEnabled: true, // Vue DevTools 悬浮面板显示开关（仅开发模式生效，仅主窗口）
   },
@@ -72,6 +73,7 @@ export const DEFAULT_SETTINGS = {
     hdrModeEnabled: false, // HDR 模式开关（仅 Windows）
     locale: "zh-CN", // 界面显示语言（i18n，'zh-CN' / 'ja'）
     settingsNavPosition: "auto" as SettingsNavPosition, // 设置面板导航栏位置
+    accentColor: "", // 主题色（#rrggbb，为空走 variables.css 的默认青蓝）
     affectionHeartbeatEnabled: true, // 好感度爱心心跳动画开关（关闭后液体爱心静止）
     affectionWaveEnabled: true, // 好感度爱心液体波浪动画开关（关闭后液面为静止平面）
   },
@@ -99,6 +101,7 @@ export interface TextSettings {
   mergeLineDelay: number;
   mergeMotionMode: "append" | "replace";
   sedentaryReminder: boolean;
+  inputDock: boolean;
   fontFamily: string;
   vueDevToolsEnabled: boolean;
 }
@@ -144,6 +147,8 @@ export interface DisplaySettings {
   locale: string;
   /** 设置面板导航栏位置：auto 跟随设备（桌面顶部 / 移动端底部） */
   settingsNavPosition: SettingsNavPosition;
+  /** 主题色 #rrggbb，空串为默认青蓝 */
+  accentColor: string;
   affectionHeartbeatEnabled: boolean;
   affectionWaveEnabled: boolean;
 }

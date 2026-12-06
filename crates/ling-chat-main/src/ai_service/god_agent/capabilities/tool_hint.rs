@@ -14,6 +14,7 @@
 //! 另有一条回复后的补充检索：生成结束时拿助手自己说过的正文与动作再检索一次，
 //! 只暂存工具名，下一轮再由 [`hint_for_names`] 渲染成同样的提示文本。
 
+use crate::ai_service::god_agent::config::GodTier;
 use anyhow::Result;
 use serde_json::Value;
 use tauri::AppHandle;
@@ -68,7 +69,9 @@ pub async fn recommend(
     if view.tools.is_empty() {
         return Ok(None);
     }
-    let output = core.run_task(&build_task(view), app).await?;
+    let output = core
+        .run_task(GodTier::Basic, &build_task(view), app)
+        .await?;
     let Some(call) = output
         .calls
         .iter()

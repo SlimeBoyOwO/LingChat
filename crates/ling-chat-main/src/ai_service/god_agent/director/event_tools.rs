@@ -56,31 +56,24 @@ pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for field in &spec.fields {
-        let mut property = Map::new();
-        property.insert(
-            "type".into(),
-            json!(match field.kind {
-                FieldKind::Number => "number",
-                FieldKind::Bool => "boolean",
-                FieldKind::BranchOptions | FieldKind::ChoiceOptions | FieldKind::VarOptions =>
-                    "array",
-                _ => "string",
-            }),
-        );
+        let mut property = json!({"type": match field.kind {
+            FieldKind::Number => "number",
+            FieldKind::Bool => "boolean",
+            FieldKind::BranchOptions | FieldKind::ChoiceOptions | FieldKind::VarOptions =>
+                "array",
+            _ => "string",
+        }});
         if matches!(field.kind, FieldKind::BranchOptions) {
-            property.insert(
-                "items".into(),
-                json!({
-                    "type": "object", "required": ["next"],
-                    "properties": {
-                        "next": {"type": "string", "description": "目标章节键，end 表示结束。"},
-                        "name": {"type": "string", "description": "供 AI 判断使用的分支描述；ai_judged 时必填且非空。"},
-                        "condition": {"type": "string", "description": "branching 时按顺序判断的变量条件；留空不附加条件。"},
-                        "default": {"type": "boolean", "description": "没有条件命中时的兜底分支，默认 false。"}
-                    },
-                    "additionalProperties": false
-                }),
-            );
+            property["items"] = json!({
+                "type": "object", "required": ["next"],
+                "properties": {
+                    "next": {"type": "string", "description": "目标章节键，end 表示结束。"},
+                    "name": {"type": "string", "description": "供 AI 判断使用的分支描述；ai_judged 时必填且非空。"},
+                    "condition": {"type": "string", "description": "branching 时按顺序判断的变量条件；留空不附加条件。"},
+                    "default": {"type": "boolean", "description": "没有条件命中时的兜底分支，默认 false。"}
+                },
+                "additionalProperties": false
+            });
         }
         if matches!(field.kind, FieldKind::ChoiceOptions | FieldKind::VarOptions) {
             let actions: Vec<_> = build_schema()
@@ -104,12 +97,9 @@ pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
                 fields["text"] = json!({"type": "string", "description": "玩家看到并选择的文案，不能重复；允许自由输入时，最后一项可省略文案作为兜底。"});
                 fields["lock_hint"] = json!({"type": "string", "description": "选项因条件不满足而锁定时显示的原因。"});
             }
-            property.insert(
-                "items".into(),
-                json!({
-                    "type": "object", "properties": fields, "additionalProperties": false
-                }),
-            );
+            property["items"] = json!({
+                "type": "object", "properties": fields, "additionalProperties": false
+            });
         }
         let description = [
             Some(field.label),
@@ -122,11 +112,11 @@ pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join("；");
-        property.insert("description".into(), json!(description));
+        property["description"] = json!(description);
         if !field.options.is_empty() {
-            property.insert("enum".into(), json!(field.options));
+            property["enum"] = json!(field.options);
         }
-        properties.insert(field.key.to_string(), Value::Object(property));
+        properties.insert(field.key.to_string(), property);
         if field.required {
             required.push(json!(field.key));
         }
@@ -368,7 +358,7 @@ fn default_duration(type_key: &str) -> f64 {
     }
 }
 
-/// 找不到素材必须报错，不能静默降级成空路径——否则模型以为自己成功了。
+/// 解析素材路径并确认文件存在。
 fn ensure_asset_exists(
     data_dir: &std::path::Path,
     script_path: Option<&std::path::Path>,

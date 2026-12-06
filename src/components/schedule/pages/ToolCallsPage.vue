@@ -6,63 +6,61 @@
   >
     <!-- 跳转高级设置 -->
     <div class="mb-6">
-      <p class="mb-3 text-sm text-gray-300">{{ $t("ui.toolCalls.settingsMovedHint") }}</p>
-      <div
-        class="bg-brand inline-flex cursor-pointer items-center gap-2 rounded-lg border-none px-5 py-2.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-[#0056b3]"
-        @click="goToToolSettings"
-      >
-        <Wrench :size="16" />
+      <p class="mb-3 text-sm text-(--muted)">{{ $t("ui.toolCalls.settingsMovedHint") }}</p>
+      <button type="button" class="stage-btn" @click="goToToolSettings">
+        <Wrench :size="15" />
         {{ $t("ui.toolCalls.goToSettings") }}
-      </div>
+      </button>
     </div>
 
     <!-- 调用提示（最近记录，最多 50 条） -->
     <div>
       <div class="mb-2 flex items-center justify-between">
-        <h3 class="text-brand font-bold">{{ $t("ui.toolCalls.historyTitle") }}</h3>
+        <h3 class="font-semibold">{{ $t("ui.toolCalls.historyTitle") }}</h3>
         <button
           v-if="recentToolCalls.length > 0"
-          class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
+          type="button"
+          class="stage-btn px-2.5 py-1 text-xs"
           @click="clearToolCallRecords"
         >
           <Trash2 :size="14" />
           {{ $t("ui.toolCalls.clearHistory") }}
         </button>
       </div>
-      <p v-if="recentToolCalls.length === 0" class="text-sm text-gray-400">
+      <p v-if="recentToolCalls.length === 0" class="text-sm text-(--muted)">
         {{ $t("ui.toolCalls.historyEmpty") }}
       </p>
       <ul v-else class="space-y-2">
         <li
           v-for="(record, index) in recentToolCalls"
           :key="index"
-          class="cursor-pointer rounded-lg bg-white/5 px-3 py-2 text-sm transition-colors duration-200 hover:bg-white/10"
+          class="stage-card stage-card-link px-3 py-2 text-sm"
           @click="toggleExpand(index)"
         >
           <div class="flex items-center gap-3">
-            <CheckCircle2 v-if="record.ok" :size="16" class="shrink-0 text-green-400" />
-            <XCircle v-else :size="16" class="shrink-0 text-red-400" />
-            <span class="shrink-0 text-gray-400">{{ record.time }}</span>
-            <span class="text-brand shrink-0">{{ toolLabel(record.tool) }}</span>
-            <span class="truncate text-white">{{
+            <CheckCircle2 v-if="record.ok" :size="16" class="shrink-0 text-(--improved)" />
+            <XCircle v-else :size="16" class="shrink-0 text-red-300" />
+            <span class="shrink-0 text-(--muted) tabular-nums">{{ record.time }}</span>
+            <span class="shrink-0 text-(--binding)">{{ toolLabel(record.tool) }}</span>
+            <span class="truncate">{{
               record.ok ? displaySummary(record) : record.error || displaySummary(record)
             }}</span>
             <ChevronDown
               :size="14"
-              class="ml-auto shrink-0 text-gray-400 transition-transform duration-200"
+              class="ml-auto shrink-0 text-(--muted) transition-transform duration-200"
               :class="{ 'rotate-180': expandedIndex === index }"
             />
           </div>
           <!-- 展开详情：调用参数与返回结果 -->
-          <div v-if="expandedIndex === index" class="mt-2 space-y-2 border-t border-white/10 pt-2">
+          <div v-if="expandedIndex === index" class="mt-2 space-y-2 border-t border-(--rule) pt-2">
             <div>
-              <p class="mb-1 text-xs text-gray-400">{{ $t("ui.toolCalls.detailArgs") }}</p>
+              <p class="mb-1 text-xs text-(--muted)">{{ $t("ui.toolCalls.detailArgs") }}</p>
               <pre
                 class="max-h-40 overflow-y-auto rounded bg-black/30 p-2 text-xs break-all whitespace-pre-wrap text-white/80"
                 >{{ prettyJson(record.arguments) }}</pre>
             </div>
             <div>
-              <p class="mb-1 text-xs text-gray-400">{{ $t("ui.toolCalls.detailResult") }}</p>
+              <p class="mb-1 text-xs text-(--muted)">{{ $t("ui.toolCalls.detailResult") }}</p>
               <pre
                 class="max-h-60 overflow-y-auto rounded bg-black/30 p-2 text-xs break-all whitespace-pre-wrap text-white/80"
                 >{{ prettyJson(record.result) }}</pre>

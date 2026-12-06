@@ -217,9 +217,20 @@
     验证脚本执行、视图窗口、导演读取插件 skill 并调用 `skill_read`，同时作为用户写插件的模板。
   - 验收：启用示例插件后，脚本工具返回输出文件；视图窗口能显示插件网页并在关闭时停掉服务；
     导演工具能把 `skills/secret-note/references/note.md` 里的话交回，旁白报告通过。
-  - 后续（不在本轮）：把 `mc_maid_bridge` 的建筑链改成同一套：skill 随插件分发，导演提交 JS recipe，
-    插件按 `building` / `building-retry` 调 `run-build.mjs` → NBT → 插件自带 cells 适配脚本 → `script_serve`
-    `preview.mjs` + `open_plugin_view`；失败重试一次。模组施工仍用现有 `maid_build`。
+
+- [ ] **建筑蓝图：选址扫描 + skill recipe + 地形预览（2026-11-27）**（代码已完成，待真机）
+  - 做：模组新增 `maid_site_scan`，按主人准星（或给定锚点）扫建造区与四周地形；`maid_plan_building`
+    把地面高度、地表方块与遮挡写成网格交给导演，导演读插件自带的 `minecraft-builder-skill` 提交 recipe；
+    完成回调按原锚点再扫一次，沙箱里跑 `run-build.mjs` 得到 NBT，`scripts/site-preview.mjs` 校验 2048 格、
+    产出施工格子并与地形拼成预览，再用 skill 的查看器开应用内窗口。构建或校验失败把报错交回导演重写一次。
+  - 宿主：导演任务新增通用 `context`（≤16KB，取结果时原样带回），插件靠它记住锚点与第几次尝试。
+  - 现状：`gradlew build`、`cargo check`、插件 `py_compile` 通过；整条插件链在替身环境里用真 Node 沙箱跑通
+    （越界 recipe 触发重写、正常 recipe 出 281 格并起预览服务）。jar 已拷进 Rapid Optimization。
+  - 前置：在 `data/plugins/mc_maid_bridge/skills/minecraft-builder-skill/` 下 `npm install --omit=dev`。
+  - 真机：平地、斜坡、水边、树旁各指一次说「帮我设计一座小别墅」，看导演回来的网格是否和眼前地形一致、
+    预览里建筑是否贴着地形、树和水是否出现在对的位置；故意选 large 看格数超限时是否自动重写；
+    关掉预览窗口确认服务停止。
+  - 下一步：把 `cells.json` 交给模组 `maid_build` 施工（先确认 `baseY` 抬升规则与预览坐标一致）。
 
 - [ ] **三期：小蓝图（模组 + 插件）**
   - 做：模组持有蓝图与进度（要建什么、放到第几块、哪块失败、下一步），插件只把玩家意图翻成蓝图；先限制在 9×9×9 以内，蓝图来源可以是玩家给的结构文件，或模型给一个很小的形状描述（墙 / 地板 / 坡屋顶）。

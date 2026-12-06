@@ -5,8 +5,8 @@ use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
 use super::{
-    LlmProviderConfig, get_string_opt, json_string_opt, load_providers, load_role_assignment,
-    save_providers, save_role_assignment,
+    CATEGORY_LLM, CATEGORY_MEDIA, LlmProviderConfig, get_string_opt, json_string_opt,
+    load_providers, load_role_assignment, save_providers, save_role_assignment,
 };
 use crate::ai_service::llm::codex::model_config::migrate_preview_client_versions;
 use crate::config::{self, keys};
@@ -60,6 +60,8 @@ pub fn migrate_if_needed(app: &AppHandle) {
             vision_compress: false,
             vision_max_edge: 2048,
             vision_jpeg_quality: 85,
+            category: CATEGORY_LLM.to_string(),
+            support_audio: false,
         });
         chat_id = Some(id);
     }
@@ -99,6 +101,8 @@ pub fn migrate_if_needed(app: &AppHandle) {
                 vision_compress: false,
                 vision_max_edge: 2048,
                 vision_jpeg_quality: 85,
+                category: CATEGORY_LLM.to_string(),
+                support_audio: false,
             });
             translate_id = Some(id);
         }
@@ -176,6 +180,8 @@ pub fn migrate_legacy_vision_keys(app: &AppHandle) {
         vision_compress: false,
         vision_max_edge: 2048,
         vision_jpeg_quality: 85,
+        category: CATEGORY_MEDIA.to_string(),
+        support_audio: false,
     };
 
     let mut providers = load_providers(app);

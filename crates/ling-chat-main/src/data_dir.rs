@@ -178,3 +178,8 @@ fn seed_via_fs_plugin(app: &tauri::AppHandle, data_dir: &std::path::Path) -> any
     tracing::info!("Data extraction from data.7z complete");
     Ok(())
 }
+
+#[cfg(test)]
+pub(crate) fn init_test_data_dir(path: PathBuf) {
+    DATA_DIR.set(path).expect("测试数据目录重复初始化");
+}

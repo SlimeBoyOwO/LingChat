@@ -1,3 +1,6 @@
 :root {
+  /* 全局主题色，设置里改过时由 useAccentColor 写到 html 的内联样式覆盖 */
   --accent-color: #79d9ff;
+  --accent-color-end: #64b5f6;
+  --accent-on: #1d2029;
 }

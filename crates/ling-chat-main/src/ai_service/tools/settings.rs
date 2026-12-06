@@ -133,6 +133,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         "memory",
         &[
             "memory_get_current",
+            "memory_search",
             "memory_get_notes",
             "memory_add_note",
             "memory_update_note",
@@ -161,6 +162,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         "scene",
         &["scene_list", "scene_switch", "set_background_effect"],
     ),
+    ("music", &["search_music", "switch_music"]),
     (
         "status",
         &["status_get_current", "status_get_scene", "query_weather"],
@@ -186,7 +188,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 /// 缺省开启的分组；用户关过一次后以配置为准。
-const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter"];
+const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music"];
 
 /// 插件工具白名单在 `enabled_tools` 中的保留键。
 pub const PLUGIN_TOOL_GROUP: &str = "plugin";
@@ -316,7 +318,6 @@ pub enum ToolAccessMode {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ToolSettings {
-    pub image_generation: crate::ai_service::image_generation::ImageGenerationSettings,
     pub web_search: WebSearchSettings,
     pub media_file: MediaFileSettings,
     /// 笔记语义检索与 Tool RAG 的向量化后端。
@@ -357,7 +358,6 @@ impl Default for ToolSettings {
     fn default() -> Self {
         Self {
             web_search: WebSearchSettings::default(),
-            image_generation: Default::default(),
             media_file: MediaFileSettings::default(),
             embedding: EmbeddingSettings::default(),
             groups: HashMap::new(),
@@ -379,7 +379,6 @@ impl Default for ToolSettings {
 impl ToolSettings {
     pub fn normalize(&mut self) {
         self.media_file.normalize();
-        self.image_generation.normalize();
         self.embedding.normalize();
         self.max_tool_rounds = self
             .max_tool_rounds
@@ -542,7 +541,20 @@ impl ToolSettings {
     }
 }
 
-impl ToolSettings {
+/// 工具选项配置文件。
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ToolSettingsFile {
+    #[serde(flatten)]
+    pub tools: ToolSettings,
+}
+
+impl ToolSettingsFile {
+    fn normalize(&mut self) {
+        self.tools.normalize();
+        self.tools.apply_platform_constraints();
+    }
+
     /// 加载配置；文件不存在时写入一份默认配置。
     pub fn load_or_create(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(SETTINGS_FILE_NAME);
@@ -556,36 +568,33 @@ impl ToolSettings {
                     .strip_prefix("access_mode")
                     .is_some_and(|tail| tail.trim_start().starts_with('='))
             }) {
-                settings.legacy_approval_behavior = true;
-                settings.access_mode = if settings.command_auto_approve
-                    && settings.command_delete_auto_approve
-                    && settings.file_delete_auto_approve
-                    && settings.file_ops_allow_any_path
+                let tools = &mut settings.tools;
+                tools.legacy_approval_behavior = true;
+                tools.access_mode = if tools.command_auto_approve
+                    && tools.command_delete_auto_approve
+                    && tools.file_delete_auto_approve
+                    && tools.file_ops_allow_any_path
                 {
                     ToolAccessMode::FullAccess
-                } else if settings.command_auto_approve {
+                } else if tools.command_auto_approve {
                     ToolAccessMode::AutoApprove
                 } else {
                     ToolAccessMode::Manual
                 };
             }
             settings.normalize();
-            settings.apply_platform_constraints();
             return Ok(settings);
         }
         let mut settings = Self::default();
         settings.normalize();
-        settings.apply_platform_constraints();
         settings.save(data_dir)?;
         Ok(settings)
     }
 
     /// 原子写入 `data/tool_settings.toml`。
-    pub fn save(&self, data_dir: &Path) -> Result<()> {
+    fn save(&self, data_dir: &Path) -> Result<()> {
         let path = data_dir.join(SETTINGS_FILE_NAME);
-        let mut normalized = self.clone();
-        normalized.normalize();
-        let text = toml::to_string_pretty(&normalized).context("序列化工具配置失败")?;
+        let text = toml::to_string_pretty(self).context("序列化工具配置失败")?;
         super::atomic_replace(&path, text.as_bytes())
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("保存工具配置失败: {}", path.display()))?;
@@ -595,26 +604,40 @@ impl ToolSettings {
 
 /// 在线程间共享、可热更新的工具配置句柄。
 #[derive(Clone)]
-pub struct SharedToolSettings(Arc<RwLock<ToolSettings>>);
+pub struct SharedToolSettings(Arc<RwLock<ToolSettingsFile>>);
 
 impl SharedToolSettings {
-    pub fn new(settings: ToolSettings) -> Self {
+    pub fn new(settings: ToolSettingsFile) -> Self {
         Self(Arc::new(RwLock::new(settings)))
     }
 
-    /// 读取当前配置快照。
+    pub fn read<T>(&self, select: impl FnOnce(&ToolSettingsFile) -> T) -> T {
+        select(&self.0.read().expect("工具配置锁已中毒"))
+    }
+
+    /// 读取当前工具选项。
     pub fn get(&self) -> ToolSettings {
-        self.0.read().expect("工具配置锁已中毒").clone()
+        self.read(|settings| settings.tools.clone())
     }
 
     /// 只取向量化配置。嵌入选路在每次检索时都会读一次，避免为此克隆整份工具配置。
     pub fn embedding(&self) -> EmbeddingSettings {
-        self.0.read().expect("工具配置锁已中毒").embedding.clone()
+        self.read(|settings| settings.tools.embedding.clone())
     }
 
-    /// 整体替换配置，立即对所有工具生效。
-    pub fn update(&self, settings: ToolSettings) {
-        *self.0.write().expect("工具配置锁已中毒") = settings;
+    /// 按当前快照修改并原子写盘，成功后才发布到运行时。
+    pub fn update<T>(
+        &self,
+        dir: &Path,
+        edit: impl FnOnce(&mut ToolSettingsFile) -> Result<T>,
+    ) -> Result<T> {
+        let mut current = self.0.write().expect("工具配置锁已中毒");
+        let mut next = current.clone();
+        let result = edit(&mut next)?;
+        next.normalize();
+        next.save(dir)?;
+        *current = next;
+        Ok(result)
     }
 }
 
@@ -691,8 +714,9 @@ mod tests {
     fn whitelist_limits_tools_within_enabled_group() {
         let mut settings = ToolSettings::default();
         settings.groups.insert("schedule".into(), true);
-        // 信纸组缺省开启，这里显式关掉以免干扰计数
+        // 信纸、音乐组缺省开启，这里显式关掉以免干扰计数
         settings.groups.insert("letter".into(), false);
+        settings.groups.insert("music".into(), false);
         settings.enabled_tools.insert(
             "schedule".into(),
             vec!["schedule_get_all".into(), "schedule_get_all".into()],

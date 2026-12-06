@@ -99,20 +99,18 @@ pub(super) async fn validate_plan(
 ) -> Result<StoryPlan, ToolError> {
     let mut plan: StoryPlan = serde_json::from_value(arguments)
         .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-    if plan.title.trim().is_empty()
-        || plan.title.chars().count() > 100
-        || plan.opening.trim().is_empty()
-        || plan.opening.chars().count() > 1200
-        || plan.outline.trim().is_empty()
-        || plan.outline.chars().count() > 2000
-        || plan.transition_guide.trim().is_empty()
-        || plan.transition_guide.chars().count() > 1200
-        || plan.entry_narration.trim().is_empty()
-        || plan.entry_narration.chars().count() > 2000
-    {
-        return Err(ToolError::InvalidArguments(
-            "需要非空标题（100 字以内）、开场与引导方向（各 1200 字以内）、大纲与备用入场旁白（各 2000 字以内）".into(),
-        ));
+    for (name, text, limit) in [
+        ("标题", &plan.title, 100),
+        ("开场", &plan.opening, 1200),
+        ("大纲", &plan.outline, 2000),
+        ("引导方向", &plan.transition_guide, 1200),
+        ("备用入场旁白", &plan.entry_narration, 2000),
+    ] {
+        if text.trim().is_empty() || text.chars().count() > limit {
+            return Err(ToolError::InvalidArguments(format!(
+                "{name}不能为空且不得超过 {limit} 字"
+            )));
+        }
     }
     for (alias, role_id) in &plan.roles {
         if alias.trim().is_empty() || alias == "MAIN" || *role_id <= 0 {

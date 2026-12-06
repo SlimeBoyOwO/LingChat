@@ -12,7 +12,6 @@ pub mod god_agent;
 pub mod llm;
 pub mod message_system;
 pub mod proactive_system;
-pub mod screen_analyzer;
 pub mod service;
 pub mod skill_agent;
 pub mod tools;

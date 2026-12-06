@@ -72,6 +72,13 @@ export const llmPresets: LlmPreset[] = [
     base_url: "https://open.bigmodel.cn/api/paas/v4",
   },
   {
+    key: "minimax-m31-flash",
+    label: "MiniMax M3.1 Flash",
+    provider: "minimax",
+    model: "MiniMax-M3.1-Flash",
+    base_url: "https://api.minimaxi.com/anthropic/v1",
+  },
+  {
     key: "ollama",
     label: "Ollama",
     provider: "openai",

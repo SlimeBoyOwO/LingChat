@@ -39,6 +39,9 @@ fn default_enable_emotion_classifier() -> bool {
 fn default_memory_update_interval() -> u32 {
     250
 }
+fn default_memory_rag_timeout_ms() -> u32 {
+    2000
+}
 fn default_memory_recent_window() -> u32 {
     30
 }
@@ -142,15 +145,16 @@ pub struct AppConfig {
     /// 自动同步现实天气到天气特效层（需配置 weather_city；手动或 AI 切换天气特效时自动关闭）。
     #[serde(default)]
     pub weather_auto_sync: bool,
-    // ---- 自动切换（手动优先锁；用户手动设置后翻 false，设置页可改回） ----
-    #[serde(default = "default_true")]
-    pub clothes_auto_switch: bool,
-    #[serde(default = "default_true")]
-    pub effect_auto_switch: bool,
 
     // ---- 功能开关（记忆系统） ----
     #[serde(default = "default_true")]
     pub use_persistent_memory: bool,
+    /// 独立控制历史检索，不改变原有摘要记忆的开关。
+    #[serde(default = "default_true")]
+    pub memory_rag_enabled: bool,
+    /// 单次检索最多等待多久；超时后继续普通聊天。
+    #[serde(default = "default_memory_rag_timeout_ms")]
+    pub memory_rag_timeout_ms: u32,
     #[serde(default = "default_memory_update_interval")]
     pub memory_update_interval: u32,
     #[serde(default = "default_memory_recent_window")]
@@ -207,9 +211,9 @@ impl Default for AppConfig {
             weather_city: String::new(),
             weather_first_talk: false,
             weather_auto_sync: false,
-            clothes_auto_switch: true,
-            effect_auto_switch: true,
             use_persistent_memory: true,
+            memory_rag_enabled: true,
+            memory_rag_timeout_ms: default_memory_rag_timeout_ms(),
             memory_update_interval: default_memory_update_interval(),
             memory_recent_window: default_memory_recent_window(),
             memory_inject_continue_user: true,
@@ -276,10 +280,7 @@ fn get_u64_in_range(store: &Store<Wry>, key: &str, default: u64, min: u64, max: 
 /// 配置键改名的一次性搬运：把旧键的值迁到新键并删除旧键，保持老用户已落的状态不丢。
 /// 新键已存在或旧键都不存在时不做任何写入，因此后续启动直接跳过。
 fn migrate_renamed_keys(store: &Arc<Store<Wry>>) {
-    const RENAMED: [(&str, &str); 2] = [
-        ("features.ai_auto_clothes", keys::CLOTHES_AUTO_SWITCH),
-        ("features.ai_auto_effect", keys::EFFECT_AUTO_SWITCH),
-    ];
+    const RENAMED: [(&str, &str); 1] = [("log.llm_request_body", keys::LOG_LLM_CALL_LOG)];
 
     let mut changed = false;
     for (old, new) in RENAMED {
@@ -363,20 +364,22 @@ impl AppConfig {
                 default.weather_first_talk,
             ),
             weather_auto_sync: get_bool(&store, keys::WEATHER_AUTO_SYNC, default.weather_auto_sync),
-            clothes_auto_switch: get_bool(
-                &store,
-                keys::CLOTHES_AUTO_SWITCH,
-                default.clothes_auto_switch,
-            ),
-            effect_auto_switch: get_bool(
-                &store,
-                keys::EFFECT_AUTO_SWITCH,
-                default.effect_auto_switch,
-            ),
             use_persistent_memory: get_bool(
                 &store,
                 keys::USE_PERSISTENT_MEMORY,
                 default.use_persistent_memory,
+            ),
+            memory_rag_enabled: get_bool(
+                &store,
+                keys::MEMORY_RAG_ENABLED,
+                default.memory_rag_enabled,
+            ),
+            memory_rag_timeout_ms: get_u32_in_range(
+                &store,
+                keys::MEMORY_RAG_TIMEOUT_MS,
+                default.memory_rag_timeout_ms,
+                100,
+                10000,
             ),
             memory_update_interval: get_u32_in_range(
                 &store,
@@ -440,14 +443,5 @@ impl AppConfig {
             ),
             tts: TtsConfig::from_store(Some(&store)),
         })
-    }
-
-    /// 手动优先落锁：用户手动设置了服装/场景/特效时，关闭对应的 AI 自动切换
-    /// 开关（写入 settings.json，设置页可见、可重新打开）。
-    pub fn lock_auto_switch(app: &AppHandle, key: &str) {
-        if let Ok(store) = app.store(super::STORE_FILE) {
-            store.set(key.to_string(), serde_json::Value::Bool(false));
-            let _ = store.save();
-        }
     }
 }

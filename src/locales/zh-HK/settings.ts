@@ -1,7 +1,11 @@
 // 繁體中文（香港 · 粵語文體）语言包，由 zh-CN/settings.ts（约 586 条，最大文件） 翻譯維護
 export default {
   shared: {
+    aiGenerate: "AI 生成",
+    aiGenerating: "生成中…",
     prevPage: "上一頁",
+    firstPage: "首頁",
+    lastPage: "末頁",
     nextPage: "下一頁",
     loading: "載入緊...",
     pageOf: "第 {current} / {total} 頁",
@@ -9,7 +13,7 @@ export default {
   },
   identity: {
     title: "我嘅身份",
-    hint: "決定「我」係邊個：名、副標題、注入聊天嘅身份提示詞，仲有同各角色嘅關係／對佢嘅認知。隨時都可以切換身份，對話歷史會保留（劇本進行緊例外）。",
+    hint: "角色眼中嘅「我」。隨時可以切換，對話記錄會保留。",
     scriptBlocked: "劇本進行緊，換唔到身份，請先結束劇情。",
     newGame: "用佢開新對話",
     newGameConfirm:
@@ -71,7 +75,7 @@ export default {
     empty: "而家冇歷史記錄，去同ta傾下偈吖(*^▽^*)",
     backtrackTip: "回溯返呢個訊息之前（會清走呢個訊息同埋之後嘅所有對話）",
     backtrack: "回溯",
-    thinking: "思考過程（{count} 字）",
+    thinking: "思考咗 {count} 字",
     playVoice: "播放語音",
     generateVoice: "生成語音",
     generateVoiceFailed: "生成語音失敗：{error}",
@@ -82,13 +86,32 @@ export default {
     backtrackConfirmTitle: "回溯確認",
     backtrackFailed: "回溯失敗：{error}",
     emotionTitle: "情感: {tag}",
+    opening: "開場",
+    rounds: "輪次目錄",
+    search: "搵對白",
+    all: "全部",
+    narration: "旁白",
+    hitCount: "{n} 個結果",
+    noHits: "冇對得上嘅對白",
+    olderHit: "上一個（較早）",
+    newerHit: "下一個（較新）",
+    backToLatest: "返去最新",
   },
   achievement: {
-    title: "成就列表（實驗）",
-    rare: "稀有",
-    normal: "普通",
+    title: "成就手記",
+    collection: "收集進度",
+    contents: "目錄",
+    unlocked: "已達成",
+    kinds: { progress: "進度", achievement: "成就", challenge: "挑戰" },
+    task: "任務",
+    reward: "獎勵",
+    noReward: "沒有獎勵",
+    resetPage: "重置本頁進度",
+    resetConfirm: "確定重置本頁所有遊戲成就的進度嗎？",
+    emptyPage: "這裡還沒有遊戲成就",
+    unlockedAt: "達成於 {time}",
+    locked: "未達成",
     items: {
-      first_chat: { title: "初次見面", description: "與欽靈完成了第一次對話" },
       chat_master: { title: "話癆", description: "與欽靈完成了 10 次對話" },
       first_pomodoro: { title: "專注時刻", description: "第一次使用番茄鍾" },
       night_owl: { title: "夜貓子", description: "在深夜（23:00-04:00）與欽靈聊天" },
@@ -117,18 +140,32 @@ export default {
       noSubtitle: "冇副標題",
       switchCharacter: "切換角色",
     },
+    album: {
+      all: "全部角色",
+      count: "共 {n} 張",
+      empty: "相簿仍是空的",
+      emptyDesc: "在導演側欄的「攝影」中拍攝並收藏相片",
+      delete: "刪除",
+      confirmDelete: "確認刪除",
+      close: "關閉",
+      details: "查看詳情",
+      hideDetails: "收起詳情",
+      noLines: "呢張相冇留低對白",
+    },
     workshop: {
       title: "創意工坊",
       enter: "入去創意工坊",
     },
     createScript: {
       title: "整屬於自己嘅劇本",
+      openEditor: "劇本編輯器",
       guide: "去指南網站睇",
     },
   },
   character: {
     list: {
-      title: "角色列表（切換角色會開始全新嘅對話）",
+      title: "角色列表",
+      desc: "切換角色會開始全新嘅對話，收藏咗嘅角色排喺最前。",
       noDesc: "冇角色描述",
     },
     openFolder: {
@@ -250,6 +287,7 @@ export default {
       animationDesc: "一些動畫嘅設定",
       navAuto: "自動（電腦喺上、手機喺落）",
       navTop: "頂部",
+      navLeft: "左邊（只限電腦版）",
       navBottom: "底部",
       clickEffectBa: "星輝",
       clickEffectLegacy: "原始",
@@ -285,6 +323,7 @@ export default {
       创意工坊: "創意工坊",
       日志配置: "日誌配置",
       主动对话配置: "主動對話配置",
+      好感度: "好感度",
     },
     subcategories: {
       高级选项: "高級選項",
@@ -298,6 +337,7 @@ export default {
       基础开关: "基本開關",
       视觉感知设置: "視覺感知設定",
       感知与话题配置: "感知同話題配置",
+      通用: "通用",
     },
     subcategoryDescs: {
       高级选项: "調優 AI 對話行為嘅高級參數",
@@ -354,7 +394,8 @@ export default {
       log: {
         enable: "使唔使將運行日誌寫入文件（喺 data/log/app/ 目錄）",
         retention_days: "日誌文件保留日數，過咗期嘅舊文件會喺啟動嗰陣自動清走",
-        llm_request_body: "記低每次 LLM 請求嘅完整請求體 JSON 落 data/log/llm/ 目錄（預設閂）",
+        llm_call_log:
+          "記低每次 LLM 調用嘅請求同回覆到 data/log/llm/（串流同非串流都記，超過一日自動清理，儲存後即時生效，預設閂）",
         genai_debug: "開啟 genai SDK 嘅調試日誌（包含請求/回應細節，儲存後即時生效，預設閂）",
       },
       ENABLE_PROACTIVE_SYSTEM: "使唔使啟用主動對話系統",
@@ -373,6 +414,13 @@ export default {
   },
   workshop: {
     title: "創意工坊",
+    uploadGuide: "創意工坊上傳指南",
+    categories: {
+      character: "人物",
+      assets: "資源包",
+      scripts: "劇情",
+      other: "其他",
+    },
     all: "全部",
     hot: "熱度",
     newest: "最新",
@@ -400,6 +448,10 @@ export default {
   },
   plugins: {
     title: "插件",
+    overview: "插件總管",
+    overviewDesc: "統一開關已安裝嘅插件，或者從壓縮檔匯入新插件",
+    installed: "已安裝",
+    saved: "設定已儲存",
     envHint: "環境變數（從進程讀取）：",
     envFromProcess: "來自進程環境",
     saveConfig: "儲存",
@@ -773,6 +825,7 @@ export default {
     },
   },
   sceneEdit: {
+    aiNeedImage: "先選擇場景圖片，AI 才能看圖生成描述",
     title: {
       create: "新增場景",
       update: "更新場景",
@@ -837,14 +890,25 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: { title: "場景管理", desc: "切換、建立同整理場景，管理背景分類同收藏排序" },
+      effects: { title: "粒子同天氣", desc: "氛圍粒子同天氣特效分層疊加，可以同時開" },
+      extra: {
+        title: "額外選項",
+        desc: "場景感知、顯示模式同硬件效能檢測",
+        groupDisplay: "場景同顯示",
+      },
+    },
     scene: {
+      music: "場景音樂與環境音",
       title: "場景管理",
-      current: "而家嘅場景：",
+      current: "而家嘅場景",
       none: "冇",
       create: "創建場景",
       upload: "上傳背景",
       openFolder: "開文件夾",
       delete: "刪走",
+      deleteCurrent: "刪除而家嘅場景",
       edit: "編輯場景",
       noDescription: "冇描述（揀咗都唔會觸發旁白）",
       location: {
@@ -896,12 +960,9 @@ export default {
       unfavoredZone: "未收藏區",
       onlyAll: "請先切換到「全部」分類再調整場景排序。",
     },
-    pagination: {
-      first: "← 首頁",
-      last: "末頁 →",
-    },
     particle: {
       title: "揀粒子",
+      desc: "疊喺背景上面嘅氛圍粒子",
       none: "冇",
       starField: "星空",
       sakura: "櫻花",
@@ -912,6 +973,7 @@ export default {
     },
     weather: {
       title: "天氣",
+      desc: "雨雪霧等天氣效果，亦會影響對話入面嘅天氣旁白",
       none: "冇",
       drizzle: "細雨",
       rain: "雨水",
@@ -922,9 +984,11 @@ export default {
       city: "城市",
       cityPlaceholder: "例如：成都",
       autoSync: "天氣同步",
+      autoSyncDesc: "填咗城市之後跟現實天氣自動切換；手動揀天氣會自動關閉",
     },
     animation: {
-      sceneAwareness: "啟用場景感知（切換場景嗰陣觸發旁白）",
+      sceneAwareness: "場景感知",
+      sceneAwarenessDesc: "AI 切換場景嗰陣自動觸發一段場景旁白，跟存檔生效",
     },
     hdr: {
       title: "HDR 顯示",
@@ -936,12 +1000,13 @@ export default {
     },
     perf: {
       title: "性能檢測",
+      desc: "檢測 CPU 同 GPU 效能等級，用嚟建議動畫幀率",
       detecting: "檢測緊硬件性能 …",
-      cpuName: "CPU 名稱：",
-      gpuName: "最高性能 GPU：",
-      activeGpuName: "當前調用 GPU：",
-      combinedTier: "性能等級（取最低）：",
-      suggestedFps: "建議幀率：",
+      cpuName: "CPU 名稱",
+      gpuName: "最高性能 GPU",
+      activeGpuName: "當前調用 GPU",
+      combinedTier: "性能等級（取最低）",
+      suggestedFps: "建議幀率",
       detectingShort: "檢測緊…",
       redetect: "再檢測過",
       fetchFailed: "攞硬件性能資料失敗",
@@ -960,6 +1025,45 @@ export default {
     },
   },
   text: {
+    sections: {
+      dialogue: { title: "文本與對話", desc: "字體、文字速度、台詞合併與回覆長度" },
+      style: { title: "樣式", desc: "明暗模式與對話輸入佈局" },
+      extra: { title: "額外功能", desc: "健康提醒、語音服務與對話記錄" },
+      sync: { title: "同步與更新", desc: "版本更新、資料同步與區域網路同步" },
+    },
+    language: {
+      title: "界面語言",
+      desc: "切換應用界面顯示語言，即刻生效兼自動儲存",
+    },
+    accent: {
+      title: "主題色",
+      desc: "按鈕、開關、滑桿和選中項的顏色",
+      custom: "自訂顏色",
+      reset: "恢復預設",
+      presets: {
+        sky: "天青",
+        mint: "薄荷",
+        lilac: "丁香",
+        mist: "霧藍",
+        amber: "琥珀",
+        coral: "珊瑚",
+        sakura: "櫻粉",
+      },
+    },
+    groups: {
+      display: "文字顯示",
+      merge: "台詞合併",
+      conversation: "對話",
+      voice: "語音",
+      history: "對話記錄",
+    },
+    zoom: {
+      title: "介面縮放",
+      desc: "亦可以㩒住 Ctrl 再碌滑鼠滾輪，喺 50%–200% 之間自由調節",
+      small: "細",
+      medium: "中",
+      large: "大",
+    },
     font: {
       title: "界面字體",
       selectHint: "揀界面顯示用嘅字體",
@@ -995,6 +1099,10 @@ export default {
     sedentary: {
       title: "久坐飲水提醒",
       desc: "開咗之後每40分鐘會發個提醒提提你唔好坐太耐，淨係健康小助手咋",
+    },
+    inputDock: {
+      title: "輸入框常駐模式",
+      desc: "AI 思考同回覆時輸入框會緩動變成膠囊貼喺對話框底部，可以提早輸入下一句而且唔會再失焦；關閉就用返輸入同回覆互斥切換嘅舊佈局",
     },
     memory: {
       title: "啟用永久記憶",
@@ -1069,13 +1177,22 @@ export default {
       successMessage: "對話歷史清走咗",
       errorTitle: "清除失敗",
       errorMessage: "清走歷史對話失敗",
+      desc: "清空目前自由對話的全部記錄，建議先存檔",
     },
     refreshTts: {
       success: "刷新TTS搞掂，TTS 用得返嗰陣會自動調用",
       error: "刷新TTS失敗",
+      desc: "語音服務沒有聲音或中途斷開時，重新連接一次",
+      button: "重新整理",
     },
   },
   sound: {
+    sections: {
+      basic: { title: "基礎設定", desc: "輸出裝置、各類音量與對話音效" },
+      library: { title: "音樂與環境音", desc: "背景音樂播放、分類與環境音軌道" },
+      smart: { title: "智能音樂", desc: "按時段、對話氛圍、場景、天氣與粒子自動切換音樂" },
+    },
+    groups: { output: "輸出", volume: "音量" },
     volume: {
       character: "角色音量",
       bubble: "氣泡音量",
@@ -1153,6 +1270,48 @@ export default {
       deleteFailed: "刪除環境音失敗",
       uploadFailed: "部分或者全部環境音上傳失敗",
     },
+    smart: {
+      enabledDesc:
+        "智能音樂總開關：按時段、對話氛圍、場景、天氣與粒子自動切換音樂和環境音（劇本進行中暫停）",
+      timeSlots: "時段預設音樂",
+      timeSlotsDesc: "進入設定的時間段時，播放該時段的歌單；手動換歌不受影響",
+      addSlot: "新增時段",
+      ambience: "場景、天氣與粒子音效",
+      ambienceDesc:
+        "切到對應場景、天氣或粒子時自動播放綁定的音樂與環境音，切出即關閉這些環境音，其餘環境音不動",
+      weather: "天氣",
+      particle: "氛圍粒子",
+      scene: "場景",
+      noScenes: "暫無",
+      edit: "設定",
+      clear: "清除綁定",
+      unset: "未設定",
+      pickerMusic: "背景音樂（可多選，作為歌單輪播）",
+      pickerAmbient: "環境音（可多選）",
+      pickerEmpty: "暫無音頻",
+      agent: "氛圍選曲",
+      agentDesc:
+        "由中級上帝 Agent 按最近對話的氛圍自動換歌，只會挑寫了描述的音樂；手動換歌不會被立刻拉回",
+      agentInterval: "判斷間隔（輪）",
+      agentIntervalHint: "每隔多少輪對話判斷一次要不要換歌",
+      agentWindow: "參考台詞條數",
+      agentWindowHint: "判斷時參考最近多少條台詞",
+      agentRag: "檢索閾值（首）",
+      agentRagHint: "帶描述的音樂超過這個數時，先按氛圍檢索出這麼多首候選再挑",
+    },
+    meta: {
+      musicTitle: "音樂設定",
+      ambientTitle: "環境音設定",
+      edit: "設定名稱、音量與描述",
+      alias: "顯示名稱",
+      volume: "相對音量",
+      volumeHint: "在全局音量基礎上再按比例調整，用於平衡響度不一的曲目",
+      description: "描述",
+      descriptionPlaceholder:
+        "例如：輕柔的鋼琴曲，帶有一些古典的元素，旋律優美，節奏舒緩，適合在安靜，優雅的環境下聆聽。",
+      save: "儲存",
+      cancel: "取消",
+    },
     common: {
       delete: "刪走",
       selectedCount: "揀咗 {count} 個文件",
@@ -1169,6 +1328,13 @@ export default {
       empty: '仲未配置模型，撳"加模型"開始配置',
       unnamed: "(未命名)",
       modelNotSet: "未設定模型",
+      groupLlm: "大模型",
+      groupImage: "生圖模型",
+      groupMedia: "視覺同音頻模型",
+      groupEmpty: "暫時冇",
+      addLlm: "大模型",
+      addImage: "生圖模型",
+      addMedia: "視覺同音頻模型",
     },
     role: {
       chat: "對話",
@@ -1180,6 +1346,18 @@ export default {
       visionModel: "視覺模型",
       notSelected: "未揀",
       followChat: "跟對話模型",
+      godAgentBasic: "初級上帝Agent",
+      godAgentMedium: "中級上帝Agent",
+      godAgentAdvanced: "高級上帝Agent",
+      audio: "音頻",
+      image: "生圖",
+      audioModel: "音頻識別模型",
+      videoModel: "影片識別模型",
+      imageModel: "預設生圖模型",
+      followUpperTier: "跟上一級",
+      notSet: "未設定",
+      comingSoon: "敬請期待",
+      thinking: "深度思考",
     },
     action: {
       edit: "編輯",
@@ -1194,6 +1372,9 @@ export default {
     },
     form: {
       presets: "預設（快速配置）",
+      sectionConnection: "連接",
+      sectionParams: "生成參數",
+      sectionMultimodal: "多模態",
       label: "名稱",
       labelPlaceholder: "例如: DeepSeek V3",
       providerType: "提供商類型",
@@ -1215,10 +1396,15 @@ export default {
       effortXhigh: "Xhigh（超高）",
       providerCodex: "OpenAI Codex（ChatGPT 訂閱）",
       apiKey: "API 密鑰",
+      showApiKey: "顯示密鑰",
+      hideApiKey: "隱藏密鑰",
       baseUrl: "API 地址",
       temperature: "Temperature（留空用預設）",
       topP: "Top P（留空用預設）",
       enableThinking: "啟用思考鏈（部分模型支援）",
+      category: "模型分組",
+      supportAudio: "支援音頻輸入",
+      supportAudioHint: "勾選後發送嘅音頻直接交俾該對話模型，唔再經音頻識別模型轉述",
       supportVision: "支援識圖（原生多模態）",
       supportVisionHint: "勾選後發圖/截圖可直接走該對話模型識圖，不再旁白轉述",
       visionCompress: "識圖時壓縮圖片",
@@ -1248,6 +1434,7 @@ export default {
       chatSwitched: "對話模型轉咗，已經生效！",
       translateSwitched: "翻譯模型轉咗，已經生效！",
       godAgentSwitched: "上帝Agent轉咗，已經生效！",
+      roleSwitched: "角色分配已切換並生效！",
       switchFailed: "切換失敗: {error}",
     },
     codex: {
@@ -1270,7 +1457,6 @@ export default {
     },
   },
   tts: {
-    title: "TTS 設置",
     switch: {
       label: "全域本地 TTS",
       enabled: "已啟用",
@@ -1440,7 +1626,6 @@ export default {
   },
 
   asr: {
-    title: "語音識別",
     sections: { inputMethod: "輸入方式" },
     pttKey: "按住說話快捷鍵",
     pttKeyHint:
@@ -1661,6 +1846,10 @@ export default {
     deleteSelected: "刪除已選（{count}）",
   },
   memoryDebug: {
+    recallTitle: "本輪歷史記憶檢索（RAG）",
+    recallHint:
+      "顯示目前對話最近一次檢索的狀態、來源、匹配依據及快取情況。未綁定存檔時略過檢索；歷史或角色變更後不再顯示舊快照。",
+    recallEmpty: "目前對話暫無有效的檢索快照。",
     title: "永久記憶調試",
     rolesTitle: "角色",
     noRoles: "當前沒有可檢視的角色（先在對話裏讓角色上場）",
@@ -1682,9 +1871,9 @@ export default {
     runtimeEffective: "以上 interval / window 是運行時生效值，改設置需重啓才會更新。",
     storeTitle: "① 記憶庫存儲真源",
     storeHint: "完整、不截斷",
-    charsOf: "{stored} 字 / 上限 {limit} 字",
-    charsNoLimit: "{stored} 字 / 不截斷",
-    truncatedTag: "注入時會被截斷",
+    charsOf: "{stored} 字 / 壓縮目標 {limit} 字",
+    charsNoLimit: "{stored} 字 / 唔設目標",
+    truncatedTag: "超出壓縮目標",
     metaLine: "壓縮指針 {pointer} · 更新於 {updated} · schema v{schema}",
     section: {
       short_term: "近期回顧（短期摘要）",
@@ -1693,7 +1882,7 @@ export default {
       promises: "重要約定",
     },
     injectedTitle: "② 注入視圖",
-    injectedHint: "LLM 實際收到的內容，已按上限截斷",
+    injectedHint: "LLM 實際收到嘅內容，唔會按字數截斷",
     injectedSystem: "system 記憶塊（不含短期摘要）",
     injectedShortTerm: "短期回顧前綴（拼在第一條 user 前）",
     injectedShortTermEmpty: "未注入",

@@ -1,265 +1,170 @@
 <template>
-  <div
-    class="flex h-full min-h-0 w-full flex-wrap items-start gap-5 overflow-y-auto px-3 py-6 text-white text-shadow-2xs"
-  >
-    <!-- 总开关（决定应用启动时是否自动开启投屏） -->
-    <MenuItem :title="$t('settings.cast.enable')" size="small">
-      <template #header>
-        <Cast :size="20" class="text-cyan-400" />
-      </template>
-      <Toggle :checked="enabled" @change="onToggleEnabled">
-        {{ $t("settings.cast.enableDesc") }}
-      </Toggle>
-    </MenuItem>
-
-    <!-- 串流端口 -->
-    <MenuItem :title="$t('settings.cast.port')" size="small">
-      <template #header>
-        <PlugZap :size="20" class="text-orange-400" />
-      </template>
-      <div class="flex w-full flex-col gap-2">
-        <div class="flex w-full items-center gap-2">
-          <input
-            v-model.number="port"
-            type="number"
-            min="1"
-            max="65535"
-            class="cast-num-input"
-            style="color-scheme: dark"
-            @change="onPortChange"
-          />
-        </div>
-        <p class="text-xs text-white/50">{{ $t("settings.cast.portDesc") }}</p>
-      </div>
-    </MenuItem>
-
-    <!-- 性能参数：帧率 + 画质 -->
-    <MenuItem :title="$t('settings.cast.performance')" size="small">
-      <template #header>
-        <Gauge :size="20" class="text-pink-400" />
-      </template>
-      <div class="flex w-full flex-col gap-3">
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70"
-            >{{ $t("settings.cast.fps") }}（{{ fps }}）</span
+  <div class="space-y-7">
+    <GlassSection :title="$t('settings.cast.control')">
+      <!-- 总开关决定应用启动时是否自动开启投屏 -->
+      <GlassRow :title="$t('settings.cast.enable')" :desc="$t('settings.cast.enableDesc')">
+        <Toggle :checked="enabled" @change="onToggleEnabled" />
+      </GlassRow>
+      <GlassRow :title="$t('settings.cast.port')" :desc="$t('settings.cast.portDesc')">
+        <input
+          v-model.number="port"
+          type="number"
+          min="1"
+          max="65535"
+          class="stage-field w-28 py-2 font-mono tabular-nums"
+          @change="onPortChange"
+        />
+      </GlassRow>
+      <div class="space-y-2 px-4 py-3.5 md:px-5">
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="stage-btn"
+            @click="castWindowOpen ? closeWindow() : openWindow()"
           >
-          <Slider v-model="fps" :min="1" :max="30" @change="onFpsChange">1/30</Slider>
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70"
-            >{{ $t("settings.cast.quality") }}（{{ quality }}）</span
+            <component :is="castWindowOpen ? X : AppWindow" :size="15" />
+            {{ castWindowOpen ? $t("settings.cast.closeWindow") : $t("settings.cast.openWindow") }}
+          </button>
+          <button
+            type="button"
+            :class="running ? 'stage-btn' : 'stage-btn-primary'"
+            @click="running ? stopCast() : startCast()"
           >
-          <Slider v-model="quality" :min="1" :max="100" @change="onQualityChange">1/100</Slider>
+            <component :is="running ? Square : Play" :size="14" />
+            {{ running ? $t("settings.cast.stop") : $t("settings.cast.start") }}
+          </button>
         </div>
-        <p class="text-xs text-white/50">{{ $t("settings.cast.perfHint") }}</p>
+        <p class="text-xs leading-relaxed text-(--muted)">{{ $t("settings.cast.windowHint") }}</p>
+        <p v-if="statusMsg" class="text-sm" :class="statusMsgColor">{{ statusMsg }}</p>
       </div>
-    </MenuItem>
+    </GlassSection>
 
-    <!-- 输出分辨率（0 = 跟随投屏窗口当前尺寸） -->
-    <MenuItem :title="$t('settings.cast.resolution')" size="small">
-      <template #header>
-        <PictureInPicture2 :size="20" class="text-purple-400" />
-      </template>
-      <div class="flex w-full flex-col gap-2">
-        <div class="flex w-full items-center gap-2">
+    <GlassSection :title="$t('settings.cast.connection')">
+      <div v-if="running" class="space-y-3 px-4 py-3.5 md:px-5">
+        <div v-for="item in urls" :key="item.label">
+          <p class="mb-1 text-xs text-(--muted)">{{ $t(item.label) }}</p>
+          <code
+            class="block rounded-lg border border-(--rule) bg-black/25 px-3 py-2 font-mono text-xs break-all text-(--improved) select-text"
+            >{{ item.url }}</code
+          >
+        </div>
+        <p class="text-xs leading-relaxed text-(--muted)">
+          {{ $t("settings.cast.smallScreenHint") }}
+        </p>
+      </div>
+      <p v-else class="px-4 py-3.5 text-sm text-(--muted) md:px-5">
+        {{ $t("settings.cast.notRunning") }}
+      </p>
+    </GlassSection>
+
+    <GlassSection :title="$t('settings.cast.performance')" :desc="$t('settings.cast.perfHint')">
+      <GlassRow
+        v-for="s in perfSliders"
+        :key="s.label"
+        :title="`${$t(s.label)}（${s.format(s.model.value)}）`"
+        stack
+      >
+        <Slider
+          v-model="s.model.value"
+          :min="s.min"
+          :max="s.max"
+          :step="s.step"
+          @change="s.onChange"
+        >
+          {{ `${s.min}/${s.max}` }}
+        </Slider>
+      </GlassRow>
+      <!-- 宽高都填 0 时跟随投屏窗口当前尺寸 -->
+      <GlassRow :title="$t('settings.cast.resolution')" :desc="$t('settings.cast.resolutionDesc')">
+        <div class="flex items-center gap-2">
           <input
             v-model.number="castWidth"
             type="number"
             min="0"
             max="1920"
             step="1"
-            class="cast-num-input"
-            style="color-scheme: dark"
+            class="stage-field w-24 py-2 font-mono tabular-nums"
             @change="onResolutionChange"
           />
-          <span class="text-white/50">×</span>
+          <span class="text-(--muted)">×</span>
           <input
             v-model.number="castHeight"
             type="number"
             min="0"
             max="1920"
             step="1"
-            class="cast-num-input"
-            style="color-scheme: dark"
+            class="stage-field w-24 py-2 font-mono tabular-nums"
             @change="onResolutionChange"
           />
         </div>
-        <p class="text-xs text-white/50">{{ $t("settings.cast.resolutionDesc") }}</p>
-      </div>
-    </MenuItem>
+      </GlassRow>
+      <GlassRow :title="$t('settings.cast.vivid')" :desc="$t('settings.cast.vividDesc')">
+        <Toggle :checked="vivid" @change="onVividChange" />
+      </GlassRow>
+    </GlassSection>
 
-    <!-- vivid 色彩增强：串流时饱和度/对比度预设（复刻 cast_sender.py 的 --vivid） -->
-    <MenuItem :title="$t('settings.cast.vivid')" size="small">
-      <template #header>
-        <Palette :size="20" class="text-amber-400" />
-      </template>
-      <Toggle :checked="vivid" @change="onVividChange">
-        {{ $t("settings.cast.vividDesc") }}
-      </Toggle>
-    </MenuItem>
+    <GlassSection
+      :title="$t('settings.cast.characterAdjust')"
+      :desc="$t('settings.cast.characterAdjustDesc')"
+    >
+      <GlassRow
+        v-for="s in charSliders"
+        :key="s.label"
+        :title="`${$t(s.label)}（${s.format(s.model.value)}）`"
+        stack
+      >
+        <Slider
+          v-model="s.model.value"
+          :min="s.min"
+          :max="s.max"
+          :step="s.step"
+          @change="s.onChange"
+        >
+          {{ `${s.min}/${s.max}` }}
+        </Slider>
+      </GlassRow>
+    </GlassSection>
 
-    <!-- 隐藏对话框：投屏只展示背景 + 角色舞台 -->
-    <MenuItem :title="$t('settings.cast.dialogHide.title')" size="small">
-      <template #header>
-        <MessageSquareOff :size="20" class="text-rose-400" />
-      </template>
-      <Toggle :checked="dialogHidden" @change="onDialogHiddenChange">
-        {{ $t("settings.cast.dialogHide.desc") }}
-      </Toggle>
-    </MenuItem>
-
-    <!-- 角色调整：缩放 + 水平/垂直偏移（作用于投屏窗口角色舞台层） -->
-    <MenuItem :title="$t('settings.cast.characterAdjust')" size="small">
-      <template #header>
-        <Scan :size="20" class="text-orange-400" />
-      </template>
-      <div class="flex w-full flex-col gap-3">
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.charScale") }}（{{ charScale.toFixed(2) }}）
-          </span>
-          <Slider v-model="charScale" :min="0.5" :max="2" :step="0.05" @change="onCharTuneChange"
-            >0.5/2</Slider
-          >
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.charOffsetX") }}（{{ Math.round(charOffsetX) }}px）
-          </span>
-          <Slider v-model="charOffsetX" :min="-400" :max="400" :step="10" @change="onCharTuneChange"
-            >-400/400</Slider
-          >
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.charOffsetY") }}（{{ Math.round(charOffsetY) }}px）
-          </span>
-          <Slider v-model="charOffsetY" :min="-400" :max="400" :step="10" @change="onCharTuneChange"
-            >-400/400</Slider
-          >
-        </div>
-        <p class="text-xs text-white/50">{{ $t("settings.cast.characterAdjustDesc") }}</p>
-      </div>
-    </MenuItem>
-
-    <!-- 对话框调整：左右的留白（宽度） + 整体元素高度 -->
-    <MenuItem :title="$t('settings.cast.dialogAdjust')" size="small">
-      <template #header>
-        <AlignLeft :size="20" class="text-sky-400" />
-      </template>
-      <div class="flex w-full flex-col gap-3">
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.dialogWidth") }}（{{ Math.round(dialogWidth) }}%）
-          </span>
-          <Slider v-model="dialogWidth" :min="30" :max="100" :step="5" @change="onDialogTuneChange"
-            >30/100</Slider
-          >
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.dialogHeight") }}（{{ Math.round(dialogHeight) }}vh）
-          </span>
-          <Slider v-model="dialogHeight" :min="10" :max="100" :step="5" @change="onDialogTuneChange"
-            >10/100</Slider
-          >
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.dialogFontSize") }}（{{ Math.round(dialogFontSize) }}px）
-          </span>
-          <Slider
-            v-model="dialogFontSize"
-            :min="12"
-            :max="40"
-            :step="1"
-            @change="onDialogTuneChange"
-            >12/40</Slider
-          >
-        </div>
-        <div class="w-full">
-          <span class="mb-1 block text-xs text-white/70">
-            {{ $t("settings.cast.dialogBgOpacity") }}（{{ Math.round(dialogBgOpacity) }}%）
-          </span>
-          <Slider
-            v-model="dialogBgOpacity"
-            :min="0"
-            :max="100"
-            :step="5"
-            @change="onDialogTuneChange"
-            >0/100</Slider
-          >
-        </div>
-        <p class="text-xs text-white/50">{{ $t("settings.cast.dialogAdjustDesc") }}</p>
-      </div>
-    </MenuItem>
-
-    <!-- 控制：开关窗口 / 启停串流 -->
-    <MenuItem :title="$t('settings.cast.control')" size="small">
-      <template #header>
-        <MonitorPlay :size="20" class="text-green-400" />
-      </template>
-      <div class="flex w-full flex-wrap gap-2">
-        <Button type="big" :disabled="castWindowOpen" @click="openWindow">
-          {{ $t("settings.cast.openWindow") }}
-        </Button>
-        <Button type="big" :disabled="!castWindowOpen" @click="closeWindow">
-          {{ $t("settings.cast.closeWindow") }}
-        </Button>
-        <Button type="big" :disabled="running" @click="startCast">
-          {{ $t("settings.cast.start") }}
-        </Button>
-        <Button type="big" :disabled="!running" @click="stopCast">
-          {{ $t("settings.cast.stop") }}
-        </Button>
-      </div>
-      <p class="mt-2 text-xs text-white/50">{{ $t("settings.cast.windowHint") }}</p>
-      <p v-if="statusMsg" class="mt-2 text-sm" :class="statusMsgColor">{{ statusMsg }}</p>
-    </MenuItem>
-
-    <!-- 连接信息卡 -->
-    <MenuItem :title="$t('settings.cast.connection')" size="small">
-      <template #header>
-        <Wifi :size="20" class="text-blue-400" />
-      </template>
-      <template v-if="running">
-        <div class="flex w-full flex-col gap-2">
-          <div class="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div class="mb-1 text-xs text-white/50">{{ $t("settings.cast.streamUrlLabel") }}</div>
-            <div class="cast-url">{{ streamUrl }}</div>
-            <div class="mt-2 mb-1 text-xs text-white/50">
-              {{ $t("settings.cast.pageUrlLabel") }}
-            </div>
-            <div class="cast-url">{{ pageUrl }}</div>
-          </div>
-          <p class="text-xs text-white/50">{{ $t("settings.cast.smallScreenHint") }}</p>
-        </div>
-      </template>
-      <p v-else class="text-sm text-white/60">{{ $t("settings.cast.notRunning") }}</p>
-    </MenuItem>
+    <GlassSection
+      :title="$t('settings.cast.dialogAdjust')"
+      :desc="$t('settings.cast.dialogAdjustDesc')"
+    >
+      <GlassRow
+        :title="$t('settings.cast.dialogHide.title')"
+        :desc="$t('settings.cast.dialogHide.desc')"
+      >
+        <Toggle :checked="dialogHidden" @change="onDialogHiddenChange" />
+      </GlassRow>
+      <GlassRow
+        v-for="s in dialogSliders"
+        :key="s.label"
+        :title="`${$t(s.label)}（${s.format(s.model.value)}）`"
+        stack
+      >
+        <Slider
+          v-model="s.model.value"
+          :min="s.min"
+          :max="s.max"
+          :step="s.step"
+          @change="s.onChange"
+        >
+          {{ `${s.min}/${s.max}` }}
+        </Slider>
+      </GlassRow>
+    </GlassSection>
   </div>
 </template>
 
 <script setup lang="ts">
 import { saveEnvConfigSettings } from "@/api/services/config";
+import GlassRow from "@/components/ui/GlassRow.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import {
-  AlignLeft,
-  Cast,
-  Gauge,
-  MessageSquareOff,
-  MonitorPlay,
-  Palette,
-  PictureInPicture2,
-  PlugZap,
-  Scan,
-  Wifi,
-} from "@lucide/vue";
-import { computed, onActivated, onMounted, onUnmounted, ref } from "vue";
+import { AppWindow, Play, Square, X } from "@lucide/vue";
+import { computed, onActivated, onMounted, onUnmounted, ref, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Slider, Toggle } from "../../base";
-import { MenuItem } from "../../ui";
+import { Slider, Toggle } from "../../base";
 
 interface CastStatus {
   enabled: boolean;
@@ -284,7 +189,21 @@ interface CastStatus {
   streamUrl: string;
 }
 
+interface SliderItem {
+  label: string;
+  model: Ref<number>;
+  min: number;
+  max: number;
+  step: number;
+  format: (v: number) => string;
+  onChange: () => void;
+}
+
 const { t } = useI18n();
+
+const MSG_MUTED = "text-(--muted)";
+const MSG_OK = "text-(--improved)";
+const MSG_ERR = "text-red-300";
 
 const status = ref<CastStatus | null>(null);
 const enabled = computed(() => status.value?.enabled ?? false);
@@ -305,14 +224,112 @@ const dialogHeight = ref(40);
 const dialogFontSize = ref(20);
 const dialogBgOpacity = ref(70);
 const dialogHidden = ref(false);
-const streamUrl = ref("");
-const pageUrl = ref("");
+
+const urls = computed(() => [
+  { label: "settings.cast.streamUrlLabel", url: status.value?.streamUrl ?? "" },
+  { label: "settings.cast.pageUrlLabel", url: status.value?.pageUrl ?? "" },
+]);
+
+const round = (v: number) => String(Math.round(v));
+const withUnit = (unit: string) => (v: number) => `${Math.round(v)}${unit}`;
+
+const perfSliders: SliderItem[] = [
+  {
+    label: "settings.cast.fps",
+    model: fps,
+    min: 1,
+    max: 30,
+    step: 1,
+    format: round,
+    onChange: onFpsChange,
+  },
+  {
+    label: "settings.cast.quality",
+    model: quality,
+    min: 1,
+    max: 100,
+    step: 1,
+    format: round,
+    onChange: onQualityChange,
+  },
+];
+
+// 作用于投屏窗口的角色舞台层
+const charSliders: SliderItem[] = [
+  {
+    label: "settings.cast.charScale",
+    model: charScale,
+    min: 0.5,
+    max: 2,
+    step: 0.05,
+    format: (v) => v.toFixed(2),
+    onChange: onCharTuneChange,
+  },
+  {
+    label: "settings.cast.charOffsetX",
+    model: charOffsetX,
+    min: -400,
+    max: 400,
+    step: 10,
+    format: withUnit("px"),
+    onChange: onCharTuneChange,
+  },
+  {
+    label: "settings.cast.charOffsetY",
+    model: charOffsetY,
+    min: -400,
+    max: 400,
+    step: 10,
+    format: withUnit("px"),
+    onChange: onCharTuneChange,
+  },
+];
+
+// 宽度即左右留白，高度即整体元素高度
+const dialogSliders: SliderItem[] = [
+  {
+    label: "settings.cast.dialogWidth",
+    model: dialogWidth,
+    min: 30,
+    max: 100,
+    step: 5,
+    format: withUnit("%"),
+    onChange: onDialogTuneChange,
+  },
+  {
+    label: "settings.cast.dialogHeight",
+    model: dialogHeight,
+    min: 10,
+    max: 100,
+    step: 5,
+    format: withUnit("vh"),
+    onChange: onDialogTuneChange,
+  },
+  {
+    label: "settings.cast.dialogFontSize",
+    model: dialogFontSize,
+    min: 12,
+    max: 40,
+    step: 1,
+    format: withUnit("px"),
+    onChange: onDialogTuneChange,
+  },
+  {
+    label: "settings.cast.dialogBgOpacity",
+    model: dialogBgOpacity,
+    min: 0,
+    max: 100,
+    step: 5,
+    format: withUnit("%"),
+    onChange: onDialogTuneChange,
+  },
+];
 
 const statusMsg = ref("");
-const statusMsgColor = ref("text-white/60");
+const statusMsgColor = ref(MSG_MUTED);
 let msgTimer: ReturnType<typeof setTimeout> | null = null;
 
-function setMsg(msg: string, color = "text-white/60") {
+function setMsg(msg: string, color = MSG_MUTED) {
   statusMsg.value = msg;
   statusMsgColor.value = color;
   if (msgTimer) clearTimeout(msgTimer);
@@ -339,10 +356,8 @@ async function refresh() {
     dialogFontSize.value = s.dialogFontSize ?? 20;
     dialogBgOpacity.value = s.dialogBgOpacity ?? 70;
     dialogHidden.value = s.dialogHidden ?? false;
-    streamUrl.value = s.streamUrl;
-    pageUrl.value = s.pageUrl;
   } catch (e) {
-    setMsg(t("settings.cast.loadFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.loadFailed", { error: String(e) }), MSG_ERR);
   }
 }
 
@@ -352,12 +367,11 @@ async function save(values: Record<string, string>): Promise<boolean> {
     await saveEnvConfigSettings(values);
     return true;
   } catch (e) {
-    setMsg(t("settings.cast.saveFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.saveFailed", { error: String(e) }), MSG_ERR);
     return false;
   }
 }
 
-// ── 总开关 ────────────────────────────────────────────────
 async function onToggleEnabled(value: boolean) {
   if (!(await save({ "cast.enabled": String(value) }))) return;
   if (value) {
@@ -367,7 +381,6 @@ async function onToggleEnabled(value: boolean) {
   await refresh();
 }
 
-// ── 参数变更 ──────────────────────────────────────────────
 async function onPortChange() {
   const p = Math.round(port.value);
   if (!(p >= 1 && p <= 65535)) {
@@ -387,7 +400,6 @@ async function onQualityChange() {
   await save({ "cast.quality": String(quality.value) });
 }
 
-// 输出分辨率：宽高都填 0 = 跟随投屏窗口当前尺寸
 async function onResolutionChange() {
   const w = Math.round(castWidth.value);
   const h = Math.round(castHeight.value);
@@ -426,7 +438,6 @@ async function broadcastCastConfig() {
   }
 }
 
-// 角色调整（缩放 + 偏移）
 async function onCharTuneChange() {
   const ok = await save({
     "cast.char_scale": String(charScale.value),
@@ -438,7 +449,6 @@ async function onCharTuneChange() {
   await broadcastCastConfig();
 }
 
-// 对话框调整（宽度 = 左右留白，高度 = 整体元素高度，字体大小，背景色透明度）
 async function onDialogTuneChange() {
   const ok = await save({
     "cast.dialog_width": String(dialogWidth.value),
@@ -458,14 +468,13 @@ async function onDialogHiddenChange(value: boolean) {
   await broadcastCastConfig();
 }
 
-// ── 窗口 / 服务控制 ───────────────────────────────────────
 async function openWindow() {
   try {
     await invoke("cast_open_window");
     await refresh();
-    setMsg(t("settings.cast.windowOpen"), "text-green-400");
+    setMsg(t("settings.cast.windowOpen"), MSG_OK);
   } catch (e) {
-    setMsg(t("settings.cast.actionFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.actionFailed", { error: String(e) }), MSG_ERR);
   }
 }
 
@@ -475,7 +484,7 @@ async function closeWindow() {
     await refresh();
     setMsg(t("settings.cast.windowClosed"));
   } catch (e) {
-    setMsg(t("settings.cast.actionFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.actionFailed", { error: String(e) }), MSG_ERR);
   }
 }
 
@@ -483,9 +492,9 @@ async function startCast() {
   try {
     await invoke("cast_start");
     await refresh();
-    setMsg(t("settings.cast.runningStatus"), "text-green-400");
+    setMsg(t("settings.cast.runningStatus"), MSG_OK);
   } catch (e) {
-    setMsg(t("settings.cast.startFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.startFailed", { error: String(e) }), MSG_ERR);
   }
 }
 
@@ -495,11 +504,10 @@ async function stopCast() {
     await refresh();
     setMsg(t("settings.cast.stopped"));
   } catch (e) {
-    setMsg(t("settings.cast.stopFailed", { error: String(e) }), "text-red-400");
+    setMsg(t("settings.cast.stopFailed", { error: String(e) }), MSG_ERR);
   }
 }
 
-// ── 生命周期 ─────────────────────────────────────────────
 let unlistenCastWindow: UnlistenFn | null = null;
 
 onMounted(async () => {
@@ -520,34 +528,3 @@ onUnmounted(() => {
   unlistenCastWindow?.();
 });
 </script>
-
-<style scoped>
-.cast-num-input {
-  width: 120px;
-  padding: 8px 10px;
-  color: #fff;
-  font-size: 14px;
-  font-family: ui-monospace, Consolas, monospace;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 8px;
-  outline: none;
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
-}
-.cast-num-input:focus {
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.2);
-}
-
-.cast-url {
-  font:
-    13px/1.6 ui-monospace,
-    Consolas,
-    monospace;
-  color: #71f59b;
-  word-break: break-all;
-  user-select: text;
-}
-</style>

@@ -334,6 +334,7 @@ mod plugin_host {
     /// 用法：`director_task_start("building", {"system_prompt": "...", "prompt": "...", "submit": {...}})`
     ///
     /// 任务说明、用户消息与提交工具定义都由插件提供，宿主不解释具体领域。
+    /// 请求里可选 `"tier": "basic" | "medium" | "advanced"` 指定上帝 Agent 档位，缺省为中级。
     /// **需要 manifest 顶层声明 `director_task = true`**。任务在后台跑，不占角色
     /// 这一轮对话；已有任务在跑时直接拒绝。任务进入终态后宿主派发 `director_task`
     /// 信号，结果用 `director_task_take` 按 id 取。

@@ -1,6 +1,6 @@
 //! ASR 调试日志开关。
 //!
-//! 与 [`crate::utils::llm_request_logger`] 同一个模式：模块内原子量 + setter，
+//! 与 [`crate::utils::llm_call_logger`] 同一个模式：模块内原子量 + setter，
 //! 业务代码只问 [`enabled`]。开关值来自 `AsrSettings.vad_debug_log`，写入点两处：
 //! 启动装配（`app/setup/asr.rs`）与设置保存（`api/asr.rs` 的 `asr_set_settings`）。
 //!

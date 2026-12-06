@@ -111,6 +111,7 @@ impl LlmProvider for TransitionReplies {
 #[tokio::test]
 async fn 合法候选接入事件引擎并把实际对话选择和思考写入存档() {
     let host = submission().await;
+    crate::data_dir::init_test_data_dir(host.data.path().to_path_buf());
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().app.app_directories_override = Some(
         tauri::utils::config::AppDirectoriesOverride::Root(host.data.path().join("app")),
@@ -176,6 +177,11 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         tool_registry: Arc::new(ToolRegistry::new()),
         tool_settings: settings,
         tool_rag: Arc::new(ToolRag::new(embedding.clone())),
+        memory_recall: crate::ai_service::game_system::memory::recall::MemoryRecall::new(
+            ling_chat_notes::embedding::EmbeddingEngine::load(host.data.path(), false),
+        ),
+        memory_llm: Default::default(),
+        chat_cancel: Default::default(),
         embedding,
         embedding_warming: Default::default(),
         plugin_resources: Arc::new(NoPlugins),
@@ -183,20 +189,21 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         achievement_manager: Arc::new(tokio::sync::Mutex::new(
             crate::achievements::manager::AchievementManager::new(host.data.path()),
         )),
-        screen_analyzer: Arc::new(tokio::sync::Mutex::new(
-            crate::ai_service::screen_analyzer::ScreenAnalyzer::new(Default::default()),
-        )),
+
         screenshot_capture: Default::default(),
         auto_save_manager: Arc::new(tokio::sync::Mutex::new(AutoSaveManager::new(
             app.handle().clone(),
             host.db.clone(),
             service.clone(),
+            Default::default(),
         ))),
         asr_state: Arc::new(crate::ai_service::asr::AsrState {
             session: Default::default(),
         }),
         god_agent: Some(Arc::new(crate::ai_service::god_agent::GodAgentCore::new(
+            Default::default(),
             Arc::new(tokio::sync::RwLock::new(Some(transition_llm))),
+            Default::default(),
             Default::default(),
         ))),
         skill_agent: Default::default(),
@@ -297,8 +304,14 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
     });
     let generation = handle.lock().await.preview_generation;
     for round in 1..=5 {
-        let turn =
-            runtime::before_turn(app.handle(), generation, Some(&candidate.id), "继续聊聊").await;
+        let turn = runtime::before_turn(
+            app.handle(),
+            generation,
+            Some(&candidate.id),
+            "继续聊聊",
+            &CancellationToken::new(),
+        )
+        .await;
         let gs = handle.lock().await;
         assert_eq!(
             gs.auto_story.candidate.as_ref().unwrap().transition_turns,

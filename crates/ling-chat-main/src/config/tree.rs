@@ -214,26 +214,6 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         description: "WEATHER_AUTO_SYNC — 自动同步现实天气到天气特效层（需配置 WEATHER_CITY；设置页手动或 AI 工具切换天气特效时自动关闭）".to_string(),
                         setting_type: "bool".to_string(),
                     },
-                    ConfigSetting {
-                        key: keys::CLOTHES_AUTO_SWITCH.to_string(),
-                        value: read_setting(
-                            app,
-                            keys::CLOTHES_AUTO_SWITCH,
-                            &app_defaults.clothes_auto_switch.to_string(),
-                        ),
-                        description: "服装自动切换：你在角色卡手动选过服装后会自动关掉，此后 AI 的换装请求一律不执行；想交还给 AI 就重新打开".to_string(),
-                        setting_type: "bool".to_string(),
-                    },
-                    ConfigSetting {
-                        key: keys::EFFECT_AUTO_SWITCH.to_string(),
-                        value: read_setting(
-                            app,
-                            keys::EFFECT_AUTO_SWITCH,
-                            &app_defaults.effect_auto_switch.to_string(),
-                        ),
-                        description: "特效自动切换：你手动选过粒子特效后会自动关掉，此后 AI 的特效切换请求一律不执行；想交还给 AI 就重新打开".to_string(),
-                        setting_type: "bool".to_string(),
-                    },
                 ],
             },
         );
@@ -274,8 +254,20 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
         feat_subs.insert(
             "记忆系统".to_string(),
             Subcategory {
-                description: "在这里设定永久记忆效果；本组设置保存后需重启 LingChat 才会应用到压缩引擎".to_string(),
+                description: "设定永久记忆效果；摘要压缩设置需重启，历史检索开关与超时设置保存后即时生效".to_string(),
                 settings: vec![
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_ENABLED.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
+                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
+                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
                     ConfigSetting {
                         key: keys::USE_PERSISTENT_MEMORY.to_string(),
                         value: read_setting(
@@ -586,10 +578,10 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "text".to_string(),
                     },
                     ConfigSetting {
-                        key: keys::LOG_LLM_REQUEST_BODY.to_string(),
-                        value: read_setting(app, keys::LOG_LLM_REQUEST_BODY, "false"),
+                        key: keys::LOG_LLM_CALL_LOG.to_string(),
+                        value: read_setting(app, keys::LOG_LLM_CALL_LOG, "false"),
                         description:
-                            "记录每次 LLM 请求的完整请求体 JSON 到 data/log/llm/ 目录（默认关闭）"
+                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },

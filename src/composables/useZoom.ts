@@ -132,6 +132,15 @@ function syncHostZoom(ownScaling: boolean): void {
   });
 }
 
+/** 设置界面缩放并持久化；Ctrl+滚轮与设置页的预设档位共用 */
+export function setUiZoom(level: number): void {
+  const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
+  currentZoom.value =
+    Math.round(clamped * Math.pow(10, ZOOM_DECIMALS)) / Math.pow(10, ZOOM_DECIMALS);
+  applyZoom(currentZoom.value);
+  saveZoom(currentZoom.value);
+}
+
 /**
  * 激活 Ctrl+滚轮 UI 缩放功能。
  * 应在 App.vue 等始终挂载的根组件中调用一次。
@@ -179,15 +188,7 @@ export function useZoom(): void {
 
     // 向下滚动（deltaY > 0）= 缩小，向上滚动（deltaY < 0）= 放大
     const delta = event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
-    const newZoom = Math.round((currentZoom.value + delta) * 100) / 100;
-    const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, newZoom));
-
-    // 四舍五入到指定小数位数
-    currentZoom.value =
-      Math.round(clamped * Math.pow(10, ZOOM_DECIMALS)) / Math.pow(10, ZOOM_DECIMALS);
-
-    applyZoom(currentZoom.value);
-    saveZoom(currentZoom.value);
+    setUiZoom(currentZoom.value + delta);
 
     // 防抖显示缩放百分比 toast
     const now = Date.now();

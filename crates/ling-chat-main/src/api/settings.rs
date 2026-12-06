@@ -11,15 +11,15 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
-use crate::ai_service::god_agent::config::resolve_god_agent_provider;
+use crate::ai_service::god_agent::config::{GodTier, resolve_god_agent_provider};
 use crate::ai_service::llm::LlmModelInfo;
 use crate::ai_service::llm::codex::model_config::{load_client_versions, set_client_version};
 use crate::ai_service::llm::codex::normalize_client_version;
 use crate::ai_service::llm::error::LlmErrorPayload;
 use crate::ai_service::llm::provider_config::{
-    LlmProviderConfig, build_llm_client_from_provider, build_llm_client_with_catalog_version,
-    load_providers, load_role_assignment, resolve_chat_provider, resolve_translate_provider,
-    save_providers, save_role_assignment,
+    LlmProviderConfig, LlmRoleAssignment, build_llm_client_from_provider,
+    build_llm_client_with_catalog_version, load_providers, load_role_assignment,
+    resolve_chat_provider, resolve_translate_provider, save_providers, save_role_assignment,
 };
 use crate::config::app_config::{
     MAX_AUTO_SAVE_INTERVAL_SECS, MAX_LLM_TIMEOUT_SECS, MAX_MEMORY_RECENT_WINDOW,
@@ -176,6 +176,14 @@ pub fn save_settings(
         }
     }
 
+    if values
+        .get(keys::ENABLE_PROACTIVE_SYSTEM)
+        .map(String::as_str)
+        == Some("true")
+    {
+        crate::achievements::spawn_unlock(&app, "first_proactive");
+    }
+
     if memory_settings_changed {
         Ok("配置已成功保存；记忆压缩相关设置将在重启 LingChat 后生效。".to_string())
     } else {
@@ -207,12 +215,18 @@ pub fn select_file(app: AppHandle) -> Result<Option<String>, String> {
 // ========== LLM Multi-Provider Management ==========
 
 #[derive(serde::Serialize)]
+pub struct GodAgentThinking {
+    pub basic: bool,
+    pub medium: bool,
+    pub advanced: bool,
+}
+
+#[derive(serde::Serialize)]
 pub struct LlmProvidersResponse {
     pub providers: Vec<LlmProviderConfig>,
-    pub chat_provider_id: Option<String>,
-    pub translate_provider_id: Option<String>,
-    pub god_agent_provider_id: Option<String>,
-    pub vision_provider_id: Option<String>,
+    #[serde(flatten)]
+    pub roles: LlmRoleAssignment,
+    pub god_agent_thinking: GodAgentThinking,
     pub codex_client_versions: BTreeMap<String, String>,
 }
 
@@ -225,10 +239,12 @@ pub fn list_llm_providers(app: AppHandle) -> LlmProvidersResponse {
         .unwrap_or_default();
     LlmProvidersResponse {
         providers,
-        chat_provider_id: assignment.chat_provider_id,
-        translate_provider_id: assignment.translate_provider_id,
-        god_agent_provider_id: assignment.god_agent_provider_id,
-        vision_provider_id: assignment.vision_provider_id,
+        roles: assignment,
+        god_agent_thinking: GodAgentThinking {
+            basic: GodTier::Basic.thinking(&app),
+            medium: GodTier::Medium.thinking(&app),
+            advanced: GodTier::Advanced.thinking(&app),
+        },
         codex_client_versions,
     }
 }
@@ -278,24 +294,7 @@ pub fn delete_llm_provider(app: AppHandle, id: String) -> Result<(), String> {
     save_providers(&store, &providers).map_err(|e| e.to_string())?;
 
     let mut assignment = load_role_assignment(&app);
-    let mut changed = false;
-    if assignment.chat_provider_id.as_deref() == Some(&id) {
-        assignment.chat_provider_id = None;
-        changed = true;
-    }
-    if assignment.translate_provider_id.as_deref() == Some(&id) {
-        assignment.translate_provider_id = None;
-        changed = true;
-    }
-    if assignment.god_agent_provider_id.as_deref() == Some(&id) {
-        assignment.god_agent_provider_id = None;
-        changed = true;
-    }
-    if assignment.vision_provider_id.as_deref() == Some(&id) {
-        assignment.vision_provider_id = None;
-        changed = true;
-    }
-    if changed {
+    if assignment.clear_llm_provider(&id) {
         save_role_assignment(&app, &assignment).map_err(|e| e.to_string())?;
     }
 
@@ -309,26 +308,41 @@ pub fn set_llm_role(
     provider_id: Option<String>,
 ) -> Result<(), String> {
     if let Some(ref pid) = provider_id {
-        let providers = load_providers(&app);
-        if !providers.iter().any(|p| p.id == *pid) {
+        if !load_providers(&app).iter().any(|p| p.id == *pid) {
             return Err(format!("Provider '{pid}' not found"));
         }
     }
 
     let mut assignment = load_role_assignment(&app);
-    match role.as_str() {
-        "chat" => assignment.chat_provider_id = provider_id,
-        "translate" => assignment.translate_provider_id = provider_id,
-        "god_agent" => assignment.god_agent_provider_id = provider_id,
-        "vision" => assignment.vision_provider_id = provider_id,
+    let slot = match role.as_str() {
+        "chat" => &mut assignment.chat_provider_id,
+        "translate" => &mut assignment.translate_provider_id,
+        "god_agent" => &mut assignment.god_agent_provider_id,
+        "god_agent_basic" => &mut assignment.god_agent_basic_provider_id,
+        "god_agent_medium" => &mut assignment.god_agent_medium_provider_id,
+        "vision" => &mut assignment.vision_provider_id,
+        "audio" => &mut assignment.audio_provider_id,
         other => return Err(format!("Invalid role: {other}")),
-    }
+    };
+    *slot = provider_id;
     save_role_assignment(&app, &assignment).map_err(|e| e.to_string())?;
     Ok(())
 }
 
+/// 设置上帝 Agent 某一档位的深度思考开关（`tier` 为 basic / medium / advanced），需随后调用 switch_llm 生效。
+#[tauri::command]
+pub fn set_god_agent_thinking(app: AppHandle, tier: String, enabled: bool) -> Result<(), String> {
+    let tier = GodTier::parse(&tier).ok_or_else(|| format!("Invalid tier: {tier}"))?;
+    let store = config::settings_store(&app).map_err(|e| e.to_string())?;
+    store.set(
+        tier.thinking_key().to_string(),
+        serde_json::Value::Bool(enabled),
+    );
+    store.save().map_err(|e| e.to_string())
+}
+
 /// 热切换 LLM：无需重启即可生效的模型/提供商切换。
-/// 重建聊天主 LLM、翻译 LLM、上帝 Agent LLM 三个槽位。
+/// 重建聊天主 LLM、翻译 LLM、三档上帝 Agent LLM、记忆压缩 LLM 槽位。
 #[tauri::command]
 pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
     // 1. 重建聊天主 LLM 槽位
@@ -338,7 +352,7 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
 
     {
         let mut guard = state.chat.llm.write().await;
-        *guard = new_chat;
+        *guard = new_chat.clone();
         tracing::info!("[switch_llm] 聊天 LLM 槽位已热切换");
     }
 
@@ -354,13 +368,28 @@ pub async fn switch_llm(app: AppHandle, state: tauri::State<'_, AppState>) -> Re
         tracing::info!("[switch_llm] 翻译 LLM 槽位已热切换");
     }
 
-    // 3. 重建上帝 Agent LLM 槽位
-    let new_god = resolve_god_agent_provider(&app).map(Arc::new);
+    // 3. 重建三档上帝 Agent LLM 槽位
+    let mut new_medium = None;
+    for tier in GodTier::ALL {
+        let client = resolve_god_agent_provider(&app, tier).map(Arc::new);
+        if tier == GodTier::Medium {
+            new_medium = client.clone();
+        }
+        if let Some(ref god) = state.god_agent {
+            *god.slot(tier).write().await = client;
+        }
+    }
+    tracing::info!("[switch_llm] 上帝Agent LLM 槽位已热切换");
 
-    if let Some(ref god) = state.god_agent {
-        let mut guard = god.llm.write().await;
-        *guard = new_god;
-        tracing::info!("[switch_llm] 上帝Agent LLM 槽位已热切换");
+    if new_chat.is_some() {
+        crate::achievements::unlock_by_id(&app, "soul_loaded").await;
+    }
+
+    // 4. 重建记忆压缩 LLM 槽位：跟随中级上帝 Agent，未解析到模型时回退聊天主模型
+    {
+        let mut guard = state.memory_llm.write().await;
+        *guard = new_medium.or(new_chat);
+        tracing::info!("[switch_llm] 记忆压缩 LLM 槽位已热切换");
     }
 
     Ok(())

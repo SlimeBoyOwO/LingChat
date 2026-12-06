@@ -6,34 +6,31 @@
       @click="handleClose"
     >
       <div
-        class="glass-effect flex h-[85dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl text-white"
+        class="glass-stage flex h-[85dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-(--rule) bg-(--note) text-(--ink) shadow-2xl"
         @click.stop
       >
         <!-- Header -->
-        <div class="flex items-center justify-between border-b border-white/10 bg-white/5 p-6">
+        <div class="flex items-center justify-between border-b border-(--rule) px-6 py-5">
           <div class="flex items-center gap-4">
             <div
-              class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 shadow-inner"
+              class="grid size-11 place-items-center rounded-xl bg-(--stage-accent)/15 text-(--stage-accent)"
             >
               <Icon icon="setting" />
             </div>
             <div>
-              <h2 class="m-0 text-xl font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]">
+              <h2 class="m-0 text-lg font-bold">
                 {{ $t("settings.characterInfo.header.title", { title: headerTitle }) }}
               </h2>
-              <p class="m-0 text-sm text-white/50">
+              <p class="m-0 text-sm text-(--muted)">
                 {{ $t("settings.characterInfo.header.subtitle") }}
               </p>
             </div>
           </div>
-          <button
-            class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-none bg-white/10 text-white transition-all duration-200 hover:rotate-90 hover:bg-white/20"
-            @click="handleClose"
-          >
+          <button type="button" class="stage-icon-btn" @click="handleClose">
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -51,15 +48,14 @@
         <div class="flex flex-1 flex-row overflow-hidden">
           <!-- Sidebar -->
           <div
-            class="tab-sidebar-scroll flex w-44 shrink-0 flex-col gap-2 overflow-y-auto border-r border-white/10 bg-black/10 p-3"
+            class="tab-sidebar-scroll flex w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-(--rule) py-3 pe-3"
           >
             <button
               v-for="tab in tabs"
               :key="tab.id"
-              class="w-full cursor-pointer rounded-xl border-none bg-transparent px-4 py-2.5 text-left font-medium text-white/60 transition-all duration-200 hover:bg-white/5 hover:text-white"
-              :class="{
-                'bg-[rgba(94,114,228,0.2)] font-semibold! text-[#79d9ff]!': activeTab === tab.id,
-              }"
+              type="button"
+              class="stage-nav-item"
+              :aria-current="activeTab === tab.id ? 'page' : undefined"
               @click="activeTab = tab.id"
             >
               {{ tab.label }}
@@ -70,7 +66,7 @@
           <div class="relative flex-1 overflow-y-auto p-6">
             <div v-if="loading" class="flex h-full items-center justify-center">
               <div
-                class="h-10 w-10 animate-spin rounded-full border-3 border-white/10 border-t-[#5e72e4]"
+                class="h-10 w-10 animate-spin rounded-full border-3 border-white/10 border-t-(--stage-accent)"
               ></div>
             </div>
 
@@ -81,7 +77,7 @@
               class="mx-auto max-w-3xl min-w-0 space-y-6 border-0 p-0"
             >
               <p
-                class="rounded-xl border border-cyan-200/15 bg-cyan-400/5 p-3 text-xs leading-relaxed text-cyan-100/70"
+                class="rounded-xl border border-(--stage-accent)/25 bg-(--stage-accent)/10 p-3 text-xs leading-relaxed text-(--ink)/80"
               >
                 {{ t("settings.characterInfo.draft.hint") }}
               </p>
@@ -112,7 +108,7 @@
                   :key="index"
                   class="flex flex-col gap-2"
                 >
-                  <label :for="field.key" class="text-[13px] font-medium text-white/60">{{
+                  <label :for="field.key" class="text-[13px] font-medium text-(--muted)">{{
                     field.label
                   }}</label>
                   <input
@@ -124,7 +120,7 @@
                     :min="field.min"
                     :max="field.max"
                     :placeholder="field.placeholder"
-                    class="glass-input"
+                    class="stage-field"
                   />
                   <DialogueExamplesEditor
                     v-else-if="field.type === 'examples'"
@@ -137,19 +133,18 @@
                     :id="field.key"
                     v-model="fieldModel(field).value"
                     :rows="field.rows || 4"
-                    class="glass-input font-mono"
+                    class="stage-field font-mono"
                   ></textarea>
                   <select
                     v-else-if="field.type === 'select'"
                     :id="field.key"
                     v-model="fieldModel(field).value"
-                    class="glass-input"
+                    class="stage-field"
                   >
                     <option
                       v-for="opt in resolveFieldOptions(field)"
                       :key="opt.value"
                       :value="opt.value"
-                      class="bg-[#333] text-white"
                     >
                       {{ opt.label }}
                     </option>
@@ -164,13 +159,13 @@
                     />
                     <label
                       :for="field.key"
-                      class="peer-checked:border-brand peer-checked:bg-brand block h-5 w-9 cursor-pointer rounded-full border border-white/20 bg-white/10 transition-colors"
+                      class="block h-5 w-9 cursor-pointer rounded-full border border-white/20 bg-white/10 transition-colors peer-checked:border-(--stage-accent) peer-checked:bg-(--stage-accent)"
                     ></label>
                     <div
                       class="pointer-events-none absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4"
                     ></div>
                   </div>
-                  <p v-if="field.hint" class="text-[12px] leading-relaxed text-white/40">
+                  <p v-if="field.hint" class="text-[12px] leading-relaxed text-(--muted)/80">
                     {{ field.hint }}
                   </p>
                 </div>
@@ -190,13 +185,13 @@
                 class="space-y-4"
               >
                 <div
-                  class="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-4"
+                  class="flex items-center justify-between rounded-xl border border-(--rule) bg-(--slip) p-4"
                 >
                   <div>
-                    <h3 class="text-sm font-bold text-white/70">
+                    <h3 class="text-sm font-bold">
                       {{ $t("settings.characterInfo.gsvEmo.title") }}
                     </h3>
-                    <p class="mt-1 text-xs text-white/40">
+                    <p class="mt-1 text-xs text-(--muted)">
                       {{ $t("settings.characterInfo.gsvEmo.description") }}
                     </p>
                   </div>
@@ -206,7 +201,7 @@
                     class="cursor-pointer rounded-lg border-none px-3.5 py-1.5 text-xs transition-colors"
                     :class="
                       gsvEmoEnabled
-                        ? 'bg-[#5e72e4] text-white hover:bg-[#4a5acf]'
+                        ? 'bg-(--stage-accent) text-(--stage-on-accent) hover:brightness-110'
                         : 'bg-white/10 text-white/60 hover:bg-white/20'
                     "
                     @click="toggleGsvEmo"
@@ -221,10 +216,10 @@
 
                 <!-- 合成采样参数：留空=后端默认 1.0，调低更稳定、更贴近参考音色 -->
                 <div
-                  class="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-white/5 p-4 md:grid-cols-3"
+                  class="grid grid-cols-1 gap-3 rounded-xl border border-(--rule) bg-(--slip) p-4 md:grid-cols-3"
                 >
                   <div class="flex flex-col gap-2">
-                    <label class="text-[13px] font-medium text-white/60">
+                    <label class="text-[13px] font-medium text-(--muted)">
                       {{ $t("settings.characterInfo.gsvEmo.temperature") }}
                     </label>
                     <input
@@ -234,11 +229,11 @@
                       min="0.1"
                       max="2"
                       :placeholder="$t('settings.characterInfo.gsvEmo.samplingPlaceholder')"
-                      class="form-control rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-sm text-white transition-all duration-200 outline-none"
+                      class="stage-field"
                     />
                   </div>
                   <div class="flex flex-col gap-2">
-                    <label class="text-[13px] font-medium text-white/60">
+                    <label class="text-[13px] font-medium text-(--muted)">
                       {{ $t("settings.characterInfo.gsvEmo.topP") }}
                     </label>
                     <input
@@ -248,11 +243,11 @@
                       min="0.1"
                       max="1"
                       :placeholder="$t('settings.characterInfo.gsvEmo.samplingPlaceholder')"
-                      class="form-control rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-sm text-white transition-all duration-200 outline-none"
+                      class="stage-field"
                     />
                   </div>
                   <div class="flex flex-col gap-2">
-                    <label class="text-[13px] font-medium text-white/60">
+                    <label class="text-[13px] font-medium text-(--muted)">
                       {{ $t("settings.characterInfo.gsvEmo.speed") }}
                     </label>
                     <input
@@ -262,20 +257,20 @@
                       min="0.5"
                       max="2"
                       :placeholder="$t('settings.characterInfo.gsvEmo.samplingPlaceholder')"
-                      class="form-control rounded-xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-sm text-white transition-all duration-200 outline-none"
+                      class="stage-field"
                     />
                   </div>
-                  <p class="col-span-full text-xs text-white/40">
+                  <p class="col-span-full text-xs text-(--muted)">
                     {{ $t("settings.characterInfo.gsvEmo.samplingDesc") }}
                   </p>
                 </div>
 
                 <!-- 参考音频制作建议：折叠展示，引导录出更贴近真人的参考音 -->
-                <details class="rounded-xl border border-white/10 bg-white/5 p-4">
-                  <summary class="cursor-pointer text-sm font-bold text-white/70">
+                <details class="rounded-xl border border-(--rule) bg-(--slip) p-4">
+                  <summary class="cursor-pointer text-sm font-bold">
                     {{ $t("settings.characterInfo.gsvEmo.refGuideTitle") }}
                   </summary>
-                  <p class="mt-3 text-xs leading-relaxed whitespace-pre-line text-white/40">
+                  <p class="mt-3 text-xs leading-relaxed whitespace-pre-line text-(--muted)">
                     {{ $t("settings.characterInfo.gsvEmo.refGuide") }}
                   </p>
                 </details>
@@ -284,28 +279,28 @@
                   <div
                     v-for="cat in GSV_EMO_CATEGORIES"
                     :key="cat"
-                    class="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-white/5 p-4 md:grid-cols-2"
+                    class="grid grid-cols-1 gap-3 rounded-xl border border-(--rule) bg-(--slip) p-4 md:grid-cols-2"
                   >
                     <div class="flex flex-col gap-2">
-                      <label class="text-[13px] font-medium text-white/60">
+                      <label class="text-[13px] font-medium text-(--muted)">
                         {{ cat }} · {{ $t("settings.characterInfo.gsvEmo.voiceFile") }}
                       </label>
                       <input
                         v-model="gsvEmoField(cat, 'gsv_emo_voice_files').value"
                         type="text"
                         :placeholder="$t('settings.characterInfo.gsvEmo.voiceFilePlaceholder')"
-                        class="glass-input"
+                        class="stage-field"
                       />
                     </div>
                     <div class="flex flex-col gap-2">
-                      <label class="text-[13px] font-medium text-white/60">
+                      <label class="text-[13px] font-medium text-(--muted)">
                         {{ cat }} · {{ $t("settings.characterInfo.gsvEmo.text") }}
                       </label>
                       <input
                         v-model="gsvEmoField(cat, 'gsv_emo_texts').value"
                         type="text"
                         :placeholder="$t('settings.characterInfo.gsvEmo.textPlaceholder')"
-                        class="glass-input"
+                        class="stage-field"
                       />
                     </div>
                   </div>
@@ -347,11 +342,12 @@
 
               <!-- Touch Tab：这里只做入口与概览 -->
               <div v-if="activeTab === 'touch'" class="space-y-4">
-                <p class="text-[13px] leading-relaxed text-white/50">
+                <p class="text-[13px] leading-relaxed text-(--muted)">
                   {{ $t("settings.characterInfo.touch.hint") }}
                 </p>
                 <button
-                  class="cursor-pointer rounded-lg border-none bg-[#5e72e4] px-3 py-1.5 text-xs text-white transition-colors hover:bg-[#4a5acf]"
+                  type="button"
+                  class="stage-btn-primary px-3 py-1.5 text-xs"
                   :disabled="clothesLoading"
                   @click="touchEditorVisible = true"
                 >
@@ -372,7 +368,7 @@
         </div>
 
         <!-- Footer -->
-        <div class="flex justify-between gap-3 border-t border-white/10 bg-white/5 p-4">
+        <div class="flex justify-between gap-3 border-t border-(--rule) px-6 py-4">
           <!-- 危险操作区：删除角色 -->
           <div class="flex items-center">
             <button
@@ -382,11 +378,12 @@
                   ? deleteState.reason
                   : t('settings.characterInfo.delete.button')
               "
+              type="button"
               :class="[
-                'rounded-[20px] border px-4 py-2 text-sm font-medium transition-all duration-200',
+                'stage-btn disabled:pointer-events-auto',
                 deleteState.disabled
-                  ? 'cursor-not-allowed border-white/10 bg-white/5 text-white/25'
-                  : `border-red-400/30 bg-red-500/15 text-red-200 hover:-translate-y-px hover:bg-red-500/30 hover:shadow-[0_4px_12px_rgba(239,68,68,0.3)]`,
+                  ? 'cursor-not-allowed'
+                  : 'border-red-400/30 text-red-300 hover:bg-red-400/15 hover:text-red-200',
               ]"
               @click="deleteState.disabled ? null : handleDelete()"
             >
@@ -416,20 +413,18 @@
 
           <!-- 普通操作：取消/保存 -->
           <div class="flex gap-3">
-            <button
-              class="cursor-pointer rounded-[20px] border-none bg-white/10 px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:bg-white/20"
-              @click="handleClose"
-            >
+            <button type="button" class="stage-btn" @click="handleClose">
               {{ $t("settings.characterInfo.footer.cancel") }}
             </button>
             <button
-              class="cursor-pointer rounded-[20px] border-none bg-[#5e72e4] px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:enabled:-translate-y-px hover:enabled:bg-[#4a5acf] hover:enabled:shadow-[0_4px_12px_rgba(94,114,228,0.3)] disabled:cursor-not-allowed disabled:opacity-60"
+              type="button"
+              class="stage-btn-primary"
               :disabled="saving || loading || resourceBusy > 0 || !loaded || !editId"
               @click="saveSettings"
             >
               <span
                 v-if="saving"
-                class="mr-2 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                class="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current"
               ></span>
               {{
                 saving

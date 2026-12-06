@@ -25,9 +25,7 @@ impl Tool for SetBackgroundEffect {
             "set_background_effect",
             format!(
                 "设置背景粒子特效，营造氛围。可选值：{effect_names}，none 为清除当前特效；\
-                 名称大小写敏感。拿到天气结果或想配合情绪氛围时可主动使用。\
-                 若工具返回 locked（用户手动锁定过特效），任何调用都不会执行——不要再尝试，\
-                 可提示用户在设置中重新打开自动切换"
+                 名称大小写敏感。拿到天气结果或想配合情绪氛围时可主动使用。"
             ),
             json!({
                 "type": "object",
@@ -70,19 +68,6 @@ impl Tool for SetBackgroundEffect {
         );
 
         let app = context.require_app()?;
-
-        // 手动优先（硬边界）：用户手动选过特效后，AI 的切换请求一律不执行；
-        // 恢复的唯一途径是用户在设置页重新打开开关
-        let auto_allowed = crate::config::AppConfig::load(&app)
-            .map(|c| c.effect_auto_switch)
-            .unwrap_or(true);
-        if !auto_allowed {
-            return Ok(json!({
-                "success": false,
-                "locked": true,
-                "message": "用户已手动选择当前粒子特效并关闭了自动切换，本次及后续的特效调用都不会执行。请自然接受，不要反复尝试；若用户想恢复自动切换，可提示其在设置中重新打开",
-            }));
-        }
 
         use crate::ai_service::game_system::script_engine::events::known_effects;
 
