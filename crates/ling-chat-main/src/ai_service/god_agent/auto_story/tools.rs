@@ -153,11 +153,42 @@ impl Tool for SubmitStory {
                 if let Some(condition) = condition {
                     event["condition"] = condition;
                 }
+                validate_conditions(event).map_err(&invalid)?;
                 validate_actions(event).map_err(invalid)?;
             }
         }
         Ok(json!({"ok": true, "plan": plan}))
     }
+}
+
+pub(super) fn validate_conditions(event: &Value) -> Result<(), String> {
+    let syntax =
+        regex::Regex::new(r#"^\w+(?:\s*(?:==|!=)\s*(?:"[^"]*"|'[^']*'|[^<>=!&|()+*/]+))?$"#)
+            .map_err(|error| error.to_string())?;
+    for condition in std::iter::once(event.get("condition")).flatten().chain(
+        event
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|option| option.get("condition")),
+    ) {
+        let text = condition.as_str().ok_or("condition 必须为字符串")?.trim();
+        if !text.is_empty() && !syntax.is_match(text) {
+            return Err(format!(
+                "不支持的条件 {text}；仅支持变量、变量 == 值、变量 != 值，文本值可用引号包裹"
+            ));
+        }
+    }
+    if let Some(rounds) = event.get("max_rounds")
+        && rounds
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .is_none()
+    {
+        return Err("max_rounds 必须为 32 位整数；非正数表示不限轮数".into());
+    }
+    Ok(())
 }
 
 pub(super) fn validate_actions(event: &Value) -> Result<(), String> {

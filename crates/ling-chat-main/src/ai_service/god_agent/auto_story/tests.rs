@@ -225,6 +225,42 @@ fn 选项赋值能驱动现有条件且拒绝静默无效动作() {
     assert!(validate_actions(&json!({"type": "choices", "allow_free": true, "options": [{"actions": [{"type": "set_var", "content": "custom = true"}]}]})).is_ok());
 }
 
+#[test]
+fn 不支持的条件与非整数轮数必须在播放前拒绝() {
+    use super::tools::validate_conditions;
+    for condition in [
+        "flag",
+        "flag == true",
+        "count != -1",
+        "topic == 'a > b'",
+        "话题 == 下雨",
+    ] {
+        assert!(
+            validate_conditions(&json!({"condition": condition})).is_ok(),
+            "{condition}"
+        );
+    }
+    for condition in [
+        "count > 1",
+        "flag && other",
+        "!flag",
+        "(flag)",
+        "flag == true && other",
+        "topic == a + b",
+    ] {
+        for event in [
+            json!({"condition": condition}),
+            json!({"options": [{"condition": condition}]}),
+        ] {
+            assert!(validate_conditions(&event).is_err(), "{condition}");
+        }
+    }
+    for rounds in [json!(1.5), json!(2147483648_i64), json!("2")] {
+        assert!(validate_conditions(&json!({"max_rounds": rounds})).is_err());
+    }
+    assert!(validate_conditions(&json!({"max_rounds": 1})).is_ok());
+}
+
 #[tokio::test]
 async fn 存档兼容旧格式且重载不会自动重演部分剧情() {
     let mut gs = game().await;

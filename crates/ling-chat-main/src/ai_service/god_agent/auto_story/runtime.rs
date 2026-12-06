@@ -471,7 +471,7 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
             events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
             choices 等真实玩家选择，再用 actions 的 set_var 修改变量；自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
             这只是后台草案，尚未发生；不会立即播放。调用 submit_director_story 提交一次，不调用舞台工具。".into(),
-        payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "event_schema": events, "common_fields": schema.common_fields}).to_string(),
+        payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "event_schema": events, "common_fields": schema.common_fields, "condition_syntax": schema.condition_syntax, "action_types": schema.action_types}).to_string(),
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };
