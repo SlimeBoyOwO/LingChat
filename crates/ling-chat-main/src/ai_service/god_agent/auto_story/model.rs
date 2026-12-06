@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const MAX_STORY_EVENTS: usize = 50;
-pub const MAX_STORY_CHAPTERS: usize = 12;
 pub const MAX_TRANSITION_TURNS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,18 +44,16 @@ impl StoryPlan {
     }
 
     pub fn validate_chapters(&self) -> Result<(), String> {
+        let mut errors = Vec::new();
         let count = self.events.len() + self.chapters.values().map(Vec::len).sum::<usize>();
-        if self.events.is_empty()
-            || count > MAX_STORY_EVENTS
-            || self.chapters.len() > MAX_STORY_CHAPTERS
-        {
-            return Err(format!(
-                "小剧情需要非空开场，所有章节合计最多 {MAX_STORY_EVENTS} 个事件及 {MAX_STORY_CHAPTERS} 个后续章节；当前共 {count} 个事件"
+        if self.events.is_empty() || count > MAX_STORY_EVENTS {
+            errors.push(format!(
+                "小剧情需要非空开场，所有章节合计最多 {MAX_STORY_EVENTS} 个事件；当前共 {count} 个事件"
             ));
         }
         for (key, events) in &self.chapters {
             if key.is_empty() || matches!(key.as_str(), "intro" | "end") || events.is_empty() {
-                return Err(format!("章节 {key} 为空或使用了保留名称"));
+                errors.push(format!("章节 {key} 为空或使用了保留名称"));
             }
         }
         for event in self.events.iter().chain(self.chapters.values().flatten()) {
@@ -68,14 +65,17 @@ impl StoryPlan {
                 .and_then(Value::as_str)
                 .unwrap_or("linear");
             if matches!(end_type, "branching" | "ai_judged") {
-                let options = event
+                let Some(options) = event
                     .get("options")
                     .and_then(Value::as_array)
                     .filter(|options| !options.is_empty())
-                    .ok_or("分支结束需要非空选项")?;
+                else {
+                    errors.push("分支结束需要非空选项".into());
+                    continue;
+                };
                 for option in options {
                     if option.get("next").and_then(Value::as_str).is_none() {
-                        return Err("每个章节分支需要字符串 next".into());
+                        errors.push("每个章节分支需要字符串 next".into());
                     }
                     if end_type == "ai_judged"
                         && option
@@ -83,7 +83,7 @@ impl StoryPlan {
                             .and_then(Value::as_str)
                             .is_none_or(|name| name.trim().is_empty())
                     {
-                        return Err("AI 判断分支需要非空 name".into());
+                        errors.push("AI 判断分支需要非空 name".into());
                     }
                 }
             }
@@ -99,13 +99,20 @@ impl StoryPlan {
                         .filter_map(|option| option.get("next")),
                 );
             for target in targets {
-                let key = target.as_str().ok_or("章节目标必须是字符串")?;
+                let Some(key) = target.as_str() else {
+                    errors.push("章节目标必须是字符串".into());
+                    continue;
+                };
                 if key != "end" && self.chapter(key).is_none() {
-                    return Err(format!("章节目标 {key} 不在当前小剧情中"));
+                    errors.push(format!("章节目标 {key} 不在当前小剧情中"));
                 }
             }
         }
-        Ok(())
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\n"))
+        }
     }
 }
 
@@ -116,14 +123,6 @@ pub struct StoryCandidate {
     pub transition_turns: u32,
     #[serde(default)]
     pub transition_start: Option<usize>,
-    pub narrations: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StoryProgress {
-    pub chapter: String,
-    pub completed_events: usize,
-    pub vars: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,7 +137,6 @@ pub struct AutoStoryState {
     pub last_error: Option<String>,
     pub notice: Option<String>,
     pub previous_role_id: Option<i32>,
-    pub progress: Option<StoryProgress>,
 }
 
 impl Default for AutoStoryState {
@@ -153,7 +151,6 @@ impl Default for AutoStoryState {
             last_error: None,
             notice: None,
             previous_role_id: None,
-            progress: None,
         }
     }
 }
@@ -198,7 +195,6 @@ impl AutoStoryState {
         self.request_id = None;
         self.completed_rounds = 0;
         self.previous_role_id = None;
-        self.progress = None;
     }
 }
 
@@ -218,13 +214,22 @@ pub struct TransitionDecision {
     pub narration: String,
     #[serde(default)]
     pub guidance: String,
+    #[serde(default)]
     pub reason: String,
 }
 
 impl TransitionDecision {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.reason.trim().is_empty() || self.reason.chars().count() > 500 {
-            return Err("衔接判断需要简短理由".into());
+    pub fn normalize(&mut self) -> Result<(), String> {
+        self.reason = self.reason.chars().take(500).collect();
+        if self.reason.trim().is_empty() {
+            self.reason = "根据当前对话推进剧情".into();
+        }
+        if matches!(
+            self.action,
+            TransitionAction::Wait | TransitionAction::Abandon
+        ) {
+            self.narration.clear();
+            self.guidance.clear();
         }
         if self.narration.chars().count() > 2000 || self.guidance.chars().count() > 800 {
             return Err("衔接旁白或临时引导过长".into());
@@ -233,10 +238,6 @@ impl TransitionDecision {
             if self.narration.trim().is_empty() && self.guidance.trim().is_empty() {
                 return Err("铺垫需要旁白或临时引导".into());
             }
-        } else if self.action != TransitionAction::Enter
-            && (!self.narration.is_empty() || !self.guidance.is_empty())
-        {
-            return Err("仅 guide 或 enter 可以附带公开旁白与临时引导".into());
         }
         Ok(())
     }

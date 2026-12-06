@@ -84,7 +84,6 @@ pub fn transition_payload(context: Value, input: &str, candidate: &StoryCandidat
         "opening_requirement": candidate.plan.opening,
         "transition_guide": candidate.plan.transition_guide,
         "entry_narration": candidate.plan.entry_narration,
-        "previous_narrations": candidate.narrations,
         "transition_turns": candidate.transition_turns,
         "current_turn": candidate.transition_turns.saturating_add(1).min(MAX_TRANSITION_TURNS),
         "max_turns": MAX_TRANSITION_TURNS,

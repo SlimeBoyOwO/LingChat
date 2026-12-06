@@ -254,6 +254,19 @@ pub(crate) fn validate_value(path: &str, schema: &Value, value: &Value) -> Resul
         "boolean" if !value.is_boolean() => return Err(format!("{path} 必须是 boolean")),
         _ => {},
     }
+    if let Some(text) = value.as_str() {
+        let length = text.chars().count() as u64;
+        if let Some(min) = schema.get("minLength").and_then(Value::as_u64)
+            && (length < min || (min > 0 && text.trim().is_empty()))
+        {
+            errors.push(format!("{path} 需要至少 {min} 个字符，不能全为空白"));
+        }
+        if let Some(max) = schema.get("maxLength").and_then(Value::as_u64)
+            && length > max
+        {
+            errors.push(format!("{path} 最多 {max} 个字符"));
+        }
+    }
     if let Some(options) = schema.get("enum").and_then(Value::as_array)
         && !options.contains(value)
     {

@@ -138,7 +138,7 @@ impl StageLease {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err("已取消，事件未投递".to_string()),
-            result = wait_receipt(reply, Duration::from_secs(if handoff { 600 } else { 5 })) => result?,
+            result = wait_receipt(reply, (!handoff).then_some(Duration::from_secs(5))) => result?,
         }
         Ok(lease)
     }
@@ -172,23 +172,16 @@ impl StageLease {
     pub async fn flush(&self, cancel: &CancellationToken) -> Result<(), String> {
         let reply = self.request("finished")?;
         self.emit("finish", cancel.is_cancelled())?;
-        let wait = wait_receipt(
-            reply,
-            Duration::from_secs(if self.parallel { 5 } else { 600 }),
-        );
+        let wait = wait_receipt(reply, self.parallel.then_some(Duration::from_secs(5)));
         tokio::pin!(wait);
-        if cancel.is_cancelled() {
-            return tokio::time::timeout(Duration::from_secs(5), &mut wait)
-                .await
-                .map_err(|_| "停止后未收到播放回执，请检查主窗口".to_string())?;
-        }
         tokio::select! {
-            result = &mut wait => result,
+            biased;
             _ = cancel.cancelled() => {
                 self.emit("cancel", true)?;
                 tokio::time::timeout(Duration::from_secs(5), &mut wait).await
                     .map_err(|_| "停止后未收到播放回执，请检查主窗口".to_string())?
             },
+            result = &mut wait => result,
         }
     }
 }
@@ -202,9 +195,15 @@ impl Drop for StageLease {
     }
 }
 
-async fn wait_receipt(reply: oneshot::Receiver<Receipt>, timeout: Duration) -> Receipt {
-    tokio::time::timeout(timeout, reply)
-        .await
-        .map_err(|_| "主窗口未确认插播状态，不能视为播放成功".to_string())?
-        .map_err(|_| "插播回执通道已关闭".to_string())?
+pub(crate) async fn wait_receipt(
+    reply: oneshot::Receiver<Receipt>,
+    timeout: Option<Duration>,
+) -> Receipt {
+    match timeout {
+        Some(timeout) => tokio::time::timeout(timeout, reply)
+            .await
+            .map_err(|_| "主窗口未确认插播状态，不能视为播放成功".to_string())?,
+        None => reply.await,
+    }
+    .map_err(|_| "插播回执通道已关闭".to_string())?
 }

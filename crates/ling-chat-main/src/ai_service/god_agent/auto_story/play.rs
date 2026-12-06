@@ -11,8 +11,8 @@ use crate::ai_service::tools::game_status_handle;
 use crate::ai_service::types::ScriptStatus;
 use crate::db::managers::save_repo::SaveRepo;
 
-use super::model::{StoryPhase, StoryProgress};
-use super::runtime::{notify, persist};
+use super::model::StoryPhase;
+use super::runtime::{notify, persist, publish};
 
 pub fn is_automatic(script: &ScriptStatus) -> bool {
     script.settings.contains_key("__auto_story_id")
@@ -126,11 +126,7 @@ pub async fn spawn(
                 gs.auto_story.last_error = Some(format!("保存剧情记录失败：{error}"));
             }
         }
-        if let Err(error) = persist(&task_app, &gs).await {
-            gs.auto_story.phase = StoryPhase::Interrupted;
-            gs.auto_story.last_error = Some(format!("保存剧情结束状态失败：{error}"));
-        }
-        notify(&task_app, &gs);
+        let _ = publish(&task_app, &mut gs).await;
         if let Ok(lease) = result {
             story_notice(&task_app, lease.id(), "剧本已结束，已返回自由对话");
         }
@@ -248,29 +244,18 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<Sta
             }
             {
                 let _guard = core.director.save_gate.lock().await;
-                let mut gs = handle.lock().await;
+                let gs = handle.lock().await;
                 if cancel.is_cancelled() || gs.preview_generation != generation {
                     return Err(anyhow!("剧情会话已失效"));
                 }
                 if let Some(save_id) = gs.active_save_id {
                     SaveRepo::sync_lines(&state.db, save_id, &gs.line_list, false).await?;
                 }
-                gs.auto_story.progress = Some(StoryProgress {
-                    chapter: chapter.clone(),
-                    completed_events: events.progress,
-                    vars: gs
-                        .script_status
-                        .as_ref()
-                        .context("小剧情运行状态丢失")?
-                        .vars
-                        .clone(),
-                });
                 persist(app, &gs).await?;
             }
             lease.flush(&cancel).await.map_err(|e| anyhow!(e))?;
         }
         chapter = events.get_chapter_result();
     }
-    lease.flush(&cancel).await.map_err(|e| anyhow!(e))?;
     Ok(lease)
 }

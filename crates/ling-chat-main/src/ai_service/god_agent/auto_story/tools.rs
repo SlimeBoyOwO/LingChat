@@ -2,11 +2,11 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tauri::Manager;
 
-use crate::ai_service::god_agent::director::event_tools::{parameters_of, validate_event_data};
+use crate::ai_service::god_agent::director::event_tools::{parameters_of, prepare_event_data};
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
 use crate::ai_service::types::ToolDefinition;
 
-use super::model::{MAX_STORY_CHAPTERS, MAX_STORY_EVENTS, StoryPlan, TransitionDecision};
+use super::model::{MAX_STORY_EVENTS, StoryPlan, TransitionDecision};
 
 pub const SUBMIT_STORY: &str = "submit_director_story";
 pub const SUBMIT_TRANSITION: &str = "submit_story_transition";
@@ -39,8 +39,13 @@ fn story_event_schema() -> Value {
             schema["properties"]["type"] = json!({"type": "string", "enum": [spec.type_key]});
             schema["properties"]["condition"] = json!({"type": "string", "description": "可选执行条件：变量、变量 == 值或变量 != 值；文本值可用引号包裹。"});
             schema["required"].as_array_mut().unwrap().push(json!("type"));
+            if schema["properties"].get("character").is_some() {
+                schema["properties"]["character"]["description"] = json!("MAIN 表示当前聊天角色，省略时使用 MAIN；其他值必须是 roles 中绑定的别名。");
+                schema["required"].as_array_mut().unwrap().retain(|key| key != "character");
+            }
             if let Some(action) = schema.pointer_mut("/properties/options/items/properties/actions/items/properties/type") {
                 *action = json!({"type": "string", "enum": ["set_var"], "description": "实际选项由播放器记录；动作仅用于修改变量，不代写玩家台词。"});
+                schema["properties"]["options"]["items"]["properties"]["actions"]["items"]["properties"]["content"]["description"] = json!("变量表达式，例如 topic = quiet、count += 1。");
             }
             schema
         }).collect();
@@ -51,8 +56,16 @@ fn story_event_schema() -> Value {
     })
 }
 
+fn story_text(description: &str, limit: usize) -> Value {
+    json!({"type": "string", "minLength": 1, "maxLength": limit, "description": description})
+}
+
 #[async_trait]
 impl Tool for SubmitStory {
+    fn timeout_hint(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(60))
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             SUBMIT_STORY,
@@ -62,13 +75,13 @@ impl Tool for SubmitStory {
             json!({
                 "type": "object", "required": ["title", "opening", "outline", "transition_guide", "entry_narration", "events"],
                 "properties": {
-                    "title": {"type": "string", "description": "非空剧情名称，最多 100 字。"},
-                    "outline": {"type": "string", "description": "非空剧情大纲，最多 2000 字；概述发展与可能的选择，不把玩家尚未做出的选择写成事实。"},
-                    "opening": {"type": "string", "description": "非空开场要求，最多 1200 字：播放第一幕时的地点、在场角色和必要前提。不要把第一幕即将演出的事情当作进入前提。"},
-                    "transition_guide": {"type": "string", "description": "非空引导方向，最多 1200 字：从当前聊天如何推进到开场，用哪些人物对话和公开旁白补足前提；最多 5 轮，第 5 轮必须用旁白完成过渡并进入，不再等待玩家确认。"},
-                    "entry_narration": {"type": "string", "description": "非空备用入场旁白，最多 2000 字：可直接向玩家展示，叙述玩家和角色的行动、移动及环境过渡，到达第一幕起点。不得写幕后指令或剧本后续分支；引导模型失败时使用。"},
+                    "title": story_text("剧情名称。", 100),
+                    "outline": story_text("剧情大纲；概述发展与可能的选择，不把玩家尚未做出的选择写成事实。", 2000),
+                    "opening": story_text("开场要求：播放第一幕时的地点、在场角色和必要前提。不要把第一幕即将演出的事情当作进入前提。", 1200),
+                    "transition_guide": story_text("引导方向：从当前聊天如何推进到开场，用哪些人物对话和公开旁白补足前提；最多 5 轮，第 5 轮必须用旁白完成过渡并进入，不再等待玩家确认。", 1200),
+                    "entry_narration": story_text("备用入场旁白：可直接向玩家展示，叙述玩家和角色的行动、移动及环境过渡，到达第一幕起点。不得写幕后指令或剧本后续分支；引导模型失败时使用。", 2000),
                     "events": {"type": "array", "items": story_event_schema(), "description": format!("非空 intro 开场；与所有后续章节合计最多 {MAX_STORY_EVENTS} 个事件，不必凑满。每项必须有 type，其他事件字段与 type 放在同一层；动态对话当前角色填 MAIN。")},
-                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": format!("最多 {MAX_STORY_CHAPTERS} 个非空后续章节，键不能是 intro 或 end；章节跳转只允许本候选内的章节或 end。")},
+                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": "非空后续章节，键不能是 intro 或 end；章节跳转只允许本候选内的章节或 end。"},
                     "roles": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "角色别名到现有 role_id 的映射；MAIN 保留给当前聊天角色，不要重复创建角色。"},
                 },
                 "additionalProperties": false,
@@ -99,24 +112,13 @@ pub(super) async fn validate_plan(
 ) -> Result<StoryPlan, ToolError> {
     let mut plan: StoryPlan = serde_json::from_value(arguments)
         .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-    for (name, text, limit) in [
-        ("标题", &plan.title, 100),
-        ("开场", &plan.opening, 1200),
-        ("大纲", &plan.outline, 2000),
-        ("引导方向", &plan.transition_guide, 1200),
-        ("备用入场旁白", &plan.entry_narration, 2000),
-    ] {
-        if text.trim().is_empty() || text.chars().count() > limit {
-            return Err(ToolError::InvalidArguments(format!(
-                "{name}不能为空且不得超过 {limit} 字"
-            )));
-        }
-    }
+    let mut errors = Vec::new();
     for (alias, role_id) in &plan.roles {
         if alias.trim().is_empty() || alias == "MAIN" || *role_id <= 0 {
-            return Err(ToolError::InvalidArguments(
-                "角色别名不能为空或 MAIN，角色 ID 必须为正数".into(),
+            errors.push(format!(
+                "roles.{alias}：别名不能为空或 MAIN，角色 ID 必须为正数"
             ));
+            continue;
         }
         let role = crate::db::managers::role_repo::RoleRepo::get_role_by_id(db, *role_id)
             .await
@@ -128,13 +130,13 @@ pub(super) async fn validate_plan(
                     | crate::db::entities::role::RoleType::Npc
             )
         }) {
-            return Err(ToolError::InvalidArguments(format!(
-                "角色 {alias} 不存在或不是可演出角色"
-            )));
+            errors.push(format!("roles.{alias}：角色不存在或不是可演出角色"));
         }
     }
-    plan.validate_chapters()
-        .map_err(ToolError::InvalidArguments)?;
+    if let Err(error) = plan.validate_chapters() {
+        errors.push(error);
+    }
+    let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
     for (chapter, events) in std::iter::once(("intro", &mut plan.events)).chain(
         plan.chapters
             .iter_mut()
@@ -142,48 +144,42 @@ pub(super) async fn validate_plan(
     ) {
         for (index, event) in events.iter_mut().enumerate() {
             let location = format!("章节 {chapter} 第 {} 个事件", index + 1);
-            let invalid =
-                |message: String| ToolError::InvalidArguments(format!("{location}：{message}"));
-            let kind = event
-                .get("type")
-                .and_then(Value::as_str)
-                .filter(|kind| !kind.trim().is_empty())
-                .ok_or_else(|| invalid("缺少有效的 type，事件字段须平铺在同一个对象中".into()))?
-                .to_string();
-            if !STORY_EVENTS.contains(&kind.as_str()) {
-                return Err(invalid(format!("自动小剧本尚不支持事件 {kind}")));
-            }
-            let mut arguments = event.clone();
-            arguments.as_object_mut().unwrap().remove("type");
-            let condition = arguments.as_object_mut().unwrap().remove("condition");
-            if condition.as_ref().is_some_and(|value| !value.is_string()) {
-                return Err(invalid("事件 condition 必须为字符串".into()));
-            }
-            if matches!(
-                kind.as_str(),
-                "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
-            ) {
-                let name = arguments
+            let kind = event["type"].as_str().unwrap_or_default();
+            let spec = schema
+                .events
+                .iter()
+                .find(|spec| spec.type_key == kind)
+                .ok_or_else(|| {
+                    ToolError::InvalidArguments(format!("{location}：未知事件 {kind}"))
+                })?;
+            if spec.fields.iter().any(|field| field.key == "character") {
+                let name = event
                     .get("character")
                     .and_then(Value::as_str)
                     .unwrap_or("MAIN");
                 if name != "MAIN" && !plan.roles.contains_key(name) {
-                    return Err(invalid(format!("角色 {name} 未在 roles 中绑定")));
+                    errors.push(format!("{location}：角色 {name} 未在 roles 中绑定"));
                 }
-                if arguments.get("character").is_none() {
-                    arguments["character"] = json!("MAIN");
+                if event.get("character").is_none() {
+                    event["character"] = json!("MAIN");
                 }
             }
-            *event = validate_event_data(&kind, &arguments, data_dir, None)
-                .map_err(|error| invalid(error.to_string()))?;
-            if let Some(condition) = condition {
-                event["condition"] = condition;
+            match prepare_event_data(spec, event, data_dir, None) {
+                Ok(prepared) => *event = prepared,
+                Err(error) => errors.push(format!("{location}：{error}")),
             }
-            validate_conditions(event).map_err(&invalid)?;
-            validate_actions(event).map_err(invalid)?;
+            for result in [validate_conditions(event), validate_actions(event)] {
+                if let Err(error) = result {
+                    errors.push(format!("{location}：{error}"));
+                }
+            }
         }
     }
-    Ok(plan)
+    if errors.is_empty() {
+        Ok(plan)
+    } else {
+        Err(ToolError::InvalidArguments(errors.join("\n")))
+    }
 }
 
 pub(super) fn validate_conditions(event: &Value) -> Result<(), String> {
@@ -245,19 +241,8 @@ pub(super) fn validate_actions(event: &Value) -> Result<(), String> {
             return Err("赋值组需要非空 actions".into());
         }
         for action in actions.into_iter().flatten() {
-            let content = action
-                .get("content")
-                .and_then(Value::as_str)
-                .ok_or("动作需要 content")?;
-            match action.get("type").and_then(Value::as_str) {
-                Some("set_var") => {
-                    parse_variable_action(content).map_err(|error| error.to_string())?;
-                },
-                Some("add_line") => {
-                    return Err("自动小剧本会记录玩家的真实选择，请移除 add_line 动作".into());
-                },
-                _ => return Err(format!("{kind} 包含不支持的动作")),
-            }
+            parse_variable_action(action["content"].as_str().unwrap_or_default())
+                .map_err(|error| error.to_string())?;
         }
     }
     Ok(())
@@ -272,12 +257,12 @@ impl Tool for SubmitTransition {
             SUBMIT_TRANSITION,
             "提交本轮衔接判断；不直接修改舞台。",
             json!({
-                "type": "object", "required": ["action", "reason"],
+                "type": "object", "required": ["action"],
                 "properties": {
                     "action": {"type": "string", "enum": ["wait", "guide", "enter", "abandon"]},
                     "narration": {"type": "string", "description": "guide 或 enter 时可用，最多 2000 字；玩家和人物共同看到的公开旁白，可以叙述双方合理行动、移动与场景过渡。第 5 轮必须用充分旁白完成入场。wait/abandon 时省略或留空。"},
                     "guidance": {"type": "string", "description": "guide 或 enter 时可用，最多 800 字；只给人物本轮看的推进方向，不展示给玩家。进入时简短承接已发生的旁白，不再提出确认或新前提。wait/abandon 时省略或留空。"},
-                    "reason": {"type": "string", "description": "非空判断理由，最多 500 字，说明缺少什么或为何进入。"},
+                    "reason": {"type": "string", "description": "可选简短理由，说明缺少什么或为何进入；仅用于状态展示。"},
                 },
                 "additionalProperties": false,
             }),
@@ -289,9 +274,9 @@ impl Tool for SubmitTransition {
         _context: &ToolContext,
         arguments: Value,
     ) -> Result<ToolResult, ToolError> {
-        let decision: TransitionDecision = serde_json::from_value(arguments)
+        let mut decision: TransitionDecision = serde_json::from_value(arguments)
             .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-        decision.validate().map_err(ToolError::InvalidArguments)?;
+        decision.normalize().map_err(ToolError::InvalidArguments)?;
         Ok(json!({"ok": true, "decision": decision}))
     }
 }

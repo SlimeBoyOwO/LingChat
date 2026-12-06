@@ -19,7 +19,7 @@ use super::model::{
     AutoStoryView, MAX_STORY_EVENTS, MAX_TRANSITION_TURNS, StoryCandidate, StoryPhase, StoryPlan,
     TransitionAction, TransitionDecision,
 };
-use super::tools::{STORY_EVENTS, SUBMIT_STORY, SUBMIT_TRANSITION};
+use super::tools::{SUBMIT_STORY, SUBMIT_TRANSITION};
 
 const GENERATION_BUDGET: Duration = Duration::from_secs(300);
 const MAX_REPAIRS: usize = 3;
@@ -62,6 +62,16 @@ pub async fn persist(app: &AppHandle, gs: &GameStatus) -> Result<()> {
         .await?;
     }
     Ok(())
+}
+
+pub(super) async fn publish(app: &AppHandle, gs: &mut GameStatus) -> Result<()> {
+    let result = persist(app, gs).await;
+    if let Err(error) = &result {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存剧情状态失败：{error}"));
+    }
+    notify(app, gs);
+    result
 }
 
 pub async fn configure(app: &AppHandle, enabled: bool, interval: u32) -> Result<AutoStoryView> {
@@ -177,11 +187,7 @@ pub async fn defer_entry(app: &AppHandle, generation: u64, candidate_id: &str, r
     }
     gs.auto_story.phase = StoryPhase::Ready;
     gs.auto_story.last_error = Some(reason.into());
-    if let Err(error) = persist(app, &gs).await {
-        gs.auto_story.phase = StoryPhase::Interrupted;
-        gs.auto_story.last_error = Some(format!("保存接入状态失败：{error}"));
-    }
-    notify(app, &gs);
+    let _ = publish(app, &mut gs).await;
 }
 
 pub async fn before_turn(
@@ -262,11 +268,7 @@ pub async fn before_turn(
         Ok(decision) => decision,
         Err(error) => {
             gs.auto_story.last_error = Some(format!("衔接失败，本轮继续自由聊天：{error}"));
-            if let Err(error) = persist(app, &gs).await {
-                gs.auto_story.phase = StoryPhase::Interrupted;
-                gs.auto_story.last_error = Some(format!("保存衔接状态失败：{error}"));
-            }
-            notify(app, &gs);
+            let _ = publish(app, &mut gs).await;
             return TransitionTurn::default();
         },
     };
@@ -306,12 +308,6 @@ pub async fn before_turn(
                 match result {
                     Ok(()) => {
                         narrated = true;
-                        gs.auto_story
-                            .candidate
-                            .as_mut()
-                            .unwrap()
-                            .narrations
-                            .push(decision.narration);
                     },
                     Err(error) => {
                         gs.auto_story.phase = StoryPhase::Interrupted;
@@ -348,12 +344,9 @@ pub async fn before_turn(
         gs.auto_story.last_error = Some(format!("保存已发生的旁白失败：{error}"));
         turn.enter_candidate = None;
     }
-    if let Err(error) = persist(app, &gs).await {
-        gs.auto_story.phase = StoryPhase::Interrupted;
-        gs.auto_story.last_error = Some(format!("保存衔接状态失败：{error}"));
+    if publish(app, &mut gs).await.is_err() {
         turn.enter_candidate = None;
     }
-    notify(app, &gs);
     turn
 }
 
@@ -386,13 +379,9 @@ pub async fn completed_turn(app: AppHandle, generation: u64, counting_round: &Ca
         } else {
             None
         };
-        if let Err(error) = persist(&app, &gs).await {
-            gs.auto_story.phase = StoryPhase::Interrupted;
-            gs.auto_story.last_error = Some(format!("保存剧情状态失败：{error}"));
-            notify(&app, &gs);
+        if publish(&app, &mut gs).await.is_err() {
             return;
         }
-        notify(&app, &gs);
         pending
     };
     if let Some((id, cancel, context)) = pending {
@@ -417,11 +406,7 @@ async fn generate(
     if !apply_generation_result(&mut gs, generation, id, &cancel, result) {
         return;
     }
-    if let Err(error) = persist(&app, &gs).await {
-        gs.auto_story.phase = StoryPhase::Interrupted;
-        gs.auto_story.last_error = Some(format!("保存候选剧情失败：{error}"));
-    }
-    notify(&app, &gs);
+    let _ = publish(&app, &mut gs).await;
 }
 
 pub(super) async fn generation_budget(
@@ -463,7 +448,6 @@ pub(super) fn apply_generation_result(
                 plan,
                 transition_turns: 0,
                 transition_start: None,
-                narrations: Vec::new(),
             });
             gs.auto_story.phase = StoryPhase::Ready;
             gs.auto_story.notice =
@@ -492,11 +476,6 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
             .map(|role| json!({"role_id": role.id, "name": role.name}))
             .collect();
     let schema = crate::ai_service::game_system::script_engine::schema::build_schema();
-    let events: Vec<_> = schema
-        .events
-        .iter()
-        .filter(|e| STORY_EVENTS.contains(&e.type_key))
-        .collect();
     let task = AgentTask {
         system_prompt: format!("你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场准备小剧情，开场与全部后续章节合计最多 {MAX_STORY_EVENTS} 个事件。\
             规模服从剧情，不要凑数。只用给出的事件和真实素材；不要假设玩家未来会接受邀请或选择选项。\
@@ -508,12 +487,12 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
             transition_guide 给引导 AI 明确的推进方向：用高效人物对话和公开旁白从当前聊天过渡到第一幕，最多 5 轮，能提前进入就提前进入。\
             entry_narration 是可直接展示的备用入场旁白，充分叙述玩家与角色的合理行动、移动与环境过渡，到达第一幕起点，不提前演后续分支。\
             玩家已授权引导用旁白叙述双方行为，无需逐步确认；最晚第 5 轮用公开旁白补足进入条件并播放。\
-            每个事件必须使用 type 字段，值取自字典的 typeKey，事件参数直接平铺在同一个对象中，不包在 args 或 parameters 里。\
+            事件类型、字段和限制以提交工具的参数定义为准；每个事件必须使用 type，事件参数平铺在同一个对象中，不包在 args 或 parameters 里。\
             events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
             choices 等真实玩家选择，再用 actions 的 set_var 修改变量；动作格式为 {{\"type\":\"set_var\",\"content\":\"topic = quiet\"}}，表达式写在 content。\
             自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
             这只是后台草案，尚未发生；不会立即播放。本次只调用 submit_director_story 提交一份完整草案，不调用舞台工具。"),
-        payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "event_schema": events, "common_fields": schema.common_fields, "condition_syntax": schema.condition_syntax, "action_types": schema.action_types}).to_string(),
+        payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "condition_syntax": schema.condition_syntax}).to_string(),
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };
@@ -545,8 +524,6 @@ pub(super) async fn generate_with_repairs<F: std::future::Future<Output = Result
                                 | "tool_error"
                                 | "serialization_error"
                                 | "execution_uncertain"
-                                | "unknown_tool"
-                                | "tool_not_allowed"
                         )
                     )
                 })
@@ -630,7 +607,7 @@ pub async fn decide_transition(
         max_rounds: 1,
     };
     let output = tokio::time::timeout(
-        Duration::from_secs(12),
+        Duration::from_secs(60),
         core.run_task(GodTier::Medium, &task, app),
     )
     .await
@@ -639,15 +616,13 @@ pub async fn decide_transition(
 }
 
 fn parse_result<T: DeserializeOwned>(output: &AgentOutput, tool: &str, field: &str) -> Result<T> {
-    let calls: Vec<_> = output
+    let call = output
         .calls
         .iter()
-        .filter(|call| call.name == tool)
-        .collect();
-    if calls.len() != 1 {
-        return Err(anyhow!("需要提交一次有效的导演结果"));
-    }
-    let call = calls[0];
+        .rev()
+        .find(|call| call.name == tool && call.ok)
+        .or_else(|| output.calls.iter().rev().find(|call| call.name == tool))
+        .context("请调用指定的提交工具返回导演结果")?;
     if !call.ok {
         return Err(anyhow!(call.error_message()));
     }

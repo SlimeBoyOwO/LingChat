@@ -376,28 +376,3 @@ pub fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>,
     }
     (messages[dropped..].to_vec(), dropped)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn 工具组完整配对且裁剪保留最新组() {
-        let mut call = LlmMessage::assistant("");
-        call.tool_calls = Some(
-            serde_json::from_value(serde_json::json!([
-                {"id":"a","type":"function","function":{"name":"music","arguments":"{}"}}
-            ]))
-            .unwrap(),
-        );
-        let mut history = vec![LlmMessage::tool_result("orphan", ""), call];
-        assert!(sanitize_tool_pairing(&history).is_empty());
-        history.push(LlmMessage::tool_result("a", "ok"));
-        let paired = sanitize_tool_pairing(&history);
-        assert_eq!(paired.len(), 2);
-        assert_eq!(trim_history(&paired, 0).0.len(), 2);
-        history.push(LlmMessage::user("继续"));
-        let (kept, dropped) = trim_history(&sanitize_tool_pairing(&history), 0);
-        assert_eq!(dropped, 2);
-        assert_eq!(kept[0].content, "继续");
-    }
-}

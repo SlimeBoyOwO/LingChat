@@ -46,16 +46,8 @@ impl Tool for Lookup {
     async fn execute(
         &self,
         context: &ToolContext,
-        arguments: Value,
+        _arguments: Value,
     ) -> Result<ToolResult, ToolError> {
-        crate::ai_service::tools::ensure_no_args(&arguments, &self.definition().function.name)
-            .map_err(|error| {
-                if matches!(self, Self::Assets) {
-                    ToolError::InvalidArguments(error)
-                } else {
-                    ToolError::Execution(error)
-                }
-            })?;
         match self {
             Self::Scene => {
                 let gs =

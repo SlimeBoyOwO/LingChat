@@ -123,7 +123,7 @@ pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
     }
     properties.insert(
         "duration".into(),
-        json!({"type": "number", "description": "推进节奏：负数等点击，0 立即继续，正数等 N 秒（最多 60 秒）。留空时文字等点击，其他事件立即继续"}),
+        json!({"type": "number", "description": "推进节奏：负数等点击，0 立即继续，正数等 N 秒。留空时文字等点击，其他事件立即继续"}),
     );
     json!({
         "type": "object",
@@ -299,6 +299,17 @@ pub(crate) fn validate_event_data(
         .ok_or_else(|| ToolError::InvalidArguments(format!("未知事件类型 {type_key}")))?;
     crate::ai_service::tools::executor::validate_value(type_key, &parameters_of(&spec), arguments)
         .map_err(ToolError::InvalidArguments)?;
+    prepare_event_data(&spec, arguments, data_dir, script_path)
+}
+
+/// 结构校验通过后检查素材并补齐播放器字段。
+pub(crate) fn prepare_event_data(
+    spec: &EventSpec,
+    arguments: &Value,
+    data_dir: &std::path::Path,
+    script_path: Option<&std::path::Path>,
+) -> Result<Value, ToolError> {
+    let type_key = spec.type_key;
     let object = arguments
         .as_object()
         .ok_or_else(|| ToolError::InvalidArguments("参数必须是 JSON object".to_string()))?;
@@ -335,15 +346,6 @@ pub(crate) fn validate_event_data(
         }
     }
 
-    if object
-        .get("duration")
-        .and_then(Value::as_f64)
-        .is_some_and(|duration| duration > 60.0)
-    {
-        return Err(ToolError::InvalidArguments(
-            "单个事件的等待时间不能超过 60 秒".into(),
-        ));
-    }
     out.entry("duration")
         .or_insert_with(|| json!(default_duration(type_key)));
     Ok(Value::Object(out))
