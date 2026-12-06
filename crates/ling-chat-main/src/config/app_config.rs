@@ -145,11 +145,6 @@ pub struct AppConfig {
     /// 自动同步现实天气到天气特效层（需配置 weather_city；手动或 AI 切换天气特效时自动关闭）。
     #[serde(default)]
     pub weather_auto_sync: bool,
-    // ---- 自动切换（手动优先锁；用户手动设置后翻 false，设置页可改回） ----
-    #[serde(default = "default_true")]
-    pub clothes_auto_switch: bool,
-    #[serde(default = "default_true")]
-    pub effect_auto_switch: bool,
 
     // ---- 功能开关（记忆系统） ----
     #[serde(default = "default_true")]
@@ -216,8 +211,6 @@ impl Default for AppConfig {
             weather_city: String::new(),
             weather_first_talk: false,
             weather_auto_sync: false,
-            clothes_auto_switch: true,
-            effect_auto_switch: true,
             use_persistent_memory: true,
             memory_rag_enabled: true,
             memory_rag_timeout_ms: default_memory_rag_timeout_ms(),
@@ -287,11 +280,7 @@ fn get_u64_in_range(store: &Store<Wry>, key: &str, default: u64, min: u64, max: 
 /// 配置键改名的一次性搬运：把旧键的值迁到新键并删除旧键，保持老用户已落的状态不丢。
 /// 新键已存在或旧键都不存在时不做任何写入，因此后续启动直接跳过。
 fn migrate_renamed_keys(store: &Arc<Store<Wry>>) {
-    const RENAMED: [(&str, &str); 3] = [
-        ("features.ai_auto_clothes", keys::CLOTHES_AUTO_SWITCH),
-        ("features.ai_auto_effect", keys::EFFECT_AUTO_SWITCH),
-        ("log.llm_request_body", keys::LOG_LLM_CALL_LOG),
-    ];
+    const RENAMED: [(&str, &str); 1] = [("log.llm_request_body", keys::LOG_LLM_CALL_LOG)];
 
     let mut changed = false;
     for (old, new) in RENAMED {
@@ -375,16 +364,6 @@ impl AppConfig {
                 default.weather_first_talk,
             ),
             weather_auto_sync: get_bool(&store, keys::WEATHER_AUTO_SYNC, default.weather_auto_sync),
-            clothes_auto_switch: get_bool(
-                &store,
-                keys::CLOTHES_AUTO_SWITCH,
-                default.clothes_auto_switch,
-            ),
-            effect_auto_switch: get_bool(
-                &store,
-                keys::EFFECT_AUTO_SWITCH,
-                default.effect_auto_switch,
-            ),
             use_persistent_memory: get_bool(
                 &store,
                 keys::USE_PERSISTENT_MEMORY,
@@ -464,14 +443,5 @@ impl AppConfig {
             ),
             tts: TtsConfig::from_store(Some(&store)),
         })
-    }
-
-    /// 手动优先落锁：用户手动设置了服装/场景/特效时，关闭对应的 AI 自动切换
-    /// 开关（写入 settings.json，设置页可见、可重新打开）。
-    pub fn lock_auto_switch(app: &AppHandle, key: &str) {
-        if let Ok(store) = app.store(super::STORE_FILE) {
-            store.set(key.to_string(), serde_json::Value::Bool(false));
-            let _ = store.save();
-        }
     }
 }

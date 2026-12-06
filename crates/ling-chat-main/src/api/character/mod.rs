@@ -586,8 +586,7 @@ pub fn get_avatar_file(
     ))
 }
 
-/// 手动选装的内部实现（不落锁）。AI 工具 `character_set_clothes` 在通过
-/// 手动优先锁检查后也走这里，因此落锁只发生在下方真正"用户手动"的命令里。
+/// 选装的内部实现：写入角色服装、生成换装旁白。供手动命令与 AI 工具共用。
 pub async fn select_clothes_inner(
     app: AppHandle,
     role_id: i32,
@@ -647,8 +646,6 @@ pub async fn select_clothes(
     ) {
         tracing::warn!("emit character:clothes-changed 失败: {e}");
     }
-    // 手动优先：用户手动选装后，关闭 AI 自动换装（设置页可重新打开）
-    crate::config::AppConfig::lock_auto_switch(&app, config::keys::CLOTHES_AUTO_SWITCH);
     crate::achievements::unlock_by_id(&app, "first_costume").await;
     Ok(result)
 }

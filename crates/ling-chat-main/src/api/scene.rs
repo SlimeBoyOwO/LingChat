@@ -869,7 +869,7 @@ pub async fn select_scene(app: AppHandle, scene_id: Option<String>) -> Result<()
 ///
 /// 此前特效的手动选择只写前端 store、后端 `GameStatus.background_effect`
 /// 一无所知；此命令让后端同步状态、经 ambient:effect 直达通道广播（与 AI
-/// 工具同一通道），并落下"手动优先"锁。
+/// 工具同一通道）。
 #[tauri::command]
 pub async fn select_background_effect(app: AppHandle, effect: String) -> Result<(), String> {
     use crate::ai_service::game_system::world_actions::{EffectOrigin, apply_effect};
@@ -879,9 +879,6 @@ pub async fn select_background_effect(app: AppHandle, effect: String) -> Result<
     if !matches!(effect.as_str(), "None" | "none" | "") {
         crate::achievements::unlock_by_id(&app, "first_particle").await;
     }
-
-    // 手动优先：用户手动选特效后，关闭 AI 自动切特效（设置页可重新打开）
-    crate::config::AppConfig::lock_auto_switch(&app, crate::config::keys::EFFECT_AUTO_SWITCH);
 
     Ok(())
 }

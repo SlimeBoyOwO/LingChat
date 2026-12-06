@@ -448,7 +448,7 @@ async function handleRedetectPerf(): Promise<void> {
 
 function updateParticle(value: string): void {
   uiStore.setBackgroundEffect(value);
-  // 通知后端同步特效状态并落下手动优先锁，失败仅记录
+  // 通知后端同步特效状态，失败仅记录
   selectBackgroundEffect(value).catch((e) => console.warn("selectBackgroundEffect 失败:", e));
 }
 
