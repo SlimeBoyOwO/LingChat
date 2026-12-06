@@ -16,9 +16,13 @@ use crate::db::managers::save_repo::SaveRepo;
 
 use super::context;
 use super::model::{
-    AutoStoryView, StoryCandidate, StoryPhase, StoryPlan, TransitionAction, TransitionDecision,
+    AutoStoryView, MAX_STORY_EVENTS, StoryCandidate, StoryPhase, StoryPlan, TransitionAction,
+    TransitionDecision,
 };
 use super::tools::{STORY_EVENTS, SUBMIT_STORY, SUBMIT_TRANSITION};
+
+const GENERATION_BUDGET: Duration = Duration::from_secs(300);
+const MAX_REPAIRS: usize = 3;
 
 pub fn notify(app: &AppHandle, gs: &GameStatus) {
     let _ = app.emit("director:auto-story", AutoStoryView::from(&gs.auto_story));
@@ -399,26 +403,55 @@ async fn generate(
     cancel: CancellationToken,
     context: Value,
 ) {
-    let result = tokio::select! {
-        _ = cancel.cancelled() => return,
-        result = tokio::time::timeout(Duration::from_secs(90), generate_plan(&app, &core, context)) => {
-            result.map_err(|_| anyhow!("后台生成超时，后续聊天会重新准备")).and_then(|r| r)
-        },
+    let Some(result) = generation_budget(&cancel, generate_plan(&app, &core, context)).await else {
+        return;
     };
     let _guard = core.director.save_gate.lock().await;
     let handle = game_status_handle(&app).await;
     let mut gs = handle.lock().await;
+    if !apply_generation_result(&mut gs, generation, id, &cancel, result) {
+        return;
+    }
+    if let Err(error) = persist(&app, &gs).await {
+        gs.auto_story.phase = StoryPhase::Interrupted;
+        gs.auto_story.last_error = Some(format!("保存候选剧情失败：{error}"));
+    }
+    notify(&app, &gs);
+}
+
+pub(super) async fn generation_budget(
+    cancel: &CancellationToken,
+    work: impl std::future::Future<Output = Result<StoryPlan>>,
+) -> Option<Result<StoryPlan>> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => None,
+        result = tokio::time::timeout(GENERATION_BUDGET, work) => {
+            Some(result.map_err(|_| anyhow!("后台生成与修正的五分钟总时间已耗尽，后续聊天会重新准备")).and_then(|result| result))
+        }
+    }
+}
+
+pub(super) fn apply_generation_result(
+    gs: &mut GameStatus,
+    generation: u64,
+    id: String,
+    cancel: &CancellationToken,
+    result: Result<StoryPlan>,
+) -> bool {
     if cancel.is_cancelled()
         || gs.preview_generation != generation
         || !gs.auto_story.enabled
         || gs.auto_story.request_id.as_deref() != Some(id.as_str())
+        || gs.auto_story.phase != StoryPhase::Generating
     {
-        return;
+        return false;
     }
     gs.auto_story.request_id = None;
     gs.auto_story.completed_rounds = 0;
     match result {
         Ok(plan) => {
+            gs.auto_story.last_error = None;
             tracing::info!(request_id = %id, title = %plan.title, "[AutoStory] 候选已就绪");
             gs.auto_story.candidate = Some(StoryCandidate {
                 id,
@@ -431,17 +464,14 @@ async fn generate(
                 Some("剧情已生成，可展开查看大纲；下一轮聊天开始判断衔接".into());
         },
         Err(error) => {
+            gs.auto_story.candidate = None;
             tracing::warn!(request_id = %id, "[AutoStory] 生成失败：{error}");
             gs.auto_story.phase = StoryPhase::Idle;
-            gs.auto_story.last_error = Some(format!("小剧本生成失败：{error}"));
+            gs.auto_story.last_error = Some(format!("小剧本生成失败：{error:#}"));
             gs.auto_story.notice = Some("本次未生成可播放剧情，达到设定轮数后重新准备".into());
         },
     }
-    if let Err(error) = persist(&app, &gs).await {
-        gs.auto_story.phase = StoryPhase::Interrupted;
-        gs.auto_story.last_error = Some(format!("保存候选剧情失败：{error}"));
-    }
-    notify(&app, &gs);
+    true
 }
 
 async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> Result<StoryPlan> {
@@ -461,34 +491,70 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
         .iter()
         .filter(|e| STORY_EVENTS.contains(&e.type_key))
         .collect();
-    let mut task = AgentTask {
-        system_prompt: "你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场，准备约十个事件的小剧情。\
+    let task = AgentTask {
+        system_prompt: format!("你是自动小剧情导演。根据真实聊天、人物关系、较早记忆和当前现场准备小剧情，开场与全部后续章节合计最多 {MAX_STORY_EVENTS} 个事件。\
             规模服从剧情，不要凑数。只用给出的事件和真实素材；不要假设玩家未来会接受邀请或选择选项。\
+            根据情境组合动态对话、旁白、自由输入、自由对话、适量选项和分支，避免全程只有聊天、自由对话或选项。\
+            有可用素材且情境适合时，主动安排背景、音乐、音效、环境音和背景效果变化；不强求每类事件出现，不为凑类型打断剧情。\
             当前聊天人物使用 MAIN；其他人物通过 roles 绑定可用角色或现场角色的真实 role_id，先用 modify_character 安排登场与感知。ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
             不要复述刚刚已回答的问题。尽量用动态 AI 对话，旁白只描述现场，不替玩家说话或行动。\
             opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。outline 给用户概述剧情发展和可能的选项。\
             每个事件必须使用 type 字段，值取自字典的 typeKey，事件参数直接平铺在同一个对象中，不包在 args 或 parameters 里。\
             events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
-            choices 等真实玩家选择，再用 actions 的 set_var 修改变量；自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
-            这只是后台草案，尚未发生；不会立即播放。调用 submit_director_story 提交一次，不调用舞台工具。".into(),
+            choices 等真实玩家选择，再用 actions 的 set_var 修改变量；动作格式为 {{\"type\":\"set_var\",\"content\":\"topic = quiet\"}}，表达式写在 content。\
+            自动记录实际选择，不用 add_line 代写玩家台词。set_variable 用 options 中的 actions 设置变量。\
+            这只是后台草案，尚未发生；不会立即播放。本次只调用 submit_director_story 提交一份完整草案，不调用舞台工具。"),
         payload: json!({"actual_context": context, "available_roles": available_roles, "assets": assets, "event_schema": events, "common_fields": schema.common_fields, "condition_syntax": schema.condition_syntax, "action_types": schema.action_types}).to_string(),
         tool_names: vec![SUBMIT_STORY.into()],
         max_rounds: 1,
     };
-    let output = core.run_task(&task, app).await?;
-    match parse_result(&output, SUBMIT_STORY, "plan") {
-        Ok(plan) => Ok(plan),
-        Err(error) => {
-            tracing::warn!("[AutoStory] 草稿校验失败，仅修正一次：{error}");
-            task.payload = json!({
-                "original_request": serde_json::from_str::<Value>(&task.payload)?,
+    generate_with_repairs(task, |task| async move { core.run_task(&task, app).await }).await
+}
+
+pub(super) async fn generate_with_repairs<F: std::future::Future<Output = Result<AgentOutput>>>(
+    mut task: AgentTask,
+    mut run: impl FnMut(AgentTask) -> F,
+) -> Result<StoryPlan> {
+    let original_request = serde_json::from_str::<Value>(&task.payload)?;
+    for attempt in 0..=MAX_REPAIRS {
+        let output = run(task.clone()).await.context("生成模型请求失败")?;
+        let error = match parse_result(&output, SUBMIT_STORY, "plan") {
+            Ok(plan) => return Ok(plan),
+            Err(error) => error,
+        };
+        if output.calls.iter().any(|call| {
+            serde_json::from_str::<Value>(&call.result)
+                .ok()
+                .is_some_and(|result| {
+                    matches!(
+                        result.pointer("/error/code").and_then(Value::as_str),
+                        Some(
+                            "timeout"
+                                | "tool_error"
+                                | "serialization_error"
+                                | "execution_uncertain"
+                                | "tool_not_found"
+                                | "tool_not_allowed"
+                        )
+                    )
+                })
+        }) {
+            return Err(error.context("剧本提交工具执行失败"));
+        }
+        if attempt == MAX_REPAIRS {
+            return Err(error.context(format!("连续 {MAX_REPAIRS} 次修正后仍未通过校验")));
+        }
+        let repair = attempt + 1;
+        tracing::warn!("[AutoStory] 草稿校验失败，准备第 {repair}/{MAX_REPAIRS} 次修正：{error}");
+        task.payload = json!({
+                "original_request": original_request,
                 "previous_submission": output.calls.iter().filter(|call| call.name == SUBMIT_STORY).map(|call| &call.arguments).collect::<Vec<_>>(),
                 "validation_error": error.to_string(),
-                "instruction": "上次提交未通过校验，尚未执行。请修正格式和内容后重新提交完整剧本一次。"
+                "tool_results": output.calls.iter().map(|call| &call.result).collect::<Vec<_>>(),
+                "instruction": format!("这是第 {repair}/{MAX_REPAIRS} 次修正。草稿未执行；请按全部错误路径修正，并重新提交完整剧本一次。")
             }).to_string();
-            parse_result(&core.run_task(&task, app).await?, SUBMIT_STORY, "plan")
-        },
     }
+    unreachable!("有限修正循环必定返回结果")
 }
 
 pub async fn decide_transition(

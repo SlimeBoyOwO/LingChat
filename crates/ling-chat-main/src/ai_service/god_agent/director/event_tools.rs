@@ -52,7 +52,7 @@ fn spec_of(type_key: &str) -> Option<EventSpec> {
 }
 
 /// 从事件字典生成工具参数 Schema。
-fn parameters_of(spec: &EventSpec) -> Value {
+pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
     for field in &spec.fields {
@@ -73,27 +73,36 @@ fn parameters_of(spec: &EventSpec) -> Value {
                 json!({
                     "type": "object", "required": ["next"],
                     "properties": {
-                        "next": {"type": "string"},
-                        "name": {"type": "string"},
-                        "condition": {"type": "string"},
-                        "default": {"type": "boolean"}
+                        "next": {"type": "string", "description": "目标章节键，end 表示结束。"},
+                        "name": {"type": "string", "description": "供 AI 判断使用的分支描述；ai_judged 时必填且非空。"},
+                        "condition": {"type": "string", "description": "branching 时按顺序判断的变量条件；留空不附加条件。"},
+                        "default": {"type": "boolean", "description": "没有条件命中时的兜底分支，默认 false。"}
                     },
                     "additionalProperties": false
                 }),
             );
         }
         if matches!(field.kind, FieldKind::ChoiceOptions | FieldKind::VarOptions) {
+            let actions: Vec<_> = build_schema()
+                .action_types
+                .into_iter()
+                .filter(|action| action.allowed_in.contains(&spec.type_key))
+                .map(|action| action.type_key)
+                .collect();
             let mut fields = json!({
-                "condition": {"type": "string"},
-                "actions": {"type": "array", "items": {
+                "condition": {"type": "string", "description": "可选变量条件；变量、变量 == 值或变量 != 值。条件不满足时不执行该组动作，玩家选项会锁定。"},
+                "actions": {"type": "array", "description": "选项命中后顺序执行的动作；set_variable 的每组必须提供非空动作列表。", "items": {
                     "type": "object", "required": ["type", "content"],
-                    "properties": {"type": {"type": "string"}, "content": {"type": "string"}},
+                    "properties": {
+                        "type": {"type": "string", "enum": actions},
+                        "content": {"type": "string", "description": "动作内容；set_var 填变量表达式，例如 topic = quiet、count += 1；add_line 填玩家台词。"}
+                    },
                     "additionalProperties": false
                 }}
             });
             if matches!(field.kind, FieldKind::ChoiceOptions) {
-                fields["text"] = json!({"type": "string"});
-                fields["lock_hint"] = json!({"type": "string"});
+                fields["text"] = json!({"type": "string", "description": "玩家看到并选择的文案，不能重复；允许自由输入时，最后一项可省略文案作为兜底。"});
+                fields["lock_hint"] = json!({"type": "string", "description": "选项因条件不满足而锁定时显示的原因。"});
             }
             property.insert(
                 "items".into(),
@@ -102,9 +111,18 @@ fn parameters_of(spec: &EventSpec) -> Value {
                 }),
             );
         }
-        if !field.label.is_empty() {
-            property.insert("description".into(), json!(field.label));
-        }
+        let description = [
+            Some(field.label),
+            field.hint,
+            field.default_desc,
+            field.placeholder,
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("；");
+        property.insert("description".into(), json!(description));
         if !field.options.is_empty() {
             property.insert("enum".into(), json!(field.options));
         }
@@ -281,6 +299,27 @@ pub(crate) async fn validate_event(
     arguments: &Value,
     app: &AppHandle,
 ) -> Result<Value, ToolError> {
+    let handle = game_status_handle(app).await;
+    let script_path = handle
+        .lock()
+        .await
+        .script_status
+        .as_ref()
+        .map(|script| script.script_path.clone());
+    validate_event_data(
+        type_key,
+        arguments,
+        &crate::api::data_dir(),
+        script_path.as_deref(),
+    )
+}
+
+pub(crate) fn validate_event_data(
+    type_key: &str,
+    arguments: &Value,
+    data_dir: &std::path::Path,
+    script_path: Option<&std::path::Path>,
+) -> Result<Value, ToolError> {
     let spec = spec_of(type_key)
         .ok_or_else(|| ToolError::InvalidArguments(format!("未知事件类型 {type_key}")))?;
     crate::ai_service::tools::executor::validate_value(type_key, &parameters_of(&spec), arguments)
@@ -333,7 +372,7 @@ pub(crate) async fn validate_event(
             && !text.trim().is_empty()
             && !text.eq_ignore_ascii_case("none")
         {
-            ensure_asset_exists(app, text, kind).await?;
+            ensure_asset_exists(data_dir, script_path, text, kind)?;
         }
         out.insert(field.key.to_string(), value.clone());
     }
@@ -369,8 +408,9 @@ fn default_duration(type_key: &str) -> f64 {
 }
 
 /// 找不到素材必须报错，不能静默降级成空路径——否则模型以为自己成功了。
-async fn ensure_asset_exists(
-    app: &AppHandle,
+fn ensure_asset_exists(
+    data_dir: &std::path::Path,
+    script_path: Option<&std::path::Path>,
     file_path: &str,
     kind: &str,
 ) -> Result<(), ToolError> {
@@ -385,17 +425,7 @@ async fn ensure_asset_exists(
     let Some(media) = asset_media_type(kind) else {
         return Ok(());
     };
-    let script_path = {
-        let gs = game_status_handle(app).await;
-        let guard = gs.lock().await;
-        guard.script_status.as_ref().map(|s| s.script_path.clone())
-    };
-    let found = resolve_script_media(
-        &crate::api::data_dir(),
-        script_path.as_deref(),
-        file_path,
-        media,
-    );
+    let found = resolve_script_media(data_dir, script_path, file_path, media);
     if found.is_some_and(|path| std::path::Path::new(&path).is_file()) {
         return Ok(());
     }

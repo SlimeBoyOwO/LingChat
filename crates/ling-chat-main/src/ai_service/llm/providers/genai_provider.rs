@@ -692,3 +692,27 @@ impl LlmProvider for GenaiProvider {
         })
     }
 }
+
+#[cfg(test)]
+mod schema_tests {
+    use super::*;
+    use crate::ai_service::tools::executor::Tool;
+
+    #[test]
+    fn 自动剧情参数转换保留事件联合结构与嵌套约束() {
+        let definition = crate::ai_service::god_agent::auto_story::tools::SubmitStory.definition();
+        let converted = GenaiProvider::convert_tool_def(&definition);
+        assert_eq!(
+            converted.schema.as_ref(),
+            Some(&definition.function.parameters)
+        );
+        let schema = converted.schema.unwrap();
+        assert_eq!(
+            schema["properties"]["events"]["items"]["anyOf"]
+                .as_array()
+                .unwrap()
+                .len(),
+            17
+        );
+    }
+}

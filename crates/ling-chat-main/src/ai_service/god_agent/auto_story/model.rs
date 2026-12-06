@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub const MAX_STORY_EVENTS: usize = 50;
+pub const MAX_STORY_CHAPTERS: usize = 12;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StoryPhase {
@@ -38,8 +41,13 @@ impl StoryPlan {
 
     pub fn validate_chapters(&self) -> Result<(), String> {
         let count = self.events.len() + self.chapters.values().map(Vec::len).sum::<usize>();
-        if self.events.is_empty() || count > 24 || self.chapters.len() > 12 {
-            return Err("小剧情需要非空开场，总计最多 24 个事件及 12 个后续章节".into());
+        if self.events.is_empty()
+            || count > MAX_STORY_EVENTS
+            || self.chapters.len() > MAX_STORY_CHAPTERS
+        {
+            return Err(format!(
+                "小剧情需要非空开场，所有章节合计最多 {MAX_STORY_EVENTS} 个事件及 {MAX_STORY_CHAPTERS} 个后续章节；当前共 {count} 个事件"
+            ));
         }
         for (key, events) in &self.chapters {
             if key.is_empty() || matches!(key.as_str(), "intro" | "end") || events.is_empty() {

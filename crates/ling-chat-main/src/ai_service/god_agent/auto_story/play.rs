@@ -18,6 +18,33 @@ pub fn is_automatic(script: &ScriptStatus) -> bool {
     script.settings.contains_key("__auto_story_id")
 }
 
+pub(super) fn script_status(
+    candidate: &super::model::StoryCandidate,
+    role_id: i32,
+    data_dir: &std::path::Path,
+) -> ScriptStatus {
+    ScriptStatus {
+            folder_key: format!("__director/{}", candidate.id),
+            name: candidate.plan.title.clone(),
+            description: String::new(),
+            intro_chapter: "intro".into(),
+            settings: json!({"__auto_story_id": candidate.id, "__auto_main_role": role_id, "__auto_roles": candidate.plan.roles})
+                .as_object()
+                .unwrap()
+                .clone(),
+            script_path: data_dir
+                .join("game_data/scripts/__director")
+                .join(&candidate.id),
+            recommand_start: String::new(),
+            adventure: Default::default(),
+            running_client_id: None,
+            current_chapter_key: "intro".into(),
+            current_event_process: 0,
+            vars: Default::default(),
+            plugin_id: None,
+        }
+}
+
 pub async fn spawn(
     app: AppHandle,
     generation: u64,
@@ -167,26 +194,7 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<Sta
             SaveRepo::sync_lines(&state.db, save_id, &gs.line_list, false).await?;
         }
         persist(app, &gs).await?;
-        gs.script_status = Some(ScriptStatus {
-            folder_key: format!("__director/{candidate_id}"),
-            name: candidate.plan.title.clone(),
-            description: String::new(),
-            intro_chapter: "intro".into(),
-            settings: json!({"__auto_story_id": candidate_id, "__auto_main_role": role_id, "__auto_roles": candidate.plan.roles})
-                .as_object()
-                .unwrap()
-                .clone(),
-            script_path: data_dir
-                .join("game_data/scripts/__director")
-                .join(candidate_id),
-            recommand_start: String::new(),
-            adventure: Default::default(),
-            running_client_id: None,
-            current_chapter_key: "intro".into(),
-            current_event_process: 0,
-            vars: Default::default(),
-            plugin_id: None,
-        });
+        gs.script_status = Some(script_status(&candidate, role_id, &data_dir));
         running.store(true, std::sync::atomic::Ordering::SeqCst);
         notify(app, &gs);
         story_notice(

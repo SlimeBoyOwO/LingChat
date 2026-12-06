@@ -174,7 +174,7 @@ fn 旧候选无需迁移且分支事件计入总规模() {
     assert!(plan.validate_chapters().is_ok());
     plan.chapters.insert(
         "later".into(),
-        vec![json!({"type": "narration", "text": "雨声"}); 24],
+        vec![json!({"type": "narration", "text": "雨声"}); MAX_STORY_EVENTS],
     );
     assert!(plan.validate_chapters().is_err());
 }

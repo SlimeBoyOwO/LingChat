@@ -2,11 +2,11 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tauri::Manager;
 
-use crate::ai_service::god_agent::director::event_tools::validate_event;
+use crate::ai_service::god_agent::director::event_tools::{parameters_of, validate_event_data};
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
 use crate::ai_service::types::ToolDefinition;
 
-use super::model::{StoryPlan, TransitionDecision};
+use super::model::{MAX_STORY_CHAPTERS, MAX_STORY_EVENTS, StoryPlan, TransitionDecision};
 
 pub const SUBMIT_STORY: &str = "submit_director_story";
 pub const SUBMIT_TRANSITION: &str = "submit_story_transition";
@@ -33,10 +33,21 @@ pub const STORY_EVENTS: &[&str] = &[
 pub struct SubmitStory;
 
 fn story_event_schema() -> Value {
+    let variants: Vec<_> = crate::ai_service::game_system::script_engine::schema::build_schema()
+        .events.iter().filter(|spec| STORY_EVENTS.contains(&spec.type_key)).map(|spec| {
+            let mut schema = parameters_of(spec);
+            schema["properties"]["type"] = json!({"type": "string", "enum": [spec.type_key]});
+            schema["properties"]["condition"] = json!({"type": "string", "description": "可选执行条件：变量、变量 == 值或变量 != 值；文本值可用引号包裹。"});
+            schema["required"].as_array_mut().unwrap().push(json!("type"));
+            if let Some(action) = schema.pointer_mut("/properties/options/items/properties/actions/items/properties/type") {
+                *action = json!({"type": "string", "enum": ["set_var"], "description": "实际选项由播放器记录；动作仅用于修改变量，不代写玩家台词。"});
+            }
+            schema
+        }).collect();
     json!({
         "type": "object", "required": ["type"],
         "properties": {"type": {"type": "string", "enum": STORY_EVENTS}},
-        "additionalProperties": true
+        "anyOf": variants
     })
 }
 
@@ -45,15 +56,17 @@ impl Tool for SubmitStory {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             SUBMIT_STORY,
-            "提交待演出的小剧本；仅检查和返回草案，不播放、不写人物记忆。",
+            format!(
+                "提交完整小剧本草案并校验；开场和全部后续章节合计最多 {MAX_STORY_EVENTS} 个事件。不播放、不写人物记忆；失败后按错误路径修正并重新提交完整草案。"
+            ),
             json!({
                 "type": "object", "required": ["title", "opening", "outline", "events"],
                 "properties": {
-                    "title": {"type": "string"},
-                    "outline": {"type": "string", "description": "给用户查看的简短剧情大纲，概述发展与可能的选择，不把玩家尚未做出的选择写成事实。"},
-                    "opening": {"type": "string", "description": "简短开场要求：地点、在场角色、必要前提、希望引出的情境。"},
-                    "events": {"type": "array", "items": story_event_schema(), "description": "约十个剧本事件。每项必须有 type，其他事件字段与 type 放在同一层。"},
-                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": "可选后续章节，events 为 intro 开场；章节跳转只允许本候选内的章节或 end。"},
+                    "title": {"type": "string", "description": "非空剧情名称，最多 100 字。"},
+                    "outline": {"type": "string", "description": "非空剧情大纲，最多 2000 字；概述发展与可能的选择，不把玩家尚未做出的选择写成事实。"},
+                    "opening": {"type": "string", "description": "非空开场要求，最多 1200 字：地点、在场角色、必要前提、希望引出的情境。"},
+                    "events": {"type": "array", "items": story_event_schema(), "description": format!("非空 intro 开场；与所有后续章节合计最多 {MAX_STORY_EVENTS} 个事件，不必凑满。每项必须有 type，其他事件字段与 type 放在同一层；动态对话当前角色填 MAIN。")},
+                    "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": format!("最多 {MAX_STORY_CHAPTERS} 个非空后续章节，键不能是 intro 或 end；章节跳转只允许本候选内的章节或 end。")},
                     "roles": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "角色别名到现有 role_id 的映射；MAIN 保留给当前聊天角色，不要重复创建角色。"},
                 },
                 "additionalProperties": false,
@@ -66,99 +79,107 @@ impl Tool for SubmitStory {
         context: &ToolContext,
         arguments: Value,
     ) -> Result<ToolResult, ToolError> {
-        let mut plan: StoryPlan = serde_json::from_value(arguments)
-            .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-        if plan.title.trim().is_empty()
-            || plan.title.chars().count() > 100
-            || plan.opening.trim().is_empty()
-            || plan.opening.chars().count() > 1200
-            || plan.outline.trim().is_empty()
-            || plan.outline.chars().count() > 2000
-            || plan.events.is_empty()
-            || plan.events.len() > 24
-        {
-            return Err(ToolError::InvalidArguments(
-                "需要标题、简短开场、2000 字以内的大纲及 1—24 个事件，建议约十个".into(),
-            ));
-        }
         let app = context.require_app()?;
-        for (alias, role_id) in &plan.roles {
-            if alias.trim().is_empty() || alias == "MAIN" || *role_id <= 0 {
-                return Err(ToolError::InvalidArguments(
-                    "角色别名不能为空或 MAIN，角色 ID 必须为正数".into(),
-                ));
-            }
-            let role = crate::db::managers::role_repo::RoleRepo::get_role_by_id(
-                &app.state::<crate::AppState>().db,
-                *role_id,
-            )
-            .await
-            .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
-            if !role.is_some_and(|role| {
-                matches!(
-                    role.role_type,
-                    crate::db::entities::role::RoleType::Main
-                        | crate::db::entities::role::RoleType::Npc
-                )
-            }) {
-                return Err(ToolError::InvalidArguments(format!(
-                    "角色 {alias} 不存在或不是可演出角色"
-                )));
-            }
-        }
-        plan.validate_chapters()
-            .map_err(ToolError::InvalidArguments)?;
-        for (chapter, events) in std::iter::once(("intro", &mut plan.events)).chain(
-            plan.chapters
-                .iter_mut()
-                .map(|(key, events)| (key.as_str(), events)),
-        ) {
-            for (index, event) in events.iter_mut().enumerate() {
-                let location = format!("章节 {chapter} 第 {} 个事件", index + 1);
-                let invalid =
-                    |message: String| ToolError::InvalidArguments(format!("{location}：{message}"));
-                let kind = event
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .filter(|kind| !kind.trim().is_empty())
-                    .ok_or_else(|| invalid("缺少有效的 type，事件字段须平铺在同一个对象中".into()))?
-                    .to_string();
-                if !STORY_EVENTS.contains(&kind.as_str()) {
-                    return Err(invalid(format!("自动小剧本尚不支持事件 {kind}")));
-                }
-                let mut arguments = event.clone();
-                arguments.as_object_mut().unwrap().remove("type");
-                let condition = arguments.as_object_mut().unwrap().remove("condition");
-                if condition.as_ref().is_some_and(|value| !value.is_string()) {
-                    return Err(invalid("事件 condition 必须为字符串".into()));
-                }
-                if matches!(
-                    kind.as_str(),
-                    "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
-                ) {
-                    let name = arguments
-                        .get("character")
-                        .and_then(Value::as_str)
-                        .unwrap_or("MAIN");
-                    if name != "MAIN" && !plan.roles.contains_key(name) {
-                        return Err(invalid(format!("角色 {name} 未在 roles 中绑定")));
-                    }
-                    if arguments.get("character").is_none() {
-                        arguments["character"] = json!("MAIN");
-                    }
-                }
-                *event = validate_event(&kind, &arguments, &app)
-                    .await
-                    .map_err(|error| invalid(error.to_string()))?;
-                if let Some(condition) = condition {
-                    event["condition"] = condition;
-                }
-                validate_conditions(event).map_err(&invalid)?;
-                validate_actions(event).map_err(invalid)?;
-            }
-        }
+        let plan = validate_plan(
+            arguments,
+            &app.state::<crate::AppState>().db,
+            &crate::api::data_dir(),
+        )
+        .await?;
         Ok(json!({"ok": true, "plan": plan}))
     }
+}
+
+pub(super) async fn validate_plan(
+    arguments: Value,
+    db: &sea_orm::DatabaseConnection,
+    data_dir: &std::path::Path,
+) -> Result<StoryPlan, ToolError> {
+    let mut plan: StoryPlan = serde_json::from_value(arguments)
+        .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
+    if plan.title.trim().is_empty()
+        || plan.title.chars().count() > 100
+        || plan.opening.trim().is_empty()
+        || plan.opening.chars().count() > 1200
+        || plan.outline.trim().is_empty()
+        || plan.outline.chars().count() > 2000
+    {
+        return Err(ToolError::InvalidArguments(
+            "需要非空标题（100 字以内）、开场（1200 字以内）和大纲（2000 字以内）".into(),
+        ));
+    }
+    for (alias, role_id) in &plan.roles {
+        if alias.trim().is_empty() || alias == "MAIN" || *role_id <= 0 {
+            return Err(ToolError::InvalidArguments(
+                "角色别名不能为空或 MAIN，角色 ID 必须为正数".into(),
+            ));
+        }
+        let role = crate::db::managers::role_repo::RoleRepo::get_role_by_id(db, *role_id)
+            .await
+            .map_err(|error| ToolError::Execution(format!("读取角色 {alias} 失败：{error}")))?;
+        if !role.is_some_and(|role| {
+            matches!(
+                role.role_type,
+                crate::db::entities::role::RoleType::Main
+                    | crate::db::entities::role::RoleType::Npc
+            )
+        }) {
+            return Err(ToolError::InvalidArguments(format!(
+                "角色 {alias} 不存在或不是可演出角色"
+            )));
+        }
+    }
+    plan.validate_chapters()
+        .map_err(ToolError::InvalidArguments)?;
+    for (chapter, events) in std::iter::once(("intro", &mut plan.events)).chain(
+        plan.chapters
+            .iter_mut()
+            .map(|(key, events)| (key.as_str(), events)),
+    ) {
+        for (index, event) in events.iter_mut().enumerate() {
+            let location = format!("章节 {chapter} 第 {} 个事件", index + 1);
+            let invalid =
+                |message: String| ToolError::InvalidArguments(format!("{location}：{message}"));
+            let kind = event
+                .get("type")
+                .and_then(Value::as_str)
+                .filter(|kind| !kind.trim().is_empty())
+                .ok_or_else(|| invalid("缺少有效的 type，事件字段须平铺在同一个对象中".into()))?
+                .to_string();
+            if !STORY_EVENTS.contains(&kind.as_str()) {
+                return Err(invalid(format!("自动小剧本尚不支持事件 {kind}")));
+            }
+            let mut arguments = event.clone();
+            arguments.as_object_mut().unwrap().remove("type");
+            let condition = arguments.as_object_mut().unwrap().remove("condition");
+            if condition.as_ref().is_some_and(|value| !value.is_string()) {
+                return Err(invalid("事件 condition 必须为字符串".into()));
+            }
+            if matches!(
+                kind.as_str(),
+                "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
+            ) {
+                let name = arguments
+                    .get("character")
+                    .and_then(Value::as_str)
+                    .unwrap_or("MAIN");
+                if name != "MAIN" && !plan.roles.contains_key(name) {
+                    return Err(invalid(format!("角色 {name} 未在 roles 中绑定")));
+                }
+                if arguments.get("character").is_none() {
+                    arguments["character"] = json!("MAIN");
+                }
+            }
+            *event = validate_event_data(&kind, &arguments, data_dir, None)
+                .map_err(|error| invalid(error.to_string()))?;
+            if let Some(condition) = condition {
+                event["condition"] = condition;
+            }
+            validate_conditions(event).map_err(&invalid)?;
+            validate_actions(event).map_err(invalid)?;
+        }
+    }
+    Ok(plan)
 }
 
 pub(super) fn validate_conditions(event: &Value) -> Result<(), String> {
