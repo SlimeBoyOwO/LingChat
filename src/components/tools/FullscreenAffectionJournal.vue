@@ -136,6 +136,13 @@
       >
         <SettingsAchievement class="h-full min-h-0 w-full" />
       </JournalSectionPane>
+      <JournalSectionPane
+        class="journal-collection journal-memory"
+        :active="section === 'memory'"
+        @click.self="emit('close')"
+      >
+        <MemoryJournal :role="role" :avatar-url="avatarUrl" />
+      </JournalSectionPane>
     </div>
     <nav
       v-if="showDetails"
@@ -158,8 +165,8 @@
         </button>
         <span
           v-if="indicatorStyle"
-          class="section-indicator pointer-events-none absolute top-0 left-0 h-[2px] bg-(--rose) transition-[transform,width] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)]"
-          :style="indicatorStyle"
+          class="section-indicator pointer-events-none absolute top-0 left-0 h-[2px] transition-[transform,width] duration-260 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          :style="[indicatorStyle, { background: accentColor }]"
           aria-hidden="true"
         ></span>
       </div>
@@ -181,17 +188,21 @@ import { computed, defineAsyncComponent, ref, useId, watch } from "vue";
 import { Minimize2 } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { useUIStore } from "@/stores/modules/ui/ui";
+import { useSettingsStore } from "@/stores/modules/settings";
+import { resolveAccent } from "@/composables/app/useAccentColor";
 import type { GameRole } from "@/stores/modules/game/state";
 import PhotoDetailLayout from "@/components/ui/PhotoDetailLayout.vue";
 import JournalSectionPane from "./JournalSectionPane.vue";
 
 const JournalStories = defineAsyncComponent(() => import("./JournalStories.vue"));
+const MemoryJournal = defineAsyncComponent(() => import("./MemoryJournal.vue"));
 const SettingsAchievement = defineAsyncComponent(
   () => import("@/components/settings/pages/SettingsAchievement.vue"),
 );
 const props = defineProps<{
   role?: GameRole;
   portraitImage?: { src: string; standing: boolean };
+  avatarUrl?: string;
   sceneImage: string;
   sceneName?: string;
   enabled: boolean;
@@ -200,10 +211,13 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; toggleSize: []; imageError: [src: string] }>();
 const { t } = useI18n();
 const uiStore = useUIStore();
+const settings = useSettingsStore();
+// 底部导航指示条跟随全局主题色；全屏手记整体仍保留玫瑰色
+const accentColor = computed(() => resolveAccent(settings.display.accentColor || undefined).color);
 const panelId = useId();
 const photoActionClass = "stage-btn min-h-[28px] py-1 text-[max(12px,0.875rem)] leading-5";
 const showDetails = ref(true);
-export type JournalSection = "affection" | "stories" | "achievements";
+export type JournalSection = "affection" | "stories" | "achievements" | "memory";
 const section = ref<JournalSection>(
   !props.enabled && props.initialSection === "affection" ? "stories" : props.initialSection,
 );
@@ -211,6 +225,7 @@ const sections = computed(() => [
   ...(props.enabled ? [{ key: "affection" as const, label: t("ui.affection.title") }] : []),
   { key: "stories" as const, label: t("nav.adventure") },
   { key: "achievements" as const, label: t("nav.achievement") },
+  { key: "memory" as const, label: t("nav.memory") },
 ]);
 watch(
   () => props.enabled,

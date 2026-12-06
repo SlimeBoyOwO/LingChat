@@ -47,6 +47,20 @@ function deriveOn([r, g, b]: [number, number, number]): string {
   return luminance > 0.3 ? "#1d2029" : "#ffffff";
 }
 
+/** 由主题色解析出 --accent-color / --accent-color-end / --accent-on 三个值；供局部复用。 */
+export function resolveAccent(color?: string) {
+  const rgb = color ? parseHex(color) : null;
+  if (!rgb) {
+    return {
+      color: DEFAULT_ACCENT,
+      end: ACCENT_PRESETS[0].end,
+      on: deriveOn(parseHex(DEFAULT_ACCENT)!),
+    };
+  }
+  const preset = ACCENT_PRESETS.find((p) => p.color === color!.toLowerCase());
+  return { color: color!, end: preset?.end ?? deriveEnd(rgb), on: deriveOn(rgb) };
+}
+
 export function useAccentColor() {
   const settingsStore = useSettingsStore();
   const style = document.documentElement.style;
@@ -59,10 +73,10 @@ export function useAccentColor() {
       style.removeProperty("--accent-on");
       return;
     }
-    const preset = ACCENT_PRESETS.find((p) => p.color === color!.toLowerCase());
-    style.setProperty("--accent-color", color!);
-    style.setProperty("--accent-color-end", preset?.end ?? deriveEnd(rgb));
-    style.setProperty("--accent-on", deriveOn(rgb));
+    const accent = resolveAccent(color);
+    style.setProperty("--accent-color", accent.color);
+    style.setProperty("--accent-color-end", accent.end);
+    style.setProperty("--accent-on", accent.on);
   }
 
   watch(() => settingsStore.display.accentColor, apply, { immediate: true });

@@ -383,6 +383,7 @@ const viewProps = computed(() =>
   fullscreen.value
     ? {
         portraitImage: portraitImage.value,
+        avatarUrl: avatarUrl.value,
         sceneImage: backgroundImageUrl(uiStore.currentBackground),
         sceneName: gameStore.currentScene?.scene_name,
         enabled: enabled.value,

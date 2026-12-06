@@ -8,6 +8,7 @@ export default {
   sound: "Sound",
   history: "Chat History",
   achievement: "Achievements",
+  memory: "Memory",
   save: "Save",
   advance: "Advanced Settings",
   log: "Logs",

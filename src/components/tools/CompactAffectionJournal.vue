@@ -72,8 +72,18 @@
             </div>
             <slot name="mood" :compact="true" />
             <div
-              class="journal-progress journal-narrow:max-w-none journal-narrow:justify-center mx-auto mt-[8px] flex w-full max-w-[185px] flex-wrap items-baseline gap-x-[14px] gap-y-[2px]"
+              class="journal-progress mx-auto mt-[8px] grid w-fit max-w-full grid-cols-[auto_auto] justify-items-start gap-x-12 gap-y-[2px]"
             >
+              <button
+                type="button"
+                :class="progressLinkClass"
+                data-journal-section="affection"
+                :title="t('ui.affection.title')"
+                @click="emit('toggleSize', 'affection')"
+              >
+                <Heart class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
+                <span>{{ t("ui.affection.fondness") }}</span>
+              </button>
               <button
                 type="button"
                 :class="progressLinkClass"
@@ -83,16 +93,6 @@
               >
                 <BookOpen class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
                 <span>{{ t("nav.adventure") }}</span>
-                <span class="text-(--muted) tabular-nums">
-                  <template v-if="storyProgress?.total"
-                    ><span class="sr-only"
-                      >{{ t("settings.adventurePanel.status.completed") }} </span
-                    >{{ storyProgress.completed }}/{{ storyProgress.total }}</template
-                  >
-                  <template v-else>{{
-                    storyProgress ? t("ui.affection.noEntries") : "—"
-                  }}</template>
-                </span>
               </button>
               <button
                 type="button"
@@ -103,15 +103,16 @@
               >
                 <Trophy class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
                 <span>{{ t("nav.achievement") }}</span>
-                <span class="text-(--muted) tabular-nums">
-                  <template v-if="achievements.tree.length"
-                    ><span class="sr-only">{{ t("settings.achievement.unlocked") }} </span
-                    >{{ achievements.collectionProgress.unlocked }}/{{
-                      achievements.collectionProgress.total
-                    }}</template
-                  >
-                  <template v-else>—</template>
-                </span>
+              </button>
+              <button
+                type="button"
+                :class="progressLinkClass"
+                data-journal-section="memory"
+                :title="t('ui.memory.journalTitle')"
+                @click="emit('toggleSize', 'memory')"
+              >
+                <NotebookTabs class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
+                <span>{{ t("nav.memory") }}</span>
               </button>
             </div>
           </section>
@@ -128,17 +129,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, useId, watch } from "vue";
-import { BookHeart, BookOpen, Maximize2, Trophy, X } from "@lucide/vue";
+import { useId } from "vue";
+import { BookHeart, BookOpen, Heart, Maximize2, NotebookTabs, Trophy, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import type { GameRole } from "@/stores/modules/game/state";
-import { useAdventureStore } from "@/stores/modules/adventure";
-import { useAchievementStore } from "@/stores/modules/ui/achievement";
 
-const props = defineProps<{ dark: boolean; role?: GameRole; avatarUrl: string }>();
+defineProps<{ dark: boolean; role?: GameRole; avatarUrl: string }>();
 const emit = defineEmits<{
   close: [];
-  toggleSize: [section?: "stories" | "achievements"];
+  toggleSize: [section?: "stories" | "achievements" | "memory" | "affection"];
   imageError: [src: string];
 }>();
 const { t } = useI18n();
@@ -147,27 +146,6 @@ const bookActionClass =
   "absolute top-3 z-10 grid size-9 cursor-pointer place-items-center rounded-full bg-(--paper) text-(--muted) hover:bg-(--action-hover) hover:text-(--ink) focus-visible:bg-(--action-hover) focus-visible:text-(--ink) journal-narrow:bg-transparent";
 const progressLinkClass =
   "inline-flex items-center gap-[4px] py-[4px] text-[max(12px,0.8rem)] hover:text-(--rose) focus-visible:text-(--rose)";
-const adventures = useAdventureStore();
-const achievements = useAchievementStore();
-const storyProgress = computed(() =>
-  props.role?.character_folder === adventures.loadedCharacterFolder
-    ? { completed: adventures.completedCount, total: adventures.currentCharacterAdventures.length }
-    : null,
-);
-watch(
-  () => props.role?.character_folder,
-  async (folder) => {
-    if (folder) {
-      try {
-        await adventures.fetchCharacterAdventures(folder);
-      } catch {
-        /* 读取失败时显示占位，入口仍可打开剧情页。 */
-      }
-    }
-  },
-  { immediate: true },
-);
-onMounted(() => achievements.fetchAchievements());
 </script>
 
 <style scoped>

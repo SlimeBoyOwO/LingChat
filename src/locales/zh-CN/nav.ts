@@ -7,6 +7,7 @@ export default {
   sound: "声音",
   history: "对话历史",
   achievement: "成就",
+  memory: "记忆",
   save: "存档",
   advance: "高级设置",
   log: "日志",

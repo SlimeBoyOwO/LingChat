@@ -8,6 +8,7 @@ export default {
   sound: "聲音",
   history: "傾偈紀錄",
   achievement: "成就",
+  memory: "記憶",
   save: "存檔",
   advance: "進階設定",
   log: "日誌",

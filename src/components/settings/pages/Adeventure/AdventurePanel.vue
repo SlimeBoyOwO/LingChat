@@ -6,7 +6,7 @@
       <h3 class="font-journal flex items-center gap-2 text-lg font-bold md:text-2xl">
         <BookHeart :size="20" class="text-(--rose)" />{{ t("ui.affection.bondStories") }}
       </h3>
-      <div v-if="adventures.length" class="flex items-center gap-1 text-(--binding)">
+      <div v-if="adventures.length" class="flex items-center gap-1 text-(--accent-color)">
         <button
           type="button"
           class="grid size-[28px] place-items-center rounded-full border border-(--rule) disabled:opacity-45"
@@ -42,7 +42,7 @@
     </p>
     <div
       v-else
-      class="graph-viewport journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain"
+      class="journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain"
       tabindex="0"
       :aria-label="t('settings.adventurePanel.header.title')"
     >

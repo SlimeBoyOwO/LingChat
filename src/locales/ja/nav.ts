@@ -7,6 +7,7 @@ export default {
   sound: "サウンド",
   history: "会話履歴",
   achievement: "実績",
+  memory: "記憶",
   save: "セーブ",
   advance: "詳細設定",
   log: "ログ",

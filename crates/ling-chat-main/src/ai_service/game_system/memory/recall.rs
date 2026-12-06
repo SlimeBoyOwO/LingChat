@@ -15,6 +15,7 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use super::{
+    cache::MemoryCacheStats,
     index::{IndexMode, MemoryEncoder, MemoryIndexer},
     scope::MemoryScopeSnapshot,
     search::{MemorySearchResponse, MemorySearcher},
@@ -419,6 +420,10 @@ impl MemoryRecall {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
+    }
+
+    pub fn cache_stats(&self) -> MemoryCacheStats {
+        self.searcher.cache_stats()
     }
 
     /// 两个回忆入口都从这里取资料，共用整轮去重和额度。

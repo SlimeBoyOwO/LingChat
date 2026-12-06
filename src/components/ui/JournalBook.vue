@@ -1,6 +1,7 @@
 <template>
   <section
     class="journal-paper grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden text-(--ink) md:grid-cols-[232px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] max-md:landscape:grid-cols-[minmax(132px,26%)_minmax(0,1fr)] max-md:landscape:grid-rows-[minmax(0,1fr)]"
+    :style="accentStyle"
     :class="
       glass
         ? 'gap-x-2'
@@ -14,7 +15,12 @@
     >
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 md:block">
         <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
-          <component :is="icon" :size="20" :stroke-width="1.6" class="shrink-0 text-(--binding)" />
+          <component
+            :is="icon"
+            :size="20"
+            :stroke-width="1.6"
+            class="shrink-0 text-(--accent-color)"
+          />
           {{ title }}
         </h2>
         <div
@@ -62,8 +68,10 @@
 </template>
 
 <script setup lang="ts">
-import type { Component } from "vue";
+import { computed, type Component } from "vue";
 import { useAppearanceStore } from "@/stores/modules/appearance";
+import { useSettingsStore } from "@/stores/modules/settings";
+import { resolveAccent } from "@/composables/app/useAccentColor";
 
 defineProps<{
   title: string;
@@ -76,6 +84,20 @@ defineProps<{
   glass?: boolean;
 }>();
 const appearance = useAppearanceStore();
+const settings = useSettingsStore();
+
+// 手记整体跟随全局主题色；玻璃样式本身把强调色和 --rose 固定成了玫瑰色，这里在面板内还原
+const accentStyle = computed(() => {
+  const accent = resolveAccent(settings.display.accentColor || undefined);
+  return {
+    "--rose": accent.color,
+    "--accent-color": accent.color,
+    "--accent-color-end": accent.end,
+    "--accent-on": accent.on,
+    "--stage-accent": accent.color,
+    "--stage-on-accent": accent.on,
+  };
+});
 </script>
 
 <style scoped>

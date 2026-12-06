@@ -11,7 +11,7 @@ LingChat 是一个 AI Galgame 引擎，一个桌面 AI 聊天伴侣 / 桌宠应�
 
 - pnpm tauri dev：以开发模式运行完整桌面应用
 - pnpm dev：仅启动 Vite 开发服务器，针对已在运行的 Rust 后端进行纯前端迭代
-- pnpm build：前端类型检查和生产构建（必须使用此命令检查前端，不得加tail/head等）
+- pnpm build：前端类型检查和生产构建
 - pnpm tauri build：完整桌面打包，生成 NSIS / dmg / deb / AppImage + 更新器产物
 - pnpm format / pnpm format:check：prettier + cargo fmt；format:rs / format:frontend 只处理其中一半
 - pnpm check:rs：`cargo check --workspace`；测试用 `cargo test --workspace`，没有前端测试框架

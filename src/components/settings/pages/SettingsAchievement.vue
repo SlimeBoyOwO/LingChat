@@ -26,7 +26,7 @@
               <component
                 :is="iconComponent(category.icon)"
                 :size="15"
-                class="shrink-0 text-(--binding)"
+                class="shrink-0 text-(--accent-color)"
               />
               <span class="min-w-0 flex-1 break-words">{{ category.name }}</span>
               <ChevronRight
@@ -109,7 +109,7 @@
       <div
         :key="currentPage?.id"
         ref="sheet"
-        class="ruled-sheet journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain bg-local p-3 md:px-6 md:py-4"
+        class="journal-rules min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-auto overscroll-contain p-3 md:px-6 md:py-4"
       >
         <div
           v-if="!currentPage?.achievements.length"

@@ -165,7 +165,7 @@ const ui = useUIStore();
 const tab = ref<"bond" | "standalone">("bond");
 const tabClass =
   "inline-flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--rose) aria-pressed:border-(--rose) aria-pressed:bg-(--slip) aria-pressed:font-semibold aria-pressed:text-(--rose)";
-const linkClass = "inline-flex items-center gap-[6px] text-(--binding) hover:underline";
+const linkClass = "inline-flex items-center gap-[6px] text-(--accent-color) hover:underline";
 const scripts = ref<ScriptSummary[]>([]);
 const loading = ref(true);
 const starting = ref(false);
