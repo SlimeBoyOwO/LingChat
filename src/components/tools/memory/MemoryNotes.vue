@@ -70,7 +70,7 @@
               aria-hidden="true"
               class="absolute -top-2 left-1/2 h-4 w-16 -translate-x-1/2 -rotate-2 rounded-[1px] bg-(--accent-color)/25"
             ></span>
-            <MarkdownText :content="item.note.content" class="font-journal break-words" />
+            <MarkdownText :content="item.note.content" class="break-words" />
             <div
               class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-(--muted)"
             >

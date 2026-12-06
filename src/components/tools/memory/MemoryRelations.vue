@@ -81,7 +81,7 @@
                 />
                 <span
                   v-else
-                  class="font-journal grid size-full place-items-center text-3xl text-(--accent-color)"
+                  class="grid size-full place-items-center text-3xl text-(--accent-color)"
                 >
                   {{ initial(role.roleName) }}
                 </span>
@@ -119,7 +119,7 @@
                 class="size-full object-cover"
                 @error="markBroken(avatarOf(node.target))"
               />
-              <span v-else class="font-journal text-base">{{ initial(node.label) }}</span>
+              <span v-else class="text-base">{{ initial(node.label) }}</span>
             </span>
             <span
               aria-hidden="true"
@@ -181,13 +181,13 @@
               class="size-full object-cover"
               @error="markBroken(avatarOf(draft.target))"
             />
-            <span v-else class="font-journal text-lg">{{ draftInitial }}</span>
+            <span v-else class="text-lg">{{ draftInitial }}</span>
           </span>
           <div class="min-w-0 flex-1">
             <span class="text-xs font-medium text-(--accent-color)">
               {{ t("ui.memory.relations.target") }}
             </span>
-            <h3 class="font-journal text-xl leading-tight font-bold break-words">
+            <h3 class="text-xl leading-tight font-bold break-words">
               {{ draftLabel }}
             </h3>
           </div>

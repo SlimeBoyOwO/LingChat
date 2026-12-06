@@ -45,7 +45,7 @@
         class="relative mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--rule) pt-3 pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--accent-color) md:mx-7 md:pt-6 md:pb-3"
       >
         <component :is="current.icon" :size="19" class="shrink-0 text-(--accent-color)" />
-        <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
+        <h3 class="min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
           {{ current.label }}
         </h3>
         <button

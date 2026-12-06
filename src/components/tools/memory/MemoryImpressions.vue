@@ -29,7 +29,7 @@
             <p class="text-xs font-medium text-(--muted)">
               {{ t("ui.memory.impressions.progressTitle") }}
             </p>
-            <p class="font-journal mt-1 flex items-baseline gap-1.5 leading-none tabular-nums">
+            <p class="mt-1 flex items-baseline gap-1.5 leading-none tabular-nums">
               <strong class="text-[32px] font-medium text-(--accent-color)">{{ counted }}</strong>
               <span class="text-sm text-(--muted)">/ {{ runtime.updateInterval }}</span>
             </p>
