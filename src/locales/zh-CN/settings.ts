@@ -619,6 +619,13 @@ export default {
   },
   workshop: {
     title: "创意工坊",
+    uploadGuide: "创意工坊上传指南",
+    categories: {
+      character: "人物",
+      assets: "资源包",
+      scripts: "剧情",
+      other: "其他",
+    },
     all: "全部",
     hot: "热度",
     newest: "最新",

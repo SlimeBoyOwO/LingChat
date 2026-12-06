@@ -31,22 +31,22 @@
             <button
               class="cursor-pointer rounded-md border border-transparent bg-white/6 px-3 py-1 text-[13px] font-semibold tracking-[0.3px] text-white/50 transition-all duration-200 ease-in-out hover:bg-white/12 hover:text-white/80 [&.active]:border-(--cat-color,#79d9ff) [&.active]:bg-(--cat-bg,rgba(121,217,255,0.15)) [&.active]:text-(--cat-color,#79d9ff) [&.active]:hover:bg-(--cat-color,#79d9ff) [&.active]:hover:text-white"
               :class="{ active: selectedCategory === null }"
-              @click="selectCategory(null)"
+              @click="selectedCategory = null"
             >
               {{ $t("settings.workshop.all") }}
             </button>
             <button
               v-for="cat in categories"
-              :key="cat.name"
+              :key="cat.key"
               class="cursor-pointer rounded-md border border-transparent bg-white/6 px-3 py-1 text-[13px] font-semibold tracking-[0.3px] text-white/50 transition-all duration-200 ease-in-out hover:bg-white/12 hover:text-white/80 [&.active]:border-(--cat-color,#79d9ff) [&.active]:bg-(--cat-bg,rgba(121,217,255,0.15)) [&.active]:text-(--cat-color,#79d9ff) [&.active]:hover:bg-(--cat-color,#79d9ff) [&.active]:hover:text-white"
-              :class="{ active: selectedCategory === cat.name }"
+              :class="{ active: selectedCategory === cat.key }"
               :style="{
                 '--cat-color': cat.color,
                 '--cat-bg': cat.color + '22',
               }"
-              @click="selectCategory(cat.name)"
+              @click="selectCategory(cat.key)"
             >
-              {{ cat.name }}
+              {{ cat.label }}
             </button>
             <span class="ml-2 text-sm text-white/40"
               >{{ filteredDiscussions.length }} / {{ discussions.length }}</span
@@ -174,7 +174,7 @@
                     color: getCategoryColor(discussion.category.name),
                   }"
                 >
-                  {{ discussion.category.name }}
+                  {{ getCategoryLabel(discussion.category.name) }}
                 </span>
               </div>
 
@@ -277,179 +277,44 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { fetchDiscussions, type Discussion } from "@/api/services/workshop";
-import { unlockAchievement } from "@/api/services/achievement";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Cat, Clover, ExternalLink, ThumbsUp, User, Clock } from "@lucide/vue";
-import type { Component } from "vue";
+import { ExternalLink, ThumbsUp, User, Clock } from "@lucide/vue";
+import {
+  getCategoryColor,
+  getCornerIcon,
+  getTagColor,
+  useCloudWorkshop,
+} from "@/composables/settings/useCloudWorkshop";
 
-// ── Data ──────────────────────────────────────────────────────
+const {
+  discussions,
+  loading,
+  error,
+  selectedCategory,
+  currentPage,
+  sortMode,
+  categories,
+  hasAnyUpvoteData,
+  filteredDiscussions,
+  totalPages,
+  pagedDiscussions,
+  selectCategory,
+  getCategoryLabel,
+  getDisplayDescription,
+  formatTime,
+  openDiscussion,
+  load,
+} = useCloudWorkshop();
 
-const discussions = ref<Discussion[]>([]);
-const loading = ref(true);
-const error = ref<string | null>(null);
-const selectedCategory = ref<string | null>(null);
-const currentPage = ref(1);
-const sortMode = ref<"hot" | "newest">("hot");
 const { t } = useI18n();
 const router = useRouter();
-const ITEMS_PER_PAGE = 10;
 
 const goBack = () => {
   // 从主菜单（或设置）进入后返回上一页；直接访问时兜底回主菜单
   if (window.history.length > 1) router.back();
   else router.push("/");
 };
-
-// ── Category colors ───────────────────────────────────────────
-
-function getCategoryColor(name: string): string {
-  const n = name.toLowerCase();
-  if (/人物|角色|character/i.test(n)) return "#79d9ff";
-  if (/剧本|故事|script|story/i.test(n)) return "#a855f7";
-  if (/资源|工具|素材|模组|asset|tool|plugin|mod/i.test(n)) return "#4ade80";
-  if (/背景|background/i.test(n)) return "#3b82f6";
-  if (/音乐|music|bgm/i.test(n)) return "#ec4899";
-  if (/语音|voice|tts/i.test(n)) return "#eab308";
-  return "#6b7280";
-}
-
-const TAG_RAINBOW = [
-  "#fca5a5", // 红
-  "#fdba74", // 橙
-  "#fde047", // 黄
-  "#86efac", // 绿
-  "#93c5fd", // 蓝
-  "#a5b4fc", // 靛
-  "#d8b4fe", // 紫
-];
-
-function getTagColor(index: number): string {
-  return TAG_RAINBOW[index % TAG_RAINBOW.length];
-}
-
-function getCornerIcon(name: string): Component | null {
-  const n = name.toLowerCase();
-  if (/人物|角色|character/i.test(n)) return Cat;
-  if (/资源|工具|素材|模组|asset|tool|plugin|mod/i.test(n)) return Clover;
-  return null;
-}
-
-// ── Categories ────────────────────────────────────────────────
-
-const categories = computed(() => {
-  const seen = new Set<string>();
-  const result: { name: string; color: string }[] = [];
-  for (const d of discussions.value) {
-    const name = d.category.name;
-    if (!seen.has(name)) {
-      seen.add(name);
-      result.push({ name, color: getCategoryColor(name) });
-    }
-  }
-  return result;
-});
-
-// ── Sort → Filter → Pagination ────────────────────────────────
-
-const hasAnyUpvoteData = computed(() => discussions.value.some((d) => d.has_upvotes));
-
-const sortedDiscussions = computed(() => {
-  const arr = [...discussions.value];
-  if (sortMode.value === "hot") {
-    // 优先用真实 upvotes，没有则用 👍 表情数
-    arr.sort((a, b) => {
-      const aScore = a.has_upvotes ? a.upvotes : a.reactions_upvotes;
-      const bScore = b.has_upvotes ? b.upvotes : b.reactions_upvotes;
-      return bScore - aScore;
-    });
-  } else {
-    arr.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  }
-  return arr;
-});
-
-const filteredDiscussions = computed(() => {
-  if (!selectedCategory.value) return sortedDiscussions.value;
-  return sortedDiscussions.value.filter((d) => d.category.name === selectedCategory.value);
-});
-
-const totalPages = computed(() =>
-  Math.max(1, Math.ceil(filteredDiscussions.value.length / ITEMS_PER_PAGE)),
-);
-
-const pagedDiscussions = computed(() => {
-  const start = (currentPage.value - 1) * ITEMS_PER_PAGE;
-  return filteredDiscussions.value.slice(start, start + ITEMS_PER_PAGE);
-});
-
-function selectCategory(name: string | null) {
-  selectedCategory.value = selectedCategory.value === name ? null : name;
-}
-
-watch(selectedCategory, () => {
-  currentPage.value = 1;
-});
-watch(sortMode, () => {
-  currentPage.value = 1;
-});
-
-// ── Display helpers ───────────────────────────────────────────
-
-function getDisplayDescription(d: Discussion): string {
-  if (d.description) return d.description;
-  if (!d.body) return t("settings.workshop.noDesc");
-  const plain = d.body
-    .replace(/[#*`>\[\]()!|\\]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const max = 200;
-  return plain.length <= max ? plain : plain.slice(0, max) + "...";
-}
-
-function formatTime(iso: string): string {
-  const now = Date.now();
-  const then = new Date(iso).getTime();
-  const diff = now - then;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t("settings.workshop.time.justNow");
-  if (mins < 60) return t("settings.workshop.time.minutesAgo", { n: mins });
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return t("settings.workshop.time.hoursAgo", { n: hours });
-  const days = Math.floor(hours / 24);
-  if (days < 30) return t("settings.workshop.time.daysAgo", { n: days });
-  const months = Math.floor(days / 30);
-  if (months < 12) return t("settings.workshop.time.monthsAgo", { n: months });
-  return t("settings.workshop.time.yearsAgo", { n: Math.floor(months / 12) });
-}
-
-function openDiscussion(url: string) {
-  openUrl(url);
-}
-
-// ── Load ──────────────────────────────────────────────────────
-
-async function load() {
-  loading.value = true;
-  error.value = null;
-  try {
-    discussions.value = await fetchDiscussions();
-    currentPage.value = 1;
-  } catch (e: unknown) {
-    const err = e as { message?: string };
-    error.value = typeof e === "string" ? e : err?.message || t("settings.workshop.loadFailed");
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(() => {
-  unlockAchievement("workshop_visit").catch(console.error);
-  load();
-});
 </script>
 
 <style scoped>

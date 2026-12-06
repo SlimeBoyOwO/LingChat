@@ -210,9 +210,10 @@ async function play(script: ScriptSummary) {
     starting.value = false;
   }
 }
-async function openWorkshop() {
-  await router.push("/workshop");
-  ui.showSettings = false;
+function openWorkshop() {
+  // 创意工坊已回到设置页，切到对应标签并打开设置面板
+  ui.setSettingsTab("workshop");
+  ui.showSettings = true;
   emit("close");
 }
 function openGuide() {

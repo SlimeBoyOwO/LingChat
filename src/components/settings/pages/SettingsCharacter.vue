@@ -554,9 +554,9 @@ const refreshCharacters = async (): Promise<void> => {
   refreshing.value = false;
 };
 
-const openCreativeWeb = async (): Promise<void> => {
-  // 云端创意工坊已迁移为主菜单「创意工坊」二级菜单的独立路由页
-  router.push("/workshop");
+const openCreativeWeb = (): void => {
+  // 创意工坊已回到设置页，直接切到对应标签
+  uiStore.setSettingsTab("workshop");
 };
 
 const handleImport = async () => {

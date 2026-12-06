@@ -418,6 +418,13 @@ export default {
   },
   workshop: {
     title: "ワークショップ",
+    uploadGuide: "ワークショップ投稿ガイド",
+    categories: {
+      character: "キャラクター",
+      assets: "素材",
+      scripts: "ストーリー",
+      other: "その他",
+    },
     all: "すべて",
     hot: "人気順",
     newest: "新着順",

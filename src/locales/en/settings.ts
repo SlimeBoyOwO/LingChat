@@ -435,6 +435,13 @@ export default {
   },
   workshop: {
     title: "Workshop",
+    uploadGuide: "Workshop Upload Guide",
+    categories: {
+      character: "Characters",
+      assets: "Asset Packs",
+      scripts: "Stories",
+      other: "Other",
+    },
     all: "All",
     hot: "Hot",
     newest: "Newest",

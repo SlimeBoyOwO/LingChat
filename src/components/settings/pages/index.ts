@@ -11,5 +11,6 @@ export { default as SettingsAdvanceOther } from "./SettingsAdvanceOther.vue";
 export { default as SettingsLog } from "./SettingsLog.vue";
 export { default as SettingsTts } from "./SettingsTts.vue";
 export { default as SettingsAsr } from "./SettingsAsr.vue";
+export { default as SettingsWorkshop } from "./SettingsWorkshop.vue";
 export { default as SettingsPlugins } from "./SettingsPlugins.vue";
 export { default as SettingsCast } from "./SettingsCast.vue";

@@ -167,6 +167,7 @@ const TABS: { id: string; icon: IconType; label: string }[] = [
   { id: "advance", icon: "advance", label: "nav.advance" },
   { id: "log", icon: "log", label: "nav.log" },
   { id: "plugins", icon: "package", label: "nav.plugins" },
+  { id: "workshop", icon: "cloud", label: "settings.workshop.title" },
 ];
 
 const uiStore = useUIStore();
