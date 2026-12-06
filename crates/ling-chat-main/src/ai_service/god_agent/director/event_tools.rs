@@ -143,24 +143,6 @@ pub(crate) fn parameters_of(spec: &EventSpec) -> Value {
     })
 }
 
-fn describe(spec: &EventSpec) -> String {
-    let keys: Vec<&str> = spec
-        .fields
-        .iter()
-        .filter(|f| f.required)
-        .map(|f| f.key)
-        .collect();
-    let required = if keys.is_empty() {
-        String::new()
-    } else {
-        format!("。必填：{}", keys.join("、"))
-    };
-    format!(
-        "导演事件「{}」（{}）{}。结果 delivered 表示已投递，played 表示主窗口已播放。已投递事件不要重复执行。",
-        spec.label, spec.category, required
-    )
-}
-
 pub struct EventTool {
     type_key: &'static str,
 }
@@ -180,7 +162,10 @@ impl Tool for EventTool {
         let spec = spec_of(self.type_key).expect("白名单里的事件必须在事件字典里存在");
         ToolDefinition::new(
             format!("director_{}", self.type_key),
-            describe(&spec),
+            format!(
+                "导演事件「{}」（{}），字段约束见参数结构。delivered 表示已投递，played 表示主窗口已播放；已投递事件不要重复执行。",
+                spec.label, spec.category
+            ),
             parameters_of(&spec),
         )
     }
@@ -196,7 +181,7 @@ impl Tool for EventTool {
     }
 }
 
-/// 闸门：固定剧本运行期间导演不许动手。唯一实现，工具执行与草案投放共用。
+/// 检查当前舞台是否允许普通导演事件。
 pub async fn gate_allows(app: &AppHandle) -> bool {
     stage_gate_allows(app, false).await
 }
@@ -339,62 +324,38 @@ pub(crate) fn validate_event_data(
         ));
     }
 
-    let mut out = Map::new();
+    let mut out = object.clone();
     out.insert("type".into(), json!(type_key));
 
     for field in &spec.fields {
-        let value = object.get(field.key);
-        // 引擎用 none 表示「清空该轨」，这种写法对必填字段也合法
-        let clearing = value
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.eq_ignore_ascii_case("none"));
-        if field.required && !clearing {
-            match value {
-                None => {
-                    return Err(ToolError::InvalidArguments(format!(
-                        "{type_key} 缺少必填字段 {}（{}）",
-                        field.key, field.label
-                    )));
-                },
-                Some(Value::String(s)) if s.trim().is_empty() => {
-                    return Err(ToolError::InvalidArguments(format!(
-                        "{type_key} 的必填字段 {} 不能是空串",
-                        field.key
-                    )));
-                },
-                _ => {},
-            }
+        let Some(text) = object.get(field.key).and_then(Value::as_str) else {
+            continue;
+        };
+        if field.required && text.trim().is_empty() {
+            return Err(ToolError::InvalidArguments(format!(
+                "{type_key} 的必填字段 {} 不能是空串",
+                field.key
+            )));
         }
-        let Some(value) = value else { continue };
-
         if let Some(kind) = field.asset_kind
-            && let Some(text) = value.as_str()
             && !text.trim().is_empty()
             && !text.eq_ignore_ascii_case("none")
         {
             ensure_asset_exists(data_dir, script_path, text, kind)?;
         }
-        out.insert(field.key.to_string(), value.clone());
     }
 
-    match object.get("duration") {
-        Some(duration) if !duration.is_number() => {
-            return Err(ToolError::InvalidArguments(
-                "duration 必须是数字".to_string(),
-            ));
-        },
-        Some(duration) if duration.as_f64().is_some_and(|d| d > 60.0) => {
-            return Err(ToolError::InvalidArguments(
-                "单个事件的等待时间不能超过 60 秒".to_string(),
-            ));
-        },
-        Some(duration) => {
-            out.insert("duration".into(), duration.clone());
-        },
-        None => {
-            out.insert("duration".into(), json!(default_duration(type_key)));
-        },
+    if object
+        .get("duration")
+        .and_then(Value::as_f64)
+        .is_some_and(|duration| duration > 60.0)
+    {
+        return Err(ToolError::InvalidArguments(
+            "单个事件的等待时间不能超过 60 秒".into(),
+        ));
     }
+    out.entry("duration")
+        .or_insert_with(|| json!(default_duration(type_key)));
     Ok(Value::Object(out))
 }
 

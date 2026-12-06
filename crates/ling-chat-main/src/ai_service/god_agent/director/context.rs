@@ -36,46 +36,45 @@ pub fn assemble(gs: &GameStatus, window: usize, prior_scripts: &[LlmMessage]) ->
     let mut remaining = SYSTEM_CHAR_LIMIT;
     let mut truncated = false;
     let mut sections = Vec::new();
-
-    for (key, title, body) in [
-        ("persona", "导演人设", DIRECTOR_PERSONA.to_string()),
-        ("scene", "当前现场", build_scene(gs)),
-        ("roles", "在场角色", build_roles(gs)),
+    for (key, title) in [
+        ("persona", "导演人设"),
+        ("scene", "当前现场"),
+        ("roles", "在场角色"),
+        ("recent", "最近对话"),
+        ("scripts", "最近舞台执行记录"),
     ] {
-        push_section(
-            &mut sections,
-            key,
-            title,
-            body,
-            &mut remaining,
-            &mut truncated,
-        );
+        let (content, cut) = match key {
+            "persona" => (DIRECTOR_PERSONA.to_string(), false),
+            "scene" => (build_scene(gs), false),
+            "roles" => (build_roles(gs), false),
+            "recent" => build_recent(gs, window, remaining.min(RECENT_BLOCK_LIMIT)),
+            _ => (build_prior_scripts(prior_scripts, remaining), false),
+        };
+        truncated |= cut;
+        if key == "scripts" && content.is_empty() {
+            continue;
+        }
+        if remaining == 0 {
+            truncated = true;
+            continue;
+        }
+        let len = content.chars().count();
+        let content = if len > remaining {
+            truncated = true;
+            truncate_chars(&content, remaining)
+        } else {
+            content
+        };
+        remaining = remaining.saturating_sub(len);
+        sections.push(ContextSection {
+            key: key.into(),
+            title: title.into(),
+            content,
+        });
     }
-    let (recent, cut) = build_recent(gs, window, remaining.min(RECENT_BLOCK_LIMIT));
-    truncated |= cut;
-    push_section(
-        &mut sections,
-        "recent",
-        "最近对话",
-        recent,
-        &mut remaining,
-        &mut truncated,
-    );
-    let prior = build_prior_scripts(prior_scripts, remaining);
-    if !prior.is_empty() {
-        push_section(
-            &mut sections,
-            "scripts",
-            "最近舞台执行记录",
-            prior,
-            &mut remaining,
-            &mut truncated,
-        );
-    }
-
     let prompt = sections
         .iter()
-        .map(|s| s.content.as_str())
+        .map(|section| section.content.as_str())
         .collect::<Vec<_>>()
         .join("\n\n");
     AssembledSystem {
@@ -129,35 +128,6 @@ fn to_context_message(m: &LlmMessage) -> ContextMessage {
         tool_calls: m.tool_calls.clone(),
         tool_call_id: m.tool_call_id.clone(),
     }
-}
-
-fn push_section(
-    sections: &mut Vec<ContextSection>,
-    key: &str,
-    title: &str,
-    content: String,
-    remaining: &mut usize,
-    truncated: &mut bool,
-) {
-    if *remaining == 0 {
-        *truncated = true;
-        return;
-    }
-    let len = content.chars().count();
-    let body = if len > *remaining {
-        *truncated = true;
-        let body = truncate_chars(&content, *remaining);
-        *remaining = 0;
-        body
-    } else {
-        *remaining -= len;
-        content
-    };
-    sections.push(ContextSection {
-        key: key.to_string(),
-        title: title.to_string(),
-        content: body,
-    });
 }
 
 fn build_scene(gs: &GameStatus) -> String {
