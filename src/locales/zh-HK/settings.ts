@@ -158,6 +158,7 @@ export default {
     },
     createScript: {
       title: "整屬於自己嘅劇本",
+      openEditor: "劇本編輯器",
       guide: "去指南網站睇",
     },
   },

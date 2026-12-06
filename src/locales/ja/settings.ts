@@ -159,6 +159,7 @@ export default {
     },
     createScript: {
       title: "自分のシナリオを作る",
+      openEditor: "脚本エディター",
       guide: "ガイドサイトを見る",
     },
   },

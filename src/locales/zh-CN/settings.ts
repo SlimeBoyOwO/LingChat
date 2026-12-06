@@ -346,6 +346,7 @@ export default {
     },
     createScript: {
       title: "创建自己的剧本",
+      openEditor: "剧本编辑器",
       guide: "访问指南网站",
     },
   },

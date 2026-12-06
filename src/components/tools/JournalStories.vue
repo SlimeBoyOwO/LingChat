@@ -116,6 +116,9 @@
         <button type="button" :class="linkClass" @click="openWorkshop">
           <Birdhouse :size="15" />{{ t("settings.adventure.workshop.enter") }}
         </button>
+        <button type="button" :class="linkClass" @click="openScriptEditor">
+          <PencilLine :size="15" />{{ t("settings.adventure.createScript.openEditor") }}
+        </button>
         <button type="button" :class="linkClass" @click="openGuide">
           <BookOpen :size="15" />{{ t("settings.adventure.createScript.guide") }}
         </button>
@@ -133,6 +136,7 @@ import {
   BookHeart,
   BookOpen,
   BookOpenCheck,
+  PencilLine,
   Play,
   ScrollText,
   Users,
@@ -215,6 +219,11 @@ function openWorkshop() {
   ui.setSettingsTab("workshop");
   ui.showSettings = true;
   emit("close");
+}
+function openScriptEditor() {
+  ui.showSettings = false;
+  emit("close");
+  router.push("/script-editor");
 }
 function openGuide() {
   return openUrl("https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/script-guide");

@@ -167,6 +167,7 @@ export default {
     },
     createScript: {
       title: "Create Your Own Scenario",
+      openEditor: "Script Editor",
       guide: "Visit the Guide Site",
     },
   },
