@@ -185,11 +185,14 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         .await
         .unwrap();
     let handle = service.lock().await.game_status.clone();
+    let background = host.data.path().join("game_data/backgrounds/rain.webp");
+    std::fs::create_dir_all(background.parent().unwrap()).unwrap();
+    std::fs::write(&background, b"fixture").unwrap();
     let mut value = draft();
     value["events"]
         .as_array_mut()
         .unwrap()
-        .insert(0, json!({"type":"background","imagePath":"none"}));
+        .insert(0, json!({"type":"background","imagePath":"rain.webp"}));
     value["chapters"]["balcony"]
         .as_array_mut()
         .unwrap()
@@ -232,6 +235,14 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         ));
     }
     let replies = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let backgrounds = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let captured = backgrounds.clone();
+    app.listen("script:background", move |event| {
+        captured
+            .lock()
+            .unwrap()
+            .push(serde_json::from_str(event.payload()).unwrap());
+    });
     let captured = replies.clone();
     app.listen("ai:reply", move |event| {
         captured
@@ -289,6 +300,13 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
     .await
     .expect("播放连接不应阻塞");
     let gs = handle.lock().await;
+    assert_eq!(
+        std::path::Path::new(&gs.background),
+        background.canonicalize().unwrap()
+    );
+    let backgrounds = backgrounds.lock().unwrap();
+    assert_eq!(backgrounds.len(), 1);
+    assert_eq!(backgrounds[0]["imagePath"], json!(gs.background));
     assert_eq!(
         gs.script_status.as_ref().unwrap().vars["visit"],
         json!("yes")

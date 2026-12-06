@@ -231,6 +231,14 @@ async fn 真实校验结果写入候选但过期取消和失败不会进入播�
         }
         if invalidation == "valid" {
             assert_eq!(gs.auto_story.phase, StoryPhase::Ready);
+            assert!(!runtime::apply_generation_result(
+                &mut gs,
+                generation,
+                "request".into(),
+                &cancel,
+                Ok(plan.clone())
+            ));
+            assert_eq!(gs.auto_story.candidate.as_ref().unwrap().id, "request");
         }
     }
 }
@@ -391,6 +399,32 @@ async fn 模型请求故障与工具执行故障不会被当作草稿继续修�
     .unwrap_err();
     assert!(format!("{error:#}").contains("剧本提交工具执行失败"));
     assert_eq!(replies.requests.lock().unwrap().len(), 1);
+    let missing = ToolRegistry::new();
+    let context = ToolContext::new([tools::SUBMIT_STORY.to_string()].into());
+    let result = crate::ai_service::tools::executor::ToolExecutor::new(&missing)
+        .execute(tools::SUBMIT_STORY, "{}", &context)
+        .await;
+    assert!(result.contains("unknown_tool"));
+    let mut attempts = 0;
+    let error = runtime::generate_with_repairs(task(), |_| {
+        attempts += 1;
+        let result = result.clone();
+        async move {
+            Ok(crate::ai_service::tools::agent::AgentOutput {
+                text: String::new(),
+                calls: vec![crate::ai_service::tools::agent::AgentCall {
+                    name: tools::SUBMIT_STORY.into(),
+                    arguments: "{}".into(),
+                    result,
+                    ok: false,
+                }],
+            })
+        }
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(attempts, 1);
+    assert!(format!("{error:#}").contains("剧本提交工具执行失败"));
 }
 
 #[tokio::test]

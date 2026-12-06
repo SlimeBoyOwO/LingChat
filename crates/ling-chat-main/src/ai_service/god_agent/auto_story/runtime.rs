@@ -533,7 +533,7 @@ pub(super) async fn generate_with_repairs<F: std::future::Future<Output = Result
                                 | "tool_error"
                                 | "serialization_error"
                                 | "execution_uncertain"
-                                | "tool_not_found"
+                                | "unknown_tool"
                                 | "tool_not_allowed"
                         )
                     )
