@@ -1,5 +1,114 @@
 <template>
+  <!-- 侧栏：竖排图标导航，悬停时在右侧提示页面名 -->
   <div
+    v-if="placement === 'left'"
+    class="glass-stage relative flex h-full w-16 flex-col items-center border-e border-(--rule) bg-white/[0.03] ps-(--safe-area-inset-left) pt-[calc(1rem+var(--safe-area-inset-top))] pb-[calc(1rem+var(--safe-area-inset-bottom))] text-(--ink)"
+  >
+    <img src="@/assets/images/LingChatLogo.webp" alt="Logo" class="w-12 shrink-0" />
+    <nav
+      ref="navContainer"
+      class="relative mt-4 flex min-h-0 w-full flex-1 [scrollbar-width:none] flex-col items-center [justify-content:safe_center] gap-1.5 overflow-x-hidden overflow-y-auto"
+      @scroll="hint = null"
+    >
+      <span
+        ref="indicator"
+        class="bg-brand absolute top-0 left-0 h-0 w-[3px] rounded-e-full shadow-[0_0_10px_var(--accent-color)]"
+      />
+      <button
+        v-for="tab in TABS"
+        :key="tab.id"
+        :ref="(el) => setTabEl(tab.id, el)"
+        type="button"
+        class="grid size-11 shrink-0 place-items-center rounded-xl transition-colors"
+        :class="
+          uiStore.currentSettingsTab === tab.id
+            ? 'bg-white/10 text-(--stage-accent)'
+            : 'text-white/65 hover:bg-white/10 hover:text-white'
+        "
+        :aria-label="$t(tab.label)"
+        :aria-current="uiStore.currentSettingsTab === tab.id ? 'page' : undefined"
+        @click="switchTab(tab.id)"
+        @mouseenter="showHint(tab.label, $event)"
+        @mouseleave="hint = null"
+      >
+        <Icon :icon="tab.icon" :size="20" class="[&>svg]:size-full" />
+      </button>
+    </nav>
+    <button
+      type="button"
+      class="stage-icon-btn mt-3 size-10 transition-transform duration-300 hover:rotate-90"
+      :aria-label="$t('common.close')"
+      @click="closeSettings"
+    >
+      <Icon icon="close" :size="22" class="[&>svg]:size-full" />
+    </button>
+
+    <span
+      v-if="hint"
+      class="pointer-events-none absolute left-full z-20 ms-2 -translate-y-1/2 rounded-md border border-(--rule) bg-(--note) px-2.5 py-1 text-xs whitespace-nowrap shadow-lg"
+      :style="{ top: `${hint.pos}px` }"
+    >
+      {{ $t(hint.label) }}
+    </span>
+  </div>
+
+  <!-- 顶栏：桌面端紧凑横排，文字放不下时只留图标并悬停提示 -->
+  <div
+    v-else-if="isGlassTop"
+    class="glass-stage pt-safe relative flex h-[calc(3.5rem+var(--safe-area-inset-top))] w-full items-center gap-4 border-b border-(--rule) bg-white/[0.03] px-5 text-(--ink)"
+  >
+    <img src="@/assets/images/LingChatLogo.webp" alt="Logo" class="w-16 shrink-0" />
+    <nav
+      ref="navContainer"
+      class="relative flex min-w-0 flex-1 [scrollbar-width:none] items-center [justify-content:safe_center] gap-1 self-stretch overflow-x-auto overflow-y-hidden"
+      @scroll="hint = null"
+    >
+      <span
+        ref="indicator"
+        class="bg-brand absolute bottom-0 left-0 h-[2px] w-0 rounded-full shadow-[0_0_8px_var(--accent-color)]"
+      />
+      <button
+        v-for="tab in TABS"
+        :key="tab.id"
+        :ref="(el) => setTabEl(tab.id, el)"
+        type="button"
+        class="flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm transition-colors"
+        :class="
+          uiStore.currentSettingsTab === tab.id
+            ? 'bg-white/10 font-semibold text-(--stage-accent)'
+            : 'text-white/65 hover:bg-white/10 hover:text-white'
+        "
+        :aria-label="$t(tab.label)"
+        :aria-current="uiStore.currentSettingsTab === tab.id ? 'page' : undefined"
+        @click="switchTab(tab.id)"
+        @mouseenter="showHint(tab.label, $event)"
+        @mouseleave="hint = null"
+      >
+        <Icon :icon="tab.icon" :size="17" class="[&>svg]:size-full" />
+        <span data-label class="hidden whitespace-nowrap lg:inline">{{ $t(tab.label) }}</span>
+      </button>
+    </nav>
+    <button
+      type="button"
+      class="stage-icon-btn size-9 transition-transform duration-300 hover:rotate-90"
+      :aria-label="$t('common.close')"
+      @click="closeSettings"
+    >
+      <Icon icon="close" :size="20" class="[&>svg]:size-full" />
+    </button>
+
+    <span
+      v-if="hint"
+      class="pointer-events-none absolute top-full z-20 mt-1.5 -translate-x-1/2 rounded-md border border-(--rule) bg-(--note) px-2.5 py-1 text-xs whitespace-nowrap shadow-lg"
+      :style="{ left: `${hint.pos}px` }"
+    >
+      {{ $t(hint.label) }}
+    </span>
+  </div>
+
+  <!-- 横栏：小屏顶部或底部 -->
+  <div
+    v-else
     class="relative flex h-full w-full items-center justify-between px-5"
     :class="navPaddingClass"
   >
@@ -13,109 +122,16 @@
         class="bg-brand absolute bottom-[3px] left-0 z-10 h-1 w-0 rounded shadow-[0_0_10px_rgba(121,217,255,0.4)]"
       ></div>
       <Button
-        ref="characterBtn"
+        v-for="tab in TABS"
+        :key="tab.id"
+        :ref="(el) => setTabEl(tab.id, el)"
         type="nav"
         class="shrink-0"
-        icon="character"
-        @click="() => switchTab('character', 'characterBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'character' }"
+        :icon="tab.icon"
+        :class="{ active: uiStore.currentSettingsTab === tab.id }"
+        @click="switchTab(tab.id)"
       >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.character") }}</p>
-      </Button>
-      <Button
-        ref="adventureBtn"
-        type="nav"
-        class="shrink-0"
-        icon="adventure"
-        @click="() => switchTab('adventure', 'adventureBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'adventure' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.adventure") }}</p>
-      </Button>
-      <Button
-        ref="textBtn"
-        type="nav"
-        class="shrink-0"
-        icon="text"
-        @click="() => switchTab('text', 'textBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'text' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.text") }}</p>
-      </Button>
-      <Button
-        ref="backgroundBtn"
-        type="nav"
-        class="shrink-0"
-        icon="background"
-        @click="() => switchTab('background', 'backgroundBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'background' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.background") }}</p>
-      </Button>
-      <Button
-        ref="soundBtn"
-        type="nav"
-        class="shrink-0"
-        icon="sound"
-        @click="() => switchTab('sound', 'soundBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'sound' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.sound") }}</p>
-      </Button>
-      <Button
-        ref="historyBtn"
-        type="nav"
-        class="shrink-0"
-        icon="history"
-        @click="() => switchTab('history', 'historyBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'history' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.history") }}</p>
-      </Button>
-      <Button
-        ref="saveBtn"
-        type="nav"
-        class="shrink-0"
-        icon="save"
-        @click="() => switchTab('save', 'saveBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'save' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.save") }}</p>
-      </Button>
-      <Button
-        ref="advanceBtn"
-        type="nav"
-        class="shrink-0"
-        icon="advance"
-        @click="
-          () => {
-            switchTab('advance', 'advanceBtn');
-            removeMoreMenu();
-          }
-        "
-        :class="{ active: uiStore.currentSettingsTab === 'advance' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.advance") }}</p>
-      </Button>
-      <Button
-        ref="logBtn"
-        type="nav"
-        class="shrink-0"
-        icon="log"
-        @click="() => switchTab('log', 'logBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'log' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.log") }}</p>
-      </Button>
-      <Button
-        ref="pluginsBtn"
-        type="nav"
-        class="shrink-0"
-        icon="package"
-        @click="() => switchTab('plugins', 'pluginsBtn')"
-        :class="{ active: uiStore.currentSettingsTab === 'plugins' }"
-      >
-        <p class="hidden whitespace-nowrap xl:block">{{ $t("nav.plugins") }}</p>
+        <p class="hidden whitespace-nowrap xl:block">{{ $t(tab.label) }}</p>
       </Button>
     </nav>
     <Icon
@@ -128,232 +144,143 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch, type ComponentPublicInstance } from "vue";
 import { useUIStore } from "../../stores/modules/ui/ui";
 import { isMobile } from "../../utils/platform";
 import { Button } from "../base";
-import Icon from "../base/widget/Icon.vue";
+import Icon, { type IconType } from "../base/widget/Icon.vue";
 
 const props = defineProps<{
-  /** 导航栏所在位置：贴面板底部时安全区内边距换到下方 */
-  placement?: "top" | "bottom";
+  /** 导航栏所在位置：left 为桌面端侧栏，top 在桌面端为紧凑顶栏、小屏为横栏，bottom 为横栏 */
+  placement?: "left" | "top" | "bottom";
 }>();
 
-const emit = defineEmits([
-  "remove-more-menu-from-a", // A 组件触发 remove 时通知父组件
-]);
+/** 标签顺序须与 SettingsPanel 的滑动切换顺序一致 */
+const TABS: { id: string; icon: IconType; label: string }[] = [
+  { id: "character", icon: "character", label: "nav.character" },
+  { id: "adventure", icon: "camera", label: "nav.album" },
+  { id: "text", icon: "text", label: "nav.text" },
+  { id: "background", icon: "background", label: "nav.background" },
+  { id: "sound", icon: "sound", label: "nav.sound" },
+  { id: "history", icon: "history", label: "nav.history" },
+  { id: "save", icon: "save", label: "nav.save" },
+  { id: "advance", icon: "advance", label: "nav.advance" },
+  { id: "log", icon: "log", label: "nav.log" },
+  { id: "plugins", icon: "package", label: "nav.plugins" },
+];
+
+const uiStore = useUIStore();
+const isRail = computed(() => props.placement === "left");
+const isGlassTop = computed(() => props.placement === "top" && !uiStore.isSmallScreen);
 
 const navPaddingClass = computed(() =>
   isMobile() ? (props.placement === "bottom" ? "pt-2 pb-safe" : "pt-safe pb-2") : "py-2",
 );
 
-const uiStore = useUIStore();
 const indicator = ref<HTMLElement | null>(null);
 const navContainer = ref<HTMLElement | null>(null);
 
-// 定义按钮ref的类型
-type ButtonRef = InstanceType<typeof Button>;
+const tabEls: Record<string, HTMLElement> = {};
+const setTabEl = (id: string, el: Element | ComponentPublicInstance | null) => {
+  const node = el && "$el" in el ? el.$el : el;
+  if (node instanceof HTMLElement) tabEls[id] = node;
+  else delete tabEls[id];
+};
 
-// 使用更宽松的类型定义
-const characterBtn = ref<ButtonRef | null>(null);
-const textBtn = ref<ButtonRef | null>(null);
-const backgroundBtn = ref<ButtonRef | null>(null);
-const petBtn = ref<ButtonRef | null>(null);
-const soundBtn = ref<ButtonRef | null>(null);
-const historyBtn = ref<ButtonRef | null>(null);
-const saveBtn = ref<ButtonRef | null>(null);
-const advanceBtn = ref<ButtonRef | null>(null);
-const updateBtn = ref<ButtonRef | null>(null);
-const adventureBtn = ref<ButtonRef | null>(null);
-const logBtn = ref<ButtonRef | null>(null);
-const pluginsBtn = ref<ButtonRef | null>(null);
-
-// 设置可重设的值（使用 ref 存储，确保响应式或跨函数访问）
-const oldRefName = ref("textBtn");
-
-// 提取：根据 refName 获取按钮并移动指示器
-const handleIndicatorMove = (currentRefName: string) => {
-  const buttonRef = {
-    characterBtn,
-    textBtn,
-    backgroundBtn,
-    petBtn,
-    soundBtn,
-    historyBtn,
-    saveBtn,
-    advanceBtn,
-    updateBtn,
-    adventureBtn,
-    logBtn,
-    pluginsBtn,
-  }[currentRefName];
-
-  if (buttonRef?.value?.$el) {
-    moveIndicator(buttonRef.value.$el);
+/** 悬停提示，pos 为相对导航根节点的坐标：侧栏取纵向，顶栏取横向且仅在文字被隐藏时显示 */
+const hint = ref<{ label: string; pos: number } | null>(null);
+const showHint = (label: string, e: MouseEvent) => {
+  const btn = e.currentTarget as HTMLElement;
+  const nav = navContainer.value;
+  if (!nav) return;
+  if (isRail.value) {
+    hint.value = {
+      label,
+      pos: nav.offsetTop + btn.offsetTop - nav.scrollTop + btn.offsetHeight / 2,
+    };
+  } else if (btn.querySelector<HTMLElement>("[data-label]")?.offsetParent === null) {
+    hint.value = {
+      label,
+      pos: nav.offsetLeft + btn.offsetLeft - nav.scrollLeft + btn.offsetWidth / 2,
+    };
   }
 };
 
-// 移动指示器
+// 侧栏指示条贴左缘竖向移动，顶栏与横栏指示条贴底边横向移动
 const moveIndicator = (target: HTMLElement) => {
-  if (!indicator.value || !target) return;
-
-  indicator.value.style.left = `${target.offsetLeft}px`;
-  indicator.value.style.width = `${target.offsetWidth}px`;
+  const bar = indicator.value;
+  if (!bar) return;
+  if (isRail.value) {
+    bar.style.top = `${target.offsetTop + target.offsetHeight * 0.2}px`;
+    bar.style.height = `${target.offsetHeight * 0.6}px`;
+  } else if (isGlassTop.value) {
+    bar.style.left = `${target.offsetLeft + target.offsetWidth * 0.15}px`;
+    bar.style.width = `${target.offsetWidth * 0.7}px`;
+  } else {
+    bar.style.left = `${target.offsetLeft}px`;
+    bar.style.width = `${target.offsetWidth}px`;
+  }
 };
 
-// 统一处理标签切换
-const switchTab = (tabName: string, refName: string) => {
-  // 记录当前 refName 到 oldRefName
-  oldRefName.value = refName;
+let transitionTimer: number | null = null;
+const switchTab = (tabName: string) => {
   uiStore.setSettingsTab(tabName);
-
-  if (!indicator.value) return;
-
-  // 1. 设置过渡动画
-  indicator.value.style.transition =
-    "left 0.3s cubic-bezier(0.18, 0.89, 0.32, 1), width 0.3s cubic-bezier(0.18, 0.89, 0.32, 1)";
-
-  // 2. 触发动画（移动指示器）
-  handleIndicatorMove(refName);
-
-  // 3. 使用 setTimeout 延迟执行 unset
-  //    延迟时间设置为 400ms，略长于动画时长 300ms，确保动画完全结束
-  setTimeout(() => {
-    if (indicator.value) {
-      // 再次检查 indicator 是否存在，避免组件卸载后报错
-      indicator.value.style.transition = "unset";
-    }
-  }, 400); // 延迟 400 毫秒
+  const bar = indicator.value;
+  if (!bar) return;
+  const ease = "0.3s cubic-bezier(0.18, 0.89, 0.32, 1)";
+  bar.style.transition = `left ${ease}, width ${ease}, top ${ease}, height ${ease}`;
+  // 动画结束后撤掉过渡，避免尺寸变化重定位时也带动画
+  if (transitionTimer !== null) clearTimeout(transitionTimer);
+  transitionTimer = window.setTimeout(() => {
+    transitionTimer = null;
+    if (indicator.value) indicator.value.style.transition = "unset";
+  }, 400);
 };
 
-// 屏幕宽度变化监测器
-const setupResizeObserver = () => {
-  if (!navContainer.value) {
-    return;
-  }
-  const resizeObserver = new ResizeObserver((entries) => {
-    // 尺寸变化时，重新初始化指示条位置（使用 currentSettingsTab 作为真实来源）
-    initIndicator();
-  });
-
-  // 监听nav的大小变化
-  resizeObserver.observe(navContainer.value);
-};
-
-// 初始化指示器位置
+// 定位指示条并把激活项滚回可视区
 const initIndicator = () => {
-  const activeTab = uiStore.currentSettingsTab;
-  let activeButton = null;
-
-  switch (activeTab) {
-    case "character":
-      activeButton = characterBtn.value;
-      break;
-    case "text":
-      activeButton = textBtn.value;
-      break;
-    case "background":
-      activeButton = backgroundBtn.value;
-      break;
-    case "pet":
-      activeButton = petBtn.value;
-      break;
-    case "sound":
-      activeButton = soundBtn.value;
-      break;
-    case "history":
-      activeButton = historyBtn.value;
-      break;
-    case "save":
-      activeButton = saveBtn.value;
-      break;
-    case "advance":
-      activeButton = advanceBtn.value;
-      break;
-    case "update":
-      activeButton = updateBtn.value;
-      break;
-    case "adventure":
-      activeButton = adventureBtn.value;
-      break;
-    case "log":
-      activeButton = logBtn.value;
-      break;
-    case "plugins":
-      activeButton = pluginsBtn.value;
-      break;
-  }
-
-  if (activeButton?.$el) {
-    moveIndicator(activeButton.$el);
-    // 滑动/点击切换时激活项可能被滚出视野 → 滚回可视区（窄屏横向导航跟随）。
-    // 注意：不能用 scrollIntoView —— transform 缩放下 #app 布局尺寸超过视口
-    // （calc(100vw/z)），body 成为可滚动容器，scrollIntoView 会连带滚动 body，
-    // 把 fixed 定位的设置面板（containing block 是 #app）滚出视口，导致
-    // 非 100% 缩放下设置页右侧/底部露出空白。这里只滚动 nav 容器本身。
-    const nav = navContainer.value;
-    if (nav) {
-      const btn = activeButton.$el as HTMLElement;
-      // offsetLeft 相对 nav（nav 为 relative 定位），把按钮水平居中到容器
-      const target = btn.offsetLeft - nav.clientWidth / 2 + btn.clientWidth / 2;
-      nav.scrollTo({ left: target, behavior: "smooth" });
-    }
+  const btn = tabEls[uiStore.currentSettingsTab];
+  const nav = navContainer.value;
+  if (!btn || !nav) return;
+  moveIndicator(btn);
+  // 不能用 scrollIntoView：transform 缩放下 body 可滚动，会连带把 fixed 的设置面板滚出视口，只滚动 nav 自身
+  if (isRail.value) {
+    nav.scrollTo({
+      top: btn.offsetTop - nav.clientHeight / 2 + btn.clientHeight / 2,
+      behavior: "smooth",
+    });
+  } else {
+    nav.scrollTo({
+      left: btn.offsetLeft - nav.clientWidth / 2 + btn.clientWidth / 2,
+      behavior: "smooth",
+    });
   }
 };
 
-// 组件挂载后初始化指示器
-onMounted(() => {
-  initIndicator();
-  setupResizeObserver();
+// 切换导航形态时 nav 元素会重建，跟着重新监听尺寸
+const resizeObserver = new ResizeObserver(() => initIndicator());
+watch(
+  navContainer,
+  (el, old) => {
+    if (old) resizeObserver.unobserve(old);
+    if (el) resizeObserver.observe(el);
+  },
+  { flush: "post" },
+);
+onUnmounted(() => {
+  resizeObserver.disconnect();
+  if (transitionTimer !== null) clearTimeout(transitionTimer);
 });
 
-// 监听当前标签变化
 watch(
   () => uiStore.currentSettingsTab,
-  () => {
-    initIndicator();
-  },
+  () => nextTick(initIndicator),
 );
 
 const closeSettings = () => {
+  hint.value = null;
   uiStore.toggleSettings(false);
-  // 将 refName 修改为默认的 "textBtn"
-  oldRefName.value = "textBtn";
 };
-
-const addMoreMenu = () => {
-  const btnEl = advanceBtn.value?.$el as HTMLElement | null;
-  if (btnEl) {
-    // console.log('A 组件内部执行 addMoreMenu');
-    btnEl.classList.add("moreMenu");
-  }
-};
-
-// 2. 定义 removeMoreMenu 方法
-const removeMoreMenu = () => {
-  const btnEl = advanceBtn.value?.$el as HTMLElement | null;
-  if (btnEl) {
-    btnEl.classList.remove("moreMenu");
-  }
-
-  // 向父组件发送事件，告知“我这边已经执行了 remove”
-  emit("remove-more-menu-from-a");
-};
-
-// 3. 关键：将 removeMoreMenu 方法暴露出去，这样父组件才能调用
-defineExpose({
-  addMoreMenu,
-});
-
-// 监听父组件转发的 B 组件事件（触发 A 组件自身逻辑）
-// 监听 B 组件的 add 事件，触发 A 组件的 addMoreMenu
-watch(
-  () => {
-    /* 可通过 props 传递状态，或直接监听 emit 事件 */
-  },
-  () => {},
-  { immediate: true },
-);
 </script>
 
 <style lang="css" scoped>

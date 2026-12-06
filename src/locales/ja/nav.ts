@@ -1,8 +1,9 @@
 export default {
   character: "キャラクター",
   adventure: "絆",
+  album: "アルバム",
   text: "一般",
-  background: "背景",
+  background: "シーン",
   sound: "サウンド",
   history: "会話履歴",
   achievement: "実績",

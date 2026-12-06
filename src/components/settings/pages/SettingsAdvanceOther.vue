@@ -100,6 +100,7 @@ const UI_APPEARANCE: Record<(typeof UI_APPEARANCE_SUBS)[number], UiSettingDef[]>
       options: [
         { labelKey: "settings.advanceOther.uiAppearance.navAuto", value: "auto" },
         { labelKey: "settings.advanceOther.uiAppearance.navTop", value: "top" },
+        { labelKey: "settings.advanceOther.uiAppearance.navLeft", value: "left" },
         { labelKey: "settings.advanceOther.uiAppearance.navBottom", value: "bottom" },
       ],
       read: () => settingsStore.display.settingsNavPosition,

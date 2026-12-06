@@ -1,61 +1,66 @@
 <template>
-  <!-- ========== 场景管理 ========== -->
-  <MenuItem :title="$t('settings.background.scene.title')">
-    <template #header>
-      <PictureInPicture :size="20" />
-    </template>
-
-    <!-- 当前场景信息 + 操作按钮 -->
-    <div class="mb-4 flex flex-wrap items-center gap-3">
-      <div class="text-brand font-bold">
-        {{ $t("settings.background.scene.current") }}{{ currentSceneDisplay }}
+  <div class="space-y-5">
+    <!-- 当前场景与操作 -->
+    <div class="stage-card flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
+      <div class="min-w-0 flex-1 basis-48">
+        <p class="text-xs text-(--muted)">{{ $t("settings.background.scene.current") }}</p>
+        <p class="mt-0.5 truncate text-sm font-semibold text-(--stage-accent)">
+          {{ currentSceneDisplay }}
+        </p>
       </div>
-      <div class="ml-auto flex flex-wrap gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <button
-          class="rounded-full border border-cyan-300/40 bg-cyan-300/15 px-4 py-1.5 text-sm font-bold text-cyan-100 hover:bg-cyan-300/25"
-          @click="showImageGeneration = true"
-        >
-          {{ t("imageGeneration.open") }}
-        </button>
-        <button
-          class="bg-brand/80 border-brand hover:bg-brand rounded-full border px-5 py-1.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/20 transition-all"
-          @click="openCreateScene"
-        >
-          {{ $t("settings.background.scene.create") }}
-        </button>
-        <button
-          class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-bold text-white/80 shadow-lg transition-all hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+          type="button"
+          class="stage-btn"
           :disabled="isBackgroundCategoryReadOnly"
           @click="triggerUpload"
         >
-          {{ $t("settings.background.scene.upload") }}
+          <Upload :size="15" /> {{ $t("settings.background.scene.upload") }}
         </button>
+        <button type="button" class="stage-btn" @click="showImageGeneration = true">
+          <WandSparkles :size="15" /> {{ t("imageGeneration.open") }}
+        </button>
+        <button type="button" class="stage-btn-primary" @click="openCreateScene">
+          <Plus :size="15" /> {{ $t("settings.background.scene.create") }}
+        </button>
+        <span class="mx-1 hidden h-5 border-s border-(--rule) sm:block" aria-hidden="true" />
         <button
           v-if="!isAndroid()"
-          class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-bold text-white/80 shadow-lg transition-all hover:bg-white/20"
+          type="button"
+          class="stage-icon-btn"
+          :title="$t('settings.background.scene.openFolder')"
+          :aria-label="$t('settings.background.scene.openFolder')"
           @click="handleOpenFolder"
         >
-          {{ $t("settings.background.scene.openFolder") }}
+          <FolderOpen :size="16" />
         </button>
         <button
-          class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-bold text-white/80 shadow-lg transition-all hover:bg-white/20"
+          type="button"
+          class="stage-icon-btn"
+          :title="$t('settings.background.sort.button')"
+          :aria-label="$t('settings.background.sort.button')"
           @click="openSortModal"
         >
-          {{ $t("settings.background.sort.button") }}
+          <ArrowUpDown :size="16" />
         </button>
         <button
-          class="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm font-bold text-white/80 shadow-lg transition-all hover:bg-white/20"
-          @click="handleRefreshScenes"
+          type="button"
+          class="stage-icon-btn"
           :title="$t('settings.background.scene.refreshTip')"
+          :aria-label="$t('settings.background.scene.refresh')"
+          @click="handleRefreshScenes"
         >
-          {{ $t("settings.background.scene.refresh") }}
+          <RefreshCw :size="16" />
         </button>
         <button
-          class="rounded-full border border-red-500/30 bg-red-500/20 px-4 py-1.5 text-sm font-bold text-red-300 shadow-lg transition-all hover:bg-red-500/30"
+          type="button"
+          class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+          :title="$t('settings.background.scene.deleteCurrent')"
+          :aria-label="$t('settings.background.scene.deleteCurrent')"
           :disabled="!currentScene"
           @click="deleteCurrentScene"
         >
-          {{ $t("settings.background.scene.delete") }}
+          <Trash2 :size="16" />
         </button>
       </div>
     </div>
@@ -69,15 +74,15 @@
       @delete="deleteCurrentCategory"
     />
 
-    <div
+    <p
       v-if="filteredScenes.length === 0"
-      class="mb-5 rounded-xl border border-dashed border-white/15 bg-white/5 px-6 py-10 text-center text-sm text-white/50"
+      class="rounded-xl border border-dashed border-(--rule) px-6 py-10 text-center text-sm text-(--muted)"
     >
       {{ $t("settings.background.scene.categoryEmpty") }}
-    </div>
+    </p>
 
     <!-- 场景卡片网格 -->
-    <div class="grid w-full grid-cols-1 gap-5 pb-5 sm:grid-cols-2 xl:grid-cols-3">
+    <div v-else class="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <SceneCard
         v-for="scene in paginatedScenes"
         :key="scene.id"
@@ -110,27 +115,16 @@
       @move="handleMoveScene"
     />
 
-    <ScenePagination v-model="currentPage" :total-pages="totalPages" />
+    <GlassPagination v-model="currentPage" :total-pages="totalPages" />
 
-    <!-- 场景感知：开关 AI 切场景时是否自动触发旁白，同步到后端 GameStatus（存档级生效） -->
-    <div class="mt-4 border-t border-white/10 pt-4">
-      <Toggle
-        :checked="settingsStore.sceneAwarenessEnabled"
-        @change="settingsStore.setSceneAwarenessEnabled($event)"
-      >
-        {{ $t("settings.background.animation.sceneAwareness") }}
-      </Toggle>
-    </div>
-
-    <!-- 隐藏的文件上传 input -->
     <input
-      type="file"
       ref="uploadInput"
-      @change="handleFileUpload"
+      type="file"
+      class="hidden"
       :accept="ALLOWED_BACKGROUND_EXTENSIONS.join(',')"
-      style="display: none"
+      @change="handleFileUpload"
     />
-  </MenuItem>
+  </div>
 
   <SceneSortModal
     :show="showSortModal"
@@ -156,10 +150,15 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen } from "@tauri-apps/api/event";
 import { useI18n } from "vue-i18n";
-import { PictureInPicture } from "@lucide/vue";
-import { MenuItem } from "@/components/ui";
-import { Toggle } from "@/components/base";
-import { useSettingsStore } from "@/stores/modules/settings";
+import {
+  ArrowUpDown,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  WandSparkles,
+} from "@lucide/vue";
 import SceneEditModal from "@/components/settings/scene/SceneEditModal.vue";
 import { isAndroid } from "@/utils/platform";
 import {
@@ -182,7 +181,7 @@ import { ALL_CATEGORY, ROOT_CATEGORY, VIRTUAL_CATEGORY } from "@/constants/backg
 import SceneCard from "./SceneCard.vue";
 import SceneCategoryBar from "./SceneCategoryBar.vue";
 import SceneContextMenu from "./SceneContextMenu.vue";
-import ScenePagination from "./ScenePagination.vue";
+import GlassPagination from "@/components/ui/GlassPagination.vue";
 import SceneSortModal from "./SceneSortModal.vue";
 import ImageGenerationDialog from "./ImageGenerationDialog.vue";
 import AudioPickerModal from "@/components/settings/sound/AudioPickerModal.vue";
@@ -225,7 +224,6 @@ onUnmounted(() => {
 const { t } = useI18n();
 const gameStore = useGameStore();
 const uiStore = useUIStore();
-const settingsStore = useSettingsStore();
 const dialogStore = useDialogStore();
 
 const {

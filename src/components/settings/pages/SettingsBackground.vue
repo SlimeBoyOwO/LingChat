@@ -1,227 +1,232 @@
 <template>
-  <MenuPage>
-    <!-- ========== 场景管理（含背景分类、收藏排序、右键移动） ========== -->
-    <SceneManageSection />
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit
+      class="max-w-[1240px]"
+      :pane="uiStore.isNarrowScreen ? (narrowView === 'menu' ? 'index' : 'main') : undefined"
+      :title="$t(`settings.background.sections.${section}.title`)"
+      :subtitle="$t(`settings.background.sections.${section}.desc`)"
+    >
+      <template #index>
+        <h2 class="font-journal flex items-center gap-3 text-lg font-bold md:text-2xl">
+          <MountainSnow :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
+          {{ $t("nav.background") }}
+        </h2>
 
-    <MenuItem :title="$t('settings.background.particle.title')" size="large">
-      <template #header>
-        <Sparkles :size="20" />
-      </template>
-      <div class="effect-list flex gap-4 overflow-x-auto pb-2">
-        <Button
-          v-for="opt in particleOptions"
-          :key="opt.value"
-          type="transparent"
-          :active="currentParticle === opt.value"
-          @click="updateParticle(opt.value)"
+        <nav
+          class="mt-5 flex flex-col gap-0.5 border-t border-(--rule) pt-3"
+          :aria-label="$t('nav.background')"
         >
-          <component :is="opt.icon" :size="16" style="margin-right: 6px" />
-          {{ opt.label }}
-        </Button>
-      </div>
-    </MenuItem>
-
-    <!-- 天气与上面的氛围特效分层，两者可以同时开着 -->
-    <MenuItem :title="$t('settings.background.weather.title')" size="large">
-      <template #header>
-        <CloudLightning :size="20" />
-      </template>
-      <div class="effect-list flex gap-4 overflow-x-auto pb-2">
-        <Button
-          v-for="opt in weatherOptions"
-          :key="opt.value"
-          type="transparent"
-          :active="currentWeather === opt.value"
-          @click="updateWeather(opt.value)"
-        >
-          <component :is="opt.icon" :size="16" style="margin-right: 6px" />
-          {{ opt.label }}
-        </Button>
-      </div>
-      <!-- 自动同步现实天气：城市输入 + 同步开关；没填城市禁用，清空自动关闭 -->
-      <div class="mt-3 flex items-center gap-3">
-        <span class="text-sm whitespace-nowrap text-white/70">
-          {{ $t("settings.background.weather.city") }}
-        </span>
-        <input
-          v-model="weatherCityDraft"
-          class="rounded-none border-0 border-b border-white/25 bg-transparent px-1 py-0.5 text-sm text-white/90 transition-[width,border-color] outline-none placeholder:text-white/30 focus:border-cyan-400/60"
-          :style="{ width: weatherCityWidth }"
-          :placeholder="$t('settings.background.weather.cityPlaceholder')"
-          @change="saveWeatherCity"
-        />
-        <button
-          class="shrink-0 rounded-lg border px-3 py-1 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          :class="
-            weatherAutoSync
-              ? 'border-cyan-400/60 bg-cyan-400/20 text-cyan-200'
-              : 'border-white/25 bg-white/10 text-white/80 hover:bg-white/20'
-          "
-          :disabled="!weatherCityDraft.trim()"
-          @click="toggleWeatherSync"
-        >
-          {{ $t("settings.background.weather.autoSync") }}
-        </button>
-      </div>
-    </MenuItem>
-
-    <!-- HDR 模式（仅 Windows：WebView2 强制色彩配置在 HDR 下会发灰/发暗） -->
-    <MenuItem v-if="isWindows()" :title="$t('settings.background.hdr.title')" size="large">
-      <template #header>
-        <Settings :size="20" />
-      </template>
-      <div class="flex flex-col gap-3">
-        <Toggle :checked="hdrModeEnabled" @change="settingsStore.setHdrModeEnabled($event)">
-          {{ $t("settings.background.hdr.enable") }}
-        </Toggle>
-        <p class="text-xs text-yellow-400/70">
-          {{ $t("settings.background.hdr.restartHint") }}
-        </p>
-        <button
-          class="self-start rounded-lg border border-amber-500/30 bg-amber-500/20 px-4 py-2 text-sm font-medium text-amber-300 transition-colors hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="!hdrChanged"
-          @click="restartApp"
-        >
-          {{ $t("settings.background.hdr.restartBtn") }}
-        </button>
-      </div>
-    </MenuItem>
-
-    <MenuItem :title="$t('settings.background.perf.title')" size="large">
-      <template #header>
-        <Cpu :size="20" />
-      </template>
-      <div class="flex flex-col gap-3">
-        <!-- 加载中 -->
-        <div v-if="perfLoading" class="flex items-center gap-2 text-sm text-white/60">
-          <span
-            class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white/80"
-          ></span>
-          {{ $t("settings.background.perf.detecting") }}
-        </div>
-
-        <!-- 检测结果 -->
-        <div v-else-if="cpuInfo" class="flex flex-col gap-2">
-          <!-- 未知 CPU 提示 -->
-          <div
-            v-if="cpuInfo.is_unknown && cpuInfo.unknown_message"
-            class="flex items-center gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/15 px-3 py-2 text-sm text-yellow-200"
+          <button
+            v-for="item in SECTIONS"
+            :key="item.key"
+            type="button"
+            class="stage-nav-item"
+            :aria-current="section === item.key ? 'page' : undefined"
+            @click="openSection(item.key)"
           >
-            <span>⚠️ {{ cpuInfo.unknown_message }}</span>
-          </div>
+            <component :is="item.icon" :size="16" class="shrink-0" />
+            <span class="truncate">{{ $t(`settings.background.sections.${item.key}.title`) }}</span>
+          </button>
+        </nav>
+      </template>
 
-          <!-- GPU 分级不适用 / 未检测到 GPU 提示 -->
-          <div
-            v-if="gpuInfo?.message"
-            class="flex items-center gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/15 px-3 py-2 text-sm text-yellow-200"
-          >
-            <span>⚠️ {{ gpuInfo.message }}</span>
-          </div>
-
-          <!-- CPU 行 -->
-          <div class="flex items-center gap-2">
-            <span class="min-w-16 shrink-0 text-xs font-medium text-white/50">{{
-              $t("settings.background.perf.cpuName")
-            }}</span>
-            <span class="flex-1 font-mono text-sm break-all text-white/90">{{
-              cpuInfo.brand
-            }}</span>
-            <span
-              class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold"
-              :class="tierBadgeClassFor(cpuInfo.tier as PerfTier)"
-              :style="{ backgroundColor: getPerfTierColor(cpuInfo.tier as PerfTier) + '99' }"
-            >
-              {{ getTierLabel(cpuInfo.tier as PerfTier) }}
-            </span>
-          </div>
-
-          <!-- GPU 行（分级适用且有检测到 GPU 时显示） -->
-          <div v-if="gpuInfo?.is_applicable && gpuInfo.name" class="flex items-center gap-2">
-            <span class="min-w-16 shrink-0 text-xs font-medium text-white/50">{{
-              $t("settings.background.perf.gpuName")
-            }}</span>
-            <span class="flex-1 font-mono text-sm break-all text-white/90">{{ gpuInfo.name }}</span>
-            <span
-              class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold"
-              :class="tierBadgeClassFor(gpuInfo.tier as PerfTier)"
-              :style="{ backgroundColor: getPerfTierColor(gpuInfo.tier as PerfTier) + '99' }"
-            >
-              {{ getTierLabel(gpuInfo.tier as PerfTier) }}
-            </span>
-          </div>
-
-          <!-- 当前实际调用的 GPU（WebGL 渲染器，反映程序真正在用的卡） -->
-          <div v-if="activeGpu?.is_applicable && activeGpu.name" class="flex items-center gap-2">
-            <span class="min-w-16 shrink-0 text-xs font-medium text-white/50">{{
-              $t("settings.background.perf.activeGpuName")
-            }}</span>
-            <span class="flex-1 font-mono text-sm break-all text-white/90">{{
-              activeGpu.name
-            }}</span>
-            <span
-              class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold"
-              :class="tierBadgeClassFor(activeGpu.tier as PerfTier)"
-              :style="{ backgroundColor: getPerfTierColor(activeGpu.tier as PerfTier) + '99' }"
-            >
-              {{ getTierLabel(activeGpu.tier as PerfTier) }}
-            </span>
-          </div>
-
-          <!-- 综合等级（取最低） -->
-          <div class="flex items-center gap-2">
-            <span class="min-w-16 shrink-0 text-xs font-medium text-white/50">{{
-              $t("settings.background.perf.combinedTier")
-            }}</span>
-            <span
-              v-if="combinedTier"
-              class="rounded-full px-2.5 py-0.5 text-xs font-bold"
-              :class="tierBadgeClassFor(combinedTier)"
-              :style="{ backgroundColor: getPerfTierColor(combinedTier) + '99' }"
-            >
-              {{ getTierLabel(combinedTier) }}
-            </span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="min-w-16 shrink-0 text-xs font-medium text-white/50">{{
-              $t("settings.background.perf.suggestedFps")
-            }}</span>
-            <span class="text-sm text-white/70">{{ suggestedFps }} FPS</span>
-          </div>
-        </div>
-
-        <!-- 错误状态 -->
-        <div v-else-if="perfError" class="text-sm text-red-300">
-          {{ perfError }}
-        </div>
-
-        <!-- 重新检测按钮（同时重新检测 CPU 与 GPU） -->
+      <template #lead>
         <button
-          class="bg-brand/80 border-brand hover:bg-brand mt-1 self-start rounded-full border px-4 py-1.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/20 transition-all disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="perfLoading"
-          @click="handleRedetectPerf"
+          v-if="uiStore.isNarrowScreen"
+          type="button"
+          class="stage-icon-btn -ms-1"
+          :aria-label="$t('common.back')"
+          @click="narrowView = 'menu'"
         >
-          {{
-            perfLoading
-              ? $t("settings.background.perf.detectingShort")
-              : $t("settings.background.perf.redetect")
-          }}
+          <ChevronLeft :size="20" />
         </button>
+      </template>
+
+      <!-- 场景管理 -->
+      <SceneManageSection v-if="section === 'scenes'" />
+
+      <!-- 粒子与天气：两层互不覆盖，可同时开启 -->
+      <div v-else-if="section === 'effects'" class="space-y-7">
+        <GlassSection
+          :title="$t('settings.background.particle.title')"
+          :desc="$t('settings.background.particle.desc')"
+          bare
+        >
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <button
+              v-for="opt in particleOptions"
+              :key="opt.value"
+              type="button"
+              class="stage-chip"
+              :aria-pressed="currentParticle === opt.value"
+              @click="updateParticle(opt.value)"
+            >
+              <component :is="opt.icon" :size="16" class="shrink-0" />
+              <span class="truncate">{{ opt.label }}</span>
+            </button>
+          </div>
+        </GlassSection>
+
+        <GlassSection
+          :title="$t('settings.background.weather.title')"
+          :desc="$t('settings.background.weather.desc')"
+          bare
+        >
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <button
+              v-for="opt in weatherOptions"
+              :key="opt.value"
+              type="button"
+              class="stage-chip"
+              :aria-pressed="currentWeather === opt.value"
+              @click="updateWeather(opt.value)"
+            >
+              <component :is="opt.icon" :size="16" class="shrink-0" />
+              <span class="truncate">{{ opt.label }}</span>
+            </button>
+          </div>
+
+          <!-- 自动同步现实天气：没填城市不能开启，清空城市自动关闭 -->
+          <div class="stage-list mt-3">
+            <GlassRow
+              :title="$t('settings.background.weather.autoSync')"
+              :desc="$t('settings.background.weather.autoSyncDesc')"
+            >
+              <div class="flex items-center gap-3">
+                <input
+                  v-model="weatherCityDraft"
+                  class="stage-field w-40 py-2"
+                  :aria-label="$t('settings.background.weather.city')"
+                  :placeholder="$t('settings.background.weather.cityPlaceholder')"
+                  @change="saveWeatherCity"
+                />
+                <Toggle
+                  :key="syncEpoch"
+                  :checked="weatherAutoSync"
+                  :disabled="!weatherCityDraft.trim()"
+                  @change="toggleWeatherSync"
+                />
+              </div>
+            </GlassRow>
+          </div>
+        </GlassSection>
       </div>
-    </MenuItem>
-  </MenuPage>
+
+      <!-- 额外选项 -->
+      <div v-else class="space-y-7">
+        <GlassSection :title="$t('settings.background.sections.extra.groupDisplay')">
+          <GlassRow
+            :title="$t('settings.background.animation.sceneAwareness')"
+            :desc="$t('settings.background.animation.sceneAwarenessDesc')"
+          >
+            <Toggle
+              :checked="settingsStore.sceneAwarenessEnabled"
+              @change="settingsStore.setSceneAwarenessEnabled($event)"
+            />
+          </GlassRow>
+          <!-- HDR 模式仅 Windows：WebView2 强制色彩配置在 HDR 下会发灰发暗 -->
+          <GlassRow
+            v-if="isWindows()"
+            :title="$t('settings.background.hdr.enable')"
+            :desc="$t('settings.background.hdr.restartHint')"
+          >
+            <div class="flex items-center gap-3">
+              <button
+                v-if="hdrChanged"
+                type="button"
+                class="stage-btn border-(--earned)/50 text-(--earned)"
+                @click="restartApp"
+              >
+                <RotateCw :size="15" />
+                {{ $t("settings.background.hdr.restartBtn") }}
+              </button>
+              <Toggle
+                :checked="settingsStore.hdrModeEnabled"
+                @change="settingsStore.setHdrModeEnabled($event)"
+              />
+            </div>
+          </GlassRow>
+        </GlassSection>
+
+        <GlassSection
+          :title="$t('settings.background.perf.title')"
+          :desc="$t('settings.background.perf.desc')"
+        >
+          <template #actions>
+            <button
+              type="button"
+              class="stage-btn"
+              :disabled="perfLoading"
+              @click="handleRedetectPerf"
+            >
+              <LoaderCircle v-if="perfLoading" :size="15" class="animate-spin" />
+              <RefreshCw v-else :size="15" />
+              {{
+                perfLoading
+                  ? $t("settings.background.perf.detectingShort")
+                  : $t("settings.background.perf.redetect")
+              }}
+            </button>
+          </template>
+
+          <p v-if="perfLoading && !cpuInfo" class="px-5 py-4 text-sm text-(--muted)">
+            {{ $t("settings.background.perf.detecting") }}
+          </p>
+          <p v-else-if="perfError && !cpuInfo" class="px-5 py-4 text-sm text-red-300">
+            {{ perfError }}
+          </p>
+          <template v-else-if="cpuInfo">
+            <p
+              v-for="msg in perfWarnings"
+              :key="msg"
+              class="flex items-start gap-2 px-5 py-3 text-xs leading-relaxed text-(--earned)"
+            >
+              <TriangleAlert :size="14" class="mt-px shrink-0" />
+              {{ msg }}
+            </p>
+            <GlassRow v-for="row in perfRows" :key="row.label" :title="row.label" :desc="row.name">
+              <span
+                class="rounded-full px-2.5 py-0.5 text-xs font-bold"
+                :class="tierBadgeClassFor(row.tier)"
+                :style="{ backgroundColor: getPerfTierColor(row.tier) + '99' }"
+              >
+                {{ getTierLabel(row.tier) }}
+              </span>
+            </GlassRow>
+            <GlassRow :title="$t('settings.background.perf.suggestedFps')">
+              <span class="text-sm text-(--ink) tabular-nums">{{ suggestedFps }} FPS</span>
+            </GlassRow>
+          </template>
+        </GlassSection>
+      </div>
+    </GlassSplit>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { MenuPage, MenuItem } from "../../ui";
-import { Button, Toggle } from "../../base";
+import { relaunch } from "@tauri-apps/plugin-process";
+import {
+  Ban,
+  ChevronLeft,
+  Images,
+  LoaderCircle,
+  MountainSnow,
+  RefreshCw,
+  RotateCw,
+  SlidersHorizontal,
+  Sparkles,
+  TriangleAlert,
+} from "@lucide/vue";
+import { Toggle } from "../../base";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
+import GlassRow from "@/components/ui/GlassRow.vue";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 import { useDialogStore } from "../../../stores/modules/ui/dialog";
 import { useSettingsStore } from "../../../stores/modules/settings";
 import { isWindows } from "@/utils/platform";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { Ban } from "@lucide/vue";
 import { PARTICLE_EFFECTS, WEATHER_EFFECTS } from "@/components/game/standard/particles";
 import { particleIcon, weatherIcon } from "@/components/game/standard/particles/icons";
 import {
@@ -247,7 +252,6 @@ import {
   getActiveGpu,
   type GpuInfo,
 } from "../../../api/services/gpu-perf";
-import { Settings, Cpu } from "@lucide/vue";
 import SceneManageSection from "../background/SceneManageSection.vue";
 
 const uiStore = useUIStore();
@@ -255,9 +259,22 @@ const settingsStore = useSettingsStore();
 const dialogStore = useDialogStore();
 const { t } = useI18n();
 
-// 粒子选项来自注册表，与桌宠设置页读同一份真相。
-// 从前这里是六个硬编码按钮：星辉（BA）并入主界面可选项时只接了渲染分支，
-// 没补进这份列表，于是设置页选不到它。改成读注册表后就不会再漏。
+const SECTIONS = [
+  { key: "scenes", icon: Images },
+  { key: "effects", icon: Sparkles },
+  { key: "extra", icon: SlidersHorizontal },
+] as const;
+type SectionKey = (typeof SECTIONS)[number]["key"];
+const section = ref<SectionKey>("scenes");
+/** 窄屏下目录与正文分屏显示 */
+const narrowView = ref<"menu" | "main">("menu");
+
+function openSection(key: SectionKey) {
+  section.value = key;
+  narrowView.value = "main";
+}
+
+// 粒子与天气选项读特效注册表，与桌宠设置页共用一份真相，新增特效无需改这里
 const particleOptions = computed(() => [
   { label: t("settings.background.particle.none"), value: "None", icon: Ban },
   ...PARTICLE_EFFECTS.map((p) => ({
@@ -266,8 +283,6 @@ const particleOptions = computed(() => [
     icon: particleIcon(p.key),
   })),
 ]);
-
-// 天气层同理，只是词条前缀不同
 const weatherOptions = computed(() => [
   { label: t("settings.background.weather.none"), value: "None", icon: Ban },
   ...WEATHER_EFFECTS.map((p) => ({
@@ -277,15 +292,13 @@ const weatherOptions = computed(() => [
   })),
 ]);
 
-const hdrModeEnabled = computed(() => settingsStore.hdrModeEnabled);
 const currentParticle = computed(() => settingsStore.backgroundEffect);
 const currentWeather = computed(() => settingsStore.weatherEffect);
 
-// 记录进入设置页时的初始值；开关改变后「立即重启」按钮才可用，改回原值则恢复置灰
+// 进入设置页时的 HDR 初始值；开关改变后才出现重启按钮，改回原值则隐藏
 const initialHdrMode = ref(settingsStore.hdrModeEnabled);
 const hdrChanged = computed(() => settingsStore.hdrModeEnabled !== initialHdrMode.value);
 
-// 立即重启应用（HDR 模式等设置需重启后生效）
 async function restartApp() {
   const ok = await dialogStore.confirm(t("settings.background.hdr.restartConfirm"));
   if (!ok) return;
@@ -304,7 +317,6 @@ const activeGpu = ref<GpuInfo | null>(null);
 const perfLoading = ref(true);
 const perfError = ref<string | null>(null);
 
-/** 性能等级徽章样式 */
 function tierBadgeClassFor(tier: PerfTier): string {
   switch (tier) {
     case "Internet":
@@ -320,7 +332,7 @@ function tierBadgeClassFor(tier: PerfTier): string {
   }
 }
 
-/** 综合性能等级（取最低；GPU 分级不适用时仅按 CPU）。GPU 取「当前调用」优先，回退「最高性能」。 */
+/** 综合性能等级取最低；GPU 优先取当前调用的卡，回退最高性能的卡，分级不适用时仅按 CPU */
 const combinedTier = computed<PerfTier | null>(() => {
   if (!cpuInfo.value) return null;
   const cpuTier = cpuInfo.value.tier as PerfTier;
@@ -329,18 +341,49 @@ const combinedTier = computed<PerfTier | null>(() => {
       ? (activeGpu.value.tier as PerfTier)
       : null;
   const maxTier = gpuInfo.value?.is_applicable ? (gpuInfo.value.tier as PerfTier) : null;
-  const gpuTier = activeTier ?? maxTier;
-  return getCombinedTier(cpuTier, gpuTier);
+  return getCombinedTier(cpuTier, activeTier ?? maxTier);
 });
 
 const suggestedFps = computed(() =>
   combinedTier.value ? getSuggestedMaxFps(combinedTier.value) : 30,
 );
 
+const perfWarnings = computed(() =>
+  [cpuInfo.value?.is_unknown ? cpuInfo.value.unknown_message : "", gpuInfo.value?.message].filter(
+    (m): m is string => !!m,
+  ),
+);
+
+/** 性能检测各行：CPU、最高性能 GPU、当前调用 GPU、综合等级 */
+const perfRows = computed(() => {
+  const rows: { label: string; name?: string; tier: PerfTier }[] = [];
+  if (!cpuInfo.value) return rows;
+  rows.push({
+    label: t("settings.background.perf.cpuName"),
+    name: cpuInfo.value.brand,
+    tier: cpuInfo.value.tier as PerfTier,
+  });
+  for (const [gpu, key] of [
+    [gpuInfo.value, "gpuName"],
+    [activeGpu.value, "activeGpuName"],
+  ] as const) {
+    if (gpu?.is_applicable && gpu.name) {
+      rows.push({
+        label: t(`settings.background.perf.${key}`),
+        name: gpu.name,
+        tier: gpu.tier as PerfTier,
+      });
+    }
+  }
+  if (combinedTier.value) {
+    rows.push({ label: t("settings.background.perf.combinedTier"), tier: combinedTier.value });
+  }
+  return rows;
+});
+
 onMounted(async () => {
-  // 加载 CPU + GPU 性能信息
   await fetchPerfInfo();
-  // 天气同步配置：页面打开时从后端读一次（与高级设置配置树同键，各自挂载时读即保持一致）
+  // 天气同步配置与高级设置配置树同键，各自挂载时读一次即保持一致
   try {
     const cfg = await getWeatherSyncConfig();
     weatherCityDraft.value = cfg.city;
@@ -354,7 +397,7 @@ async function fetchPerfInfo(): Promise<void> {
   perfLoading.value = true;
   perfError.value = null;
   try {
-    // activeGpu 读取真实 WebGL 渲染器（反映当前实际调用的 GPU），失败不影响其余信息
+    // 当前调用 GPU 读取真实 WebGL 渲染器，失败不影响其余信息
     const [cpu, gpu, active] = await Promise.all([
       getCpuInfo(),
       getGpuInfo(),
@@ -393,8 +436,11 @@ async function handleRedetectPerf(): Promise<void> {
       duration: 3000,
     });
   } catch (e: any) {
-    perfError.value = e?.message || t("settings.background.perf.redetectFailed");
     console.error("重新检测硬件性能失败", e);
+    uiStore.showError({
+      title: t("settings.background.perf.redetectFailed"),
+      message: e?.message || "",
+    });
   } finally {
     perfLoading.value = false;
   }
@@ -402,56 +448,47 @@ async function handleRedetectPerf(): Promise<void> {
 
 function updateParticle(value: string): void {
   uiStore.setBackgroundEffect(value);
-  // 通知后端同步特效状态并落下"手动优先"锁（失败仅记录，本地显示不受影响）
+  // 通知后端同步特效状态并落下手动优先锁，失败仅记录
   selectBackgroundEffect(value).catch((e) => console.warn("selectBackgroundEffect 失败:", e));
 }
 
-// 天气层直接写自己的槽位，不走 applyEffectValue —— 那会把氛围层一起清掉，
-// 而设置页正是要允许两层并存的地方
+// 天气层只写自己的槽位，不清氛围层
 function updateWeather(value: string): void {
   uiStore.setWeatherEffect(value);
-  // 同步后端天气层状态，下一轮对话据此判断是否需要天气旁白
+  // 后端据此判断下一轮对话是否需要天气旁白
   selectWeatherEffect(value).catch((e) => console.warn("selectWeatherEffect 失败:", e));
-  // 手动选了天气特效 → 天气同步自动关闭
+  // 手动选天气即关闭自动同步
   if (weatherAutoSync.value) {
     weatherAutoSync.value = false;
     setWeatherAutoSync(false).catch((e) => console.warn("setWeatherAutoSync 失败:", e));
   }
 }
 
-// ========== 自动同步现实天气（城市输入 + 同步开关，一行） ==========
+// ── 自动同步现实天气 ──
 const weatherCityDraft = ref("");
 const weatherAutoSync = ref(false);
-
-// 输入框宽度：默认两个字，随内容自动延长（封顶 12 个汉字）
-const weatherCityWidth = computed(() => {
-  let units = 0;
-  for (const ch of weatherCityDraft.value) {
-    units += ch.charCodeAt(0) > 255 ? 1 : 0.55;
-  }
-  return `${Math.min(12, Math.max(2, units) + 0.6)}em`;
-});
+/** 写入失败时重建开关，让其回到真实状态 */
+const syncEpoch = ref(0);
 
 async function saveWeatherCity(): Promise<void> {
   const city = weatherCityDraft.value.trim();
   try {
     await setWeatherCity(city);
-    // 清空城市即失同步资格：本地开关一并弹回关（后端也会关）
+    // 清空城市即失去同步资格，后端也会一并关闭
     if (!city) weatherAutoSync.value = false;
   } catch (e) {
     console.warn("setWeatherCity 失败:", e);
   }
 }
 
-async function toggleWeatherSync(): Promise<void> {
-  // 没填城市不允许打开（按钮已置灰，这里兜底）
+async function toggleWeatherSync(next: boolean): Promise<void> {
   if (!weatherCityDraft.value.trim()) return;
-  const next = !weatherAutoSync.value;
   try {
     await setWeatherAutoSync(next);
     weatherAutoSync.value = next;
   } catch (e) {
     console.warn("setWeatherAutoSync 失败:", e);
+    syncEpoch.value++;
   }
 }
 </script>

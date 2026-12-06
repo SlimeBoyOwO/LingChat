@@ -6,86 +6,75 @@
       @click="handleClose"
     >
       <div
-        class="glass-effect flex max-h-[85dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl text-white"
+        class="glass-stage flex max-h-[85dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-(--rule) bg-(--note) text-(--ink) shadow-2xl"
         @click.stop
       >
-        <div class="flex items-center justify-between border-b border-white/10 bg-white/5 p-6">
+        <div class="flex items-center justify-between border-b border-(--rule) px-6 py-5">
           <div class="flex items-center gap-4">
             <div
-              class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 shadow-inner"
+              class="grid size-11 place-items-center rounded-xl bg-(--stage-accent)/15 text-(--stage-accent)"
             >
               <User :size="22" />
             </div>
             <div>
-              <h2 class="m-0 text-xl font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]">
+              <h2 class="m-0 text-lg font-bold">
                 {{
                   identityRoleId
                     ? $t("settings.identity.editorTitle")
                     : $t("settings.identity.editorCreateTitle")
                 }}
               </h2>
-              <p class="m-0 text-sm text-white/50">
+              <p class="m-0 text-sm text-(--muted)">
                 {{ $t("settings.identity.editorSubtitle") }}
               </p>
             </div>
           </div>
           <button
-            class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-none bg-white/10 text-white transition-all duration-200 hover:rotate-90 hover:bg-white/20"
+            type="button"
+            class="stage-icon-btn"
+            :aria-label="$t('settings.identity.cancel')"
             @click="handleClose"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
+            <X :size="20" />
           </button>
         </div>
 
         <div class="flex-1 space-y-4 overflow-y-auto p-6">
           <div v-if="loading" class="flex h-32 items-center justify-center">
             <div
-              class="h-10 w-10 animate-spin rounded-full border-3 border-white/10 border-t-[#5e72e4]"
+              class="h-10 w-10 animate-spin rounded-full border-3 border-white/10 border-t-(--stage-accent)"
             ></div>
           </div>
 
           <template v-else-if="form">
             <div class="flex flex-col gap-1.5">
-              <label class="text-xs font-medium text-white/60">{{
+              <label class="text-xs font-medium text-(--muted)">{{
                 $t("settings.identity.fieldName")
               }}</label>
-              <input v-model="form.name" class="glass-input" />
+              <input v-model="form.name" class="stage-field" />
             </div>
             <div class="flex flex-col gap-1.5">
-              <label class="text-xs font-medium text-white/60">{{
+              <label class="text-xs font-medium text-(--muted)">{{
                 $t("settings.identity.fieldSubtitle")
               }}</label>
-              <input v-model="form.subtitle" class="glass-input" />
+              <input v-model="form.subtitle" class="stage-field" />
             </div>
             <div class="flex flex-col gap-1.5">
-              <label class="text-xs font-medium text-white/60">{{
+              <label class="text-xs font-medium text-(--muted)">{{
                 $t("settings.identity.fieldPrompt")
               }}</label>
-              <textarea v-model="form.prompt" rows="4" class="glass-input"></textarea>
-              <p class="text-[11px] leading-relaxed text-white/40">
+              <textarea v-model="form.prompt" rows="4" class="stage-field"></textarea>
+              <p class="text-[11px] leading-relaxed text-(--muted)/80">
                 {{ $t("settings.identity.promptPublicHint") }}
               </p>
             </div>
 
             <!-- 关系：我和各个 AI 角色 / 我的其他身份 -->
             <div id="relation-block-identity" class="flex flex-col gap-2">
-              <label class="text-xs font-medium text-white/60">{{
+              <label class="text-xs font-medium text-(--muted)">{{
                 $t("settings.identity.fieldRelations")
               }}</label>
-              <p class="text-[11px] leading-relaxed text-white/40">
+              <p class="text-[11px] leading-relaxed text-(--muted)/80">
                 {{ $t("settings.identity.relationsHint") }}
               </p>
               <div v-for="(row, idx) in relationRows" :key="idx" class="flex items-center gap-2">
@@ -94,22 +83,28 @@
                   class="w-40 shrink-0"
                   :options="relationOptionsFor(row)"
                 />
-                <ExpandableInput v-model="row.text" class="glass-input flex-1" />
-                <button class="btn-sm" @click="removeRelationRow(idx)">×</button>
+                <ExpandableInput v-model="row.text" class="stage-field flex-1" />
+                <button
+                  type="button"
+                  class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300"
+                  :aria-label="$t('settings.identity.delete')"
+                  @click="removeRelationRow(idx)"
+                >
+                  <X :size="16" />
+                </button>
               </div>
-              <button class="btn-sm" @click="addRelationRow">
+              <button type="button" class="stage-btn self-start" @click="addRelationRow">
                 {{ $t("settings.identity.addRelation") }}
               </button>
             </div>
           </template>
         </div>
 
-        <div
-          class="flex items-center justify-between gap-3 border-t border-white/10 bg-white/5 p-4"
-        >
+        <div class="flex items-center justify-between gap-3 border-t border-(--rule) px-6 py-4">
           <button
             v-if="identityRoleId"
-            class="cursor-pointer rounded-[20px] border border-red-400/30 bg-red-500/15 px-4 py-2 text-sm font-medium text-red-200 transition-all duration-200 hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            class="stage-btn border-red-400/30 text-red-300 hover:bg-red-400/15 hover:text-red-200"
             :disabled="saving || deleting"
             @click="removeIdentity"
           >
@@ -117,14 +112,12 @@
           </button>
           <span v-else></span>
           <div class="flex gap-3">
-            <button
-              class="cursor-pointer rounded-[20px] border-none bg-white/10 px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:bg-white/20"
-              @click="handleClose"
-            >
+            <button type="button" class="stage-btn" @click="handleClose">
               {{ $t("settings.identity.cancel") }}
             </button>
             <button
-              class="cursor-pointer rounded-[20px] border-none bg-[#5e72e4] px-5 py-2 text-sm font-medium text-white transition-all duration-200 hover:enabled:-translate-y-px hover:enabled:bg-[#4a5acf] disabled:cursor-not-allowed disabled:opacity-60"
+              type="button"
+              class="stage-btn-primary"
               :disabled="saving || deleting || loading || !form"
               @click="submit"
             >
@@ -140,7 +133,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { User } from "@lucide/vue";
+import { User, X } from "@lucide/vue";
 
 import SelectMenu from "../../ui/SelectMenu.vue";
 import ExpandableInput from "../../ui/ExpandableInput.vue";

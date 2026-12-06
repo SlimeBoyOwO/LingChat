@@ -1,234 +1,339 @@
 <template>
-  <MenuPage
-    style="
-      padding-left: max(0.75rem, var(--safe-area-inset-left));
-      padding-right: max(0.75rem, var(--safe-area-inset-right));
-      padding-bottom: max(1.5rem, var(--safe-area-inset-bottom));
-    "
-  >
-    <MenuItem :title="$t('settings.character.list.title')">
-      <template #header>
-        <Rabbit :size="20" />
+  <div class="glass-stage flex h-full justify-center text-(--ink)">
+    <GlassSplit pane="main" class="max-w-[1240px]" :title="$t('nav.character')">
+      <template #lead>
+        <Rabbit :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
       </template>
 
-      <div class="grid w-full grid-cols-1 gap-5 p-3.75 md:grid-cols-2">
-        <CharacterCard
-          v-for="character in characters"
-          :key="character.id"
-          :id="character.id"
-          :avatar="character.avatar"
-          :name="character.name"
-          :title="character.title"
-          :subName="character.subName"
-          :info="character.info"
-          :clothes="character.clothes || []"
-          :resource-folder="character.resourceFolder"
-          :source="character.source"
-          :favored="favoredCharacterIds.includes(character.id)"
-          @saved="handleSettingsSaved"
-          @favoredChange="handleCharacterFavoriteChange"
-        />
-        <button
-          v-if="currentPage === totalPages"
-          type="button"
-          class="group flex min-h-44 flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed border-white/20 bg-white/5 p-4 text-white/60 transition-all duration-300 hover:-translate-y-1 hover:border-(--accent-color) hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--accent-color)"
-          @click="newCharacterVisible = true"
-        >
-          <span
-            class="flex h-16 w-16 items-center justify-center rounded-full bg-white/5 transition-colors group-hover:bg-white/10"
-            aria-hidden="true"
+      <template #actions>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <!-- 打开文件夹依赖桌面端文件管理器，移动端不提供 -->
+          <button
+            v-if="!isAndroid()"
+            type="button"
+            class="stage-icon-btn"
+            :title="$t('settings.character.openFolder.button')"
+            :aria-label="$t('settings.character.openFolder.button')"
+            @click="openCharacterFolder"
           >
-            <Plus :size="32" />
-          </span>
-          <span class="text-lg font-semibold">{{ $t("settings.character.new.title") }}</span>
-        </button>
-      </div>
-
-      <div v-if="totalPages > 1" class="flex w-full items-center justify-between px-3 py-2">
-        <button
-          class="cursor-pointer rounded-lg border-none bg-[#e9ecef] px-4 py-1.5 text-sm font-medium text-[#495057] transition-all duration-200 hover:-translate-y-0.5 hover:bg-(--accent-color) hover:text-white hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)] disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="currentPage <= 1"
-          @click="changePage(currentPage - 1)"
-        >
-          {{ $t("settings.shared.prevPage") }}
-        </button>
-        <span class="text-sm font-medium text-white/80">{{
-          $t("settings.shared.pageOf", { current: currentPage, total: totalPages })
-        }}</span>
-        <button
-          class="cursor-pointer rounded-lg border-none bg-[#e9ecef] px-4 py-1.5 text-sm font-medium text-[#495057] transition-all duration-200 hover:-translate-y-0.5 hover:bg-(--accent-color) hover:text-white hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)] disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="currentPage >= totalPages"
-          @click="changePage(currentPage + 1)"
-        >
-          {{ $t("settings.shared.nextPage") }}
-        </button>
-      </div>
-    </MenuItem>
-
-    <!-- 我的身份：换身份 = 开一段新对话（本局已开始则不能原地换） -->
-    <MenuItem :title="$t('settings.identity.title')">
-      <template #header>
-        <User :size="20" />
-      </template>
-
-      <div class="space-y-3">
-        <p class="text-xs leading-relaxed text-white/50">{{ $t("settings.identity.hint") }}</p>
-
-        <!-- 锁定原因 -->
-        <p v-if="identityScriptBlocked" class="text-xs leading-relaxed text-red-300/80">
-          {{ $t("settings.identity.scriptBlocked") }}
-        </p>
-
-        <div v-if="identityLoading" class="text-sm text-white/50">
-          {{ $t("settings.shared.loading") }}
-        </div>
-
-        <p v-else-if="identities.length === 0" class="text-sm text-white/50">
-          {{ $t("settings.identity.empty") }}
-        </p>
-
-        <div v-else class="flex flex-col gap-3">
-          <div
-            v-for="item in pagedIdentities"
-            :key="item.role_id"
-            class="flex items-center gap-4 rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:border-white/40 hover:shadow-2xl hover:shadow-indigo-500/20"
+            <FolderOpen :size="17" />
+          </button>
+          <button
+            type="button"
+            class="stage-icon-btn disabled:pointer-events-none disabled:opacity-40"
+            :title="$t('settings.character.refresh.title')"
+            :aria-label="$t('settings.character.refresh.title')"
+            :disabled="importing || refreshing"
+            @click="refreshCharacters"
           >
-            <div
-              class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-indigo-400/50 bg-indigo-500/20 text-lg font-bold text-white/80"
+            <RefreshCcw :size="17" :class="{ 'animate-spin': refreshing }" />
+          </button>
+          <button
+            type="button"
+            class="stage-btn"
+            :title="$t('settings.character.workshop.enter')"
+            @click="openCreativeWeb"
+          >
+            <Birdhouse :size="15" />
+            <span class="hidden md:inline">{{ $t("settings.character.workshop.title") }}</span>
+          </button>
+
+          <!-- 导入：主按钮按当前策略导入，箭头选择同名冲突策略 -->
+          <div ref="importRoot" class="relative flex">
+            <button
+              type="button"
+              class="stage-btn-primary rounded-e-none pe-3"
+              :title="$t('settings.character.import.title')"
+              :disabled="importing"
+              @click="handleImport"
             >
-              {{ Array.from(item.name)[0] || "?" }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="truncate text-base font-bold tracking-wide text-white">{{
-                  item.name
-                }}</span>
-                <span v-if="item.subtitle" class="truncate text-xs text-white/50">{{
-                  item.subtitle
-                }}</span>
-                <span
-                  v-if="item.is_current"
-                  class="shrink-0 rounded-full bg-[#79d9ff] px-2 py-0.5 text-[10px] text-white"
-                  >{{ $t("settings.identity.current") }}</span
-                >
-              </div>
-            </div>
-
-            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <LoaderCircle v-if="importing" :size="15" class="animate-spin" />
+              <PackageOpen v-else :size="15" />
+              <span class="hidden md:inline">{{ $t("settings.character.shortcuts.import") }}</span>
+            </button>
+            <button
+              type="button"
+              class="stage-btn-primary rounded-s-none border-s border-(--stage-on-accent)/20 px-1.5"
+              :title="$t('settings.character.import.conflictPolicy')"
+              :aria-label="$t('settings.character.import.conflictPolicy')"
+              :aria-expanded="importMenuOpen"
+              :disabled="importing"
+              @click="importMenuOpen = !importMenuOpen"
+            >
+              <ChevronDown :size="15" />
+            </button>
+            <div
+              v-if="importMenuOpen"
+              class="absolute top-full right-0 z-30 mt-1.5 min-w-48 rounded-xl border border-(--rule) bg-(--note) p-1.5 shadow-2xl"
+            >
+              <p class="px-2.5 py-1.5 text-xs font-semibold text-(--muted)">
+                {{ $t("settings.character.import.conflictPolicy") }}
+              </p>
               <button
-                v-if="!item.is_current"
-                class="rounded-full border border-cyan-400 bg-cyan-500/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20 transition-all hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
-                :disabled="identityScriptBlocked"
-                :title="identityScriptBlocked ? $t('settings.identity.scriptBlocked') : ''"
-                @click="switchIdentity(item)"
+                v-for="policy in IMPORT_POLICIES"
+                :key="policy.key"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-white/10"
+                @click="importWithPolicy(policy.key)"
               >
-                {{ $t("settings.identity.switch") }}
-              </button>
-              <button
-                v-if="!item.is_current"
-                class="rounded-full border border-white/10 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white transition-all hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
-                :disabled="identityScriptBlocked"
-                :title="identityScriptBlocked ? $t('settings.identity.scriptBlocked') : ''"
-                @click="startNewGame(item)"
-              >
-                {{ $t("settings.identity.newGame") }}
-              </button>
-              <button
-                class="rounded-full border border-indigo-500 bg-indigo-600/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-500"
-                @click="openIdentityEditor(item.role_id)"
-              >
-                {{ $t("settings.identity.edit") }}
+                <Check
+                  :size="14"
+                  class="shrink-0 text-(--stage-accent)"
+                  :class="{ invisible: conflictPolicy !== policy.key }"
+                />
+                {{ $t(policy.label) }}
               </button>
             </div>
           </div>
         </div>
+      </template>
 
-        <div
-          v-if="identityTotalPages > 1"
-          class="flex w-full items-center justify-between px-3 py-2"
+      <div class="space-y-8">
+        <GlassSection
+          :title="$t('settings.character.list.title')"
+          :desc="$t('settings.character.list.desc')"
+          bare
         >
-          <button
-            class="cursor-pointer rounded-lg border-none bg-[#e9ecef] px-4 py-1.5 text-sm font-medium text-[#495057] transition-all duration-200 hover:-translate-y-0.5 hover:bg-(--accent-color) hover:text-white hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)] disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="identityPage <= 1"
-            @click="changeIdentityPage(identityPage - 1)"
-          >
-            {{ $t("settings.shared.prevPage") }}
-          </button>
-          <span class="text-sm font-medium text-white/80">{{
-            $t("settings.shared.pageOf", { current: identityPage, total: identityTotalPages })
-          }}</span>
-          <button
-            class="cursor-pointer rounded-lg border-none bg-[#e9ecef] px-4 py-1.5 text-sm font-medium text-[#495057] transition-all duration-200 hover:-translate-y-0.5 hover:bg-(--accent-color) hover:text-white hover:shadow-[0_4px_10px_rgba(121,217,255,0.4)] disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="identityPage >= identityTotalPages"
-            @click="changeIdentityPage(identityPage + 1)"
-          >
-            {{ $t("settings.shared.nextPage") }}
-          </button>
-        </div>
+          <div class="space-y-5">
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CharacterCard
+                v-for="character in characters"
+                :key="character.id"
+                :id="character.id"
+                :avatar="character.avatar"
+                :name="character.name"
+                :title="character.title"
+                :subName="character.subName"
+                :info="character.info"
+                :clothes="character.clothes || []"
+                :resource-folder="character.resourceFolder"
+                :source="character.source"
+                :favored="favoredCharacterIds.includes(character.id)"
+                @saved="handleSettingsSaved"
+                @favoredChange="handleCharacterFavoriteChange"
+              />
+              <button
+                v-if="currentPage === totalPages"
+                type="button"
+                class="flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-white/25 text-(--muted) transition-colors hover:border-(--stage-accent)/70 hover:bg-white/5 hover:text-(--ink)"
+                @click="newCharacterVisible = true"
+              >
+                <span class="grid size-12 place-items-center rounded-full bg-white/5">
+                  <Plus :size="24" />
+                </span>
+                <span class="text-sm font-semibold">{{ $t("settings.character.new.title") }}</span>
+              </button>
+            </div>
 
-        <button class="btn-sm-primary" @click="openIdentityEditor(null)">
-          {{ $t("settings.identity.create") }}
-        </button>
+            <GlassPagination v-model="currentPage" :total-pages="totalPages" />
+          </div>
+        </GlassSection>
+
+        <!-- 我的身份：换身份 = 开一段新对话（本局已开始则不能原地换） -->
+        <GlassSection
+          :title="$t('settings.identity.title')"
+          :desc="$t('settings.identity.hint')"
+          bare
+        >
+          <div class="space-y-4">
+            <p
+              v-if="identityScriptBlocked"
+              class="flex items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-200"
+            >
+              <Lock :size="15" class="shrink-0" />
+              {{ $t("settings.identity.scriptBlocked") }}
+            </p>
+
+            <p v-if="identityLoading" class="py-6 text-center text-sm text-(--muted)">
+              {{ $t("settings.shared.loading") }}
+            </p>
+
+            <template v-else>
+              <!-- 当前身份 -->
+              <div
+                v-if="currentIdentity"
+                class="stage-card relative flex flex-wrap items-start gap-4 overflow-hidden border-(--stage-accent)/50! py-4 ps-6 pe-4 md:py-5 md:ps-7 md:pe-5"
+              >
+                <span
+                  class="absolute inset-y-0 left-0 w-1.5 bg-(--stage-accent)"
+                  aria-hidden="true"
+                />
+                <div class="min-w-0 flex-1 basis-60">
+                  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span class="font-journal truncate text-2xl font-bold tracking-wide">
+                      {{ currentIdentity.name }}
+                    </span>
+                    <span
+                      class="rounded-full bg-(--stage-accent) px-2 py-0.5 text-[11px] font-semibold text-(--stage-on-accent)"
+                    >
+                      {{ $t("settings.identity.current") }}
+                    </span>
+                  </div>
+                  <p v-if="currentIdentity.subtitle" class="mt-0.5 truncate text-sm text-(--muted)">
+                    {{ currentIdentity.subtitle }}
+                  </p>
+                  <p
+                    v-if="currentIdentity.prompt"
+                    class="mt-2 line-clamp-3 text-xs leading-relaxed text-(--muted)"
+                    :title="currentIdentity.prompt"
+                  >
+                    {{ currentIdentity.prompt }}
+                  </p>
+                  <p class="mt-2 text-xs text-(--muted)/80">
+                    {{
+                      $t("settings.identity.relationCount", { n: currentIdentity.relation_count })
+                    }}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="stage-btn shrink-0"
+                  @click="openIdentityEditor(currentIdentity.role_id)"
+                >
+                  <Pencil :size="14" />
+                  {{ $t("settings.identity.edit") }}
+                </button>
+              </div>
+
+              <p
+                v-if="!identities.length"
+                class="rounded-xl border border-dashed border-(--rule) px-6 py-6 text-center text-sm text-(--muted)"
+              >
+                {{ $t("settings.identity.empty") }}
+              </p>
+
+              <!-- 其他身份 -->
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <article
+                  v-for="item in pagedIdentities"
+                  :key="item.role_id"
+                  class="stage-card flex flex-col gap-3 p-4 transition-colors hover:border-white/30"
+                >
+                  <div class="flex items-start gap-3">
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-base font-semibold">{{ item.name }}</p>
+                      <p v-if="item.subtitle" class="truncate text-xs text-(--muted)">
+                        {{ item.subtitle }}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="stage-icon-btn -me-1.5 -mt-1 size-7"
+                      :title="$t('settings.identity.edit')"
+                      :aria-label="$t('settings.identity.edit')"
+                      @click="openIdentityEditor(item.role_id)"
+                    >
+                      <Pencil :size="14" />
+                    </button>
+                  </div>
+                  <p
+                    v-if="item.prompt"
+                    class="line-clamp-2 text-[11px] leading-relaxed text-(--muted)"
+                    :title="item.prompt"
+                  >
+                    {{ item.prompt }}
+                  </p>
+                  <div class="mt-auto flex items-center gap-2 border-t border-(--rule) pt-3">
+                    <span class="me-auto text-[11px] text-(--muted)/80">
+                      {{ $t("settings.identity.relationCount", { n: item.relation_count }) }}
+                    </span>
+                    <button
+                      type="button"
+                      class="stage-btn px-2.5 py-1 text-xs"
+                      :disabled="identityScriptBlocked"
+                      @click="startNewGame(item)"
+                    >
+                      {{ $t("settings.identity.newGame") }}
+                    </button>
+                    <button
+                      type="button"
+                      class="stage-btn-primary px-3 py-1 text-xs"
+                      :disabled="identityScriptBlocked"
+                      @click="switchIdentity(item)"
+                    >
+                      {{ $t("settings.identity.switch") }}
+                    </button>
+                  </div>
+                </article>
+
+                <button
+                  v-if="identityPage === identityTotalPages"
+                  type="button"
+                  class="flex min-h-32 items-center justify-center gap-2 rounded-xl border border-dashed border-white/25 text-sm font-semibold text-(--muted) transition-colors hover:border-(--stage-accent)/70 hover:bg-white/5 hover:text-(--ink)"
+                  @click="openIdentityEditor(null)"
+                >
+                  <Plus :size="18" />
+                  {{ $t("settings.identity.create") }}
+                </button>
+              </div>
+
+              <GlassPagination v-model="identityPage" :total-pages="identityTotalPages" />
+            </template>
+          </div>
+        </GlassSection>
       </div>
-    </MenuItem>
+    </GlassSplit>
 
     <!-- 转场描述弹窗：退场/出场方式都可留空；留空则该句描述旁白完全不生成，
          「离开了/加入了对话」与离场注记照常生成（只影响当前存档） -->
     <Teleport to="body">
       <div
         v-if="transitionTarget"
-        class="fixed inset-0 z-[1200] flex items-center justify-center bg-black/50 backdrop-blur-sm"
+        class="glass-stage fixed inset-0 z-[1200] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
       >
         <div
-          class="w-[92vw] max-w-md rounded-2xl border border-white/10 bg-[#14141f]/95 p-4 text-white shadow-[0_8px_32px_rgba(0,0,0,0.45)]"
+          class="w-full max-w-md rounded-2xl border border-(--rule) bg-(--note) p-5 text-(--ink) shadow-2xl"
         >
-          <h3 class="m-0 text-sm font-semibold tracking-wide">
+          <h3 class="text-base font-semibold">
             {{ $t("settings.identity.transition.title", { name: transitionTarget.name }) }}
           </h3>
-          <p class="mt-1 text-[11px] leading-relaxed text-white/45">
+          <p class="mt-1 text-xs leading-relaxed text-(--muted)">
             {{ $t("settings.identity.transition.hint") }}
           </p>
 
-          <div class="mt-3 flex flex-col gap-1.5">
-            <label class="text-xs font-medium text-white/60">{{
+          <label class="mt-4 flex flex-col gap-1.5">
+            <span class="text-xs font-medium text-(--muted)">{{
               $t("settings.identity.transition.exitLabel")
-            }}</label>
+            }}</span>
             <input
               v-model="transitionExit"
               maxlength="200"
-              class="identity-input"
+              class="stage-field py-2"
               :placeholder="$t('settings.identity.transition.exitPlaceholder')"
             />
-          </div>
-          <div class="mt-3 flex flex-col gap-1.5">
-            <label class="text-xs font-medium text-white/60">{{
+          </label>
+          <label class="mt-3 flex flex-col gap-1.5">
+            <span class="text-xs font-medium text-(--muted)">{{
               $t("settings.identity.transition.enterLabel")
-            }}</label>
+            }}</span>
             <input
               v-model="transitionEnter"
               maxlength="200"
-              class="identity-input"
+              class="stage-field py-2"
               :placeholder="$t('settings.identity.transition.enterPlaceholder')"
             />
-          </div>
+          </label>
 
-          <div class="mt-4 flex justify-end gap-2">
+          <div class="mt-5 flex flex-wrap justify-end gap-2">
             <button
-              class="identity-btn"
+              type="button"
+              class="stage-btn"
               :disabled="transitionBusy"
               @click="transitionTarget = null"
             >
               {{ $t("settings.identity.transition.cancel") }}
             </button>
             <button
-              class="identity-btn"
+              type="button"
+              class="stage-btn"
               :disabled="transitionBusy"
               @click="confirmSwitchIdentity(false)"
             >
               {{ $t("settings.identity.transition.skip") }}
             </button>
             <button
-              class="identity-btn-primary"
+              type="button"
+              class="stage-btn-primary"
               :disabled="transitionBusy"
               @click="confirmSwitchIdentity(true)"
             >
@@ -261,37 +366,33 @@
       @loaded="onGuideEditorLoaded"
       @saved="handleSettingsSaved"
     />
-
-    <!-- 快捷操作栏：底部四个常用入口，数量变化时自动换行、末行均分 -->
-    <QuickActionBar
-      :title="$t('settings.character.shortcuts.title')"
-      :icon="Zap"
-      :items="shortcutItems"
-      @action="onShortcutAction"
-      @menu-action="onShortcutMenuAction"
-    />
-  </MenuPage>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import {
   Birdhouse,
+  Check,
+  ChevronDown,
   FolderOpen,
+  LoaderCircle,
+  Lock,
   PackageOpen,
+  Pencil,
   Plus,
   Rabbit,
   RefreshCcw,
-  User,
-  Zap,
 } from "@lucide/vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 
 import CharacterCard from "../../ui/Menu/CharacterCard.vue";
-import { MenuItem, MenuPage, QuickActionBar, type QuickActionItem } from "../../ui";
+import GlassSplit from "@/components/ui/GlassSplit.vue";
+import GlassSection from "@/components/ui/GlassSection.vue";
+import GlassPagination from "@/components/ui/GlassPagination.vue";
 import { characterGetAll, type CreatedCharacter } from "../../../api/services/character";
 import type { RelationTargetOption } from "../../../composables/useRelationEditor";
 import {
@@ -435,21 +536,22 @@ const loadCharacters = async (): Promise<void> => {
   await fetchCharacters();
 };
 
-const changePage = (page: number): void => {
-  paginate(page);
-};
+watch(currentPage, (page) => paginate(page));
 
 const { pickAndImport, rescan } = useRoleImportExport();
 
 const conflictPolicy = ref<ConflictPolicy>("rename");
 
+const refreshing = ref(false);
 const refreshCharacters = async (): Promise<void> => {
+  refreshing.value = true;
   try {
     await rescan();
   } catch (e) {
     console.error("刷新角色列表失败:", e);
   }
   await loadCharacters();
+  refreshing.value = false;
 };
 
 const openCreativeWeb = async (): Promise<void> => {
@@ -475,82 +577,27 @@ const handleSettingsSaved = () => {
 const roleArchiveStore = useRoleArchiveStore();
 const importing = computed(() => roleArchiveStore.import.phase === "running");
 
-/** 快捷操作栏数据：底部四个常用入口，数量与顺序变化时布局自动适配 */
-const shortcutItems = computed<QuickActionItem[]>(() => {
-  const list: QuickActionItem[] = [];
+const IMPORT_POLICIES: { key: ConflictPolicy; label: string }[] = [
+  { key: "rename", label: "settings.character.import.policyRename" },
+  { key: "skip", label: "settings.character.import.policySkip" },
+  { key: "overwrite", label: "settings.character.import.policyOverwrite" },
+];
 
-  // 打开文件夹依赖桌面端文件管理器，移动端不提供
-  if (!isAndroid()) {
-    list.push({
-      key: "openFolder",
-      label: t("settings.character.openFolder.button"),
-      icon: markRaw(FolderOpen),
-      variant: "primary",
-    });
-  }
-
-  list.push(
-    {
-      key: "refresh",
-      label: t("settings.character.refresh.title"),
-      icon: markRaw(RefreshCcw),
-      disabled: importing.value,
-    },
-    {
-      key: "workshop",
-      label: t("settings.character.workshop.enter"),
-      icon: markRaw(Birdhouse),
-    },
-    {
-      key: "import",
-      label: t("settings.character.shortcuts.import"),
-      icon: markRaw(PackageOpen),
-      disabled: importing.value,
-      loading: importing.value,
-      menu: [
-        {
-          key: "rename",
-          label: t("settings.character.import.policyRename"),
-          active: conflictPolicy.value === "rename",
-        },
-        {
-          key: "skip",
-          label: t("settings.character.import.policySkip"),
-          active: conflictPolicy.value === "skip",
-        },
-        {
-          key: "overwrite",
-          label: t("settings.character.import.policyOverwrite"),
-          active: conflictPolicy.value === "overwrite",
-        },
-      ],
-    },
-  );
-
-  return list;
+/** 导入策略菜单：选中即按该策略导入，并记为下次默认 */
+const importMenuOpen = ref(false);
+const importRoot = useTemplateRef<HTMLElement>("importRoot");
+const onImportOutsideClick = (e: MouseEvent) => {
+  if (!importRoot.value?.contains(e.target as Node)) importMenuOpen.value = false;
+};
+watch(importMenuOpen, (open) => {
+  if (open) document.addEventListener("click", onImportOutsideClick);
+  else document.removeEventListener("click", onImportOutsideClick);
 });
+onUnmounted(() => document.removeEventListener("click", onImportOutsideClick));
 
-async function onShortcutAction(key: string): Promise<void> {
-  switch (key) {
-    case "openFolder":
-      await openCharacterFolder();
-      break;
-    case "refresh":
-      await refreshCharacters();
-      break;
-    case "workshop":
-      await openCreativeWeb();
-      break;
-    case "import":
-      await handleImport();
-      break;
-  }
-}
-
-/** 下拉菜单选中即按该策略导入，并把选择记为下次默认 */
-async function onShortcutMenuAction(key: string, menuKey: string): Promise<void> {
-  if (key !== "import") return;
-  conflictPolicy.value = menuKey as ConflictPolicy;
+async function importWithPolicy(policy: ConflictPolicy): Promise<void> {
+  importMenuOpen.value = false;
+  conflictPolicy.value = policy;
   await handleImport();
 }
 
@@ -577,16 +624,20 @@ const relationTargets = computed<RelationTargetOption[]>(() => [
   })),
 ]);
 
-const IDENTITY_PAGE_SIZE = 5;
+const IDENTITY_PAGE_SIZE = 6;
 const identityPage = ref(1);
 
+const currentIdentity = computed(() => identities.value.find((item) => item.is_current) ?? null);
+const otherIdentities = computed(() => identities.value.filter((item) => !item.is_current));
+
+// 新建身份占一个卡片位置，始终排在最后
 const identityTotalPages = computed(() =>
-  Math.max(1, Math.ceil(identities.value.length / IDENTITY_PAGE_SIZE)),
+  Math.max(1, Math.ceil((otherIdentities.value.length + 1) / IDENTITY_PAGE_SIZE)),
 );
 
 const pagedIdentities = computed(() => {
   const start = (identityPage.value - 1) * IDENTITY_PAGE_SIZE;
-  return identities.value.slice(start, start + IDENTITY_PAGE_SIZE);
+  return otherIdentities.value.slice(start, start + IDENTITY_PAGE_SIZE);
 });
 
 const changeIdentityPage = (page: number) => {
@@ -618,7 +669,7 @@ const onIdentitySaved = async (roleId?: number) => {
   identityEditorVisible.value = false;
   await loadIdentities();
   // 新建的身份可能落在后面的分页，直接翻到它所在的页
-  const index = roleId ? identities.value.findIndex((item) => item.role_id === roleId) : -1;
+  const index = roleId ? otherIdentities.value.findIndex((item) => item.role_id === roleId) : -1;
   if (index >= 0) changeIdentityPage(Math.floor(index / IDENTITY_PAGE_SIZE) + 1);
 };
 

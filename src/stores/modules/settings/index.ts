@@ -23,7 +23,7 @@ import { defineStore } from "pinia";
  * `auto` = 跟随设备：桌面端在顶部，移动端在底部（拇指可达）；
  * `top` / `bottom` = 用户手动指定后固定，不再随设备变化。
  */
-export type SettingsNavPosition = "auto" | "top" | "bottom";
+export type SettingsNavPosition = "auto" | "top" | "bottom" | "left";
 
 // 默认设置值
 export const DEFAULT_SETTINGS = {

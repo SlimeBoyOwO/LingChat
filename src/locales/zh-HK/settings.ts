@@ -4,6 +4,8 @@ export default {
     aiGenerate: "AI 生成",
     aiGenerating: "生成中…",
     prevPage: "上一頁",
+    firstPage: "首頁",
+    lastPage: "末頁",
     nextPage: "下一頁",
     loading: "載入緊...",
     pageOf: "第 {current} / {total} 頁",
@@ -11,7 +13,7 @@ export default {
   },
   identity: {
     title: "我嘅身份",
-    hint: "決定「我」係邊個：名、副標題、注入聊天嘅身份提示詞，仲有同各角色嘅關係／對佢嘅認知。隨時都可以切換身份，對話歷史會保留（劇本進行緊例外）。",
+    hint: "角色眼中嘅「我」。隨時可以切換，對話記錄會保留。",
     scriptBlocked: "劇本進行緊，換唔到身份，請先結束劇情。",
     newGame: "用佢開新對話",
     newGameConfirm:
@@ -139,7 +141,6 @@ export default {
       switchCharacter: "切換角色",
     },
     album: {
-      title: "相簿",
       all: "全部角色",
       count: "共 {n} 張",
       empty: "相簿仍是空的",
@@ -162,7 +163,8 @@ export default {
   },
   character: {
     list: {
-      title: "角色列表（切換角色會開始全新嘅對話）",
+      title: "角色列表",
+      desc: "切換角色會開始全新嘅對話，收藏咗嘅角色排喺最前。",
       noDesc: "冇角色描述",
     },
     openFolder: {
@@ -284,6 +286,7 @@ export default {
       animationDesc: "一些動畫嘅設定",
       navAuto: "自動（電腦喺上、手機喺落）",
       navTop: "頂部",
+      navLeft: "左邊（只限電腦版）",
       navBottom: "底部",
       clickEffectBa: "星輝",
       clickEffectLegacy: "原始",
@@ -437,6 +440,10 @@ export default {
   },
   plugins: {
     title: "插件",
+    overview: "插件總管",
+    overviewDesc: "統一開關已安裝嘅插件，或者從壓縮檔匯入新插件",
+    installed: "已安裝",
+    saved: "設定已儲存",
     envHint: "環境變數（從進程讀取）：",
     envFromProcess: "來自進程環境",
     saveConfig: "儲存",
@@ -875,15 +882,25 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: { title: "場景管理", desc: "切換、建立同整理場景，管理背景分類同收藏排序" },
+      effects: { title: "粒子同天氣", desc: "氛圍粒子同天氣特效分層疊加，可以同時開" },
+      extra: {
+        title: "額外選項",
+        desc: "場景感知、顯示模式同硬件效能檢測",
+        groupDisplay: "場景同顯示",
+      },
+    },
     scene: {
       music: "場景音樂與環境音",
       title: "場景管理",
-      current: "而家嘅場景：",
+      current: "而家嘅場景",
       none: "冇",
       create: "創建場景",
       upload: "上傳背景",
       openFolder: "開文件夾",
       delete: "刪走",
+      deleteCurrent: "刪除而家嘅場景",
       edit: "編輯場景",
       noDescription: "冇描述（揀咗都唔會觸發旁白）",
       location: {
@@ -935,12 +952,9 @@ export default {
       unfavoredZone: "未收藏區",
       onlyAll: "請先切換到「全部」分類再調整場景排序。",
     },
-    pagination: {
-      first: "← 首頁",
-      last: "末頁 →",
-    },
     particle: {
       title: "揀粒子",
+      desc: "疊喺背景上面嘅氛圍粒子",
       none: "冇",
       starField: "星空",
       sakura: "櫻花",
@@ -951,6 +965,7 @@ export default {
     },
     weather: {
       title: "天氣",
+      desc: "雨雪霧等天氣效果，亦會影響對話入面嘅天氣旁白",
       none: "冇",
       drizzle: "細雨",
       rain: "雨水",
@@ -961,9 +976,11 @@ export default {
       city: "城市",
       cityPlaceholder: "例如：成都",
       autoSync: "天氣同步",
+      autoSyncDesc: "填咗城市之後跟現實天氣自動切換；手動揀天氣會自動關閉",
     },
     animation: {
-      sceneAwareness: "啟用場景感知（切換場景嗰陣觸發旁白）",
+      sceneAwareness: "場景感知",
+      sceneAwarenessDesc: "AI 切換場景嗰陣自動觸發一段場景旁白，跟存檔生效",
     },
     hdr: {
       title: "HDR 顯示",
@@ -975,12 +992,13 @@ export default {
     },
     perf: {
       title: "性能檢測",
+      desc: "檢測 CPU 同 GPU 效能等級，用嚟建議動畫幀率",
       detecting: "檢測緊硬件性能 …",
-      cpuName: "CPU 名稱：",
-      gpuName: "最高性能 GPU：",
-      activeGpuName: "當前調用 GPU：",
-      combinedTier: "性能等級（取最低）：",
-      suggestedFps: "建議幀率：",
+      cpuName: "CPU 名稱",
+      gpuName: "最高性能 GPU",
+      activeGpuName: "當前調用 GPU",
+      combinedTier: "性能等級（取最低）",
+      suggestedFps: "建議幀率",
       detectingShort: "檢測緊…",
       redetect: "再檢測過",
       fetchFailed: "攞硬件性能資料失敗",
@@ -1030,6 +1048,13 @@ export default {
       conversation: "對話",
       voice: "語音",
       history: "對話記錄",
+    },
+    zoom: {
+      title: "介面縮放",
+      desc: "亦可以㩒住 Ctrl 再碌滑鼠滾輪，喺 50%–200% 之間自由調節",
+      small: "細",
+      medium: "中",
+      large: "大",
     },
     font: {
       title: "界面字體",

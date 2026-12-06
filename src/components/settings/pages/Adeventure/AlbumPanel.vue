@@ -1,34 +1,45 @@
 <template>
-  <div class="space-y-3">
-    <div class="flex flex-wrap items-center gap-2">
+  <div class="space-y-5">
+    <div class="flex flex-wrap items-center gap-3">
       <select
         v-model="filter"
-        class="rounded-lg border border-white/10 bg-gray-900/60 px-2 py-1 text-sm text-white/85 outline-none"
+        class="stage-field w-auto min-w-40 py-2"
+        :aria-label="$t('settings.adventure.album.all')"
       >
         <option value="">{{ $t("settings.adventure.album.all") }}</option>
         <option v-for="c in characters" :key="c.folder" :value="c.folder">{{ c.name }}</option>
       </select>
-      <span class="text-xs text-gray-400">
+      <span class="text-xs text-(--muted) tabular-nums">
         {{ $t("settings.adventure.album.count", { n: filtered.length }) }}
       </span>
     </div>
 
-    <p v-if="loading" class="py-8 text-center text-gray-400">{{ $t("settings.shared.loading") }}</p>
-    <div v-else-if="filtered.length === 0" class="py-10 text-center text-gray-400">
-      <p class="mb-1">{{ $t("settings.adventure.album.empty") }}</p>
-      <p class="text-sm text-gray-500">{{ $t("settings.adventure.album.emptyDesc") }}</p>
+    <p
+      v-if="loading"
+      class="rounded-xl border border-dashed border-(--rule) px-6 py-10 text-center text-sm text-(--muted)"
+    >
+      {{ $t("settings.shared.loading") }}
+    </p>
+    <div
+      v-else-if="filtered.length === 0"
+      class="rounded-xl border border-dashed border-(--rule) px-6 py-10 text-center text-(--muted)"
+    >
+      <ImageOff :size="28" :stroke-width="1.5" class="mx-auto mb-3 opacity-70" />
+      <p class="mb-1 text-sm text-(--ink)">{{ $t("settings.adventure.album.empty") }}</p>
+      <p class="text-xs">{{ $t("settings.adventure.album.emptyDesc") }}</p>
     </div>
     <template v-else>
-      <div ref="grid" class="flex items-start gap-3">
+      <div ref="grid" class="flex items-start gap-4">
         <div
           v-for="(column, index) in columns"
           :key="index"
-          class="flex min-w-0 flex-1 flex-col gap-3"
+          class="flex min-w-0 flex-1 flex-col gap-4"
         >
           <button
             v-for="item in column"
             :key="item.id"
-            class="group relative overflow-hidden rounded-xl border border-white/10 bg-gray-900/40 text-left shadow-lg shadow-black/30 transition-transform duration-200 hover:-translate-y-0.5"
+            type="button"
+            class="group stage-card relative overflow-hidden text-left shadow-lg shadow-black/20 transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-white/30 focus-visible:border-(--stage-accent) focus-visible:outline-none"
             @click="open(item)"
           >
             <img
@@ -38,7 +49,7 @@
               @load="onLoad(item.id, $event)"
             />
             <span
-              class="absolute top-2 left-2 rounded-full bg-gray-800/70 px-2.5 py-0.5 text-[0.65rem] font-medium text-white/90 backdrop-blur-sm"
+              class="absolute top-2 left-2 rounded-full bg-black/55 px-2.5 py-0.5 text-[0.65rem] font-medium text-white/90 tabular-nums backdrop-blur-sm"
             >
               {{ formatDate(item.created_at) }}
             </span>
@@ -51,23 +62,7 @@
         </div>
       </div>
 
-      <div v-if="pageCount > 1" class="flex items-center justify-center gap-3 pt-1 text-sm">
-        <button
-          class="rounded-lg border border-white/15 p-1 text-white/70 transition-colors hover:bg-white/10 disabled:opacity-30"
-          :disabled="page <= 1"
-          @click="page--"
-        >
-          <ChevronLeft :size="16" />
-        </button>
-        <span class="text-white/60 tabular-nums">{{ page }} / {{ pageCount }}</span>
-        <button
-          class="rounded-lg border border-white/15 p-1 text-white/70 transition-colors hover:bg-white/10 disabled:opacity-30"
-          :disabled="page >= pageCount"
-          @click="page++"
-        >
-          <ChevronRight :size="16" />
-        </button>
-      </div>
+      <GlassPagination v-model="page" :total-pages="pageCount" />
     </template>
 
     <PhotoLightbox :src="active ? convertFileSrc(active.path) : ''" :detail="detail" @close="close">
@@ -155,7 +150,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight } from "@lucide/vue";
+import { ImageOff } from "@lucide/vue";
 import {
   deleteAlbumPhoto,
   listAlbum,
@@ -164,6 +159,7 @@ import {
 } from "@/api/services/image-generation";
 import { useDirectorStore } from "@/stores/modules/director";
 import PhotoLightbox from "@/components/director/PhotoLightbox.vue";
+import GlassPagination from "@/components/ui/GlassPagination.vue";
 
 const PAGE_SIZE = 12;
 

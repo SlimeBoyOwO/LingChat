@@ -191,6 +191,8 @@ export default {
     aiGenerate: "AI 生成",
     aiGenerating: "生成中…",
     prevPage: "上一页",
+    firstPage: "首页",
+    lastPage: "末页",
     nextPage: "下一页",
     loading: "加载中...",
     pageOf: "第 {current} / {total} 页",
@@ -198,7 +200,7 @@ export default {
   },
   identity: {
     title: "我的身份",
-    hint: "决定「我」是谁：名字、副标题、注入聊天的身份提示词，以及和各角色的关系/对 ta 的认知。可以随时切换身份，对话历史保留（剧本进行中除外）。",
+    hint: "角色眼中的「我」。随时可以切换，对话历史会保留。",
     scriptBlocked: "剧本进行中无法更换身份，请先结束剧情。",
     newGame: "用它开新对话",
     newGameConfirm:
@@ -327,7 +329,6 @@ export default {
       switchCharacter: "切换角色",
     },
     album: {
-      title: "相册",
       all: "全部角色",
       count: "共 {n} 张",
       empty: "相册还是空的",
@@ -359,7 +360,8 @@ export default {
       creating: "正在创建…",
     },
     list: {
-      title: "角色列表（切换角色会开始全新对话）",
+      title: "角色列表",
+      desc: "切换角色会开始全新对话，收藏的角色排在最前。",
       noDesc: "暂无角色描述",
     },
     openFolder: {
@@ -481,6 +483,7 @@ export default {
       animationDesc: "一些动画的设置",
       navAuto: "自动（电脑在上、手机在下）",
       navTop: "顶部",
+      navLeft: "左侧（仅电脑端）",
       navBottom: "底部",
       clickEffectBa: "星辉",
       clickEffectLegacy: "原始",
@@ -643,11 +646,10 @@ export default {
   },
   plugins: {
     title: "插件",
-    status: {
-      enabled: "已启用",
-      disabled: "已停用",
-    },
-    configure: "配置",
+    overview: "插件总管",
+    overviewDesc: "统一开关已安装的插件，或从压缩包导入新插件",
+    installed: "已安装",
+    saved: "配置已保存",
     tabs: {
       config: "配置",
       resources: "资源",
@@ -665,9 +667,8 @@ export default {
       "配置保存后立即用于工具调用与事件处理；WebSocket 地址与启动阶段读取的配置需重新扫描插件后生效。",
     secretKeepHint: "已保存的值不会回显，留空则保持原值",
     saveFailed: "保存配置失败：{error}",
-    cancel: "取消",
     discardTitle: "放弃修改",
-    discardMessage: "有未保存的配置修改，关闭后将全部放弃。确定关闭吗？",
+    discardMessage: "有未保存的配置修改，离开后将全部放弃。确定离开吗？",
     delete: "删除插件",
     deleteConfirm:
       "将删除插件「{name}」本体，已保留的资源不受影响。可先在「资源」页保留需要的资源。",
@@ -719,7 +720,7 @@ export default {
       conflictPolicy: "同名插件处理方式",
       policyOverwrite: "覆盖（同名插件的配置与启用状态会被清除）",
       policyAbort: "放弃（同名则中止导入）",
-      hint: "manifest.toml 需位于压缩包根目录，或只在唯一一层文件夹内；插件文件夹名以 manifest 的 id 为准。导入后插件默认关闭，请在上方手动开启。",
+      hint: "manifest.toml 需位于压缩包根目录，或只在唯一一层文件夹内；插件文件夹名以 manifest 的 id 为准。导入后插件默认关闭，请在已安装列表中手动开启。",
     },
   },
   adventurePanel: {
@@ -1152,15 +1153,25 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: { title: "场景管理", desc: "切换、创建与整理场景，管理背景分类与收藏排序" },
+      effects: { title: "粒子与天气", desc: "氛围粒子与天气特效分层叠加，可同时开启" },
+      extra: {
+        title: "额外选项",
+        desc: "场景感知、显示模式与硬件性能检测",
+        groupDisplay: "场景与显示",
+      },
+    },
     scene: {
       music: "场景音乐与环境音",
       title: "场景管理",
-      current: "当前场景：",
+      current: "当前场景",
       none: "无",
       create: "创建场景",
       upload: "上传背景",
       openFolder: "打开文件夹",
       delete: "删除",
+      deleteCurrent: "删除当前场景",
       edit: "编辑场景",
       refreshSuccess: "场景列表已刷新",
       noDescription: "暂无描述（选择后不会触发旁白）",
@@ -1215,12 +1226,9 @@ export default {
       unfavoredZone: "未收藏区",
       onlyAll: "请先切换到「全部」分类后再调整场景排序。",
     },
-    pagination: {
-      first: "← 首页",
-      last: "末页 →",
-    },
     particle: {
       title: "粒子选择",
+      desc: "叠加在背景上方的氛围粒子",
       none: "无",
       starField: "星空",
       sakura: "樱花",
@@ -1231,6 +1239,7 @@ export default {
     },
     weather: {
       title: "天气",
+      desc: "雨雪雾等天气效果，也会影响对话中的天气旁白",
       none: "无",
       drizzle: "小雨",
       rain: "雨水",
@@ -1241,9 +1250,11 @@ export default {
       city: "城市",
       cityPlaceholder: "如：成都",
       autoSync: "天气同步",
+      autoSyncDesc: "填写城市后按现实天气自动切换；手动选择天气时自动关闭",
     },
     animation: {
-      sceneAwareness: "启用场景感知（切换场景时触发旁白）",
+      sceneAwareness: "场景感知",
+      sceneAwarenessDesc: "AI 切换场景时自动触发一段场景旁白，随存档生效",
     },
     hdr: {
       title: "HDR 显示",
@@ -1255,12 +1266,13 @@ export default {
     },
     perf: {
       title: "性能检测",
+      desc: "检测 CPU 与 GPU 性能等级，用于推荐动画帧率",
       detecting: "正在检测硬件性能 …",
-      cpuName: "CPU 名称：",
-      gpuName: "最高性能 GPU：",
-      activeGpuName: "当前调用 GPU：",
-      combinedTier: "性能等级（取最低）：",
-      suggestedFps: "建议帧率：",
+      cpuName: "CPU 名称",
+      gpuName: "最高性能 GPU",
+      activeGpuName: "当前调用 GPU",
+      combinedTier: "性能等级（取最低）",
+      suggestedFps: "建议帧率",
       detectingShort: "检测中…",
       redetect: "重新检测",
       fetchFailed: "获取硬件性能信息失败",
@@ -1310,6 +1322,13 @@ export default {
       conversation: "对话",
       voice: "语音",
       history: "对话记录",
+    },
+    zoom: {
+      title: "界面缩放",
+      desc: "也可以按住 Ctrl 滚动鼠标滚轮，在 50%–200% 之间自由调节",
+      small: "小",
+      medium: "中",
+      large: "大",
     },
     font: {
       title: "界面字体",

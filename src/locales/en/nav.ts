@@ -2,8 +2,9 @@
 export default {
   character: "Character",
   adventure: "Bond",
+  album: "Album",
   text: "General",
-  background: "Background",
+  background: "Scene",
   sound: "Sound",
   history: "Chat History",
   achievement: "Achievements",

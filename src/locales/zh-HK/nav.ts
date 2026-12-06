@@ -2,8 +2,9 @@
 export default {
   character: "角色",
   adventure: "羈絆",
+  album: "相簿",
   text: "通用",
-  background: "背景",
+  background: "場景",
   sound: "聲音",
   history: "傾偈紀錄",
   achievement: "成就",

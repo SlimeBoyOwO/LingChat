@@ -1,11 +1,10 @@
 <template>
   <div
-    :class="[
-      `group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-white/12.5 bg-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.1),inset_0_1px_1px_rgba(255,255,255,0.1)] transition-all duration-300 hover:-translate-y-1 hover:scale-[1.01] hover:bg-white/15 hover:shadow-[0_12px_40px_rgba(0,0,0,0.15),inset_0_2px_2px_rgba(255,255,255,0.15)]`,
-      selected
-        ? `border-2! border-sky-400! shadow-[0_0_12px_rgba(56,189,248,0.5),0_0_3px_rgba(56,189,248,0.8),inset_0_0_8px_rgba(56,189,248,0.15)]`
-        : '',
-    ]"
+    class="group stage-card relative flex cursor-pointer flex-col overflow-hidden transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-white/30"
+    :class="{
+      'border-(--stage-accent)! shadow-[0_0_0_1px_var(--stage-accent),0_0_14px_color-mix(in_srgb,var(--stage-accent)_35%,transparent)]':
+        selected,
+    }"
     @click="$emit('select', scene)"
     @contextmenu.prevent="$emit('context-menu', scene, $event)"
   >
@@ -63,9 +62,9 @@
     </div>
 
     <!-- 信息栏 -->
-    <div class="relative z-2 flex flex-col gap-1 border-t border-white/20 bg-white/15 px-4 py-3">
+    <div class="relative flex flex-col gap-1 border-t border-(--rule) px-4 py-3 pe-24">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="min-w-0 flex-1 truncate font-medium text-white/90 drop-shadow-md">
+        <span class="min-w-0 flex-1 truncate text-sm font-medium text-(--ink)">
           {{ scene.scene_name }}
         </span>
         <span
@@ -85,15 +84,16 @@
           <span class="truncate">{{ ambientNames }}</span>
         </span>
       </div>
-      <span v-if="scene.scene_description" class="line-clamp-2 text-xs text-white/50">{{
+      <span v-if="scene.scene_description" class="line-clamp-2 text-xs text-(--muted)">{{
         scene.scene_description
       }}</span>
-      <span v-else class="text-xs text-yellow-400/60 italic">{{
+      <span v-else class="text-xs text-(--earned)/70 italic">{{
         $t("settings.background.scene.noDescription")
       }}</span>
       <!-- 室内外标注：LLM 自动标注一次，点击在 室内 → 室外 → 不确定 间循环 -->
       <button
-        class="absolute right-2 bottom-2 z-10 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-xs text-white/75 backdrop-blur-sm transition-colors hover:bg-black/65 hover:text-white"
+        type="button"
+        class="absolute end-2 bottom-2 rounded-full border border-(--rule) bg-white/5 px-2 py-0.5 text-xs text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink)"
         :title="$t('settings.background.scene.location.editTitle')"
         @click.stop="cycleLocation"
       >

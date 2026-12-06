@@ -4,6 +4,8 @@ export default {
     aiGenerate: "AI generate",
     aiGenerating: "Generating…",
     prevPage: "Previous",
+    firstPage: "First page",
+    lastPage: "Last page",
     nextPage: "Next",
     loading: "Loading...",
     pageOf: "Page {current} / {total}",
@@ -11,7 +13,7 @@ export default {
   },
   identity: {
     title: "My Identity",
-    hint: 'Decides who "I" am: name, subtitle, the identity prompt injected into chat, and your relationship with each character (how you see them). You can switch identity at any time; the conversation history is kept (except while a scenario is running).',
+    hint: "Who you are to the characters. Switch anytime — chat history is kept.",
     scriptBlocked:
       "A scenario is running, so the identity cannot be changed. Finish the scenario first.",
     newGame: "New chat with this identity",
@@ -148,7 +150,6 @@ export default {
       switchCharacter: "Switch Character",
     },
     album: {
-      title: "Album",
       all: "All characters",
       count: "{n} photos",
       empty: "The album is empty",
@@ -171,7 +172,8 @@ export default {
   },
   character: {
     list: {
-      title: "Character List (switching characters starts a brand-new conversation)",
+      title: "Character List",
+      desc: "Switching characters starts a brand-new conversation. Favorites stay at the front.",
       noDesc: "No character description yet",
     },
     openFolder: {
@@ -294,6 +296,7 @@ export default {
       animationDesc: "Some animation settings",
       navAuto: "Auto (top on desktop, bottom on mobile)",
       navTop: "Top",
+      navLeft: "Left (desktop only)",
       navBottom: "Bottom",
       clickEffectBa: "Starglow",
       clickEffectLegacy: "Classic",
@@ -460,6 +463,10 @@ export default {
   },
   plugins: {
     title: "Plugins",
+    overview: "Plugin Manager",
+    overviewDesc: "Turn installed plugins on or off, or import a new one from an archive",
+    installed: "Installed",
+    saved: "Configuration saved",
     envHint: "Environment variables (read from the process):",
     envFromProcess: "from process env",
     saveConfig: "Save",
@@ -904,15 +911,31 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: {
+        title: "Scene Management",
+        desc: "Switch, create and organize scenes; manage background categories and favorites",
+      },
+      effects: {
+        title: "Particles & Weather",
+        desc: "Ambient particles and weather effects are layered and can run together",
+      },
+      extra: {
+        title: "Extra Options",
+        desc: "Scene awareness, display mode and hardware performance",
+        groupDisplay: "Scene & Display",
+      },
+    },
     scene: {
       music: "Scene music & ambient sounds",
       title: "Scene Management",
-      current: "Current scene: ",
+      current: "Current scene",
       none: "None",
       create: "Create Scene",
       upload: "Upload Background",
       openFolder: "Open Folder",
       delete: "Delete",
+      deleteCurrent: "Delete current scene",
       edit: "Edit Scene",
       noDescription: "No description (selecting it won't trigger narration)",
       location: {
@@ -967,12 +990,9 @@ export default {
       unfavoredZone: "Others",
       onlyAll: 'Switch to the "All" category before adjusting scene order.',
     },
-    pagination: {
-      first: "← First",
-      last: "Last →",
-    },
     particle: {
       title: "Particle Selection",
+      desc: "Ambient particles drawn over the background",
       none: "None",
       starField: "Star Field",
       sakura: "Sakura",
@@ -983,6 +1003,7 @@ export default {
     },
     weather: {
       title: "Weather",
+      desc: "Rain, snow, fog and more; also affects weather narration in dialogue",
       none: "None",
       drizzle: "Drizzle",
       rain: "Rain",
@@ -993,9 +1014,12 @@ export default {
       city: "City",
       cityPlaceholder: "e.g. Chengdu",
       autoSync: "Real-weather Sync",
+      autoSyncDesc:
+        "Follow the real weather of the city you enter; picking a weather manually turns it off",
     },
     animation: {
-      sceneAwareness: "Enable scene awareness (triggers narration when switching scenes)",
+      sceneAwareness: "Scene Awareness",
+      sceneAwarenessDesc: "Trigger a scene narration when the AI switches scenes; stored per save",
     },
     hdr: {
       title: "HDR Display",
@@ -1007,12 +1031,13 @@ export default {
     },
     perf: {
       title: "Performance Check",
+      desc: "Detect CPU and GPU performance tiers to suggest an animation frame rate",
       detecting: "Checking hardware performance…",
-      cpuName: "CPU Name: ",
-      gpuName: "Best GPU: ",
-      activeGpuName: "Active GPU: ",
-      combinedTier: "Performance Tier (lowest): ",
-      suggestedFps: "Suggested FPS: ",
+      cpuName: "CPU Name",
+      gpuName: "Best GPU",
+      activeGpuName: "Active GPU",
+      combinedTier: "Performance Tier (lowest)",
+      suggestedFps: "Suggested FPS",
       detectingShort: "Checking…",
       redetect: "Re-check",
       fetchFailed: "Failed to get hardware performance info",
@@ -1065,6 +1090,13 @@ export default {
       conversation: "Conversation",
       voice: "Voice",
       history: "Chat history",
+    },
+    zoom: {
+      title: "Interface scale",
+      desc: "You can also hold Ctrl and scroll the mouse wheel to fine-tune it between 50% and 200%",
+      small: "Small",
+      medium: "Medium",
+      large: "Large",
     },
     font: {
       title: "Interface Font",

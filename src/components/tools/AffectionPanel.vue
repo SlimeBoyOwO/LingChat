@@ -21,9 +21,15 @@
     </span>
   </Button>
 
-  <Button v-else-if="entry === 'stories'" type="big" aria-haspopup="dialog" @click="openJournal">
-    <BookHeart :size="18" /> {{ t("ui.affection.openJournal") }} <ChevronRight :size="15" />
-  </Button>
+  <button
+    v-else-if="entry === 'stories'"
+    type="button"
+    class="inline-flex shrink-0 items-center gap-1 text-sm text-(--stage-accent) underline-offset-4 transition-opacity hover:underline hover:opacity-85"
+    aria-haspopup="dialog"
+    @click="openJournal"
+  >
+    <BookHeart :size="15" /> {{ t("ui.affection.openJournal") }} <ChevronRight :size="14" />
+  </button>
 
   <Teleport to="body">
     <dialog

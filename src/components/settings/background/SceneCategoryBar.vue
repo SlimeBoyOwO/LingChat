@@ -1,20 +1,16 @@
 <template>
-  <div class="mb-5 rounded-xl border border-white/10 bg-black/15 p-3">
+  <div>
     <div class="flex flex-wrap items-start gap-3">
       <div
         class="flex min-w-0 flex-1 flex-wrap gap-2"
+        role="group"
         :aria-label="$t('settings.background.scene.title')"
       >
         <button
           v-for="category in [ALL_CATEGORY, ...categories]"
           :key="category"
           type="button"
-          class="flex max-w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-          :class="
-            modelValue === category
-              ? 'border-brand/50 bg-brand/15 text-brand'
-              : 'border-transparent bg-white/5 text-white/65 hover:bg-white/10 hover:text-white'
-          "
+          class="stage-chip max-w-full py-1.5"
           :aria-pressed="modelValue === category"
           :title="category"
           @click="$emit('update:modelValue', category)"
@@ -36,7 +32,7 @@
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm text-white/80 transition-colors hover:bg-white/10 disabled:opacity-40"
+          class="stage-btn"
           :aria-expanded="showCreate"
           :disabled="busy"
           @click="openCreate"
@@ -51,7 +47,7 @@
             modelValue !== ROOT_CATEGORY
           "
           type="button"
-          class="flex items-center gap-1.5 rounded-lg border border-red-400/20 px-3 py-2 text-sm text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-40"
+          class="stage-btn border-red-400/30 text-red-300 hover:bg-red-500/10 hover:text-red-200"
           :disabled="busy"
           @click="$emit('delete')"
         >
@@ -62,7 +58,7 @@
     </div>
     <form
       v-if="showCreate"
-      class="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3"
+      class="mt-3 flex flex-wrap items-center gap-2"
       @submit.prevent="$emit('create')"
     >
       <input
@@ -71,22 +67,18 @@
         :placeholder="$t('settings.background.scene.categoryNamePlaceholder')"
         :aria-label="$t('settings.background.scene.categoryNamePlaceholder')"
         :disabled="busy"
-        class="focus:border-brand min-w-0 flex-1 rounded-lg border border-white/15 bg-black/20 px-3 py-2 text-sm text-white placeholder:text-white/35 focus:outline-none sm:max-w-64"
+        class="stage-field min-w-0 flex-1 py-2 sm:max-w-64"
         @input="$emit('update:name', ($event.target as HTMLInputElement).value)"
         @keydown.esc.prevent="closeCreate"
       />
-      <button
-        type="submit"
-        :disabled="busy || !name.trim()"
-        class="bg-brand/80 hover:bg-brand rounded-lg px-3 py-2 text-sm font-medium text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <LoaderCircle v-if="busy" :size="16" class="animate-spin" />
-        <span v-else>{{ $t("settings.background.scene.categoryAdd") }}</span>
+      <button type="submit" :disabled="busy || !name.trim()" class="stage-btn-primary py-2">
+        <LoaderCircle v-if="busy" :size="15" class="animate-spin" />
+        {{ $t("settings.background.scene.categoryAdd") }}
       </button>
       <button
         type="button"
         :disabled="busy"
-        class="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white"
+        class="stage-icon-btn"
         :aria-label="$t('common.cancel')"
         @click="closeCreate"
       >

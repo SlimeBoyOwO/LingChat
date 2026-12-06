@@ -7,8 +7,8 @@
       :subtitle="$t(`settings.sound.sections.${section}.desc`)"
     >
       <template #index>
-        <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
-          <Volume2 :size="20" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
+        <h2 class="font-journal flex items-center gap-3 text-lg font-bold md:text-2xl">
+          <Volume2 :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
           {{ $t("nav.sound") }}
         </h2>
 

@@ -78,6 +78,9 @@
   .stage-caption {
     @apply mb-2 px-1 text-xs font-semibold tracking-widest text-(--muted);
   }
+  .stage-chip {
+    @apply inline-flex min-w-0 items-center gap-2 rounded-lg border border-(--rule) bg-white/5 px-3 py-2 text-sm text-(--muted) transition-colors hover:bg-white/10 hover:text-(--ink) disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-(--stage-accent)/60 aria-pressed:bg-(--stage-accent)/15 aria-pressed:font-semibold aria-pressed:text-(--stage-accent);
+  }
   .stage-segment {
     @apply inline-flex flex-wrap gap-0.5 rounded-lg border border-(--rule) bg-white/5 p-0.5;
   }

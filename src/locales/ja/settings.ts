@@ -3,6 +3,8 @@ export default {
     aiGenerate: "AI 生成",
     aiGenerating: "生成中…",
     prevPage: "前へ",
+    firstPage: "最初のページ",
+    lastPage: "最後のページ",
     nextPage: "次へ",
     loading: "読み込み中...",
     pageOf: "{current} / {total} ページ",
@@ -10,7 +12,7 @@ export default {
   },
   identity: {
     title: "わたしの身分",
-    hint: "「わたし」が誰かを決めます：名前・サブタイトル・チャットに注入される身分プロンプト・各キャラとの関係／相手への認識。いつでも途中で切り替えでき、会話履歴は保持されます（シナリオ進行中を除く）。",
+    hint: "キャラクターから見た「わたし」。いつでも切り替えられ、会話履歴は保持されます。",
     scriptBlocked: "シナリオ進行中は身分を変更できません。先にシナリオを終了してください。",
     newGame: "この身分で新しい会話",
     newGameConfirm:
@@ -140,7 +142,6 @@ export default {
       switchCharacter: "キャラクター変更",
     },
     album: {
-      title: "アルバム",
       all: "すべてのキャラクター",
       count: "{n} 枚",
       empty: "アルバムはまだ空です",
@@ -163,7 +164,8 @@ export default {
   },
   character: {
     list: {
-      title: "キャラクター一覧（切り替えると新しい会話が始まります）",
+      title: "キャラクター一覧",
+      desc: "切り替えると新しい会話が始まります。お気に入りは先頭に並びます。",
       noDesc: "キャラクターの説明なし",
     },
     openFolder: {
@@ -285,6 +287,7 @@ export default {
       animationDesc: "アニメーションの設定",
       navAuto: "自動（PC は上、スマホは下）",
       navTop: "上部",
+      navLeft: "左側（PC のみ）",
       navBottom: "下部",
       clickEffectBa: "スターグロー",
       clickEffectLegacy: "クラシック",
@@ -443,6 +446,11 @@ export default {
   },
   plugins: {
     title: "プラグイン",
+    overview: "プラグイン管理",
+    overviewDesc:
+      "インストール済みプラグインの有効/無効を切り替え、アーカイブから新しいプラグインを導入します",
+    installed: "インストール済み",
+    saved: "設定を保存しました",
     envHint: "環境変数（プロセスから読取）：",
     envFromProcess: "プロセス環境から",
     saveConfig: "保存",
@@ -889,15 +897,31 @@ export default {
     },
   },
   background: {
+    sections: {
+      scenes: {
+        title: "シーン管理",
+        desc: "シーンの切替・作成・整理、背景カテゴリとお気に入り順の管理",
+      },
+      effects: {
+        title: "パーティクルと天気",
+        desc: "雰囲気パーティクルと天気エフェクトは別レイヤーで同時に使えます",
+      },
+      extra: {
+        title: "その他の設定",
+        desc: "シーン感知、表示モード、ハードウェア性能検出",
+        groupDisplay: "シーンと表示",
+      },
+    },
     scene: {
       music: "シーンの音楽と環境音",
       title: "シーン管理",
-      current: "現在のシーン：",
+      current: "現在のシーン",
       none: "なし",
       create: "シーンを作成",
       upload: "背景をアップロード",
       openFolder: "フォルダーを開く",
       delete: "削除",
+      deleteCurrent: "現在のシーンを削除",
       edit: "シーンを編集",
       noDescription: "説明なし（選択してもナレーションは発生しません）",
       location: {
@@ -954,12 +978,9 @@ export default {
       unfavoredZone: "お気に入り以外",
       onlyAll: "シーン順を変更する前に「すべて」カテゴリに切り替えてください。",
     },
-    pagination: {
-      first: "← 最初",
-      last: "最後 →",
-    },
     particle: {
       title: "パーティクル選択",
+      desc: "背景の上に重なる雰囲気パーティクル",
       none: "なし",
       starField: "星空",
       sakura: "桜",
@@ -970,6 +991,7 @@ export default {
     },
     weather: {
       title: "天気",
+      desc: "雨・雪・霧などの天気効果。会話中の天気ナレーションにも影響します",
       none: "なし",
       drizzle: "小雨",
       rain: "雨",
@@ -980,9 +1002,12 @@ export default {
       city: "都市",
       cityPlaceholder: "例：成都",
       autoSync: "天気同期",
+      autoSyncDesc: "入力した都市の実際の天気に自動で合わせます。手動で天気を選ぶとオフになります",
     },
     animation: {
-      sceneAwareness: "シーン感知を有効化（シーン切替時にナレーションを発生）",
+      sceneAwareness: "シーン感知",
+      sceneAwarenessDesc:
+        "AI がシーンを切り替えたときにシーンのナレーションを発生させます（セーブごとに保存）",
     },
     hdr: {
       title: "HDR 表示",
@@ -994,12 +1019,13 @@ export default {
     },
     perf: {
       title: "性能チェック",
+      desc: "CPU と GPU の性能ランクを検出し、アニメーションの推奨フレームレートを算出します",
       detecting: "ハードウェア性能をチェック中…",
-      cpuName: "CPU 名：",
-      gpuName: "最高性能 GPU：",
-      activeGpuName: "現在使用中の GPU：",
-      combinedTier: "性能ランク（最低値）：",
-      suggestedFps: "推奨フレームレート：",
+      cpuName: "CPU 名",
+      gpuName: "最高性能 GPU",
+      activeGpuName: "現在使用中の GPU",
+      combinedTier: "性能ランク（最低値）",
+      suggestedFps: "推奨フレームレート",
       detectingShort: "チェック中…",
       redetect: "再チェック",
       fetchFailed: "ハードウェア性能情報の取得に失敗しました",
@@ -1049,6 +1075,13 @@ export default {
       conversation: "会話",
       voice: "音声",
       history: "会話履歴",
+    },
+    zoom: {
+      title: "画面の拡大率",
+      desc: "Ctrl を押しながらマウスホイールを回すと、50%〜200% の範囲で自由に調整できます",
+      small: "小",
+      medium: "中",
+      large: "大",
     },
     font: {
       title: "表示フォント",

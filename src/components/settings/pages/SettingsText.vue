@@ -7,9 +7,9 @@
       :subtitle="$t(`settings.text.sections.${section}.desc`)"
     >
       <template #index>
-        <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
+        <h2 class="font-journal flex items-center gap-3 text-lg font-bold md:text-2xl">
           <SlidersHorizontal
-            :size="20"
+            :size="22"
             :stroke-width="1.7"
             class="shrink-0 text-(--stage-accent)"
           />
@@ -67,6 +67,24 @@
         <section>
           <h3 class="stage-caption">{{ $t("settings.text.groups.display") }}</h3>
           <div class="stage-list">
+            <GlassRow :title="$t('settings.text.zoom.title')" :desc="$t('settings.text.zoom.desc')">
+              <div class="flex items-center gap-3">
+                <span class="text-sm text-(--muted) tabular-nums">
+                  {{ Math.round(currentZoom * 100) }}%
+                </span>
+                <div class="stage-segment">
+                  <button
+                    v-for="preset in ZOOM_PRESETS"
+                    :key="preset.key"
+                    type="button"
+                    :aria-pressed="currentZoom === preset.value"
+                    @click="setUiZoom(preset.value)"
+                  >
+                    {{ $t(`settings.text.zoom.${preset.key}`) }}
+                  </button>
+                </div>
+              </div>
+            </GlassRow>
             <GlassRow :title="$t('settings.text.font.title')" stack>
               <div class="flex flex-wrap items-stretch gap-2">
                 <select
@@ -571,6 +589,7 @@ import { clearTtsCache, reactivateTTS } from "@/api/services/game-info";
 import LanSyncDialog from "@/components/LanSyncDialog.vue";
 import ResourceSyncDialog from "@/components/ResourceSyncDialog.vue";
 import { useLanSync } from "@/composables/useLanSync";
+import { currentZoom, setUiZoom } from "@/composables/useZoom";
 import { useUpdater } from "@/composables/useUpdater";
 import { eventQueue } from "@/core/events/event-queue";
 import { applyWebInitData } from "@/stores/modules/game/actions";
@@ -1086,6 +1105,11 @@ const mergeLineDelay = computed({
 
 // 台词合并时动作文本的处理方式：append=接在后面显示（| 分隔）/ replace=独立显示本次动作
 const MERGE_MOTION_MODES = ["append", "replace"] as const;
+const ZOOM_PRESETS = [
+  { key: "small", value: 0.8 },
+  { key: "medium", value: 1 },
+  { key: "large", value: 1.2 },
+] as const;
 const mergeMotionMode = computed<"append" | "replace">({
   get: () => settingsStore.text.mergeMotionMode ?? "append",
   set: (val) => settingsStore.update("text.mergeMotionMode", val),

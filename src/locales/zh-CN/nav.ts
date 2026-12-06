@@ -1,8 +1,9 @@
 export default {
   character: "角色",
   adventure: "羁绊",
+  album: "相册",
   text: "通用",
-  background: "背景",
+  background: "场景",
   sound: "声音",
   history: "对话历史",
   achievement: "成就",
