@@ -9,6 +9,8 @@ function fixture() {
   const game = {
     currentStatus: "input", currentLine: "原台词", currentInteractRoleId: 1,
     runningScript: null, scriptReadCursor: null,
+    messages: [],
+    appendGameMessage(message) { this.messages.push(message); },
     enterStoryMode(scriptName) {
       this.runningScript = { scriptName, choices: [], freeDialogueInfo: {} };
     },
@@ -59,7 +61,7 @@ function fixture() {
     }, { filename: path });
     return exports;
   }
-  for (const kind of ["background", "background-effect", "music", "sound", "ambient", "script-choice", "free-dialogue", "progress", "input"]) {
+  for (const kind of ["background", "background-effect", "music", "sound", "ambient", "script-choice", "free-dialogue", "progress", "input", "narration"]) {
     const Processor = load(`src/core/events/processors/${kind}-processor.ts`).default;
     processors.push(new Processor());
   }
@@ -74,6 +76,62 @@ async function playing(queue) {
   await new Promise(setImmediate);
   assert.equal(queue.getState().isWaitingForUser, true);
 }
+
+test("旁白转换字面换行并逐段点击，最后一段之前不结束回合", async () => {
+  const { queue, game, ui } = fixture();
+  queue.addEvent({ type: "narration", text: "第一段\\n\\n第二段\r\n第三段", duration: -1, isFinal: true });
+  for (const text of ["第一段", "第二段", "第三段"]) {
+    await new Promise(setImmediate);
+    assert.equal(ui.showCharacterLine, text);
+    assert.equal(queue.getState().isWaitingForUser, true);
+    assert.equal(game.currentStatus, "responding");
+    queue.continue();
+  }
+  await new Promise(setImmediate);
+  assert.equal(game.currentStatus, "input");
+  assert.deepEqual(game.messages.map((message) => message.content), ["第一段", "第二段", "第三段"]);
+});
+
+test("长旁白按标点分页且全部读完才交接剧本，窄屏与表情不丢字", async () => {
+  for (const narrow of [false, true]) {
+    const { queue, game, ui } = fixture();
+    ui.isNarrowScreen = narrow;
+    const text = ("你们一起沿着走廊向前，".repeat(4) + "窗外的光逐渐亮了起来。🌙").repeat(5);
+    queue.addEvent({ type: "narration", text, duration: -1, isFinal: true });
+    await new Promise(setImmediate);
+    let entered = false;
+    const handoff = queue.beginStory("story").then((error) => { assert.equal(error, null); entered = true; });
+    const pages = [];
+    while (queue.getState().isWaitingForUser) {
+      assert.equal(entered, false);
+      assert.equal(game.currentStatus, "responding");
+      assert.ok(Array.from(ui.showCharacterLine).length <= (narrow ? 60 : 120));
+      assert.ok(!ui.showCharacterLine.includes("\ufffd"));
+      pages.push(ui.showCharacterLine);
+      queue.continue();
+      await new Promise(setImmediate);
+    }
+    await handoff;
+    assert.ok(pages.length > 1);
+    assert.equal(pages.join(""), text);
+    assert.equal(game.messages.map((message) => message.content).join(""), text);
+    assert.equal(entered, true);
+    queue.releaseDirector("story");
+  }
+});
+
+test("清空队列会丢弃长旁白的剩余分段", async () => {
+  const { queue, ui, game } = fixture();
+  queue.addEvent({ type: "narration", text: "第一段\\n第二段\\n第三段", duration: -1 });
+  await new Promise(setImmediate);
+  assert.equal(ui.showCharacterLine, "第一段");
+  queue.clear();
+  queue.resume();
+  await new Promise(setImmediate);
+  assert.equal(queue.getState().queueLength, 0);
+  assert.equal(game.messages.length, 1);
+  assert.equal(game.currentStatus, "input");
+});
 
 test("小剧情台词播放中独立更新环境，回执和释放互不干扰", async () => {
   const { queue, game, ui } = fixture();

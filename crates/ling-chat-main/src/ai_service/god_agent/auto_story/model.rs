@@ -3,6 +3,7 @@ use serde_json::Value;
 
 pub const MAX_STORY_EVENTS: usize = 50;
 pub const MAX_STORY_CHAPTERS: usize = 12;
+pub const MAX_TRANSITION_TURNS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,6 +24,10 @@ pub struct StoryPlan {
     pub opening: String,
     #[serde(default)]
     pub outline: String,
+    #[serde(default)]
+    pub transition_guide: String,
+    #[serde(default)]
+    pub entry_narration: String,
     pub events: Vec<Value>,
     #[serde(default)]
     pub chapters: std::collections::BTreeMap<String, Vec<Value>>,
@@ -109,6 +114,8 @@ pub struct StoryCandidate {
     pub id: String,
     pub plan: StoryPlan,
     pub transition_turns: u32,
+    #[serde(default)]
+    pub transition_start: Option<usize>,
     pub narrations: Vec<String>,
 }
 
@@ -219,15 +226,17 @@ impl TransitionDecision {
         if self.reason.trim().is_empty() || self.reason.chars().count() > 500 {
             return Err("衔接判断需要简短理由".into());
         }
-        if self.narration.chars().count() > 500 || self.guidance.chars().count() > 800 {
+        if self.narration.chars().count() > 2000 || self.guidance.chars().count() > 800 {
             return Err("衔接旁白或临时引导过长".into());
         }
         if self.action == TransitionAction::Guide {
             if self.narration.trim().is_empty() && self.guidance.trim().is_empty() {
                 return Err("铺垫需要旁白或临时引导".into());
             }
-        } else if !self.narration.is_empty() || !self.guidance.is_empty() {
-            return Err("仅铺垫判断可以附带旁白与临时引导".into());
+        } else if self.action != TransitionAction::Enter
+            && (!self.narration.is_empty() || !self.guidance.is_empty())
+        {
+            return Err("仅 guide 或 enter 可以附带公开旁白与临时引导".into());
         }
         Ok(())
     }

@@ -6,6 +6,34 @@ import type { ScriptEventType } from "../../types";
 import { dialogueMerge } from "./dialogue-merge";
 import { eventProcessorManager } from "./event-processor";
 
+function splitNarration(text: string, limit: number): string[] {
+  const paragraphs = text
+    .replace(/\\r\\n|\\n|\\r/g, "\n")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  const pages: string[] = [];
+  for (const paragraph of paragraphs) {
+    const characters = Array.from(paragraph.trim());
+    while (characters.length > 0) {
+      let end = Math.min(limit, characters.length);
+      if (end < characters.length) {
+        for (const punctuation of [/[。！？!?；;]/, /[，,、：:\s]/]) {
+          let boundary = end - 1;
+          while (boundary >= limit / 2 && !punctuation.test(characters[boundary])) boundary--;
+          if (boundary >= limit / 2) {
+            end = boundary + 1;
+            break;
+          }
+        }
+        while (end < characters.length && /[”’」』）】]/.test(characters[end])) end++;
+      }
+      const page = characters.splice(0, end).join("").trim();
+      if (page) pages.push(page);
+    }
+  }
+  return pages;
+}
+
 export class EventQueue {
   private queue: ScriptEventType[] = [];
   private isProcessing = false;
@@ -72,7 +100,19 @@ export class EventQueue {
       }
     }
 
-    this.queue.push(event);
+    if (event.type === "narration") {
+      const pages = splitNarration(event.text, useUIStore().isNarrowScreen ? 60 : 120);
+      if (pages.length === 0) this.queue.push({ ...event, text: "", duration: 0 });
+      this.queue.push(
+        ...pages.map((text, index) => ({
+          ...event,
+          text,
+          isFinal: index === pages.length - 1 ? event.isFinal : false,
+        })),
+      );
+    } else {
+      this.queue.push(event);
+    }
     this.version.value++;
     if (!this.isProcessing && !this.paused) {
       this.processQueue();

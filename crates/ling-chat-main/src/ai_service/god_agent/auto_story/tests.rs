@@ -29,6 +29,7 @@ fn 草稿缺少事件类型时在提交入口拒绝且旧存档兼容大纲字�
     let definition = super::tools::SubmitStory.definition();
     let mut value = json!({
         "title": "阳台", "opening": "聊天结束后", "outline": "看雨并选择聊天话题",
+        "transition_guide": "用对话和旁白引到阳台", "entry_narration": "你们推开门，走到雨后的阳台。",
         "events": [{"text": "雨停了"}]
     });
     assert!(
@@ -135,11 +136,14 @@ fn candidate() -> StoryCandidate {
             title: "未来剧情标题".into(),
             opening: "角色已经主动提出去阳台".into(),
             outline: "阳台上的一次交谈，玩家可以选择话题".into(),
+            transition_guide: "用人物对话和公开旁白引到阳台，不重复确认".into(),
+            entry_narration: "你们一起推开玻璃门，来到雨后的阳台，在栏杆边站定。".into(),
             events: vec![json!({"type": "narration", "text": "未发生的后续秘密"})],
             chapters: Default::default(),
             roles: Default::default(),
         },
         transition_turns: 3,
+        transition_start: None,
         narrations: vec!["窗外的雨渐渐停了".into()],
     }
 }
@@ -320,7 +324,7 @@ fn 候选可跨重启保留但未完成的请求必须作废() {
 }
 
 #[test]
-fn 过渡只收到开场和实际对话不会看到完整剧情() {
+fn 过渡收到引导方向和剩余轮次但不会看到完整剧情() {
     let input = "我还想继续留在房间";
     let payload =
         context::transition_payload(json!({"recent_dialogue": [input]}), input, &candidate());
@@ -328,9 +332,13 @@ fn 过渡只收到开场和实际对话不会看到完整剧情() {
     assert!(text.contains(input));
     assert!(text.contains("角色已经主动提出去阳台"));
     assert!(text.contains("窗外的雨渐渐停了"));
+    assert!(text.contains("不重复确认"));
+    assert_eq!(payload["current_turn"], 4);
+    assert_eq!(payload["remaining_turns"], 1);
+    assert_eq!(payload["max_turns"], 5);
     assert!(!text.contains("未发生的后续秘密"));
     assert!(!text.contains("未来剧情标题"));
-    for action in ["wait", "enter", "abandon"] {
+    for action in ["wait", "abandon"] {
         let invalid: TransitionDecision = serde_json::from_value(json!({
             "action": action, "reason": "本轮判断", "narration": "不应偷偷展示的旁白",
         }))
@@ -373,6 +381,80 @@ async fn 近期上下文保留整轮和长回答并排除幕后工具记录() {
     assert!(captured.contains("玩家第2轮"));
     assert!(captured.contains(&format!("人物第7轮{}尾句", "长回答".repeat(100))));
     assert!(!captured.contains("幕后工具记录"));
+    let from_start = context::capture_since(&gs, 0).to_string();
+    assert!(from_start.contains("玩家第0轮"));
+    assert!(from_start.contains("玩家第7轮"));
+    assert!(!from_start.contains("幕后工具记录"));
+}
+
+#[tokio::test]
+async fn 进入工具接受公开旁白且第五轮不会继续等待或因错误错过入场() {
+    use crate::ai_service::tools::executor::{Tool, ToolContext, validate_value};
+    let tool = super::tools::SubmitTransition;
+    let arguments = json!({
+        "action": "enter", "reason": "旁白补齐开场", "narration": "雨后的空气".repeat(150),
+        "guidance": "简短承接后开始剧情"
+    });
+    validate_value(
+        "transition",
+        &tool.definition().function.parameters,
+        &arguments,
+    )
+    .unwrap();
+    let output = tool
+        .execute(&ToolContext::new(Default::default()), arguments)
+        .await
+        .unwrap();
+    let entered: TransitionDecision = serde_json::from_value(output["decision"].clone()).unwrap();
+    assert_eq!(entered.action, TransitionAction::Enter);
+    assert!(entered.narration.chars().count() > 500);
+
+    let mut candidate = candidate();
+    let wait = TransitionDecision {
+        action: TransitionAction::Wait,
+        reason: "尚未出发".into(),
+        narration: String::new(),
+        guidance: String::new(),
+    };
+    assert_eq!(
+        super::runtime::finish_transition(Ok(wait.clone()), &candidate)
+            .unwrap()
+            .action,
+        TransitionAction::Wait
+    );
+    assert_eq!(
+        super::runtime::finish_transition(Ok(entered.clone()), &candidate)
+            .unwrap()
+            .action,
+        TransitionAction::Enter
+    );
+    assert!(super::runtime::finish_transition(Err(anyhow::anyhow!("超时")), &candidate).is_err());
+    candidate.transition_turns = 4;
+    for result in [
+        Ok(wait),
+        Err(anyhow::anyhow!("参数错误")),
+        Err(anyhow::anyhow!("超时")),
+    ] {
+        let decision = super::runtime::finish_transition(result, &candidate).unwrap();
+        assert_eq!(decision.action, TransitionAction::Enter);
+        assert_eq!(decision.narration, candidate.plan.entry_narration);
+        assert!(decision.guidance.contains("不要再询问"));
+    }
+    let narration = entered.narration.clone();
+    assert_eq!(
+        super::runtime::finish_transition(Ok(entered), &candidate)
+            .unwrap()
+            .narration,
+        narration
+    );
+    candidate.plan.entry_narration.clear();
+    candidate.transition_turns = 13;
+    assert!(
+        !super::runtime::finish_transition(Err(anyhow::anyhow!("旧候选")), &candidate)
+            .unwrap()
+            .narration
+            .is_empty()
+    );
 }
 
 #[tokio::test]

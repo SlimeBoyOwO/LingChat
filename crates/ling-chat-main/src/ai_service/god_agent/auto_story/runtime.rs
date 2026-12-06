@@ -16,8 +16,8 @@ use crate::db::managers::save_repo::SaveRepo;
 
 use super::context;
 use super::model::{
-    AutoStoryView, MAX_STORY_EVENTS, StoryCandidate, StoryPhase, StoryPlan, TransitionAction,
-    TransitionDecision,
+    AutoStoryView, MAX_STORY_EVENTS, MAX_TRANSITION_TURNS, StoryCandidate, StoryPhase, StoryPlan,
+    TransitionAction, TransitionDecision,
 };
 use super::tools::{STORY_EVENTS, SUBMIT_STORY, SUBMIT_TRANSITION};
 
@@ -201,7 +201,7 @@ pub async fn before_turn(
     };
     let handle = game_status_handle(app).await;
     let (candidate, cancel, context) = {
-        let gs = handle.lock().await;
+        let mut gs = handle.lock().await;
         if gs.preview_generation != generation
             || !gs.auto_story.enabled
             || gs.script_status.is_some()
@@ -220,10 +220,16 @@ pub async fn before_turn(
         else {
             return TransitionTurn::default();
         };
+        let start = candidate
+            .transition_start
+            .unwrap_or_else(|| context::recent_start(&gs));
+        let candidate = gs.auto_story.candidate.as_mut().unwrap();
+        candidate.transition_start = Some(start);
+        let candidate = candidate.clone();
         (
-            candidate.clone(),
+            candidate,
             gs.auto_story_cancel.clone(),
-            context::capture(&gs),
+            context::capture_since(&gs, start),
         )
     };
     let result = tokio::select! {
@@ -245,15 +251,13 @@ pub async fn before_turn(
     {
         return TransitionTurn::default();
     }
-    gs.auto_story.candidate.as_mut().unwrap().transition_turns += 1;
-    let decision = match result {
+    gs.auto_story.candidate.as_mut().unwrap().transition_turns = candidate
+        .transition_turns
+        .saturating_add(1)
+        .min(MAX_TRANSITION_TURNS);
+    let decision = match finish_transition(result, &candidate) {
         Ok(decision) => decision,
         Err(error) => {
-            if gs.auto_story.candidate.as_ref().unwrap().transition_turns >= 16 {
-                gs.auto_story.abandon();
-                gs.auto_story.notice =
-                    Some("衔接尝试已达上限，本次候选已放弃；从下一轮自由聊天重新计数".into());
-            }
             gs.auto_story.last_error = Some(format!("衔接失败，本轮继续自由聊天：{error}"));
             if let Err(error) = persist(app, &gs).await {
                 gs.auto_story.phase = StoryPhase::Interrupted;
@@ -266,9 +270,10 @@ pub async fn before_turn(
     let mut turn = TransitionTurn::default();
     let mut narrated = false;
     gs.auto_story.last_error = None;
-    tracing::info!(action = ?decision.action, candidate_id = %candidate.id, "[AutoStory] 衔接判断完成");
+    tracing::info!(action = ?decision.action, reason = %decision.reason, round = gs.auto_story.candidate.as_ref().unwrap().transition_turns, candidate_id = %candidate.id, "[AutoStory] 衔接判断完成");
     gs.auto_story.notice = Some(format!(
-        "{}：{}",
+        "引导 {}/{MAX_TRANSITION_TURNS} 轮 · {}：{}",
+        gs.auto_story.candidate.as_ref().unwrap().transition_turns,
         match decision.action {
             TransitionAction::Wait => "继续等待",
             TransitionAction::Guide => "正在铺垫",
@@ -279,59 +284,56 @@ pub async fn before_turn(
     ));
     match decision.action {
         TransitionAction::Abandon => gs.auto_story.abandon(),
-        TransitionAction::Enter => {
-            gs.auto_story.phase = StoryPhase::Entering;
-            turn.enter_candidate = Some(candidate.id);
-        },
-        TransitionAction::Wait | TransitionAction::Guide => {
-            if gs.auto_story.candidate.as_ref().unwrap().transition_turns >= 16 {
-                gs.auto_story.abandon();
-                gs.auto_story.notice =
-                    Some("本次剧情未找到合适的接入时机，后续聊天将准备新的剧情".into());
-            } else if decision.action == TransitionAction::Guide {
-                gs.auto_story.phase = StoryPhase::Transition;
-                if !decision.narration.trim().is_empty() {
-                    let result = record_narration(&mut gs, &state.db, &decision.narration, || {
-                        crate::ai_service::message_system::events::emit(
-                            app,
-                            SCRIPT_NARRATION,
-                            &NarrationPayload {
-                                text: decision.narration.clone(),
-                                display_name: None,
-                                duration: Some(-1.0),
-                            },
-                        )
-                    })
-                    .await;
-                    match result {
-                        Ok(()) => {
-                            narrated = true;
-                            gs.auto_story
-                                .candidate
-                                .as_mut()
-                                .unwrap()
-                                .narrations
-                                .push(decision.narration);
+        TransitionAction::Wait => {},
+        TransitionAction::Enter | TransitionAction::Guide => {
+            gs.auto_story.phase = StoryPhase::Transition;
+            if !decision.narration.trim().is_empty() {
+                let result = record_narration(&mut gs, &state.db, &decision.narration, || {
+                    crate::ai_service::message_system::events::emit(
+                        app,
+                        SCRIPT_NARRATION,
+                        &NarrationPayload {
+                            text: decision.narration.clone(),
+                            display_name: None,
+                            duration: Some(-1.0),
                         },
-                        Err(error) => {
-                            gs.auto_story.phase = StoryPhase::Interrupted;
-                            gs.auto_story.last_error =
-                                Some(format!("旁白未加入，本轮继续聊天：{error}"));
-                        },
-                    }
+                    )
+                })
+                .await;
+                match result {
+                    Ok(()) => {
+                        narrated = true;
+                        gs.auto_story
+                            .candidate
+                            .as_mut()
+                            .unwrap()
+                            .narrations
+                            .push(decision.narration);
+                    },
+                    Err(error) => {
+                        gs.auto_story.phase = StoryPhase::Interrupted;
+                        gs.auto_story.last_error =
+                            Some(format!("旁白未加入，本轮继续聊天：{error}"));
+                    },
                 }
-                if gs.auto_story.phase != StoryPhase::Interrupted
-                    && !decision.guidance.trim().is_empty()
-                {
-                    turn.temporary = format!(
-                        "{{旁白: （本轮临时剧情引导：{}。优先接住玩家当前的话，不替玩家决定。）}}",
-                        decision.guidance
-                    );
-                    gs.queue_temporary_memory(TemporaryMemory {
-                        text: turn.temporary.clone(),
-                        placement: TemporaryPlacement::IntoUser,
-                    });
-                }
+            }
+            if gs.auto_story.phase != StoryPhase::Interrupted
+                && !decision.guidance.trim().is_empty()
+            {
+                turn.temporary = format!(
+                    "{{旁白: （本轮临时剧情引导：{}。承接已展示的公开旁白，高效推进，不重复询问已经明确的事情。）}}",
+                    decision.guidance
+                );
+                gs.queue_temporary_memory(TemporaryMemory {
+                    text: turn.temporary.clone(),
+                    placement: TemporaryPlacement::IntoUser,
+                });
+            }
+            if gs.auto_story.phase != StoryPhase::Interrupted
+                && decision.action == TransitionAction::Enter
+            {
+                gs.auto_story.phase = StoryPhase::Entering;
+                turn.enter_candidate = Some(candidate.id);
             }
         },
     }
@@ -457,6 +459,7 @@ pub(super) fn apply_generation_result(
                 id,
                 plan,
                 transition_turns: 0,
+                transition_start: None,
                 narrations: Vec::new(),
             });
             gs.auto_story.phase = StoryPhase::Ready;
@@ -497,8 +500,11 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
             根据情境组合动态对话、旁白、自由输入、自由对话、适量选项和分支，避免全程只有聊天、自由对话或选项。\
             有可用素材且情境适合时，主动安排背景、音乐、音效、环境音和背景效果变化；不强求每类事件出现，不为凑类型打断剧情。\
             当前聊天人物使用 MAIN；其他人物通过 roles 绑定可用角色或现场角色的真实 role_id，先用 modify_character 安排登场与感知。ai_dialogue 的 prompt 是执行时的临时方向，要结合届时的最新上下文自然推进，\
-            不要复述刚刚已回答的问题。尽量用动态 AI 对话，旁白只描述现场，不替玩家说话或行动。\
-            opening 单独说明地点、在场角色、必要前提和开场情境，不包含完整剧情。outline 给用户概述剧情发展和可能的选项。\
+            不要复述刚刚已回答的问题。尽量用动态 AI 对话；正式剧本不代替玩家选择分支，入场引导可用旁白叙述双方行为。\
+            opening 单独说明第一幕起点的地点、在场角色与必要前提，不把第一幕中才发生的事件列为进入条件。outline 给用户概述剧情发展和可能的选项。\
+            transition_guide 给引导 AI 明确的推进方向：用高效人物对话和公开旁白从当前聊天过渡到第一幕，最多 5 轮，能提前进入就提前进入。\
+            entry_narration 是可直接展示的备用入场旁白，充分叙述玩家与角色的合理行动、移动与环境过渡，到达第一幕起点，不提前演后续分支。\
+            玩家已授权引导用旁白叙述双方行为，无需逐步确认；最晚第 5 轮用公开旁白补足进入条件并播放。\
             每个事件必须使用 type 字段，值取自字典的 typeKey，事件参数直接平铺在同一个对象中，不包在 args 或 parameters 里。\
             events 是 intro 开场；需要分支时用 chapters 提供后续章节，chapter_end 只跳到候选内章节或 end。不要制造重复循环。\
             choices 等真实玩家选择，再用 actions 的 set_var 修改变量；动作格式为 {{\"type\":\"set_var\",\"content\":\"topic = quiet\"}}，表达式写在 content。\
@@ -557,6 +563,45 @@ pub(super) async fn generate_with_repairs<F: std::future::Future<Output = Result
     unreachable!("有限修正循环必定返回结果")
 }
 
+pub(super) fn finish_transition(
+    result: Result<TransitionDecision>,
+    candidate: &StoryCandidate,
+) -> Result<TransitionDecision> {
+    let final_turn = candidate.transition_turns.saturating_add(1) >= MAX_TRANSITION_TURNS;
+    let mut decision = match result {
+        Ok(decision) => decision,
+        Err(error) if final_turn => {
+            tracing::warn!(%error, "[AutoStory] 最后一轮衔接失败，使用备用入场旁白");
+            TransitionDecision {
+                action: TransitionAction::Enter,
+                narration: String::new(),
+                guidance: String::new(),
+                reason: "已到第 5 轮，使用备用旁白完成过渡并进入剧情".into(),
+            }
+        },
+        Err(error) => return Err(error),
+    };
+    if final_turn {
+        if decision.action != TransitionAction::Enter {
+            decision.narration.clear();
+            decision.guidance.clear();
+        }
+        decision.action = TransitionAction::Enter;
+        decision.reason = "已到第 5 轮，公开旁白完成过渡后进入剧情".into();
+        if decision.narration.trim().is_empty() {
+            decision.narration = if candidate.plan.entry_narration.trim().is_empty() {
+                "话音落下，你与身旁的伙伴一同动身。短暂的过渡之后，眼前的景象逐渐清晰，新的故事就此展开。".into()
+            } else {
+                candidate.plan.entry_narration.clone()
+            };
+        }
+    }
+    if decision.action == TransitionAction::Enter {
+        decision.guidance.push_str(" 现在已经完成入场衔接。只用简短对白承接当前输入和公开旁白，然后交接剧本；不要再询问是否出发、是否同意，不新增前提，不提前演后续剧情。");
+    }
+    Ok(decision)
+}
+
 pub async fn decide_transition(
     app: &AppHandle,
     core: &GodAgentCore,
@@ -565,13 +610,15 @@ pub async fn decide_transition(
     candidate: &StoryCandidate,
 ) -> Result<TransitionDecision> {
     let task = AgentTask {
-        system_prompt: "你负责让正常聊天自然衔接小剧情。每轮根据最新用户输入、实际对话与候选的开场要求判断。\
-            用户当下意图优先，不可替玩家同意、移动、说话或选择。\
-            wait=此轮不干预；guide=适合补充少量旁白或临时引导；enter=必要开场条件已实际满足；\
-            abandon=玩家拒绝前提、话题已不适合或继续铺垫只会反复。\
-            不要求每轮旁白，不要求两三轮内进入，也不要重复已有旁白无限引导。\
-            narration 只能描述当前实际发生、适合向用户展示的环境或动作；guidance 是仅给人物本轮看的方向，\
-            不能作为既成事实。先让人物正常接住用户的问题，再交接剧情。仅调用 submit_story_transition 一次。".into(),
+        system_prompt: "你负责在最多 5 轮内把正常聊天高效衔接到小剧情。你会看到引导开始前的近期聊天、开始引导以来的全部实际对话、最新输入、编剧的开场要求与引导方向、当前轮次及剩余轮次。\
+            根据 transition_guide 推进，区分进入前提和进入后才演出的剧情，不要在外面提前演完整剧本。\
+            第 1 至 4 轮用有推进作用的人物对话和公开旁白补足前提，条件满足就立刻 enter，不重复询问、反复确认或原地铺垫。\
+            玩家已授权公开旁白叙述玩家和角色的合理行为、移动及场景过渡，无需玩家逐步选择确认，但不要代选正式剧本里的分支。\
+            第 5 轮必须 enter：即使玩家尚未给足信息，也必须用充分的公开旁白补齐过渡，到达第一幕起点，禁止 wait、guide 或继续问是否出发。\
+            narration 是玩家和人物共同看到、执行后成为事实的公开旁白；可参考 entry_narration，但要结合真实对话改写，避免重复已发生的行动。\
+            guidance 是只给人物本轮看的临时指令，用简洁有效的对白加速推进；enter 时让人物简短承接旁白，不再提出新的确认或前提。\
+            wait=本轮暂不推进；guide=继续推进；enter=现在通过旁白补足或已经满足开场；abandon=玩家明确要求取消本次剧情（仅前 4 轮）。\
+            guide 和 enter 都可携带 narration 与 guidance；wait 和 abandon 必须省略这两个字段或留空。仅调用 submit_story_transition 一次。".into(),
         payload: context::transition_payload(context, input, candidate).to_string(),
         tool_names: vec![SUBMIT_TRANSITION.into()],
         max_rounds: 1,

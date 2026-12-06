@@ -60,11 +60,13 @@ impl Tool for SubmitStory {
                 "提交完整小剧本草案并校验；开场和全部后续章节合计最多 {MAX_STORY_EVENTS} 个事件。不播放、不写人物记忆；失败后按错误路径修正并重新提交完整草案。"
             ),
             json!({
-                "type": "object", "required": ["title", "opening", "outline", "events"],
+                "type": "object", "required": ["title", "opening", "outline", "transition_guide", "entry_narration", "events"],
                 "properties": {
                     "title": {"type": "string", "description": "非空剧情名称，最多 100 字。"},
                     "outline": {"type": "string", "description": "非空剧情大纲，最多 2000 字；概述发展与可能的选择，不把玩家尚未做出的选择写成事实。"},
-                    "opening": {"type": "string", "description": "非空开场要求，最多 1200 字：地点、在场角色、必要前提、希望引出的情境。"},
+                    "opening": {"type": "string", "description": "非空开场要求，最多 1200 字：播放第一幕时的地点、在场角色和必要前提。不要把第一幕即将演出的事情当作进入前提。"},
+                    "transition_guide": {"type": "string", "description": "非空引导方向，最多 1200 字：从当前聊天如何推进到开场，用哪些人物对话和公开旁白补足前提；最多 5 轮，第 5 轮必须用旁白完成过渡并进入，不再等待玩家确认。"},
+                    "entry_narration": {"type": "string", "description": "非空备用入场旁白，最多 2000 字：可直接向玩家展示，叙述玩家和角色的行动、移动及环境过渡，到达第一幕起点。不得写幕后指令或剧本后续分支；引导模型失败时使用。"},
                     "events": {"type": "array", "items": story_event_schema(), "description": format!("非空 intro 开场；与所有后续章节合计最多 {MAX_STORY_EVENTS} 个事件，不必凑满。每项必须有 type，其他事件字段与 type 放在同一层；动态对话当前角色填 MAIN。")},
                     "chapters": {"type": "object", "additionalProperties": {"type": "array", "items": story_event_schema()}, "description": format!("最多 {MAX_STORY_CHAPTERS} 个非空后续章节，键不能是 intro 或 end；章节跳转只允许本候选内的章节或 end。")},
                     "roles": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "角色别名到现有 role_id 的映射；MAIN 保留给当前聊天角色，不要重复创建角色。"},
@@ -103,9 +105,13 @@ pub(super) async fn validate_plan(
         || plan.opening.chars().count() > 1200
         || plan.outline.trim().is_empty()
         || plan.outline.chars().count() > 2000
+        || plan.transition_guide.trim().is_empty()
+        || plan.transition_guide.chars().count() > 1200
+        || plan.entry_narration.trim().is_empty()
+        || plan.entry_narration.chars().count() > 2000
     {
         return Err(ToolError::InvalidArguments(
-            "需要非空标题（100 字以内）、开场（1200 字以内）和大纲（2000 字以内）".into(),
+            "需要非空标题（100 字以内）、开场与引导方向（各 1200 字以内）、大纲与备用入场旁白（各 2000 字以内）".into(),
         ));
     }
     for (alias, role_id) in &plan.roles {
@@ -271,9 +277,9 @@ impl Tool for SubmitTransition {
                 "type": "object", "required": ["action", "reason"],
                 "properties": {
                     "action": {"type": "string", "enum": ["wait", "guide", "enter", "abandon"]},
-                    "narration": {"type": "string", "description": "guide 时可选：确实在当前现场发生、可以向用户展示的简短旁白。"},
-                    "guidance": {"type": "string", "description": "guide 时可选：仅供本轮人物回应参考的临时要求，不能替玩家行动或回答。"},
-                    "reason": {"type": "string"},
+                    "narration": {"type": "string", "description": "guide 或 enter 时可用，最多 2000 字；玩家和人物共同看到的公开旁白，可以叙述双方合理行动、移动与场景过渡。第 5 轮必须用充分旁白完成入场。wait/abandon 时省略或留空。"},
+                    "guidance": {"type": "string", "description": "guide 或 enter 时可用，最多 800 字；只给人物本轮看的推进方向，不展示给玩家。进入时简短承接已发生的旁白，不再提出确认或新前提。wait/abandon 时省略或留空。"},
+                    "reason": {"type": "string", "description": "非空判断理由，最多 500 字，说明缺少什么或为何进入。"},
                 },
                 "additionalProperties": false,
             }),

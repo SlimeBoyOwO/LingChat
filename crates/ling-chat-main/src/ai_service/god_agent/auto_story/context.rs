@@ -4,12 +4,14 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::capabilities::speaker::SpeakerView;
 use crate::db::entities::line::LineAttribute;
 
-use super::model::StoryCandidate;
+use super::model::{MAX_TRANSITION_TURNS, StoryCandidate};
 
 pub fn capture(gs: &GameStatus) -> Value {
-    let view = SpeakerView::capture(gs, 0);
-    let start = gs
-        .line_list
+    capture_since(gs, recent_start(gs))
+}
+
+pub(super) fn recent_start(gs: &GameStatus) -> usize {
+    gs.line_list
         .iter()
         .enumerate()
         .rev()
@@ -18,8 +20,12 @@ pub fn capture(gs: &GameStatus) -> Value {
                 && crate::ai_service::game_system::auto_save::is_real_dialogue(line)
         })
         .nth(5)
-        .map_or(0, |(index, _)| index);
-    let recent: Vec<Value> = gs.line_list[start..]
+        .map_or(0, |(index, _)| index)
+}
+
+pub(super) fn capture_since(gs: &GameStatus, start: usize) -> Value {
+    let view = SpeakerView::capture(gs, 0);
+    let recent: Vec<Value> = gs.line_list[start.min(gs.line_list.len())..]
         .iter()
         .filter(|line| {
             !matches!(
@@ -76,7 +82,12 @@ pub fn transition_payload(context: Value, input: &str, candidate: &StoryCandidat
         "actual_context": context,
         "latest_user_input": input,
         "opening_requirement": candidate.plan.opening,
+        "transition_guide": candidate.plan.transition_guide,
+        "entry_narration": candidate.plan.entry_narration,
         "previous_narrations": candidate.narrations,
         "transition_turns": candidate.transition_turns,
+        "current_turn": candidate.transition_turns.saturating_add(1).min(MAX_TRANSITION_TURNS),
+        "max_turns": MAX_TRANSITION_TURNS,
+        "remaining_turns": MAX_TRANSITION_TURNS.saturating_sub(candidate.transition_turns.saturating_add(1)),
     })
 }

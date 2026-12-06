@@ -55,6 +55,58 @@ impl LlmProvider for Dialogue {
     }
 }
 
+struct TransitionReplies(Arc<Mutex<Vec<Value>>>);
+
+#[async_trait]
+impl LlmProvider for TransitionReplies {
+    async fn complete(
+        &self,
+        _: &reqwest::Client,
+        _: &[LlmMessage],
+        _: Option<&ConversationTag>,
+    ) -> Result<String> {
+        anyhow::bail!("衔接只使用工具调用")
+    }
+    async fn complete_stream(
+        &self,
+        _: &reqwest::Client,
+        _: &[LlmMessage],
+        _: Option<&ConversationTag>,
+    ) -> Result<ChunkStream> {
+        anyhow::bail!("衔接不生成流式台词")
+    }
+    async fn complete_with_tools(
+        &self,
+        _: &reqwest::Client,
+        messages: &[LlmMessage],
+        definitions: &[ToolDefinition],
+        _: Option<&str>,
+        _: Option<&ConversationTag>,
+    ) -> Result<LlmResponseWithTools> {
+        assert_eq!(definitions[0].function.name, tools::SUBMIT_TRANSITION);
+        let payload: Value = serde_json::from_str(&messages.last().unwrap().content)?;
+        let round = payload["current_turn"].as_u64().unwrap();
+        self.0.lock().unwrap().push(payload);
+        let arguments = if round < 5 {
+            json!({"action":"guide","reason":"向阳台推进","narration":format!("第{round}轮，门外的雨声渐渐停下。"),"guidance":"向阳台推进"})
+        } else {
+            json!({"action":"wait","reason":"还想等待","narration":"错误的组合，不应展示"})
+        };
+        Ok(LlmResponseWithTools {
+            content: None,
+            usage: None,
+            tool_calls: Some(vec![ToolCall {
+                id: format!("transition-{round}"),
+                type_: "function".into(),
+                function: FunctionCall {
+                    name: tools::SUBMIT_TRANSITION.into(),
+                    arguments: arguments.to_string(),
+                },
+            }]),
+        })
+    }
+}
+
 // 无窗口宿主；外部模型、插件和 ONNX 服务停用，其余播放及记录模块使用生产实现。
 #[tokio::test]
 async fn 合法候选接入事件引擎并把实际对话选择和思考写入存档() {
@@ -77,6 +129,12 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         Box::new(Dialogue(requests.clone())),
     ));
     let slot = Arc::new(tokio::sync::RwLock::new(Some(llm.clone())));
+    let transition_requests = Arc::new(Mutex::new(Vec::new()));
+    let transition_llm = Arc::new(LlmClient::new(
+        config_client.config().clone(),
+        reqwest::Client::new(),
+        Box::new(TransitionReplies(transition_requests.clone())),
+    ));
     let service = Arc::new(tokio::sync::Mutex::new(
         AIService::new(
             host.db.clone(),
@@ -137,7 +195,10 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         asr_state: Arc::new(crate::ai_service::asr::AsrState {
             session: Default::default(),
         }),
-        god_agent: None,
+        god_agent: Some(Arc::new(crate::ai_service::god_agent::GodAgentCore::new(
+            Arc::new(tokio::sync::RwLock::new(Some(transition_llm))),
+            Default::default(),
+        ))),
         skill_agent: Default::default(),
         chat_command_approvals: Default::default(),
         chat_file_change_approvals: Default::default(),
@@ -228,6 +289,57 @@ async fn 合法候选接入事件引擎并把实际对话选择和思考写入�
         ));
         assert!(gs.line_list.is_empty());
         candidate = gs.auto_story.candidate.clone().unwrap();
+    }
+    let narrations = Arc::new(Mutex::new(Vec::<String>::new()));
+    let captured = narrations.clone();
+    app.listen("script:narration", move |event| {
+        captured.lock().unwrap().push(event.payload().to_string());
+    });
+    let generation = handle.lock().await.preview_generation;
+    for round in 1..=5 {
+        let turn =
+            runtime::before_turn(app.handle(), generation, Some(&candidate.id), "继续聊聊").await;
+        let gs = handle.lock().await;
+        assert_eq!(
+            gs.auto_story.candidate.as_ref().unwrap().transition_turns,
+            round
+        );
+        assert_eq!(turn.enter_candidate.is_some(), round == 5);
+        assert_eq!(
+            gs.auto_story.phase,
+            if round == 5 {
+                StoryPhase::Entering
+            } else {
+                StoryPhase::Transition
+            }
+        );
+        assert!(
+            !gs.line_list
+                .iter()
+                .any(|line| line.content().contains("错误的组合"))
+        );
+    }
+    assert_eq!(narrations.lock().unwrap().len(), 5);
+    assert!(
+        narrations
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .contains(&candidate.plan.entry_narration)
+    );
+    let transition_contexts = transition_requests.lock().unwrap();
+    assert_eq!(transition_contexts.len(), 5);
+    assert!(
+        transition_contexts[4]["actual_context"]["recent_dialogue"]
+            .to_string()
+            .contains("第1轮")
+    );
+    assert_eq!(transition_contexts[4]["remaining_turns"], 0);
+    drop(transition_contexts);
+    {
+        let mut gs = handle.lock().await;
+        gs.take_temporary_memories();
         gs.script_status = Some(super::super::play::script_status(
             &candidate,
             role.id,

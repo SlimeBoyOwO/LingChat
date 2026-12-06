@@ -22,6 +22,7 @@ use super::{model::*, runtime, tools};
 fn draft() -> Value {
     json!({
         "title": "雨后", "opening": "角色邀请玩家看雨", "outline": "玩家决定是否去阳台",
+        "transition_guide": "用人物对话和旁白引到阳台，最晚第5轮进入", "entry_narration": "你与伙伴推开门，走到雨后的阳台，在栏杆前站定。",
         "events": [
             {"type":"narration","text":"窗外雨停了"},
             {"type":"choices","options":[{"text":"去看看","actions":[{"type":"set_var","content":"visit = yes"}]}]},
