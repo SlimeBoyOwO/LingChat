@@ -84,7 +84,6 @@ tauri-plugin-global-shortcut = "2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
-tauri = { version = "2", features = ["test"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # 走 pyke 预编译包（download-binaries，内置 DirectML），不再用 WinML NuGet 的

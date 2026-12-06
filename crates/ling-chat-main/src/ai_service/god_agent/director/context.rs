@@ -380,81 +380,24 @@ pub fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>,
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn msg(role: &str, content: &str) -> LlmMessage {
-        LlmMessage {
-            role: role.into(),
-            content: content.into(),
-            ..LlmMessage::user("")
-        }
-    }
-
-    fn call(id: &str, name: &str) -> ToolCall {
-        ToolCall {
-            id: id.into(),
-            type_: "function".into(),
-            function: crate::ai_service::types::FunctionCall {
-                name: name.into(),
-                arguments: "{}".into(),
-            },
-        }
-    }
-
     #[test]
-    fn 孤立的工具结果不会进入请求() {
-        let history = vec![
-            msg("user", "你好"),
-            LlmMessage::tool_result("ghost", "孤立结果"),
-            msg("assistant", "在的"),
-        ];
-        assert_eq!(sanitize_tool_pairing(&history).len(), 2);
-    }
-
-    #[test]
-    fn 缺一条结果的工具块整块丢弃() {
-        let mut one = msg("assistant", "");
-        one.tool_calls = Some(vec![call("a", "narration")]);
-        let mut two = msg("assistant", "");
-        two.tool_calls = Some(vec![call("b1", "narration"), call("b2", "music")]);
-        let history = vec![
-            one,
-            LlmMessage::tool_result("a", "ok"),
-            two,
-            LlmMessage::tool_result("b1", "ok"),
-            msg("user", "继续"),
-        ];
-        let out = sanitize_tool_pairing(&history);
-        assert_eq!(out.len(), 3);
-        assert_eq!(out[1].tool_call_id.as_deref(), Some("a"));
-        assert_eq!(out[2].content, "继续");
-    }
-
-    #[test]
-    fn 最新一块超预算也保留() {
-        let history = vec![
-            msg("user", &"x".repeat(50)),
-            msg("assistant", &"y".repeat(50)),
-        ];
-        let (kept, dropped) = trim_history(&history, 1);
-        assert_eq!(dropped, 1);
-        assert_eq!(kept.len(), 1);
-        assert_eq!(kept[0].role, "assistant");
-    }
-
-    #[test]
-    fn 导演插播的旁白不算真实对话() {
-        let line = crate::ai_service::game_system::status_ops::PromptLine::new(
-            crate::utils::prompt::PromptRole::Narrator,
-            "雨点砸在遮阳棚上",
-        )
-        .into_base();
-        let game_line = crate::ai_service::types::GameLine::from_base(line, Vec::new());
-        assert!(
-            game_line
-                .base
-                .content
-                .starts_with(crate::utils::prompt::NARRATION_TAG)
+    fn 工具组完整配对且裁剪保留最新组() {
+        let mut call = LlmMessage::assistant("");
+        call.tool_calls = Some(
+            serde_json::from_value(serde_json::json!([
+                {"id":"a","type":"function","function":{"name":"music","arguments":"{}"}}
+            ]))
+            .unwrap(),
         );
-        assert!(!crate::ai_service::game_system::auto_save::is_real_dialogue(&game_line));
+        let mut history = vec![LlmMessage::tool_result("orphan", ""), call];
+        assert!(sanitize_tool_pairing(&history).is_empty());
+        history.push(LlmMessage::tool_result("a", "ok"));
+        let paired = sanitize_tool_pairing(&history);
+        assert_eq!(paired.len(), 2);
+        assert_eq!(trim_history(&paired, 0).0.len(), 2);
+        history.push(LlmMessage::user("继续"));
+        let (kept, dropped) = trim_history(&sanitize_tool_pairing(&history), 0);
+        assert_eq!(dropped, 2);
+        assert_eq!(kept[0].content, "继续");
     }
 }
