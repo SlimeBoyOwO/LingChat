@@ -1,7 +1,4 @@
-//! 导演会话与消息读写。
-//!
-//! 导演线复用通用 agent_conversation / agent_message 表，不新开表；
-//! 「当前导演会话」是查出来的（该存档下 kind=director、更新时间最新的一条），不是存出来的。
+//! 按存档读写导演会话。
 
 use sea_orm::DatabaseConnection;
 

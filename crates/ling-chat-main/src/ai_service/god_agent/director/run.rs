@@ -1,7 +1,4 @@
-//! 导演循环核心：一轮对话从发起到收尾。
-//!
-//! 三阶段：准备（占位、领编号、落库、装配）→ 循环（最多 N 轮工具）→ 收尾（落库、清位、通知）。
-//! 闸门由调用方算好传进来，循环内不自己判断；收尾轮必须不带工具定义。
+//! 导演对话与工具调用。
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -89,10 +86,8 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
         }
         let final_round = round >= MAX_TOOL_ROUNDS;
         if final_round {
-            // 要求写进最后一条工具结果，不追加 system：部分提供商会把它当新人设
             attach_note(&mut messages, FINAL_ROUND_NOTE);
         }
-        // 收尾轮必须传空 definitions，否则模型还能继续调
         let round_definitions = if final_round {
             Vec::new()
         } else {
@@ -172,7 +167,6 @@ pub async fn run(llm: &LlmSlot, mut request: RunRequest) -> RunOutcome {
     outcome
 }
 
-/// 逐条执行，把「闸门关闭」「超限」「取消」「未知工具」都收敛成同一种结构化错误结果。
 async fn execute_one(
     request: &RunRequest,
     executor: &ToolExecutor<'_>,
@@ -197,8 +191,6 @@ async fn execute_one(
     } else if index >= MAX_CALLS_PER_ROUND {
         failed_result("call_limit", "本轮调用数超过上限，未执行")
     } else if !request.tools_enabled {
-        // R2：闸门关闭时不下发任何工具定义，模型凭记忆硬调时给明确拒绝理由，
-        // 而不是让它撞到执行器的「没有权限」——那句话会让模型以为是参数问题、反复重试
         failed_result(
             "gate_closed",
             "当前正在运行固定剧本，导演不能改动舞台；等回到自由对话再试",
@@ -315,7 +307,6 @@ fn error_of(output: &str) -> String {
         .unwrap_or_else(|| "工具执行失败".to_string())
 }
 
-/// 把一段说明塞进最后一条工具结果，不追加 system 消息。
 fn attach_note(messages: &mut [LlmMessage], note: &str) {
     let Some(last) = messages.iter_mut().rev().find(|m| m.role == "tool") else {
         return;
