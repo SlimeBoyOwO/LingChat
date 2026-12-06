@@ -31,9 +31,28 @@ fn 草稿缺少事件类型时在提交入口拒绝且旧存档兼容大纲字�
         "title": "阳台", "opening": "聊天结束后", "outline": "看雨并选择聊天话题",
         "events": [{"text": "雨停了"}]
     });
-    assert!(validate_value("story", &definition.function.parameters, &value).is_err());
+    assert!(
+        validate_value("story", &definition.function.parameters, &value)
+            .unwrap_err()
+            .contains("events[0] 缺少必填字段 type")
+    );
     value["events"][0]["type"] = json!("narration");
     assert!(validate_value("story", &definition.function.parameters, &value).is_ok());
+    value["chapters"] = json!({"balcony": [{"text": "雨停了"}]});
+    assert!(
+        validate_value("story", &definition.function.parameters, &value)
+            .unwrap_err()
+            .contains("chapters.balcony[0] 缺少必填字段 type")
+    );
+    for invalid in [json!(""), json!("unknown"), json!(null), json!(42)] {
+        value["chapters"]["balcony"][0]["type"] = invalid;
+        assert!(
+            validate_value("story", &definition.function.parameters, &value)
+                .unwrap_err()
+                .contains("chapters.balcony[0].type")
+        );
+    }
+    value.as_object_mut().unwrap().remove("chapters");
     value.as_object_mut().unwrap().remove("outline");
     let plan: StoryPlan = serde_json::from_value(value).unwrap();
     assert!(plan.outline.is_empty());
@@ -54,6 +73,42 @@ async fn game() -> GameStatus {
         Default::default(),
         false,
     ))
+}
+
+#[test]
+fn 计数达到阈值立即清零且候选结束前不累计() {
+    for interval in [1, 8] {
+        let mut state = AutoStoryState {
+            enabled: true,
+            interval,
+            ..Default::default()
+        };
+        for round in 1..interval {
+            assert!(!state.complete_round());
+            assert_eq!(state.completed_rounds, round);
+        }
+        assert!(state.complete_round());
+        assert_eq!(state.phase, StoryPhase::Generating);
+        for phase in [
+            StoryPhase::Generating,
+            StoryPhase::Ready,
+            StoryPhase::Transition,
+            StoryPhase::Entering,
+            StoryPhase::Playing,
+            StoryPhase::Interrupted,
+        ] {
+            state.phase = phase;
+            assert!(!state.complete_round());
+            assert_eq!(state.completed_rounds, 0);
+        }
+        state.abandon();
+        assert_eq!(state.complete_round(), interval == 1);
+        assert_eq!(state.completed_rounds, if interval == 1 { 0 } else { 1 });
+        state.abandon();
+        state.enabled = false;
+        assert!(!state.complete_round());
+        assert_eq!(state.completed_rounds, 0);
+    }
 }
 
 #[tokio::test]

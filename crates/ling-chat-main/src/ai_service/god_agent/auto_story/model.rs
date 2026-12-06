@@ -144,6 +144,19 @@ impl Default for AutoStoryState {
 }
 
 impl AutoStoryState {
+    pub fn complete_round(&mut self) -> bool {
+        if !self.enabled || self.phase != StoryPhase::Idle {
+            return false;
+        }
+        self.completed_rounds = self.completed_rounds.saturating_add(1);
+        if self.completed_rounds < self.interval {
+            return false;
+        }
+        self.completed_rounds = 0;
+        self.phase = StoryPhase::Generating;
+        true
+    }
+
     pub fn recover(&mut self) {
         self.interval = self.interval.clamp(1, 100);
         self.request_id = None;

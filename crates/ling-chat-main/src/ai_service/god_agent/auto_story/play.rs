@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use serde_json::json;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::OwnedMutexGuard;
 
 use crate::AppState;
@@ -70,8 +70,14 @@ pub async fn spawn(
             gs.script_status = None;
             gs.current_role_id = gs.auto_story.previous_role_id;
         }
-        match result {
-            Ok(()) => {
+        {
+            let mut channels = state.script_channels.lock().await;
+            channels.input_tx = None;
+            channels.choice_tx = None;
+            channels.choice_allow_free = false;
+        }
+        match &result {
+            Ok(_) => {
                 let title = gs
                     .auto_story
                     .candidate
@@ -79,7 +85,7 @@ pub async fn spawn(
                     .map(|c| c.plan.title.clone())
                     .unwrap_or_default();
                 gs.auto_story.abandon();
-                gs.auto_story.notice = Some(format!("《{title}》已结束，已回到正常聊天"));
+                gs.auto_story.notice = Some(format!("《{title}》已结束 · 已返回自由对话"));
             },
             Err(error) => {
                 gs.auto_story.phase = StoryPhase::Interrupted;
@@ -98,10 +104,22 @@ pub async fn spawn(
             gs.auto_story.last_error = Some(format!("保存剧情结束状态失败：{error}"));
         }
         notify(&task_app, &gs);
+        if let Ok(lease) = result {
+            story_notice(&task_app, lease.id(), "剧本已结束，已返回自由对话");
+        }
     }));
 }
 
-async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<()> {
+fn story_notice(app: &AppHandle, id: &str, message: &str) {
+    tracing::info!(playback_id = id, "[AutoStory] {message}");
+    let _ = app.emit_to(
+        "main",
+        "director:story-notice",
+        json!({"id": id, "message": message}),
+    );
+}
+
+async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<StageLease> {
     let state = app.state::<AppState>();
     let core = state.god_agent.as_ref().context("导演服务不可用")?;
     let handle = game_status_handle(app).await;
@@ -171,6 +189,11 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<()>
         });
         running.store(true, std::sync::atomic::Ordering::SeqCst);
         notify(app, &gs);
+        story_notice(
+            app,
+            lease.id(),
+            &format!("已进入剧本：{}", candidate.plan.title),
+        );
     }
     let mut ctx = ScriptContext {
         db: &state.db,
@@ -240,5 +263,6 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<()>
         }
         chapter = events.get_chapter_result();
     }
-    lease.finish(&cancel).await.map_err(|e| anyhow!(e))
+    lease.flush(&cancel).await.map_err(|e| anyhow!(e))?;
+    Ok(lease)
 }

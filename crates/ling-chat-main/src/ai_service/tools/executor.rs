@@ -202,7 +202,11 @@ pub(crate) fn validate_value(path: &str, schema: &Value, value: &Value) -> Resul
                 return Err(format!("{path} 包含未知字段 {key}"));
             }
             for (key, child) in object {
-                if let Some(child_schema) = properties.get(key) {
+                if let Some(child_schema) = properties.get(key).or_else(|| {
+                    schema
+                        .get("additionalProperties")
+                        .filter(|schema| schema.is_object())
+                }) {
                     validate_value(&format!("{path}.{key}"), child_schema, child)?;
                 }
             }
@@ -228,6 +232,14 @@ pub(crate) fn validate_value(path: &str, schema: &Value, value: &Value) -> Resul
         "number" if !value.is_number() => return Err(format!("{path} 必须是 number")),
         "boolean" if !value.is_boolean() => return Err(format!("{path} 必须是 boolean")),
         _ => {},
+    }
+    if let Some(options) = schema.get("enum").and_then(Value::as_array)
+        && !options.contains(value)
+    {
+        return Err(format!(
+            "{path} 必须为以下值之一：{}；收到 {value}",
+            Value::Array(options.clone())
+        ));
     }
     Ok(())
 }

@@ -9,12 +9,12 @@
       </Toggle>
       <label class="ml-auto flex items-center gap-1">
         每
-        <input
-          class="w-12 rounded bg-black/20 px-1 py-0.5 text-center"
+        <ToolInput
+          class="mt-0 w-12 px-1 py-0.5 text-center"
           type="number"
           min="1"
           max="100"
-          :value="state.interval"
+          :model-value="state.interval"
           :disabled="saving"
           aria-label="生成小剧本的对话轮数间隔"
           @change="changeInterval"
@@ -39,6 +39,7 @@
 import { computed, ref } from "vue";
 import { useDirectorStore } from "@/stores/modules/director";
 import Toggle from "@/components/base/widget/Toggle.vue";
+import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
 
 const store = useDirectorStore();
 const state = computed(() => store.autoStory);
@@ -47,12 +48,12 @@ const status = computed(() => {
   const story = state.value;
   if (!story?.enabled) return "开启后根据聊天准备小剧情，并自动寻找自然的接入时机。";
   const labels = {
-    idle: `${story.lastError ? "上次生成失败 · " : "等待生成 · "}${story.completedRounds}/${story.interval} 轮`,
-    generating: "生成中 · 正在后台准备剧情，聊天可以继续",
-    ready: "已生成 · 等待合适的衔接时机",
-    transition: "过渡中 · 结合当前聊天逐轮铺垫",
-    entering: "准备入场 · 等待本轮对话自然结束",
-    playing: `播放中 · ${story.title ?? "小剧情"}`,
+    idle: `等待生成 · ${story.completedRounds}/${story.interval} 轮`,
+    generating: "正在生成剧本… · 聊天可以继续",
+    ready: `剧本已就绪：《${story.title}》· 等待衔接`,
+    transition: `正在引导过渡：《${story.title}》`,
+    entering: `即将进入：《${story.title}》· 等待当前对话结束`,
+    playing: `剧本进行中：《${story.title}》`,
     interrupted: "剧情已中断；关闭后重新开启可继续准备新的剧情",
   };
   return labels[story.phase];

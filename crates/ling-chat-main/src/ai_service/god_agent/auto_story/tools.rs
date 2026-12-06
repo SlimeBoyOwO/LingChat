@@ -108,52 +108,53 @@ impl Tool for SubmitStory {
         }
         plan.validate_chapters()
             .map_err(ToolError::InvalidArguments)?;
-        for event in plan
-            .events
-            .iter_mut()
-            .chain(plan.chapters.values_mut().flatten())
-        {
-            let kind = event
-                .get("type")
-                .and_then(Value::as_str)
-                .filter(|kind| !kind.trim().is_empty())
-                .ok_or_else(|| ToolError::InvalidArguments("剧本事件缺少有效的 type；请使用例如 {\"type\":\"narration\",\"text\":\"旁白\"} 的扁平结构".into()))?
-                .to_string();
-            if !STORY_EVENTS.contains(&kind.as_str()) {
-                return Err(ToolError::InvalidArguments(format!(
-                    "自动小剧本尚不支持事件 {kind}"
-                )));
-            }
-            let mut arguments = event.clone();
-            arguments.as_object_mut().unwrap().remove("type");
-            let condition = arguments.as_object_mut().unwrap().remove("condition");
-            if condition.as_ref().is_some_and(|value| !value.is_string()) {
-                return Err(ToolError::InvalidArguments(
-                    "事件 condition 必须为字符串".into(),
-                ));
-            }
-            if matches!(
-                kind.as_str(),
-                "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
-            ) {
-                let name = arguments
-                    .get("character")
+        for (chapter, events) in std::iter::once(("intro", &mut plan.events)).chain(
+            plan.chapters
+                .iter_mut()
+                .map(|(key, events)| (key.as_str(), events)),
+        ) {
+            for (index, event) in events.iter_mut().enumerate() {
+                let location = format!("章节 {chapter} 第 {} 个事件", index + 1);
+                let invalid =
+                    |message: String| ToolError::InvalidArguments(format!("{location}：{message}"));
+                let kind = event
+                    .get("type")
                     .and_then(Value::as_str)
-                    .unwrap_or("MAIN");
-                if name != "MAIN" && !plan.roles.contains_key(name) {
-                    return Err(ToolError::InvalidArguments(format!(
-                        "角色 {name} 未在 roles 中绑定"
-                    )));
+                    .filter(|kind| !kind.trim().is_empty())
+                    .ok_or_else(|| invalid("缺少有效的 type，事件字段须平铺在同一个对象中".into()))?
+                    .to_string();
+                if !STORY_EVENTS.contains(&kind.as_str()) {
+                    return Err(invalid(format!("自动小剧本尚不支持事件 {kind}")));
                 }
-                if arguments.get("character").is_none() {
-                    arguments["character"] = json!("MAIN");
+                let mut arguments = event.clone();
+                arguments.as_object_mut().unwrap().remove("type");
+                let condition = arguments.as_object_mut().unwrap().remove("condition");
+                if condition.as_ref().is_some_and(|value| !value.is_string()) {
+                    return Err(invalid("事件 condition 必须为字符串".into()));
                 }
+                if matches!(
+                    kind.as_str(),
+                    "ai_dialogue" | "free_dialogue" | "dialogue" | "modify_character"
+                ) {
+                    let name = arguments
+                        .get("character")
+                        .and_then(Value::as_str)
+                        .unwrap_or("MAIN");
+                    if name != "MAIN" && !plan.roles.contains_key(name) {
+                        return Err(invalid(format!("角色 {name} 未在 roles 中绑定")));
+                    }
+                    if arguments.get("character").is_none() {
+                        arguments["character"] = json!("MAIN");
+                    }
+                }
+                *event = validate_event(&kind, &arguments, &app)
+                    .await
+                    .map_err(|error| invalid(error.to_string()))?;
+                if let Some(condition) = condition {
+                    event["condition"] = condition;
+                }
+                validate_actions(event).map_err(invalid)?;
             }
-            *event = validate_event(&kind, &arguments, &app).await?;
-            if let Some(condition) = condition {
-                event["condition"] = condition;
-            }
-            validate_actions(event).map_err(ToolError::InvalidArguments)?;
         }
         Ok(json!({"ok": true, "plan": plan}))
     }
@@ -196,7 +197,9 @@ pub(super) fn validate_actions(event: &Value) -> Result<(), String> {
                 Some("set_var") => {
                     parse_variable_action(content).map_err(|error| error.to_string())?;
                 },
-                Some("add_line") if kind == "choices" => {},
+                Some("add_line") => {
+                    return Err("自动小剧本会记录玩家的真实选择，请移除 add_line 动作".into());
+                },
                 _ => return Err(format!("{kind} 包含不支持的动作")),
             }
         }

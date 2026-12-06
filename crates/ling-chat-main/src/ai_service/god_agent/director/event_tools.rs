@@ -51,7 +51,7 @@ fn spec_of(type_key: &str) -> Option<EventSpec> {
         .find(|e| e.type_key == type_key)
 }
 
-/// 从事件字典生成参数 Schema，不手抄第二份字段表。
+/// 从事件字典生成工具参数 Schema。
 fn parameters_of(spec: &EventSpec) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
@@ -300,20 +300,6 @@ pub(crate) async fn validate_event(
         ));
     }
 
-    let known: std::collections::HashSet<&str> = spec
-        .fields
-        .iter()
-        .map(|f| f.key)
-        .chain(["duration"])
-        .collect();
-    if let Some(extra) = object.keys().find(|k| !known.contains(k.as_str())) {
-        let allowed: Vec<&str> = known.iter().copied().collect();
-        return Err(ToolError::InvalidArguments(format!(
-            "参数里出现了 {type_key} 不认识的字段 {extra}；允许的字段：{}",
-            allowed.join("、")
-        )));
-    }
-
     let mut out = Map::new();
     out.insert("type".into(), json!(type_key));
 
@@ -342,17 +328,6 @@ pub(crate) async fn validate_event(
         }
         let Some(value) = value else { continue };
 
-        // 执行器那层不校验枚举，必须自己兜
-        if let Some(text) = value.as_str()
-            && !field.options.is_empty()
-            && !field.options.iter().any(|o| o == text)
-        {
-            return Err(ToolError::InvalidArguments(format!(
-                "{type_key} 的 {} 只接受：{}；收到 {text}",
-                field.key,
-                field.options.join(" / ")
-            )));
-        }
         if let Some(kind) = field.asset_kind
             && let Some(text) = value.as_str()
             && !text.trim().is_empty()

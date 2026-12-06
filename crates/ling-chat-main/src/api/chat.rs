@@ -141,13 +141,17 @@ async fn dispatch_chat_turn(
     let user_name = game_status.lock().await.player.user_name.clone();
     // 捕获当前试玩代号（自由对话恒等，行为不变）
     let preview_generation = game_status.lock().await.preview_generation;
-    let eligible_story = game_status
-        .lock()
-        .await
-        .auto_story
-        .candidate
-        .as_ref()
-        .map(|c| c.id.clone());
+    let (eligible_story, counting_round) = {
+        let gs = game_status.lock().await;
+        (
+            gs.auto_story.candidate.as_ref().map(|c| c.id.clone()),
+            (gs.auto_story.enabled
+                && gs.auto_story.phase
+                    == crate::ai_service::god_agent::auto_story::model::StoryPhase::Idle
+                && gs.script_status.is_none())
+            .then(|| gs.auto_story_cancel.clone()),
+        )
+    };
 
     // 当轮附带的多模态图片 data URL（原生识图路径专用，不写入记忆）
     let mut transient_image: Option<String> = None;
@@ -350,10 +354,14 @@ async fn dispatch_chat_turn(
         match result {
             Ok(acc) => {
                 tracing::info!("消息生成完成，长度: {}", acc.len());
-                if user_turn && has_reply {
+                if user_turn
+                    && has_reply
+                    && let Some(counting_round) = counting_round
+                {
                     crate::ai_service::god_agent::auto_story::runtime::completed_turn(
                         app,
                         preview_generation,
+                        &counting_round,
                     )
                     .await;
                 }

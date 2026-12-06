@@ -241,10 +241,20 @@ pub async fn before_turn(
     {
         return TransitionTurn::default();
     }
+    gs.auto_story.candidate.as_mut().unwrap().transition_turns += 1;
     let decision = match result {
         Ok(decision) => decision,
         Err(error) => {
-            gs.auto_story.last_error = Some(error.to_string());
+            if gs.auto_story.candidate.as_ref().unwrap().transition_turns >= 16 {
+                gs.auto_story.abandon();
+                gs.auto_story.notice =
+                    Some("衔接尝试已达上限，本次候选已放弃；从下一轮自由聊天重新计数".into());
+            }
+            gs.auto_story.last_error = Some(format!("衔接失败，本轮继续自由聊天：{error}"));
+            if let Err(error) = persist(app, &gs).await {
+                gs.auto_story.phase = StoryPhase::Interrupted;
+                gs.auto_story.last_error = Some(format!("保存衔接状态失败：{error}"));
+            }
             notify(app, &gs);
             return TransitionTurn::default();
         },
@@ -252,6 +262,7 @@ pub async fn before_turn(
     let mut turn = TransitionTurn::default();
     let mut narrated = false;
     gs.auto_story.last_error = None;
+    tracing::info!(action = ?decision.action, candidate_id = %candidate.id, "[AutoStory] 衔接判断完成");
     gs.auto_story.notice = Some(format!(
         "{}：{}",
         match decision.action {
@@ -269,8 +280,7 @@ pub async fn before_turn(
             turn.enter_candidate = Some(candidate.id);
         },
         TransitionAction::Wait | TransitionAction::Guide => {
-            gs.auto_story.candidate.as_mut().unwrap().transition_turns += 1;
-            if gs.auto_story.candidate.as_ref().unwrap().transition_turns > 16 {
+            if gs.auto_story.candidate.as_ref().unwrap().transition_turns >= 16 {
                 gs.auto_story.abandon();
                 gs.auto_story.notice =
                     Some("本次剧情未找到合适的接入时机，后续聊天将准备新的剧情".into());
@@ -338,7 +348,7 @@ pub async fn before_turn(
     turn
 }
 
-pub async fn completed_turn(app: AppHandle, generation: u64) {
+pub async fn completed_turn(app: AppHandle, generation: u64, counting_round: &CancellationToken) {
     let state = app.state::<AppState>();
     let Some(core) = state.god_agent.clone() else {
         return;
@@ -350,16 +360,16 @@ pub async fn completed_turn(app: AppHandle, generation: u64) {
     let pending = {
         let _guard = core.director.save_gate.lock().await;
         let mut gs = handle.lock().await;
-        if gs.preview_generation != generation
+        if counting_round.is_cancelled()
+            || gs.preview_generation != generation
             || !gs.auto_story.enabled
             || gs.auto_story.phase != StoryPhase::Idle
         {
             return;
         }
-        gs.auto_story.completed_rounds = gs.auto_story.completed_rounds.saturating_add(1);
-        let pending = if gs.auto_story.completed_rounds >= gs.auto_story.interval {
+        let pending = if gs.auto_story.complete_round() {
             let id = uuid::Uuid::new_v4().to_string();
-            gs.auto_story.phase = StoryPhase::Generating;
+            tracing::info!(request_id = %id, "[AutoStory] 达到阈值，开始后台生成");
             gs.auto_story.request_id = Some(id.clone());
             gs.auto_story.last_error = None;
             gs.auto_story.notice = Some("正在根据近期聊天生成剧情和大纲".into());
@@ -409,6 +419,7 @@ async fn generate(
     gs.auto_story.completed_rounds = 0;
     match result {
         Ok(plan) => {
+            tracing::info!(request_id = %id, title = %plan.title, "[AutoStory] 候选已就绪");
             gs.auto_story.candidate = Some(StoryCandidate {
                 id,
                 plan,
@@ -420,6 +431,7 @@ async fn generate(
                 Some("剧情已生成，可展开查看大纲；下一轮聊天开始判断衔接".into());
         },
         Err(error) => {
+            tracing::warn!(request_id = %id, "[AutoStory] 生成失败：{error}");
             gs.auto_story.phase = StoryPhase::Idle;
             gs.auto_story.last_error = Some(format!("小剧本生成失败：{error}"));
             gs.auto_story.notice = Some("本次未生成可播放剧情，达到设定轮数后重新准备".into());
@@ -467,6 +479,7 @@ async fn generate_plan(app: &AppHandle, core: &GodAgentCore, context: Value) -> 
     match parse_result(&output, SUBMIT_STORY, "plan") {
         Ok(plan) => Ok(plan),
         Err(error) => {
+            tracing::warn!("[AutoStory] 草稿校验失败，仅修正一次：{error}");
             task.payload = json!({
                 "original_request": serde_json::from_str::<Value>(&task.payload)?,
                 "previous_submission": output.calls.iter().filter(|call| call.name == SUBMIT_STORY).map(|call| &call.arguments).collect::<Vec<_>>(),

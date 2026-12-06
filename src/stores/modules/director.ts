@@ -8,6 +8,7 @@
  */
 import { Channel } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
+import type { ToolRun } from "@/stores/modules/agent/state";
 import * as api from "@/api/services/director";
 import type { DirectorAgentEvent, DirectorContext, DirectorMessage } from "@/api/services/director";
 
@@ -22,16 +23,6 @@ export const DIRECTOR_MAX_WIDTH = 720;
 export interface DirectorStreaming {
   content: string;
   reasoning: string;
-}
-
-/** 一笔本轮工具调用，供「工具页」的「本轮进行中」段展示。 */
-export interface DirectorActiveCall {
-  callId: string;
-  tool: string;
-  args: unknown;
-  ok: boolean | null;
-  output: string;
-  error: string | null;
 }
 
 export interface DirectorStoreState {
@@ -49,12 +40,12 @@ export interface DirectorStoreState {
   running: boolean;
   messages: DirectorMessage[];
   streaming: DirectorStreaming | null;
-  activeCalls: DirectorActiveCall[];
+  activeCalls: ToolRun[];
   status: string;
   error: string;
   context: DirectorContext | null;
   loadingContext: boolean;
-  toolHistory: DirectorMessage[];
+  toolHistory: ToolRun[];
   loadingTools: boolean;
   autoStory: api.AutoStoryState | null;
 }
@@ -253,17 +244,15 @@ export const useDirectorStore = defineStore("director", {
             callId: event.call_id,
             tool: event.tool,
             args: event.args,
-            ok: null,
+            status: "running",
             output: "",
-            error: null,
           });
           break;
         case "tool_result": {
           const call = this.activeCalls.find((c) => c.callId === event.call_id);
           if (call) {
-            call.ok = event.ok;
-            call.output = event.output;
-            call.error = event.error;
+            call.status = event.ok ? "done" : "error";
+            call.output = event.output || event.error || "";
           }
           break;
         }
@@ -287,7 +276,8 @@ export const useDirectorStore = defineStore("director", {
       this.status = "";
       // 本轮工具调用并入历史，供工具页「历史」段展示
       if (calls.length > 0) {
-        this.toolHistory = [...this.toolHistory, ...calls.flatMap(callToMessages)];
+        this.toolHistory = [...new Map([...this.toolHistory, ...calls].map((call) => [call.callId, call])).values()];
+        this.activeCalls = [];
       }
       opSeq++;
       if (!s) return;
@@ -306,6 +296,12 @@ export const useDirectorStore = defineStore("director", {
     fail(message: string) {
       const s = this.streaming;
       this.error = message;
+      for (const call of this.activeCalls) {
+        if (call.status === "running") {
+          call.status = "error";
+          call.output = message;
+        }
+      }
       this.streaming = null;
       this.running = false;
       this.status = "";
@@ -370,7 +366,7 @@ export const useDirectorStore = defineStore("director", {
       try {
         const history = await api.getDirectorToolHistory();
         if (gen !== opSeq) return;
-        this.toolHistory = history;
+        this.toolHistory = historyCalls(history);
       } catch (err) {
         if (gen !== opSeq) return;
         this.toolHistory = [];
@@ -386,19 +382,15 @@ export const useDirectorStore = defineStore("director", {
 let opSeq = 0;
 let autoSeq = 0;
 
-/** 一笔本轮调用落成 assistant(tool_calls) + tool 结果两条，工具页按这个配对展示。 */
-function callToMessages(call: DirectorActiveCall): DirectorMessage[] {
-  const toolCallId = call.callId || `local-${call.tool}`;
-  return [
-    emptyMessage("assistant", "", {
-      toolCalls: [
-        {
-          id: toolCallId,
-          type: "function",
-          function: { name: `director_${call.tool}`, arguments: JSON.stringify(call.args ?? {}) },
-        },
-      ],
-    }),
-    emptyMessage("tool", call.output, { toolCallId }),
-  ];
+/** 后端历史在读取时转换为工具卡片数据。 */
+function historyCalls(messages: DirectorMessage[]): ToolRun[] {
+  const results = new Map(messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId, m.content]));
+  return messages.flatMap((message) => (message.toolCalls ?? []).map((call): ToolRun => {
+    const output = results.get(call.id);
+    let args = {};
+    let status: ToolRun["status"] = output === undefined ? "error" : "done";
+    try { args = JSON.parse(call.function.arguments); } catch { /* 原始参数供详情展示 */ }
+    try { if (output && JSON.parse(output).ok === false) status = "error"; } catch { /* 非 JSON 结果按正文展示 */ }
+    return { callId: call.id, tool: call.function.name.replace(/^director_/, ""), args, rawArgs: call.function.arguments, status, output: output ?? "未收到工具执行结果" };
+  }));
 }

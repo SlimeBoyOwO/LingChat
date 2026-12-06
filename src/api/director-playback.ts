@@ -4,6 +4,8 @@ import { eventQueue } from "@/core/events/event-queue";
 import { useScriptEditorStore } from "@/stores/modules/script-editor";
 import type { ScriptEventType } from "@/types";
 import { useDirectorStore } from "@/stores/modules/director";
+import { useGameStore } from "@/stores/modules/game";
+import { useUIStore } from "@/stores/modules/ui/ui";
 
 interface StageSignal {
   id: string;
@@ -16,6 +18,16 @@ interface StageSignal {
 export function initializeDirectorPlayback() {
   const window = getCurrentWindow();
   if (window.label !== "main") return;
+  void window.listen<{ id: string; message: string }>("director:story-notice", ({ payload }) => {
+    if (useGameStore().runningScript?.directorPlaybackId !== payload.id) return;
+    useUIStore().showNotification({
+      type: "info",
+      title: "自动小剧本",
+      message: payload.message,
+      duration: 3500,
+      skipTipsCheck: true,
+    });
+  });
   void window.listen("director:auto-story", () => {
     void useDirectorStore().loadAutoStory();
   });
