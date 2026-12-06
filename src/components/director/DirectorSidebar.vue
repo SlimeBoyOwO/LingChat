@@ -33,7 +33,9 @@
           $t("game.director.title")
         }}</span>
         <span class="min-w-0 truncate text-[0.64rem] text-white/40">{{ saveLabel }}</span>
-        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45">{{ statusLabel }}</span>
+        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45"
+          >手动导演 · {{ statusLabel }}</span
+        >
         <button
           class="ml-0.5 shrink-0 rounded-md p-1 text-white/40 transition-colors hover:bg-white/10 hover:text-white/85"
           @click="store.open = false"
