@@ -30,9 +30,7 @@
             <h3
               class="text-xl tracking-tight"
               :class="
-                isStage
-                  ? 'font-journal font-bold'
-                  : ['font-black', isGlass ? 'text-brand' : 'text-slate-800']
+                isStage ? 'font-bold' : ['font-black', isGlass ? 'text-brand' : 'text-slate-800']
               "
             >
               {{ title }}

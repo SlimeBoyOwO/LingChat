@@ -14,7 +14,7 @@
       class="index-paper journal-grid min-h-0 min-w-0 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] border-b border-(--rule) px-4 py-3 md:overflow-y-auto md:border-e md:border-b-0 md:px-5 md:py-7 max-md:landscape:overflow-y-auto max-md:landscape:border-e max-md:landscape:border-b-0"
     >
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 md:block">
-        <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
+        <h2 class="flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
           <component
             :is="icon"
             :size="20"
@@ -34,7 +34,7 @@
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-baseline gap-1.5 md:block">
               <p class="text-xs font-medium text-(--muted)">{{ progressLabel }}</p>
-              <p class="font-journal flex items-baseline gap-1.5 leading-none tabular-nums">
+              <p class="flex items-baseline gap-1.5 leading-none tabular-nums">
                 <strong class="text-2xl font-medium text-(--earned) md:text-[40px]">{{
                   completed
                 }}</strong>

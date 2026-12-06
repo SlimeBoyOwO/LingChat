@@ -3,7 +3,7 @@
     <header
       class="mx-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-(--rule) py-3 md:mx-7 md:pt-6"
     >
-      <h3 class="font-journal flex items-center gap-2 text-lg font-bold md:text-2xl">
+      <h3 class="flex items-center gap-2 text-lg font-bold md:text-2xl">
         <BookHeart :size="20" class="text-(--rose)" />{{ t("ui.affection.bondStories") }}
       </h3>
       <div v-if="adventures.length" class="flex items-center gap-1 text-(--accent-color)">

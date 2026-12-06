@@ -160,7 +160,7 @@
                 />
                 <div class="min-w-0 flex-1 basis-60">
                   <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <span class="font-journal truncate text-2xl font-bold tracking-wide">
+                    <span class="truncate text-2xl font-bold tracking-wide">
                       {{ currentIdentity.name }}
                     </span>
                     <span

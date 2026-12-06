@@ -57,12 +57,12 @@
                     class="size-full object-cover"
                     @error="emit('imageError', avatarUrl)"
                   />
-                  <span v-else aria-hidden="true" class="font-journal text-4xl">
+                  <span v-else aria-hidden="true" class="text-4xl">
                     {{ Array.from(role.roleName)[0] || "♡" }}
                   </span>
                 </div>
                 <figcaption
-                  class="font-journal journal-narrow:px-[2px] journal-narrow:pt-[3px] journal-narrow:pb-[5px] journal-narrow:text-[16px] px-[3px] pt-[6px] pb-[8px] text-center text-[20px] leading-[1.3] font-bold wrap-anywhere text-(--photo-ink)"
+                  class="journal-narrow:px-[2px] journal-narrow:pt-[3px] journal-narrow:pb-[5px] journal-narrow:text-[16px] px-[3px] pt-[6px] pb-[8px] text-center text-[20px] leading-[1.3] font-bold wrap-anywhere text-(--photo-ink)"
                 >
                   {{ role.roleName }}
                 </figcaption>

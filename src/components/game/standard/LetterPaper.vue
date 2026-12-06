@@ -50,9 +50,7 @@
           <span class="text-sm font-semibold tracking-widest text-(--paper-ink)">{{
             t("ui.letterPaper.title")
           }}</span>
-          <span class="font-serif text-xs tracking-wide italic"
-            >· {{ t("ui.letterPaper.subtitle") }}</span
-          >
+          <span class="text-xs tracking-wide italic">· {{ t("ui.letterPaper.subtitle") }}</span>
         </div>
         <div class="ml-auto flex items-center gap-0.5">
           <template v-if="letter.current">

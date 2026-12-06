@@ -68,7 +68,7 @@
             :size="20"
             class="text-(--rose)"
           />
-          <h3 class="font-journal text-lg font-bold md:text-2xl">
+          <h3 class="text-lg font-bold md:text-2xl">
             {{
               t(tab === "bond" ? "ui.affection.bondStories" : "settings.adventure.standalone.title")
             }}

@@ -82,7 +82,7 @@
           :size="19"
           class="shrink-0 text-(--rose)"
         />
-        <h3 class="font-journal min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
+        <h3 class="min-w-0 flex-1 text-lg font-bold break-words md:text-2xl">
           {{ currentPage.name }}
         </h3>
         <span

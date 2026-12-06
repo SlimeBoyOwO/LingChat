@@ -21,7 +21,7 @@
       >
         <slot name="lead" />
         <div class="min-w-0 flex-1">
-          <h2 class="font-journal truncate text-lg font-bold md:text-2xl">{{ title }}</h2>
+          <h2 class="truncate text-lg font-bold md:text-2xl">{{ title }}</h2>
           <p v-if="subtitle" class="mt-1 truncate text-xs text-(--muted) md:text-sm">
             {{ subtitle }}
           </p>

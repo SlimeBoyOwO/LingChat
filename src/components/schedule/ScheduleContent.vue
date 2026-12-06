@@ -5,7 +5,7 @@
     :subtitle="titleInfo.subtitle"
   >
     <template #index>
-      <h2 class="font-journal flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
+      <h2 class="flex items-center gap-2 text-lg font-bold tracking-wide md:text-xl">
         <PawPrint
           :size="20"
           :stroke-width="1.7"

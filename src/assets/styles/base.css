@@ -3,15 +3,16 @@
 @import "./glass-stage.css";
 
 @theme {
-  /* 字体配置 */
+  /* 字体配置：显式列出中文字体名，避免中文由系统随机回退而前后不一致 */
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
   --font-mono:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
 
   /* 用户自定义字体名（为空走 --font-sans 默认栈）；运行时由设置覆盖 */
   --font-app: "";
-  --font-journal: var(--font-app), Georgia, "Songti SC", SimSun, serif;
 
   /* 颜色配置 */
   --color-brand: var(--accent-color);

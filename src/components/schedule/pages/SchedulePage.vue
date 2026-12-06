@@ -61,7 +61,7 @@
       class="group flex items-start gap-4 border-b border-(--rule) py-4 last:border-b-0"
     >
       <span
-        class="font-journal mt-0.5 w-14 shrink-0 text-lg leading-tight font-semibold text-(--binding) tabular-nums"
+        class="mt-0.5 w-14 shrink-0 text-lg leading-tight font-semibold text-(--binding) tabular-nums"
         >{{ item.time || "--:--" }}</span
       >
       <div class="min-w-0 flex-1">

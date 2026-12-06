@@ -16,7 +16,7 @@
         >
           <ChevronLeft :size="19" />
         </button>
-        <h3 class="font-journal text-lg font-bold tabular-nums md:text-xl">
+        <h3 class="text-lg font-bold tabular-nums md:text-xl">
           {{ $t("ui.calendarPage.yearMonth", { year: calendarYear, month: calendarMonth + 1 }) }}
         </h3>
         <button

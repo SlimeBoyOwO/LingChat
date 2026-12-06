@@ -19,7 +19,7 @@
           class="grid size-10 shrink-0 place-items-center rounded-full border border-current text-(--rose)"
           aria-hidden="true"
         >
-          <span v-if="masked" class="font-serif text-xl">?</span>
+          <span v-if="masked" class="text-xl">?</span>
           <img
             v-else-if="isImageIcon(achievement.icon)"
             :src="achievement.icon"
@@ -32,7 +32,7 @@
           <span class="text-xs font-medium text-(--rose)">
             {{ $t(`settings.achievement.kinds.${kind}`) }}
           </span>
-          <h3 :id="titleId" class="font-journal text-xl leading-tight font-bold break-words">
+          <h3 :id="titleId" class="text-xl leading-tight font-bold break-words">
             {{ title }}
           </h3>
         </div>

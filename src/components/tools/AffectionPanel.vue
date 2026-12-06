@@ -85,7 +85,7 @@
                       class="score tabular-nums"
                       :class="
                         compact
-                          ? 'font-journal journal-narrow:text-[42px] text-[52px] leading-[1.04] font-medium text-(--ink)'
+                          ? 'journal-narrow:text-[42px] text-[52px] leading-[1.04] font-medium text-(--ink)'
                           : 'text-[1.45rem] leading-[1.15] font-semibold'
                       "
                       >{{ average }}</strong

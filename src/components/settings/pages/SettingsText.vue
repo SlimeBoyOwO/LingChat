@@ -7,7 +7,7 @@
       :subtitle="$t(`settings.text.sections.${section}.desc`)"
     >
       <template #index>
-        <h2 class="font-journal flex items-center gap-3 text-lg font-bold md:text-2xl">
+        <h2 class="flex items-center gap-3 text-lg font-bold md:text-2xl">
           <SlidersHorizontal
             :size="22"
             :stroke-width="1.7"
@@ -335,7 +335,7 @@
               <div class="space-y-1.5 text-sm">
                 <div class="flex items-baseline justify-between gap-3">
                   <span class="text-(--muted)">{{ $t("settings.text.ttsCache.current") }}</span>
-                  <span class="font-journal text-base font-semibold">{{ ttsCacheSize }}</span>
+                  <span class="text-base font-semibold">{{ ttsCacheSize }}</span>
                 </div>
                 <p class="text-xs text-(--muted)">
                   {{ $t("settings.text.ttsCache.files", { count: ttsCacheFiles }) }} ·
@@ -456,10 +456,10 @@
           <h3 class="stage-caption">{{ $t("settings.text.update.title") }}</h3>
           <div class="stage-list">
             <GlassRow :title="$t('settings.text.update.appVersion')">
-              <span class="font-journal text-base font-semibold">v{{ currentAppVersion }}</span>
+              <span class="text-base font-semibold">v{{ currentAppVersion }}</span>
             </GlassRow>
             <GlassRow :title="$t('settings.text.update.dataVersion')">
-              <span class="font-journal text-base font-semibold">v{{ currentDataVersion }}</span>
+              <span class="text-base font-semibold">v{{ currentDataVersion }}</span>
             </GlassRow>
             <div class="space-y-3 px-4 py-3.5 md:px-5">
               <p v-if="updateStatusText" :class="updateStatusColor" class="text-sm font-medium">
@@ -1165,7 +1165,7 @@ const fontFamily = computed({
   set: (val: string) => settingsStore.update("text.fontFamily", val),
 });
 const SOFTWARE_DEFAULT_STACK =
-  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const demoFontFamily = computed(() =>
   fontFamily.value ? `'${fontFamily.value}'` : SOFTWARE_DEFAULT_STACK,
 );

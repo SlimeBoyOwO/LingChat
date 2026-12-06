@@ -8,7 +8,7 @@
       :fill="FILL_SECTIONS.has(section)"
     >
       <template #index>
-        <h2 class="font-journal flex items-center gap-3 text-lg font-bold md:text-2xl">
+        <h2 class="flex items-center gap-3 text-lg font-bold md:text-2xl">
           <Settings2 :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
           {{ $t("nav.advance") }}
         </h2>

@@ -6,7 +6,7 @@
     >
       <div>
         <History :size="36" :stroke-width="1.4" class="mx-auto text-(--muted)" />
-        <p class="font-journal mt-4 text-lg text-(--muted)">{{ $t("settings.history.empty") }}</p>
+        <p class="mt-4 text-lg text-(--muted)">{{ $t("settings.history.empty") }}</p>
       </div>
     </div>
 
@@ -230,10 +230,7 @@
 
               <!-- 角色台词 -->
               <div v-else>
-                <div
-                  class="font-journal mb-1 text-[17px] font-semibold"
-                  :style="{ color: nameColor(block) }"
-                >
+                <div class="mb-1 text-[17px] font-semibold" :style="{ color: nameColor(block) }">
                   {{ block.name }}
                 </div>
 

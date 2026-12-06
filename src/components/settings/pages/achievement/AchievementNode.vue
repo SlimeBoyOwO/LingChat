@@ -17,7 +17,7 @@
         class="seal absolute inset-0 rounded-full border-[1.5px] border-(--seal-line) bg-(--seal-paper) group-data-[kind=achievement]:rounded-[12px] before:absolute before:inset-[3px] before:rounded-[inherit] before:border before:border-(--seal-line)"
         :class="achievement.unlocked ? 'before:border-solid' : 'before:border-dashed'"
       ></span>
-      <span v-if="masked" class="relative font-serif text-2xl">?</span>
+      <span v-if="masked" class="relative text-2xl">?</span>
       <img
         v-else-if="isImageIcon(achievement.icon)"
         :src="achievement.icon"
