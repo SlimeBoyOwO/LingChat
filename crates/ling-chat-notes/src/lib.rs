@@ -1,6 +1,6 @@
 //! LingChat 手动笔记存储库与语义检索基础。
 //!
-//! 笔记存储布局：`<data_dir>/game_data/notes/<角色名>.json`，每个角色一个文件，
+//! 笔记存储布局：`<data_dir>/notes/<角色名>.json`，每个角色一个文件，
 //! 内容为 `Note` 数组。本 crate 不依赖 tauri，只做文件层读写，
 //! 角色名到文件的映射与路径安全由本 crate 负责。
 //!
@@ -83,10 +83,10 @@ pub struct NotesStore {
 }
 
 impl NotesStore {
-    /// 以数据目录为基准创建存储，笔记落在 `<data_dir>/game_data/notes`。
+    /// 以数据目录为基准创建存储，笔记落在 `<data_dir>/notes`。
     pub fn new(data_dir: impl AsRef<Path>) -> Self {
         Self {
-            root: data_dir.as_ref().join("game_data").join("notes"),
+            root: data_dir.as_ref().join("notes"),
         }
     }
 

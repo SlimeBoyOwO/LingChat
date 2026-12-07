@@ -123,7 +123,7 @@ description: LingChat 剧本编辑器技能。当用户需要为 LingChat 创建
 
 ## 其它参考
 
-- 配置字段表：`game_data/skills/lingchat-script-editor/references/story-config-reference.md`
-- 17 种事件：`game_data/skills/lingchat-script-editor/references/event-reference.md`
-- 设计原则示范：`game_data/skills/lingchat-script-editor/references/design-principles.md`
-- 角色卡字段：`game_data/skills/lingchat-script-editor/references/character-reference.md`
+- 配置字段表：`skills/lingchat-script-editor/references/story-config-reference.md`
+- 17 种事件：`skills/lingchat-script-editor/references/event-reference.md`
+- 设计原则示范：`skills/lingchat-script-editor/references/design-principles.md`
+- 角色卡字段：`skills/lingchat-script-editor/references/character-reference.md`

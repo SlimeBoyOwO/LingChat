@@ -205,7 +205,7 @@ id: Intro/02
 - 直到剧本需要推进的时候，再使用`prompt`来引导剧情走向。剧本中应当在一些地方留给玩家与角色互动的机会，让玩家有故事的参与感。
 - 作为一个`AI-GALGAME`引擎，你作为剧本编写者，主要任务是提供故事背景，引导剧情走向，充分的给角色和玩家自由发挥的空间，仅当必要的时候使用`prompt`来引导剧情走向。可以通过大量的`无prompt`，极少量的`旁白`来实现这样的效果最佳。
 
-> 以上原则的完整示范（错误示范 / 正确示范 / 固定台词示范）见 `game_data/skills/lingchat-script-editor/references/design-principles.md`。
+> 以上原则的完整示范（错误示范 / 正确示范 / 固定台词示范）见 `skills/lingchat-script-editor/references/design-principles.md`。
 
 ## 素材
 

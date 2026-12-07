@@ -13,7 +13,7 @@
 
 尚未产生存档时，笔记先暂存在 `GameStatus` 内存里；首次创建存档或首次自动存档时一次性写入该存档。新建或覆盖其他存档时，用当前会话的笔记整体替换目标档（存档是快照）；读档则切换为该档自己的笔记，并把该档笔记预加载到内存，后续检索不再查库。读档、新游戏、清空对话等会话边界会丢弃未落盘的暂存。
 
-存储位置：存档笔记落 SQLite 的 `save_note` 表（主键 `(save_id, id)`，另有 `content` / `tags` / `created_at`），随存档删除由应用层清理。全局角色笔记仍是 `<data_dir>/game_data/notes/<角色展示名>.json`。
+存储位置：存档笔记落 SQLite 的 `save_note` 表（主键 `(save_id, id)`，另有 `content` / `tags` / `created_at`），随存档删除由应用层清理。全局角色笔记仍是 `<data_dir>/notes/<角色展示名>.json`。
 
 ## 工具行为
 

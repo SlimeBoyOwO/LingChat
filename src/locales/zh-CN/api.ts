@@ -85,7 +85,7 @@ export default {
         27: "创意工坊在 Github 讨论区，上传自己的创意吧！",
         28: "如果有部分界面无法加载，记得用国际网络捏",
         29: "通用设置界面有 LingChat 文档可以查看，你需要的所有知识！",
-        30: "你可以在 data/game_data/skills 增加任何你想给 AI 的技能库！",
+        30: "你可以在 data/skills 增加任何你想给 AI 的技能库！",
       },
       ads: {
         0: "给LingChat点点star喵，给LingChat点点star谢谢喵",

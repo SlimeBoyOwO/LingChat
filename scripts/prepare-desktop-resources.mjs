@@ -103,9 +103,10 @@ console.log(`   game_data: ${gameDataFiles.length} 个文件`);
 
 let gameDataCount = 0;
 if (isMobile) {
-  // 移动端：game_data 已打包进 data.7z，这里只创建空占位目录，
+  // 移动端：game_data / skills 已打包进 data.7z，这里只创建空占位目录，
   // 满足 tauri-cli inject_resources 对 bundle.resources 源路径的校验。
   mkdirSync(join(stagingDir, "game_data"), { recursive: true });
+  mkdirSync(join(stagingDir, "skills"), { recursive: true });
 } else {
   for (const subPath of gameDataFiles) {
     const src = join(projectRoot, "data", subPath);
@@ -180,6 +181,7 @@ function walkForManifest(baseDir, relDir, files) {
 }
 
 walkForManifest(stagingDir, "game_data", manifest.files);
+walkForManifest(stagingDir, "skills", manifest.files);
 
 const sortedKeys = Object.keys(manifest.files).sort();
 const sortedFiles = {};

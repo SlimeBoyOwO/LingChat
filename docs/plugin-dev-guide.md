@@ -1062,7 +1062,7 @@ trigger_proactive("")
 
 任务内容由插件给：任务说明、用户消息、提交工具的名称与参数 schema 都随请求传入，宿主不解释具体领域。`kind` 只是标签，用于任务 id 与信号回传。
 
-请求还可以带 `skills`：技能名数组。宿主先找**发起任务的插件自己**的 `skills/<name>/SKILL.md`，找不到再退回全局技能库 `data/game_data/skills/<name>`；找到后把 `SKILL.md` 注入 system prompt，并给导演一个只读的 `skill_read(skill, path)` 工具，用来读技能目录内的参考文件。插件把技能随插件目录一起分发即可，不用登记到全局技能库。
+请求还可以带 `skills`：技能名数组。宿主先找**发起任务的插件自己**的 `skills/<name>/SKILL.md`，找不到再退回全局技能库 `data/skills/<name>`；找到后把 `SKILL.md` 注入 system prompt，并给导演一个只读的 `skill_read(skill, path)` 工具，用来读技能目录内的参考文件。插件把技能随插件目录一起分发即可，不用登记到全局技能库。
 
 ```python
 from plugin_host import director_task_start, director_task_status, director_task_take

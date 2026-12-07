@@ -52,6 +52,7 @@
     "createUpdaterArtifacts": true,
     "resources": {
       ".bundled_resources/game_data/": "data/.official/game_data/",
+      ".bundled_resources/skills/": "data/.official/skills/",
       ".bundled_resources/third_party/": "data/third_party/",
       ".bundled_resources/data_manifest.json": "data/.official/data_manifest.json"
     }

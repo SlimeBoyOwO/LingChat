@@ -192,11 +192,9 @@ data/game_data/scripts/standalone/**
 # 剧本角色的本地配置。剧本 key 是多段的（scripts/character/<作者>/<剧本>/characters/<角色>/），
 data/game_data/scripts/**/characters/*/settings_local.yml
 data/game_data/scripts/**/characters/*/settings_local.yml.bak
-# Skill Agent 技能库（AI 助手读取的 SKILL.md 技能）
-data/game_data/skills/**
-!data/game_data/skills/
-!data/game_data/skills/**/
-!data/game_data/skills/**/*
+# Skill Agent 技能库（AI 助手读取的 SKILL.md 技能），随安装包分发的默认资源。
+!data/skills/
+!data/skills/**
 
 # 插件，仅随仓库分发的插件保留。
 # 父目录必须先取反：父目录被排除时，git 无法重新包含它下面的任何文件。

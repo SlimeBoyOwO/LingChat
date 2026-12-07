@@ -201,7 +201,7 @@ game_data/scripts/
 
 #### 写剧情 `yaml` 原则
 
-- **只用引擎已注册的 17 种事件类型**（`game_data/skills/lingchat-script-editor/references/event-reference.md` 有完整清单）。未知 `type` 会在运行时报"未注册的事件类型"。
+- **只用引擎已注册的 17 种事件类型**（`skills/lingchat-script-editor/references/event-reference.md` 有完整清单）。未知 `type` 会在运行时报"未注册的事件类型"。
 - 每章必须以 `chapter_end` 结束；`linear` 型必须给 `next_chapter`（或 `next`），结束用 `"end"`。
 - `choices` 选项的 `actions` 支持 `add_line`（把玩家选的话加入聊天）与 `set_var`（修改变量）。
 - 变量赋值语法：`flag = true`、`count += 1`、`hp -= 5`、`random(1,10)`；条件表达式：`var`（truthy）、`var == value`、`var != value`。
@@ -218,7 +218,7 @@ game_data/scripts/
   - 当前台上的角色有哪些（只要出现过`show_character`、`hide_character`，就表示角色上台 / 下台），以及它们的服装。
   - 当前是否有在展示的图片 `present_pic` 事件（如果有，则记录图片名，原则上来讲每章末尾必须没有正在展示的图片，用``空字符串避免正在有展示的图片），
 
-> 以上原则的完整示范（错误示范 / 正确示范 / 固定台词示范）见 `game_data/skills/lingchat-script-editor/references/design-principles.md`。
+> 以上原则的完整示范（错误示范 / 正确示范 / 固定台词示范）见 `skills/lingchat-script-editor/references/design-principles.md`。
 
 ## 创建流程
 
@@ -229,9 +229,9 @@ game_data/scripts/
    - 角色卡羁绊冒险 → 目录 `character/<角色>/<剧本名>/`，`story_config.yaml` 需写 `adventure` 块（见配置参考）。
    - 独立剧本 → 目录 `standalone/<剧本名>/`，不写 `adventure` 块。
 2. **建目录**：创建 `story_config.yaml` 与 `Chapters/`；如需 NPC 再建 `characters/`。
-3. **写配置**：按 `game_data/skills/lingchat-script-editor/references/story-config-reference.md` 写 `story_config.yaml`。`script_name` 必须与剧本文件夹名一致。
+3. **写配置**：按 `skills/lingchat-script-editor/references/story-config-reference.md` 写 `story_config.yaml`。`script_name` 必须与剧本文件夹名一致。
 4. **写章节**：起始章节文件名必须与 `intro_chapter` 一致；每章由 `name` + `events` 列表组成，以 `chapter_end` 收尾。
-5. **选事件**：按 `game_data/skills/lingchat-script-editor/references/event-reference.md` 的 17 种事件表选型填字段，**只用引擎注册的类型**。
-6. **角色**：剧本 NPC 复制角色卡字段并加 `script_role_key`（唯一 id），见 `game_data/skills/lingchat-script-editor/references/character-reference.md`。
+5. **选事件**：按 `skills/lingchat-script-editor/references/event-reference.md` 的 17 种事件表选型填字段，**只用引擎注册的类型**。
+6. **角色**：剧本 NPC 复制角色卡字段并加 `script_role_key`（唯一 id），见 `skills/lingchat-script-editor/references/character-reference.md`。
 7. **资源**：媒体文件放入对应 `Assets/` 子目录，事件里只写文件名；引擎按资源类型自动在子目录中查找。
 8. **占位符**：文本中可用 `%player%`（玩家名）、`%main%`（主角色名），运行时自动替换。

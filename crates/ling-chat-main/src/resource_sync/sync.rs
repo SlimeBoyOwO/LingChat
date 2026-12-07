@@ -11,23 +11,22 @@ use crate::manifest::DataManifest;
 
 use super::ResourceSyncResult;
 
-/// 首次全量播种：将 .official/game_data/* 复制到 data/game_data/，
-/// 以及 .official/data_manifest.json 复制到 data/data_manifest.json。
+/// 首次全量播种：将 `.official/` 下的默认资源目录（`game_data/`、`skills/`）复制到
+/// `data/` 同名目录，以及 `.official/data_manifest.json` 复制到 `data/data_manifest.json`。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn seed_full_from_official(data_dir: &Path, official_dir: &Path) -> anyhow::Result<()> {
-    let game_data_src = official_dir.join("game_data");
-    let game_data_dst = data_dir.join("game_data");
     let manifest_src = official_dir.join("data_manifest.json");
     let manifest_dst = data_dir.join("data_manifest.json");
 
-    // 1. 复制 game_data/
-    if game_data_src.exists() {
-        copy_dir_recursive(&game_data_src, &game_data_dst)?;
-        info!(
-            "Seeded game_data from {} to {}",
-            game_data_src.display(),
-            game_data_dst.display()
-        );
+    // 1. 复制默认资源目录（每个目录从 .official 原样搬到 data 下同名位置）
+    for sub in ["game_data", "skills"] {
+        let src = official_dir.join(sub);
+        if !src.exists() {
+            continue;
+        }
+        let dst = data_dir.join(sub);
+        copy_dir_recursive(&src, &dst)?;
+        info!("Seeded {sub} from {} to {}", src.display(), dst.display());
     }
 
     // 2. 复制 manifest
