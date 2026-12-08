@@ -4,6 +4,8 @@
  * 通过 `git ls-files data/` 获取 git 跟踪的文件，仅将这些文件复制到
  * src-tauri/.bundled_resources/ 供 Tauri bundle.resources 打包。
  * 这天然尊重 .gitignore —— 被忽略的文件（截图/语音/未发布角色等）不会进入安装包。
+ * game_data 例外：它在独立仓库 LingChat-data，由 prepare-game-data.mjs 先拉到
+ * data/game_data（不在 git 索引内），此处从磁盘整体复制并排除 .git。
  *
  * 用法:
  *   node scripts/prepare-desktop-resources.mjs
@@ -87,9 +89,9 @@ const SKIP_PATTERNS = [
   "model.onnx.data", // 391MB 训练数据，运行时不需要
 ];
 
-/** third_party 不通过 git ls-files（模型文件被 .gitignore 排除），直接从磁盘复制 */
+/** third_party 与 game_data 不通过 git ls-files（各自被 .gitignore 排除），直接从磁盘复制 */
 
-const dataFiles = [];
+const trackedFiles = [];
 
 for (const relPath of gitFiles) {
   // 去掉 "data/" 前缀
@@ -105,23 +107,22 @@ for (const relPath of gitFiles) {
     continue;
   }
 
-  dataFiles.push(subPath);
+  trackedFiles.push(subPath);
 }
 
-console.log(`   data/: ${dataFiles.length} 个文件`);
+console.log(`   git 跟踪资源: ${trackedFiles.length} 个文件`);
 
-// ─── 复制 data 文件 ────────────────────────────────────────
+// ─── 复制 git 跟踪的资源（skills / plugins） ─────────────────
 
-let dataFileCount = 0;
+let trackedCount = 0;
 if (isMobile) {
   // 移动端：game_data / skills 已打包进 data.7z，这里只创建空占位目录，
   // 满足 tauri-cli inject_resources 对 bundle.resources 源路径的校验。
   mkdirSync(join(stagingDir, "game_data"), { recursive: true });
   mkdirSync(join(stagingDir, "skills"), { recursive: true });
 } else {
-  for (const subPath of dataFiles) {
+  for (const subPath of trackedFiles) {
     const src = join(projectRoot, "data", subPath);
-    // subPath 形如 game_data/backgrounds/白天.webp 或 skills/script-writer/SKILL.md
     const dst = join(stagingDir, subPath);
 
     if (!existsSync(src)) {
@@ -131,10 +132,35 @@ if (isMobile) {
 
     mkdirSync(dirname(dst), { recursive: true });
     copyFileSync(src, dst);
-    dataFileCount++;
+    trackedCount++;
   }
 }
-console.log(`✅ 已复制 ${dataFileCount} 个 data 文件`);
+console.log(`✅ 已复制 ${trackedCount} 个 git 跟踪资源文件`);
+
+// ─── 复制 game_data（来自独立数据仓库，见 prepare-game-data.mjs） ───
+//
+// game_data 不在本仓库索引内，由 scripts/prepare-game-data.mjs 预先 clone 到
+// data/game_data，是 git 仓库（含 .git 与 LFS 缓存），复制时必须排除 .git，
+// 否则 50MB+ 的对象缓存会整份打进安装包。
+
+const gameDataSrc = join(projectRoot, "data", "game_data");
+const gameDataDst = join(stagingDir, "game_data");
+
+let gameDataCount = 0;
+if (!isMobile) {
+  if (!existsSync(join(gameDataSrc, "characters"))) {
+    console.warn(
+      `⚠ data/game_data 缺失，本包不含默认角色/剧本（LINGCHAT_DATA_SKIP 空跑属正常，` +
+        `否则说明素材拉取失败，请检查 prepare-game-data 输出）`,
+    );
+    // 仍需建空占位目录：tauri_build 编译期校验 bundle.resources 源路径必须存在。
+    mkdirSync(gameDataDst, { recursive: true });
+  } else {
+    copyDirRecursive(gameDataSrc, gameDataDst);
+    gameDataCount = countFiles(gameDataDst);
+  }
+}
+console.log(`✅ 已复制 ${gameDataCount} 个 game_data 文件`);
 
 // ─── 复制 third_party 文件（移动端由 data.zip 提供，不额外复制） ───
 //
@@ -222,7 +248,7 @@ console.log("✅ 桌面端资源准备完成");
 
 /**
  * 汇总所有会影响 staging 产物的输入：脚本自身、tauri 配置、环境变量、
- * 每个被跟踪的 data 文件（大小与修改时间）以及 third_party 磁盘内容。
+ * 每个被跟踪的 data 文件（大小与修改时间）、third_party 与 game_data 磁盘内容。
  * 任一项变化都会让指纹不同，从而触发重建。
  */
 function computeFingerprint(files) {
@@ -231,10 +257,14 @@ function computeFingerprint(files) {
   updateHashWithStat(hash, join(srcTauri, "tauri.conf.json"));
   hash.update(`platform|${process.env.TAURI_ENV_PLATFORM ?? ""}\n`);
   hash.update(`dataVersion|${process.env.DATA_VERSION ?? ""}\n`);
+  hash.update(`skipData|${process.env.LINGCHAT_DATA_SKIP ?? ""}\n`);
   for (const relPath of files) {
     updateHashWithStat(hash, join(projectRoot, relPath));
   }
   updateHashWithTreeStats(hash, join(projectRoot, "data", "third_party"));
+  // game_data 来自外部数据仓库，其内容变化（重新 clone / pull、开发者本地修改）
+  // 同样会改变 staging 产物，必须纳入指纹；.git 不进包，跳过以免白扫 50MB 缓存。
+  updateHashWithTreeStats(hash, join(projectRoot, "data", "game_data"), (e) => e === ".git");
   return hash.digest("hex");
 }
 
@@ -247,9 +277,14 @@ function updateHashWithStat(hash, filePath) {
   }
 }
 
-function updateHashWithTreeStats(hash, dir) {
+/**
+ * 递归把目录内每个文件的 size/mtime 计入指纹，skip 命中的条目整体跳过。
+ * 每层排序后再遍历，避免 readdir 顺序在不同文件系统上造成指纹抖动。
+ */
+function updateHashWithTreeStats(hash, dir, skip = () => false) {
   if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir)) {
+  for (const entry of readdirSync(dir).sort()) {
+    if (skip(entry)) continue;
     const fullPath = join(dir, entry);
     if (statSync(fullPath).isDirectory()) {
       updateHashWithTreeStats(hash, fullPath);
@@ -262,6 +297,8 @@ function updateHashWithTreeStats(hash, dir) {
 function copyDirRecursive(src, dst) {
   mkdirSync(dst, { recursive: true });
   for (const entry of readdirSync(src)) {
+    // game_data 是外部 clone 的 git 仓库，git 元数据不进安装包
+    if (entry === ".git" || entry === ".gitignore" || entry === ".gitattributes") continue;
     const srcPath = join(src, entry);
     const dstPath = join(dst, entry);
     if (statSync(srcPath).isDirectory()) {

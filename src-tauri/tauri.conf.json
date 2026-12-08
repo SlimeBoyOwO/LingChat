@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "node scripts/prepare-desktop-resources.mjs && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/prepare-desktop-resources.mjs && pnpm build",
+    "beforeBuildCommand": "node scripts/prepare-game-data.mjs && node scripts/prepare-desktop-resources.mjs && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

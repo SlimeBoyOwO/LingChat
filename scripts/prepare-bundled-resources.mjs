@@ -74,11 +74,23 @@ try {
   console.warn("git ls-files failed, skipping data bundle:", e.message);
 }
 
-// --- 例外：始终包含 data/third_party/ ---
+// --- 例外：始终包含 data/third_party/ 与 data/game_data/ ---
+// game_data 在独立数据仓库 LingChat-data，由 prepare-game-data.mjs 预先 clone 到
+// data/game_data（git 仓库，含 .git 与 LFS 缓存），复制时必须排除 .git。
 const thirdParty = join(projectRoot, "data", "third_party");
 if (existsSync(thirdParty)) {
   copyDirRecursive(thirdParty, join(buildDir, "third_party"));
   console.log("Bundled data/third_party/ (exception)");
+}
+
+const gameData = join(projectRoot, "data", "game_data");
+if (existsSync(join(gameData, "characters"))) {
+  copyDirRecursive(gameData, join(buildDir, "game_data"));
+  console.log("Bundled data/game_data/ (exception)");
+} else {
+  console.warn(
+    "⚠ data/game_data 缺失，安装包将没有默认角色/剧本。请先运行 scripts/prepare-game-data.mjs",
+  );
 }
 
 // --- 生成 data_manifest.json（文件清单 + SHA256） ---
@@ -144,6 +156,8 @@ console.log("Cleaned up build directory");
 function copyDirRecursive(src, dst) {
   mkdirSync(dst, { recursive: true });
   for (const entry of readdirSync(src)) {
+    // game_data 是外部 clone 的 git 仓库，git 元数据不进包
+    if (entry === ".git" || entry === ".gitignore" || entry === ".gitattributes") continue;
     const srcPath = join(src, entry);
     const dstPath = join(dst, entry);
     if (statSync(srcPath).isDirectory()) {

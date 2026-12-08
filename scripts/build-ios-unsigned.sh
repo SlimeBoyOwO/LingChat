@@ -42,6 +42,9 @@ bash scripts/configure-ios-project.sh
 
 # --- 2. Pack resources into data.7z ------------------------------------------
 echo "[build-ios] Step 2/3: packing default resources into data.7z (incl. third_party models)"
+# game_data lives in the separate LingChat-data repo; pull it before data.7z is packed,
+# otherwise the archive ships without default characters/scripts.
+node scripts/prepare-game-data.mjs
 # 压缩等级 0-9 可选（默认 9），与 prepare-bundled-resources.mjs 的参数约定一致；
 # CI 通过 IOS_BUNDLED_7Z_LEVEL 环境变量透传 workflow 的 compression 输入。
 node scripts/prepare-bundled-resources.mjs "${IOS_BUNDLED_7Z_LEVEL:-9}"
