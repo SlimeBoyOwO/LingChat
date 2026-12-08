@@ -41,7 +41,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 
 - `crates/ling-chat-main/`（lib 名 `ling_chat_main`）：业务主 crate。含 api、ai_service、db、config、utils、cast、lan_sync、resource_sync、manifest、migration、achievements、adventures、data_dir、state、plugin_contract。
 - `crates/ling-chat-plugins/`（lib 名 `ling_chat_plugins`）：插件系统 crate。含 PluginManager（manager/）、RustPython 后端（python_backend.rs）、插件导入与资源同步（importer.rs、content_sync.rs、resources.rs、manifest.rs）、宿主 API（host_api/）、工具注册（tool.rs）、ws、signal、commands。
-- `crates/ling-chat-notes/`（lib 名 `ling_chat_notes`）：笔记与语义检索基础 crate。按角色独立存储手动笔记（`NotesStore`），并提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与笔记/记忆检索共用，配套 `retrieval.rs`、`vector.rs`、`ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
+- `crates/ling-chat-notes/`（lib 名 `ling_chat_notes`）：语义检索基础 crate。提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与记忆召回共用，配套 `ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
 - `src-tauri/`：Tauri 外壳（bin + lib）。只保留 `lib.rs` / `main.rs` 与 `app/` 组合根（状态注入、命令注册、setup 编排、日志、平台适配、托盘）。
 - `src-tauri/src/app/commands.rs` 是**唯一**的 `generate_handler!` 注册表，同时注册 main 与 plugins 两边的命令。
 
@@ -98,7 +98,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 各功能的权威文档位于 `docs/`：
 
 - 剧情与角色：剧本编辑器（`script-editor/`）、角色编辑器（`character-editor.md`）、角色归档（`utils/role-archive.md`）、世界书（`worldbook.md`）、自动剧情（`自动剧情模式.md`）、剧本/功能/导演 Agent（`god_agent/`）、多人对话设计（`updates/多人对话设计.md`）、对话合并计划（`merge-dialogue-plan.md`）
-- AI 能力与资源：函数调用（`function_call/`）、生图（`image-generation.md`）、Codex 视觉/推理（`codex-vision.md`、`codex-reasoning.md`）、本地 TTS（`local-tts-api.md`）与 GSV 自然语音（`gsv-natural-voice.md`）、ASR 热词（`asr/`）、笔记检索（`notes-retrieval.md`）、持久记忆压缩（`persistent-memory-compression.md`）、推理设备（`inference-devices.md`）、云端嵌入计划（`cloud-embedding-plan.md`）
+- AI 能力与资源：函数调用（`function_call/`）、生图（`image-generation.md`）、Codex 视觉/推理（`codex-vision.md`、`codex-reasoning.md`）、本地 TTS（`local-tts-api.md`）与 GSV 自然语音（`gsv-natural-voice.md`）、ASR 热词（`asr/`）、角色手记（`notes-retrieval.md`）、聊天记忆与检索（`聊天记忆与检索设计.md`）、持久记忆压缩（`persistent-memory-compression.md`）、推理设备（`inference-devices.md`）、云端嵌入计划（`cloud-embedding-plan.md`）
 - 插件与平台：插件开发（`plugin-dev-guide.md`、`plugin_host.pyi`）、技能指令（`script_skill_instruction/`）、Live2D 创作/运行（`live2d/`、`utils/live2d.md`）、Android（`android/`）、iOS（`ios-build.md`）、i18n（`i18n.md`）、LLM 预设（`llm-provider-presets.md`）、更新记录与逻辑（`updates/`、`自动更新逻辑.md`）、构建性能（`build-performance.md`）
 - 其他：已知问题（`tips.md`）、静态触摸区（`static-touch-areas.md`）、粒子特效待办（`particle-effects-backlog.md`）、MC 女仆联动计划（`maid_mod/`）、工程协作说明（`agents/`）
 

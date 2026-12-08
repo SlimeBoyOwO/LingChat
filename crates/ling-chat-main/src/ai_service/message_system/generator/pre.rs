@@ -7,7 +7,7 @@ use tauri::Manager;
 
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::memory::recall::{
-    RecallSession, RecallStamp, inject_references,
+    DEFAULT_TOP_K, RecallSession, RecallStamp, inject_references,
 };
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::game_system::status_ops::narration::{weather_change_text, weather_changed};
@@ -151,6 +151,7 @@ impl MessageGenerator {
         };
         let stamp = RecallStamp::capture(&gs, display_name)?;
         anyhow::ensure!(stamp.generation == self.deps.generation, "生成任务已过期");
+        let memory_system = gs.role_manager.memory_system(rid);
         // 临时记忆只供这一次请求，取走即弃
         let temporary = gs.take_temporary_memories();
         drop(gs);
@@ -165,11 +166,10 @@ impl MessageGenerator {
             let outcome = state
                 .memory_recall
                 .recall(
-                    &self.deps.db,
-                    &ling_chat_notes::NotesStore::new(data_dir()),
                     &recall,
+                    memory_system,
                     query,
-                    ling_chat_notes::memory_retrieval::SearchSettings::default(),
+                    DEFAULT_TOP_K,
                     config.memory_rag_enabled && !self.deps.is_preview,
                     std::time::Duration::from_millis(u64::from(
                         config.memory_rag_timeout_ms.clamp(100, 10000),
@@ -180,7 +180,7 @@ impl MessageGenerator {
                 recall.matches(&*self.deps.game_status.lock().await),
                 "检索期间当前会话已变化"
             );
-            inject_references(&mut context, &outcome.selection.references);
+            inject_references(&mut context, &outcome.selection.hits);
         }
         Ok(Some((context, recall)))
     }

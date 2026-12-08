@@ -239,7 +239,8 @@ pub(super) fn build_service_graph(
     );
     let tool_rag = Arc::new(ai_service::tools::tool_rag::ToolRag::new(embedding.clone()));
     tool_rag.set_capacity(tool_settings.get().cache_capacity());
-    let memory_recall = ai_service::game_system::memory::recall::MemoryRecall::new(local_embedding);
+    let memory_recall =
+        ai_service::game_system::memory::recall::MemoryRecall::new(db.clone(), embedding.clone());
 
     // 插件系统：确保 data/plugins 目录存在并扫描加载插件（工具注册进 registry）。
     // `PluginManager` 以 `Arc<PluginManager>` 单独 manage，供插件侧代码用

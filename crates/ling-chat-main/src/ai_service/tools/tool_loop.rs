@@ -612,13 +612,6 @@ fn activate_recommended(
 }
 
 async fn validate_recall(app: &AppHandle, recall: &RecallSession) -> Result<()> {
-    let state = app.state::<AppState>();
-    recall
-        .validate(
-            &state.db,
-            &ling_chat_notes::NotesStore::new(crate::api::data_dir()),
-        )
-        .await?;
     let status = super::game_status_handle(app).await;
     anyhow::ensure!(
         recall.matches(&*status.lock().await),

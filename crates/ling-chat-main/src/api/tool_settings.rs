@@ -4,27 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use tauri::Manager;
 
 use ling_chat_notes::embedding::Embedder;
-use ling_chat_notes::retrieval::NotesVectorIndex;
-use ling_chat_notes::{Note, NotesStore};
 
 use crate::AppState;
 use crate::ai_service::embedding_remote::{WarmingProgress, emit_warming};
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::skill_agent::command_executor;
-use crate::ai_service::tools::builtin::memory::save_note_owner;
 use crate::ai_service::tools::builtin::web_search::WebSearchTool;
 use crate::ai_service::tools::executor::{Tool, ToolContext};
 use crate::ai_service::tools::permissions::CONFIG_FILE_NAME;
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::tools::settings::{TOOL_GROUPS, ToolSettings};
-use crate::api::character::read_character_settings;
-use crate::db::managers::role_repo::RoleRepo;
-use crate::db::managers::save_note_repo::SaveNoteRepo;
 
 /// 读取当前工具配置。
 #[tauri::command]
@@ -277,7 +270,7 @@ pub async fn rebuild_embeddings(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 后台预热：逐角色全量嵌入笔记，并把 Tool RAG 的示例问句预热进缓存。
+/// 后台预热：把 Tool RAG 的示例问句预热进缓存。
 pub(crate) fn spawn_embedding_warm(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     if !state.embedding.is_enabled() {
@@ -286,88 +279,19 @@ pub(crate) fn spawn_embedding_warm(app: &tauri::AppHandle) {
     }
 
     let backend = state.embedding.active_backend_label();
-    let embedder: Arc<dyn Embedder> = state.embedding.clone();
     let warming = state.embedding_warming.clone();
     let tool_rag = state.tool_rag.clone();
     let registry = state.tool_registry.clone();
-    let db = state.db.clone();
-    let data_dir = super::data_dir();
     let app = app.clone();
 
     let (generation, cancel) = warming.begin();
     let task_warming = warming.clone();
     let handle = tauri::async_runtime::spawn(async move {
-        let roles = collect_role_notes(&db, &data_dir).await;
-        let saves = collect_save_notes(&db).await;
         let definitions = registry.definitions();
-        let total = roles.iter().map(|(_, notes)| notes.len()).sum::<usize>()
-            + saves.iter().map(|(_, notes)| notes.len()).sum::<usize>()
-            + crate::ai_service::tools::tool_rag::corpus_size(&definitions);
-        let index = Arc::new(NotesVectorIndex::new(&data_dir));
-        let save_index = Arc::new(NotesVectorIndex::for_save_notes(&data_dir));
-        let mut done = 0usize;
+        let total = crate::ai_service::tools::tool_rag::corpus_size(&definitions);
         let mut failed = 0usize;
 
         emit(&app, &backend, 0, total, 0, false);
-        for (role, notes) in roles {
-            if cancel.load(Ordering::Relaxed) {
-                tracing::info!("[embedding] 预热已取消（配置被新的保存覆盖）");
-                return;
-            }
-            let index = index.clone();
-            let embedder = embedder.clone();
-            let count = notes.len();
-            let label = role.clone();
-            let outcome =
-                tokio::task::spawn_blocking(move || index.warm(embedder.as_ref(), &role, &notes))
-                    .await;
-            match outcome {
-                Ok(Ok(synced)) => {
-                    tracing::debug!("[embedding] 角色 {label} 预热: 新增 {synced} 条");
-                },
-                Ok(Err(e)) => {
-                    tracing::warn!("[embedding] 角色 {label} 预热失败: {e}");
-                    failed += count;
-                },
-                Err(e) => {
-                    tracing::warn!("[embedding] 角色 {label} 预热任务异常: {e}");
-                    failed += count;
-                },
-            }
-            done += count;
-            emit(&app, &backend, done.min(total), total, failed, false);
-        }
-
-        for (save_id, notes) in saves {
-            if cancel.load(Ordering::Relaxed) {
-                tracing::info!("[embedding] 预热已取消（配置被新的保存覆盖）");
-                return;
-            }
-            let index = save_index.clone();
-            let embedder = embedder.clone();
-            let count = notes.len();
-            let owner = save_note_owner(save_id);
-            let label = format!("存档 {save_id}");
-            let outcome =
-                tokio::task::spawn_blocking(move || index.warm(embedder.as_ref(), &owner, &notes))
-                    .await;
-            match outcome {
-                Ok(Ok(synced)) => {
-                    tracing::debug!("[embedding] {label} 预热: 新增 {synced} 条");
-                },
-                Ok(Err(e)) => {
-                    tracing::warn!("[embedding] {label} 预热失败: {e}");
-                    failed += count;
-                },
-                Err(e) => {
-                    tracing::warn!("[embedding] {label} 预热任务异常: {e}");
-                    failed += count;
-                },
-            }
-            done += count;
-            emit(&app, &backend, done.min(total), total, failed, false);
-        }
-
         if !cancel.load(Ordering::Relaxed) {
             match tool_rag.warm(&definitions).await {
                 Ok((tools, texts)) => {
@@ -385,39 +309,6 @@ pub(crate) fn spawn_embedding_warm(app: &tauri::AppHandle) {
         task_warming.finish(generation);
     });
     warming.attach(generation, handle);
-}
-
-/// 逐角色读取笔记（按权威展示名定位笔记文件，与 memory_get_notes 同一口径）。
-async fn collect_role_notes(
-    db: &DatabaseConnection,
-    data_dir: &std::path::Path,
-) -> Vec<(String, Vec<Note>)> {
-    let Ok(roles) = RoleRepo::get_all_main_roles(db).await else {
-        tracing::warn!("[embedding] 预热时查询角色列表失败");
-        return Vec::new();
-    };
-    let store = NotesStore::new(data_dir);
-    let mut out = Vec::new();
-    for role in roles {
-        let name =
-            read_character_settings(role.resource_folder.as_deref().unwrap_or_default()).ai_name;
-        let notes = store.load(&name).unwrap_or_default();
-        if !notes.is_empty() {
-            out.push((name, notes));
-        }
-    }
-    out
-}
-
-/// 读取全部存档笔记（按 save_id 分组），供后台预热。
-async fn collect_save_notes(db: &DatabaseConnection) -> Vec<(i32, Vec<Note>)> {
-    match SaveNoteRepo::list_all_grouped(db).await {
-        Ok(grouped) => grouped.into_iter().collect(),
-        Err(e) => {
-            tracing::warn!("[embedding] 预热时查询存档笔记失败: {e}");
-            Vec::new()
-        },
-    }
 }
 
 fn emit(

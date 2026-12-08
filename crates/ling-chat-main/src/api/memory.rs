@@ -9,45 +9,27 @@ use tauri::Manager;
 
 use crate::AppState;
 use crate::ai_service::game_system::memory::cache::MemoryCacheStats;
+use crate::ai_service::game_system::memory::notes::{self, RuntimeNote};
 use crate::ai_service::game_system::memory::persistent::MemorySystemSnapshot;
-use crate::ai_service::types::LlmMessage;
+use crate::ai_service::game_system::memory::recall::RecallDebugSnapshot;
+use crate::ai_service::types::{GameLine, LlmMessage};
+use crate::db::entities::{memory_note, memory_unit};
+use crate::db::managers::memory_note_repo::MemoryNoteRepo;
 use crate::db::managers::role_repo::RoleRepo;
-use ling_chat_notes::{Note, NotesStore};
 
-/// 只展示仍属于当前角色、存档和来源版本的检索结果。
+/// 最近一次召回的快照，只展示仍属于当前角色与历史的结果。
 #[tauri::command]
 pub async fn get_memory_recall_snapshot(
     app: tauri::AppHandle,
-) -> Result<Option<crate::ai_service::game_system::memory::recall::RecallDebugSnapshot>, String> {
+) -> Result<Option<RecallDebugSnapshot>, String> {
     let state = app.state::<AppState>();
     let snapshot = state.memory_recall.debug_snapshot();
     let status = {
         let service = state.ai_service.lock().await;
         service.game_status.clone()
     };
-    let snapshot = {
-        let status = status.lock().await;
-        snapshot.filter(|snapshot| snapshot.stamp.matches(&status))
-    };
-    if let Some(snapshot) = &snapshot {
-        if let Some(response) = &snapshot.response {
-            let scope = crate::ai_service::game_system::memory::scope::MemoryScopeSnapshot::load(
-                &state.db,
-                &ling_chat_notes::NotesStore::new(crate::api::data_dir()),
-                response.scope_key.save_id,
-                response.scope_key.role_id,
-                &snapshot.stamp.display_name,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-            if scope.key() != &response.scope_key {
-                return Ok(None);
-            }
-        }
-    }
-    // 读取来源期间可能切换会话，返回前再检查一次。
-    let current = status.lock().await;
-    Ok(snapshot.filter(|snapshot| snapshot.stamp.matches(&current)))
+    let status = status.lock().await;
+    Ok(snapshot.filter(|snapshot| snapshot.stamp.matches(&status)))
 }
 
 /// 角色选择器的一项。刻意只带廉价字段，不含计数与快照
@@ -153,16 +135,93 @@ pub async fn get_memory_debug_overview(
     })
 }
 
-/// 某角色可见的手动笔记：当前存档共享的存档笔记 + 该角色的全局笔记。
+/// 记忆面板的笔记视图。`scope`：save / global；`source`：compression / manual。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryNoteView {
+    pub scope: &'static str,
+    pub source: &'static str,
+    pub title: String,
+    pub summary: String,
+    pub content: Option<String>,
+    pub time_start: Option<String>,
+    pub time_end: Option<String>,
+    pub created_at: String,
+    pub units: Vec<MemoryUnitView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryUnitView {
+    pub fact: String,
+    pub event_time: Option<String>,
+    /// 原文台词 id，未存档时为空。
+    pub line_start_id: Option<i32>,
+    pub line_end_id: Option<i32>,
+    /// 指针所指的原文，找不到时为空。
+    pub source_text: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoleMemoryNotes {
-    /// 笔记文件名所用的权威展示名。
     pub role_name: String,
-    /// `None` = 自由对话，此时只有尚未落档的暂存笔记。
+    /// `None` = 自由对话，压缩笔记只在内存里。
     pub active_save_id: Option<i32>,
-    pub save_notes: Vec<Note>,
-    pub role_notes: Vec<Note>,
+    pub notes: Vec<MemoryNoteView>,
+}
+
+fn runtime_note_view(note: RuntimeNote, lines: &[GameLine]) -> MemoryNoteView {
+    let line_id = |pos: Option<usize>| pos.and_then(|idx| lines.get(idx)).and_then(|l| l.base.id);
+    MemoryNoteView {
+        scope: "save",
+        source: "compression",
+        title: note.title,
+        summary: note.summary,
+        content: None,
+        time_start: note.time_start,
+        time_end: note.time_end,
+        created_at: note.created_at,
+        units: note
+            .units
+            .into_iter()
+            .map(|unit| MemoryUnitView {
+                line_start_id: line_id(unit.start),
+                line_end_id: line_id(unit.end),
+                source_text: notes::source_text(lines, unit.start, unit.end),
+                fact: unit.fact,
+                event_time: unit.event_time,
+            })
+            .collect(),
+    }
+}
+
+fn manual_note_view(
+    note: memory_note::Model,
+    mut units: Vec<memory_unit::Model>,
+) -> MemoryNoteView {
+    units.sort_by_key(|unit| unit.id);
+    MemoryNoteView {
+        scope: "global",
+        source: "manual",
+        title: note.title,
+        summary: note.summary,
+        content: note.content,
+        time_start: note.time_start,
+        time_end: note.time_end,
+        created_at: note.created_at,
+        units: units
+            .into_iter()
+            .filter(|unit| unit.status == "active")
+            .map(|unit| MemoryUnitView {
+                fact: unit.fact,
+                event_time: unit.event_time,
+                line_start_id: None,
+                line_end_id: None,
+                source_text: None,
+            })
+            .collect(),
+    }
 }
 
 #[tauri::command]
@@ -179,8 +238,8 @@ pub async fn get_role_memory_notes(
         role.resource_folder.as_deref().unwrap_or_default(),
     )
     .ai_name;
-    let role_notes = NotesStore::new(crate::api::data_dir())
-        .load(&role_name)
+    let global_notes = MemoryNoteRepo::list_global_notes(&state.db, role_id)
+        .await
         .map_err(|error| format!("读取角色笔记失败: {error}"))?;
 
     let game_status = {
@@ -188,15 +247,32 @@ pub async fn get_role_memory_notes(
         service.game_status.clone()
     };
     let gs = game_status.lock().await;
-    let (active_save_id, save_notes) = match gs.active_save_id {
-        Some(save_id) => (Some(save_id), gs.save_notes.clone()),
-        None => (None, gs.pending_save_notes.clone()),
+    let active_save_id = gs.active_save_id;
+    let runtime = match gs.role_manager.memory_notes(role_id) {
+        Some(runtime) => runtime,
+        None => match active_save_id {
+            Some(save_id) => notes::from_rows(
+                MemoryNoteRepo::list_save_notes(&state.db, save_id, role_id)
+                    .await
+                    .map_err(|error| format!("读取角色笔记失败: {error}"))?,
+                &gs.line_list,
+            ),
+            None => Vec::new(),
+        },
     };
+    let mut views: Vec<MemoryNoteView> = runtime
+        .into_iter()
+        .map(|note| runtime_note_view(note, &gs.line_list))
+        .collect();
+    views.extend(
+        global_notes
+            .into_iter()
+            .map(|(note, units)| manual_note_view(note, units)),
+    );
     Ok(RoleMemoryNotes {
         role_name,
         active_save_id,
-        save_notes,
-        role_notes,
+        notes: views,
     })
 }
 

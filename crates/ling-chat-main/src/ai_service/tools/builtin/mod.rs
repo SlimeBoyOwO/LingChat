@@ -35,7 +35,7 @@ use background_effect::SetBackgroundEffect;
 use character::{CharacterGetClothes, CharacterList, CharacterSetClothes, CharacterSwitch};
 use clock::CurrentTimeTool;
 use letter::{LetterList, LetterRead, LetterUpdate, LetterWrite};
-use memory::{AddNote, DeleteNote, GetCurrentMemory, GetNotes, UpdateNote};
+use memory::{AddNote, DeleteNote, GetCurrentMemory, UpdateNote};
 use music::{SearchMusic, SwitchMusic};
 use read_media_file::ReadMediaFileTool;
 use scene::{SceneList, SceneSwitch};
@@ -70,7 +70,6 @@ pub fn built_in_registry(
     registry.register(Arc::new(DeleteTodo))?;
     registry.register(Arc::new(GetCurrentMemory))?;
     registry.register(Arc::new(memory_search::MemorySearch))?;
-    registry.register(Arc::new(GetNotes::new(&data_dir)))?;
     registry.register(Arc::new(AddNote))?;
     registry.register(Arc::new(UpdateNote))?;
     registry.register(Arc::new(DeleteNote))?;

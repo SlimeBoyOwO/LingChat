@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ai_service::types::{GameLine, LineAttributeExt};
 use crate::db::entities::{
     agent_conversation, agent_message, line, line_perception, memory_bank, running_script, save,
-    save_letter, save_note,
+    save_letter,
 };
 
 pub struct SaveRepo;
@@ -175,7 +175,7 @@ impl SaveRepo {
     }
 
     pub async fn delete_save(db: &DatabaseConnection, save_id: i32) -> Result<bool> {
-        super::memory_index_repo::MemoryIndexRepo::delete_for_save(db, save_id).await?;
+        super::memory_note_repo::MemoryNoteRepo::delete_for_save(db, save_id).await?;
         // 导演会话不属于台词树，先按存档清掉
         Self::delete_agent_conversations_by_save(db, save_id).await?;
 
@@ -200,13 +200,6 @@ impl SaveRepo {
         // Delete all lines for this save
         line::Entity::delete_many()
             .filter(line::Column::SaveId.eq(save_id))
-            .exec(db)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
-
-        // 存档级笔记随档删除
-        save_note::Entity::delete_many()
-            .filter(save_note::Column::SaveId.eq(save_id))
             .exec(db)
             .await
             .map_err(|e| anyhow!("{e}"))?;
@@ -280,15 +273,6 @@ impl SaveRepo {
     /// Convert DB lines to `GameLine` with perception data batch-fetched.
     pub async fn get_gameline_list(db: &DatabaseConnection, save_id: i32) -> Result<Vec<GameLine>> {
         let lines = Self::get_line_list(db, save_id).await?;
-        Self::load_gamelines(db, lines).await
-    }
-
-    /// 检索使用严格历史链，缺失台词或跨存档引用时拒绝使用残缺历史。
-    pub async fn get_memory_gameline_list(
-        db: &impl ConnectionTrait,
-        save_id: i32,
-    ) -> Result<Vec<GameLine>> {
-        let lines = Self::reconstruct_line_history(db, save_id, true).await?;
         Self::load_gamelines(db, lines).await
     }
 
