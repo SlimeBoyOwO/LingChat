@@ -8,8 +8,9 @@ use async_trait::async_trait;
 use base64::Engine;
 use regex::Regex;
 use reqwest::Client;
-use serde_json::json;
+use serde_json::{Value, json};
 
+use super::super::CodexImageBackground;
 use super::super::catalog::{cache_key, cached_catalog, fetch_api_catalog};
 use super::super::http::{limited_body, read_openai_image, validate_url};
 use super::super::provider::{ImageModelCatalog, ImageProvider};
@@ -33,6 +34,10 @@ impl CodexImageProvider {
 
 #[async_trait]
 impl ImageProvider for CodexImageProvider {
+    fn validate(&self) -> Result<()> {
+        validate_background(&self.settings.model, self.settings.codex_background)
+    }
+
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
         let source = if self.settings.models_url.is_empty() {
             CODEX_CATALOG
@@ -103,7 +108,7 @@ impl ImageProvider for CodexImageProvider {
             .bearer_auth(&credential.access)
             .header("chatgpt-account-id", credential.account_id)
             .header("originator", "codex_cli_rs")
-            .json(&body)
+            .json(&with_provider_background(body, model, self.settings.codex_background)?)
             .send()
             .await
             .context("发送图片生成请求失败")?;
@@ -137,4 +142,25 @@ fn parse_official_catalog(html: &str) -> Result<Vec<String>> {
         "官方目录未返回图片模型，请重试或手动填写；没有使用内置模型列表"
     );
     Ok(models)
+}
+
+fn validate_background(model: &str, background: CodexImageBackground) -> Result<()> {
+    ensure!(
+        background != CodexImageBackground::Transparent
+            || !(model == "gpt-image-2" || model.starts_with("gpt-image-2-")),
+        "当前 Codex 模型不支持透明背景，请选择自动或不透明"
+    );
+    Ok(())
+}
+
+fn with_provider_background(
+    mut body: Value,
+    model: &str,
+    background: CodexImageBackground,
+) -> Result<Value> {
+    if body["background"] == "auto" {
+        validate_background(model, background)?;
+        body["background"] = json!(background);
+    }
+    Ok(body)
 }
