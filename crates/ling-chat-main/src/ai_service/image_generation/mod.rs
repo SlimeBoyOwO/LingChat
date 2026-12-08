@@ -3,6 +3,7 @@
 
 pub mod album;
 mod catalog;
+mod codex_photography;
 mod factory;
 mod http;
 pub mod profiles;
@@ -24,6 +25,7 @@ use crate::ai_service::tools::atomic_replace;
 use crate::api::scene::{CreateSceneRequest, SceneInfo, create_scene};
 use crate::utils::proxy::build_proxied_client;
 
+pub use codex_photography::CodexPhotographySettings;
 pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
 pub use providers::NovelAiSettings;
@@ -57,6 +59,7 @@ pub struct PhotographySettings {
     pub height: u32,
     pub use_references: bool,
     pub use_codex_references: bool,
+    pub codex: CodexPhotographySettings,
     /// 摄影 Agent 模型支持识图时，构图附带当前主窗口截图。
     pub use_screenshot: bool,
 }
@@ -72,6 +75,7 @@ impl Default for PhotographySettings {
             height: 1216,
             use_references: true,
             use_codex_references: true,
+            codex: CodexPhotographySettings::default(),
             use_screenshot: true,
         }
     }
@@ -81,6 +85,7 @@ impl PhotographySettings {
     fn normalize(&mut self) {
         self.prefix_tags = self.prefix_tags.trim().into();
         self.recent_window = self.recent_window.clamp(5, 100);
+        self.codex.normalize();
     }
 }
 
@@ -154,6 +159,8 @@ pub struct GenerateImageRequest {
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
     #[serde(skip)]
     pub character_prompts: Vec<String>,
+    #[serde(skip)]
+    pub(crate) codex_photography: Option<CodexPhotographySettings>,
 }
 
 #[derive(Clone, Serialize)]

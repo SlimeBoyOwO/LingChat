@@ -299,6 +299,13 @@
               </button>
             </div>
           </div>
+          <DirectorCodexPhotoSettings
+            v-else-if="isCodex && codexPhoto"
+            :settings="codexPhoto"
+            :model="providers.active?.settings.model ?? ''"
+            :disabled="photoBlocked"
+            @change="saveCodexSettings"
+          />
           <label class="block">
             <span class="text-[0.64rem] text-white/40">{{
               $t("game.director.photo.recentWindow")
@@ -399,7 +406,9 @@
               $t(
                 isNovelAi
                   ? "game.director.photo.settingsHint"
-                  : "game.director.photo.descriptionSettingsHint",
+                  : isCodex
+                    ? "imageGeneration.codexPhoto.hint"
+                    : "game.director.photo.descriptionSettingsHint",
               )
             }}
           </p>
@@ -428,8 +437,13 @@ import { useDirectorStore } from "@/stores/modules/director";
 import { useImageProvidersStore } from "@/stores/modules/image-providers";
 import { useGameStore } from "@/stores/modules/game";
 import { photoScreenshotEnabled, type PhotoPrompt } from "@/api/services/director";
+import DirectorCodexPhotoSettings from "./DirectorCodexPhotoSettings.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
-import type { PhotographySettings, NovelAiSettings } from "@/api/services/image-generation";
+import type {
+  CodexPhotographySettings,
+  PhotographySettings,
+  NovelAiSettings,
+} from "@/api/services/image-generation";
 
 const store = useDirectorStore();
 const providers = useImageProvidersStore();
@@ -437,9 +451,9 @@ const gameStore = useGameStore();
 const showSettings = ref(false);
 const viewing = ref(false);
 const focusing = ref(false);
-const savingCodexReferences = ref(false);
+const savingCodexSettings = ref(false);
 const photoBlocked = computed(
-  () => !!store.photoBusy || focusing.value || savingCodexReferences.value,
+  () => !!store.photoBusy || focusing.value || savingCodexSettings.value,
 );
 const photoFormat = computed<PhotoPrompt["format"] | null>(() => {
   const settings = providers.active?.settings;
@@ -653,6 +667,7 @@ const defaultTitle = computed(() =>
 );
 
 const photo = ref<PhotographySettings>();
+const codexPhoto = computed(() => providers.data?.library.photography.codex);
 type ReferenceSettings = Pick<
   NovelAiSettings,
   "reference_type" | "reference_strength" | "reference_fidelity"
@@ -750,13 +765,32 @@ async function save() {
 async function saveCodexReferences() {
   const settings = photo.value;
   if (!settings) return;
-  savingCodexReferences.value = true;
+  savingCodexSettings.value = true;
   try {
     if (!(await save())) {
       settings.use_codex_references = providers.data?.library.photography.use_codex_references ?? true;
     }
   } finally {
-    savingCodexReferences.value = false;
+    savingCodexSettings.value = false;
+  }
+}
+
+async function saveCodexSettings(changes: Partial<CodexPhotographySettings>) {
+  const provider = providers.active;
+  const settings = codexPhoto.value;
+  if (!settings || provider?.settings.provider !== "codex" || photoBlocked.value) return;
+  savingCodexSettings.value = true;
+  try {
+    await providers.change({
+      action: "codex_photography",
+      id: provider.id,
+      settings: { ...settings, ...changes },
+    });
+    store.photoError = "";
+  } catch (error) {
+    store.photoError = String(error);
+  } finally {
+    savingCodexSettings.value = false;
   }
 }
 

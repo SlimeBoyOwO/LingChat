@@ -109,6 +109,16 @@ fn image_request(
             body[field] = json!(value);
         }
     }
+    if let Some(photo) = &request.codex_photography {
+        photo.validate(model)?;
+        if !photo.size.is_empty() {
+            body["size"] = json!(photo.size);
+        }
+        if let Some(quality) = photo.quality {
+            body["quality"] = json!(quality);
+        }
+        body["background"] = json!(photo.background);
+    }
     let references: Vec<&[u8]> = reference
         .into_iter()
         .chain(request.character_references.iter().map(Vec::as_slice))

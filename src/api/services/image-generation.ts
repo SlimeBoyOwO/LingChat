@@ -11,7 +11,14 @@ export interface ImageGenerationSettings {
   timeout_secs: number;
   novelai: NovelAiSettings;
 }
-/** 摄影 Agent 的拍摄配置，宽高覆盖 NovelAI 配置。 */
+export interface CodexPhotographySettings {
+  size: string;
+  quality: "auto" | "low" | "medium" | "high" | null;
+  background: "auto" | "opaque" | "transparent";
+  timeout_secs: number | null;
+}
+
+/** 摄影 Agent 的拍摄配置。 */
 export interface PhotographySettings {
   prefix_tags: string;
   recent_window: number;
@@ -19,6 +26,7 @@ export interface PhotographySettings {
   height: number;
   use_references: boolean;
   use_codex_references: boolean;
+  codex: CodexPhotographySettings;
   use_screenshot: boolean;
 }
 export interface NovelAiSettings {
@@ -78,6 +86,7 @@ export type ImageProfileChange =
   | { action: "save"; id: string | null; label: string; settings: ImageGenerationSettings }
   | { action: "select" | "delete"; id: string }
   | { action: "photography"; settings: PhotographySettings }
+  | { action: "codex_photography"; id: string; settings: CodexPhotographySettings }
   | ({ action: "photo_references"; id: string } & Partial<
       Pick<NovelAiSettings, "reference_type" | "reference_strength" | "reference_fidelity">
     >);

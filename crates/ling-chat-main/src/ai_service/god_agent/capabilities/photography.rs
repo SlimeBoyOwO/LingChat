@@ -595,7 +595,7 @@ pub async fn shoot(
     let library = image_generation::profiles::load(app);
     let mut settings = library.settings_for(Some(expected_profile_id))?.clone();
     let photo = library.photography;
-    let (request, album_prompt) = match (prompt_format(&settings)?, prompt) {
+    let (mut request, album_prompt) = match (prompt_format(&settings)?, prompt) {
         (PhotoPromptFormat::Tags, PhotoPrompt::Tags(tags)) => {
             settings.novelai.width = photo.width;
             settings.novelai.height = photo.height;
@@ -619,6 +619,11 @@ pub async fn shoot(
         _ => bail!("请重新构图或填写当前生图供应商所需的提示词"),
     };
     if settings.provider == "codex" {
+        photo.codex.validate(&settings.model)?;
+        if let Some(timeout) = photo.codex.timeout_secs {
+            settings.timeout_secs = timeout;
+        }
+        request.codex_photography = Some(photo.codex);
         tracing::info!(
             "[摄影] Codex 拍摄：入镜 {} 人，附立绘 {} 张",
             subjects.len(),
