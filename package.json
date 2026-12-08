@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "init": "tauri icon src-tauri/icons/icon.png && node scripts/prepare-game-data.mjs --force && node scripts/prepare-desktop-resources.mjs && node scripts/download_emotion_model.mjs && node scripts/download_embedding_model.mjs",
+    "game-data": "node scripts/prepare-game-data.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit --skipLibCheck && vite build",
     "preview": "vite preview",
