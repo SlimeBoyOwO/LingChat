@@ -5,7 +5,8 @@
  * 素材落到引擎约定的 data/game_data 位置，供后续打包脚本按磁盘文件复制。
  *
  * 获取规则：
- *   - 目标已是 git 仓库：先增量 git pull，失败则转全新重拉。
+ *   - 目标已是 git 仓库且工作树干净：增量 git pull；pull 失败且无未跟踪新文件才转全新重拉。
+ *   - 目标已是 git 仓库但有未提交改动：保留本地修改，跳过更新只 warn。
  *   - 目标不存在：直接重拉。
  *   - 目标存在但不是 git 仓库：视为本地数据，拒绝覆盖，除非显式 --force。
  * 重拉一律先 clone 到 <target>.tmp 并校验无 LFS 指针，确认拿到完整数据后才
@@ -163,8 +164,42 @@ function refetchAll() {
   }
 }
 
-// 目标已是 git 仓库：先增量 pull，失败则转全新重拉。
+// 工作树是否有未提交的已跟踪改动（不含 untracked）。检查失败按无改动处理，
+// 让后续的 pull / 重拉路径照常接管损坏仓库。
+function hasTrackedChanges() {
+  try {
+    return (
+      execSync(`git -C "${target}" status --porcelain --untracked-files=no`, {
+        encoding: "utf8",
+      }).trim() !== ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasUntracked() {
+  try {
+    return (
+      execSync(`git -C "${target}" ls-files --others --exclude-standard`, {
+        encoding: "utf8",
+      }).trim() !== ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+// 目标已是 git 仓库：有本地改动则保留跳过；干净才增量 pull；
+// pull 失败且无未跟踪新文件时才删除重拉，确保不覆盖开发者成果。
 function updateExistingRepo() {
+  if (hasTrackedChanges()) {
+    console.warn(
+      `[game-data] ⚠ data/game_data 存在未提交的本地修改，跳过更新并原样保留。` +
+        `需要恢复自动更新时，先在该仓库 commit 或 checkout -- 还原改动。`,
+    );
+    return;
+  }
   log("目标已是 git 仓库，尝试增量 git pull ...");
   try {
     execSync(`git -C "${target}" pull`, { stdio: "inherit" });
@@ -175,6 +210,13 @@ function updateExistingRepo() {
     }
     log("✅ 增量更新完成");
   } catch (err) {
+    if (hasUntracked()) {
+      console.warn(
+        `[game-data] ⚠ 增量更新失败（${err.message ?? err}），` +
+          `且 game_data 含未跟踪的新文件，为不丢失本地内容不做重拉，请手动处理该仓库。`,
+      );
+      return;
+    }
     log(`⚠ 增量更新失败（${err.message ?? err}），转全新重拉`);
     refetchAll();
   }
