@@ -53,6 +53,10 @@ impl RequestScoped {
         self.temporary_memories.clear();
     }
 
+    pub(super) fn remove_temporary(&mut self, text: &str) {
+        self.temporary_memories.retain(|memory| memory.text != text);
+    }
+
     /// 暂存回复后推荐的工具名，覆盖上一份；空列表视为没有推荐。
     pub(super) fn set_tool_hint(&mut self, names: Vec<String>) {
         self.tool_hint = (!names.is_empty()).then_some(names);

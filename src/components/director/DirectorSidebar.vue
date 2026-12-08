@@ -33,7 +33,9 @@
           $t("game.director.title")
         }}</span>
         <span class="min-w-0 truncate text-[0.64rem] text-white/40">{{ saveLabel }}</span>
-        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45">{{ statusLabel }}</span>
+        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45"
+          >手动导演 · {{ statusLabel }}</span
+        >
         <button
           class="ml-0.5 shrink-0 rounded-md p-1 text-white/40 transition-colors hover:bg-white/10 hover:text-white/85"
           @click="store.open = false"
@@ -59,6 +61,8 @@
         </button>
       </nav>
 
+      <DirectorAutoStory />
+
       <div class="min-h-0 flex-1">
         <DirectorChatTab v-if="store.activeTab === 'chat'" />
         <DirectorContextTab v-else-if="store.activeTab === 'context'" />
@@ -82,6 +86,7 @@ import {
   type DirectorTab,
 } from "@/stores/modules/director";
 import DirectorChatTab from "./DirectorChatTab.vue";
+import DirectorAutoStory from "./DirectorAutoStory.vue";
 import DirectorContextTab from "./DirectorContextTab.vue";
 import DirectorPhotoTab from "./DirectorPhotoTab.vue";
 import DirectorToolHistoryTab from "./DirectorToolHistoryTab.vue";
@@ -105,9 +110,10 @@ const narrow = ref(false);
 const syncNarrow = () => (narrow.value = window.innerWidth < 768);
 
 onMounted(() => {
+  if (!["chat", "context", "tools"].includes(store.activeTab)) store.activeTab = "chat";
   syncNarrow();
   window.addEventListener("resize", syncNarrow);
-  void store.init();
+  void store.loadState();
 });
 
 onBeforeUnmount(() => window.removeEventListener("resize", syncNarrow));
@@ -167,7 +173,7 @@ const saveLabel = computed(() => {
 
 function openPanel() {
   store.open = true;
-  void store.init();
+  void store.loadState();
 }
 
 /**

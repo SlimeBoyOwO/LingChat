@@ -17,7 +17,7 @@ use crate::ai_service::game_system::script_engine::responses::{
     event_names::{SCRIPT_FREE_DIALOGUE, SCRIPT_INPUT},
 };
 use crate::ai_service::game_system::script_engine::utils::script_function;
-use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::game_system::status_ops::{PromptLine, TemporaryMemory, TemporaryPlacement};
 use crate::ai_service::message_system::events::emit;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
@@ -99,6 +99,8 @@ impl ScriptEvent for FreeDialogueEvent {
                 script_function::get_role(&mut gs, ctx.db, &script_status, &self.character).await?;
             role.role_id.ok_or_else(|| anyhow!("角色 ID 未设置"))?
         };
+        let automatic =
+            crate::ai_service::god_agent::auto_story::play::is_automatic(&script_status);
 
         // 设为当前角色
         ctx.game_status.lock().await.current_role_id = Some(role_id);
@@ -152,10 +154,6 @@ impl ScriptEvent for FreeDialogueEvent {
         drop(game_status_guard); // 尽早释放锁
 
         // ---- 主循环（支持无限轮次） ----
-        // generation_lock 与 game_status Mutex 是两层不同粒度的锁：前者串行化整轮
-        // 生成，后者保护共享状态。等待输入前不持 generation_lock；收到输入后一直
-        // 持有到本轮 process_message 返回，确保玩家台词、剧情提示和生成结果顺序稳定。
-        let generation_lock = ctx.app.state::<AppState>().generation_lock.clone();
         let mut rounds: i32 = 0;
         loop {
             let mut is_last_round = false;
@@ -189,8 +187,7 @@ impl ScriptEvent for FreeDialogueEvent {
             let _ = emit(ctx.app, SCRIPT_INPUT, &payload);
 
             let user_input = rx.await.map_err(|_| anyhow!("用户输入通道已关闭"))?;
-            // 只在收到输入后串行化本轮写入和生成，不把锁带过用户等待阶段。
-            let _generation = generation_lock.lock().await;
+            let _generation = ctx.lock_dialogue_generation().await;
 
             // ---- 添加用户输入台词先 ----
             {
@@ -218,19 +215,36 @@ impl ScriptEvent for FreeDialogueEvent {
                 &dialog_prompt
             };
 
-            // ---- 添加系统旁白提示消息 ----
-            // TODO: 这里的 prompt 是暂时的，应该标记为临时 prompt，并且在代码逻辑中在AI回复后清除这部分提示词。
+            let mut temporary = None;
             if !selected_prompt.is_empty() {
-                let sys_line = PromptLine::new(PromptRole::Plot, selected_prompt).into_base();
-                ctx.game_status
-                    .lock()
-                    .await
-                    .add_line(ctx.db, sys_line)
-                    .await?;
+                if automatic {
+                    let text = format!(
+                        "{{旁白: （本轮临时剧情要求：{selected_prompt}。根据玩家最新输入回应，不替玩家作决定。）}}"
+                    );
+                    ctx.game_status
+                        .lock()
+                        .await
+                        .queue_temporary_memory(TemporaryMemory {
+                            text: text.clone(),
+                            placement: TemporaryPlacement::TrailingUser,
+                        });
+                    temporary = Some(text);
+                } else {
+                    let sys_line = PromptLine::new(PromptRole::Plot, selected_prompt).into_base();
+                    ctx.game_status
+                        .lock()
+                        .await
+                        .add_line(ctx.db, sys_line)
+                        .await?;
+                }
             }
 
             // ---- 调用 AI 生成回复 ----
-            generator.process_message(None).await?;
+            let result = generator.process_message(None).await;
+            if let Some(text) = temporary {
+                ctx.game_status.lock().await.remove_temporary_memory(&text);
+            }
+            result?;
 
             if is_last_round {
                 break;

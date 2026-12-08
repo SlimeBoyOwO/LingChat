@@ -73,6 +73,20 @@
             </div>
           </template>
 
+          <!-- 本轮工具调用摘要：可展开，逐条列出参数与结果 -->
+          <details
+            v-if="store.activeCalls.length > 0"
+            open
+            class="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5"
+          >
+            <summary class="cursor-pointer text-[0.68rem] text-white/40 select-none">
+              {{ $t("game.director.toolsThisRound", { n: store.activeCalls.length }) }}
+            </summary>
+            <div class="mt-1.5 space-y-1">
+              <AgentToolCard v-for="call in store.activeCalls" :key="call.callId" :run="call" />
+            </div>
+          </details>
+
           <!-- 本轮流式输出 -->
           <div v-if="store.streaming" class="flex flex-col gap-1.5">
             <details
@@ -161,6 +175,7 @@
 </template>
 
 <script setup lang="ts">
+import AgentToolCard from "@/components/script-editor/agent/AgentToolCard.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { Bot, CircleExclamationPoint, Send } from "@lucide/vue";
 import { MarkdownText } from "@/components/base";

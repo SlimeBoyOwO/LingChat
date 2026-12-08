@@ -21,6 +21,7 @@ use super::executor::{ToolContext, ToolExecutor};
 use super::registry::ToolRegistry;
 
 /// 无头工具智能体的一次运行输入（领域无关）。
+#[derive(Clone)]
 pub struct AgentTask {
     /// 任务说明（system 消息）。
     pub system_prompt: String,

@@ -174,6 +174,7 @@ pub async fn list_all_adventures(app: AppHandle) -> Result<Vec<AdventureInfo>, S
 /// 启动指定羁绊冒险
 #[tauri::command]
 pub async fn start_adventure(app: AppHandle, adventure_folder: String) -> Result<(), String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
 
     // Validate: adventure must be unlocked

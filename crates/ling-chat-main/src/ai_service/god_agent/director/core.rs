@@ -1,80 +1,52 @@
-//! 导演 Agent 运行层：存档懒同步、现场装配、流式对话。
+//! 导演会话与持久化。
+
+use std::sync::Arc;
 
 use chrono::Local;
-use futures_util::StreamExt;
 use sea_orm::DatabaseConnection;
+use tauri::AppHandle;
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::core::tail_lines;
-use crate::ai_service::llm::{LlmChunk, LlmSlot, LlmUsage, slot_snapshot};
-use crate::ai_service::skill_agent::db;
-use crate::ai_service::skill_agent::events::Usage as AgentUsage;
-use crate::ai_service::types::{GameLine, LlmMessage};
-use crate::db::entities::agent_message;
-use crate::db::entities::line::LineAttribute;
+use crate::ai_service::llm::LlmSlot;
+use crate::ai_service::tools::registry::ToolRegistry;
+use crate::ai_service::types::LlmMessage;
 
-use super::{
-    ContextMessage, ContextSection, ContextStats, DirectorAgentEvent, DirectorContext,
-    DirectorMessage,
-};
+use super::context::{assemble, compose_request};
+use super::run::{RunOutcome, RunRequest, run};
+use super::session::{self, conversation_of, load_messages};
+use super::{DirectorAgentEvent, DirectorContext, DirectorMessage};
 
-/// 导演人设。写死在代码里，本期不进 prompts 目录。
-const DIRECTOR_PERSONA: &str = "你是这场对话的导演，站在舞台之外观察现场，负责安排剧情走向。\n\
-玩家会在这里告诉你想看到什么，你可以据此调整场景、氛围与角色的处境。\n\
-你看得到下面列出的现场信息与最近的对话，但不要代替角色说话，也不要替玩家做决定。";
-
-/// 单条台词进入 system 时的字符上限。
-const LINE_CHAR_LIMIT: usize = 240;
-/// 角色简介的字符上限。
-const ROLE_INFO_LIMIT: usize = 200;
-/// 「最近对话」整段的字符上限。
-const RECENT_BLOCK_LIMIT: usize = 6000;
-/// system 总字符上限。
-const SYSTEM_CHAR_LIMIT: usize = 10000;
-/// 会话历史进入请求的字符预算。
-const HISTORY_CHAR_LIMIT: usize = 12000;
-/// 最多列出多少位在场角色。
-const MAX_LISTED_ROLES: usize = 12;
-
-/// 装配好的 system：整段文本 + 分段视图 + 是否截断。
-pub struct AssembledSystem {
-    pub prompt: String,
-    pub sections: Vec<ContextSection>,
-    pub truncated: bool,
-}
-
-/// 一轮对话的落库与收尾凭据。
 pub struct TurnContext {
-    /// 用户消息的 DB id；0 表示自由对话未落库。
     pub user_id: i32,
-    /// 本轮写入的导演会话 id；切档后仍按它落库。
     pub conversation_id: Option<i32>,
     pub cancel: CancellationToken,
+    /// 本轮编号，迟到结果凭它判断该不该改界面。
+    pub turn_id: u64,
 }
 
-/// 导演会话状态。与 `GameStatus.active_save_id` 不一致时懒重载。
+/// 导演会话状态。与 GameStatus.active_save_id 不一致时懒重载。
 #[derive(Default)]
 pub struct DirectorSession {
-    /// 已同步的存档 ID。
     pub save_id: Option<i32>,
-    /// 该存档对应的导演会话行 id；自由对话时为 None。
     pub conversation_id: Option<i32>,
     pub messages: Vec<DirectorMessage>,
-    /// 上次真正发给 LLM 的上下文快照，供「查看记忆」展示。
     pub last_context: Option<DirectorContext>,
     pub running: bool,
-    /// 本轮取消令牌（`director_stop_chat` 触发）。
     pub cancel: Option<CancellationToken>,
-    /// 当前运行的任务句柄（善后用，不靠 abort 停）。
     pub task: Option<tauri::async_runtime::JoinHandle<()>>,
+    /// 本轮编号；新请求自增，旧请求回来时对不上就丢弃。
+    pub turn_id: u64,
+    pub pending_messages: Vec<(LlmMessage, Option<String>)>,
 }
 
 pub struct DirectorAgent {
-    /// 与中级上帝 Agent 共用同一槽位，热切换 LLM 自动生效。
     pub llm: LlmSlot,
     pub session: tokio::sync::Mutex<DirectorSession>,
+    pub registry: Arc<ToolRegistry>,
+    pub playback: Arc<super::playback::Playback>,
+    pub save_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl DirectorAgent {
@@ -82,17 +54,13 @@ impl DirectorAgent {
         Self {
             llm,
             session: tokio::sync::Mutex::new(DirectorSession::default()),
+            registry: Arc::new(super::tools::director_registry()),
+            playback: Arc::new(super::playback::Playback::default()),
+            save_gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
-    // ============================================================
-    // 会话状态
-    // ============================================================
-
-    /// 把会话同步到当前存档。
-    ///
-    /// None 到 Some 是常态路径：自动存档会在自由对话里建档并绑定存档，
-    /// 已聊的消息要收编进新存档，而不是凭空消失。
+    /// 把会话同步到当前存档。None 到 Some 是常态路径：自动存档会在自由对话里建档。
     pub async fn sync_save(
         &self,
         db: &DatabaseConnection,
@@ -110,55 +78,83 @@ impl DirectorAgent {
         if session.save_id == save_id {
             return Ok(());
         }
-        // 现场可能整体换过，旧快照不再代表下一次请求
-        session.last_context = None;
-
-        match save_id {
-            None => {
-                session.save_id = None;
-                session.conversation_id = None;
-                session.messages.clear();
-            },
-            Some(new_id) => {
-                // 自由对话转成有档：内存里已聊的消息收编进该档的导演线
-                let adopts_memory = session.save_id.is_none() && !session.messages.is_empty();
-                let conversation_id = if adopts_memory {
-                    Some(db::get_or_create_director_conversation(db, new_id).await?)
-                } else {
-                    // 还没聊过就不建空会话，首次发言时再建
-                    db::latest_director_conversation(db, new_id)
-                        .await?
-                        .map(|conversation| conversation.id)
-                };
-                if adopts_memory {
-                    if let Some(conversation_id) = conversation_id {
-                        for message in &session.messages {
-                            db::append_director_message(
-                                db,
-                                conversation_id,
-                                &message.to_llm(),
-                                message.reasoning.as_deref(),
-                                None,
-                            )
-                            .await?;
-                        }
-                    }
-                }
-                session.save_id = Some(new_id);
-                session.conversation_id = conversation_id;
-                session.messages = match conversation_id {
-                    Some(id) => load_messages(db, id).await?,
-                    None => Vec::new(),
-                };
-            },
+        if session.running {
+            return Err("导演正在运行，请先停止再切换会话".to_string());
         }
+        Self::save_pending(session, db).await?;
+        let conversation_id = match save_id {
+            Some(id) => conversation_of(db, id).await?,
+            None => None,
+        };
+        let messages = match conversation_id {
+            Some(id) => load_messages(db, id).await?,
+            None => Vec::new(),
+        };
+        session.last_context = None;
+        session.save_id = save_id;
+        session.conversation_id = conversation_id;
+        session.messages = messages;
         Ok(())
     }
 
-    /// 侧栏 / 切档后拉取的会话快照。
+    /// 保存到另一个档位时复制当前导演会话，覆盖目标档的旧导演线。
+    pub async fn copy_to_save(
+        &self,
+        db: &DatabaseConnection,
+        source: Option<i32>,
+        save_id: i32,
+    ) -> Result<(), String> {
+        let mut session = self.session.lock().await;
+        if source == Some(save_id) {
+            return Ok(());
+        }
+        if session.running {
+            return Err("导演正在运行，请稍后保存".to_string());
+        }
+        Self::sync_locked(&mut session, db, source).await?;
+        let id =
+            crate::ai_service::skill_agent::db::get_or_create_director_conversation(db, save_id)
+                .await?;
+        let records: Vec<_> = session
+            .messages
+            .iter()
+            .map(|m| (m.to_llm(), m.reasoning.clone()))
+            .collect();
+        let ids =
+            crate::ai_service::skill_agent::db::replace_director_messages(db, id, &records).await?;
+        for (message, id) in session.messages.iter_mut().zip(ids) {
+            message.id = id;
+        }
+        session.save_id = Some(save_id);
+        session.conversation_id = Some(id);
+        Ok(())
+    }
+
+    pub async fn reset_session(&self) {
+        let mut session = self.session.lock().await;
+        let next = session.turn_id + 1;
+        *session = DirectorSession {
+            turn_id: next,
+            ..Default::default()
+        };
+    }
+
     pub async fn state_snapshot(&self) -> (Option<i32>, bool, Vec<DirectorMessage>) {
         let session = self.session.lock().await;
         (session.save_id, session.running, session.messages.clone())
+    }
+
+    pub async fn persistence_error(&self) -> Option<String> {
+        (!self.session.lock().await.pending_messages.is_empty())
+            .then(|| "导演回复尚未保存，内容暂留内存，下次发送时重试；请暂勿关闭应用".to_string())
+    }
+
+    pub async fn assert_can_switch_save(&self) -> Result<(), String> {
+        let session = self.session.lock().await;
+        if session.running || !session.pending_messages.is_empty() {
+            return Err("导演正在运行或回复尚未保存，请先停止并完成保存再切档".to_string());
+        }
+        Ok(())
     }
 
     pub async fn last_context(&self) -> Option<DirectorContext> {
@@ -180,12 +176,13 @@ impl DirectorAgent {
             .collect()
     }
 
-    /// 把本轮任务句柄交给会话持有（停止时 await 它等落库完成）。
-    pub async fn set_task(&self, task: tauri::async_runtime::JoinHandle<()>) {
-        self.session.lock().await.task = Some(task);
+    pub async fn set_task(&self, turn_id: u64, task: tauri::async_runtime::JoinHandle<()>) {
+        let mut session = self.session.lock().await;
+        if session.turn_id == turn_id && session.running {
+            session.task = Some(task);
+        }
     }
 
-    /// 取走取消令牌与任务句柄，交给停止命令。
     pub async fn take_control(
         &self,
     ) -> (
@@ -196,11 +193,6 @@ impl DirectorAgent {
         (session.cancel.take(), session.task.take())
     }
 
-    // ============================================================
-    // 一轮对话的准备
-    // ============================================================
-
-    /// 同步存档、落库用户消息、占住运行位，返回本轮凭据。
     pub async fn begin_turn(
         &self,
         db: &DatabaseConnection,
@@ -212,20 +204,17 @@ impl DirectorAgent {
             return Err("导演正在生成回复，请稍候".to_string());
         }
         Self::sync_locked(&mut session, db, save_id).await?;
+        Self::save_pending(&mut session, db).await?;
 
         let (conversation_id, user_id) = match session.save_id {
             Some(active) => {
-                let conversation_id = db::get_or_create_director_conversation(db, active).await?;
-                session.conversation_id = Some(conversation_id);
-                let id = db::append_director_message(
-                    db,
-                    conversation_id,
-                    &LlmMessage::user(text),
-                    None,
-                    None,
+                let id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(
+                    db, active,
                 )
                 .await?;
-                (Some(conversation_id), id)
+                session.conversation_id = Some(id);
+                let user_id = session::append(db, Some(id), &LlmMessage::user(text), None).await?;
+                (Some(id), user_id)
             },
             None => (None, 0),
         };
@@ -239,629 +228,197 @@ impl DirectorAgent {
             tool_call_id: None,
             created_at: Local::now().naive_local().to_string(),
         });
+        session.turn_id += 1;
+
         let cancel = CancellationToken::new();
         session.cancel = Some(cancel.clone());
         session.running = true;
-
         Ok(TurnContext {
             user_id,
             conversation_id,
             cancel,
+            turn_id: session.turn_id,
         })
     }
 
-    /// 用装配好的 system 拼出本轮请求，并把快照存进会话。
     pub async fn build_request(
         &self,
-        assembled: AssembledSystem,
-        source: &str,
+        gs: &GameStatus,
+        window: usize,
         provider: Option<String>,
         model: Option<String>,
     ) -> (Vec<LlmMessage>, DirectorContext) {
         let mut session = self.session.lock().await;
+        let assembled = assemble(gs, window, &recent_executions(&session.messages));
         let (request, context) =
-            compose_request(&session.messages, assembled, source, provider, model);
+            compose_request(&session.messages, assembled, "last_run", provider, model);
         session.last_context = Some(context.clone());
         (request, context)
     }
 
-    /// 按当前现场重新装配一份快照（不覆盖上次实际请求的那份）。
+    /// 按当前现场重新装配一份快照，不覆盖上次实际请求的那份。
     pub async fn rebuild_context(
         &self,
-        assembled: AssembledSystem,
+        gs: &GameStatus,
+        window: usize,
         provider: Option<String>,
         model: Option<String>,
     ) -> DirectorContext {
         let session = self.session.lock().await;
+        let assembled = assemble(gs, window, &recent_executions(&session.messages));
         let (_request, context) =
             compose_request(&session.messages, assembled, "rebuilt", provider, model);
         context
     }
 
-    /// 清空当前存档的导演线（DB + 内存）。
     pub async fn clear(&self, db: &DatabaseConnection, save_id: Option<i32>) -> Result<(), String> {
         let mut session = self.session.lock().await;
         if session.running {
             return Err("导演正在生成回复，请稍候".to_string());
         }
         Self::sync_locked(&mut session, db, save_id).await?;
-        if let Some(conversation_id) = session.conversation_id {
-            db::clear_messages(db, conversation_id).await?;
-        }
+        session::clear(db, session.conversation_id).await?;
         session.messages.clear();
+        session.pending_messages.clear();
         session.last_context = None;
         Ok(())
     }
-
-    // ============================================================
-    // 流式运行
-    // ============================================================
 
     /// 跑一轮对话。正文边流边推，结束、停止、出错都把已产出的内容落库。
     pub async fn run_chat(
         &self,
         db: DatabaseConnection,
+        app: AppHandle,
         channel: Channel<DirectorAgentEvent>,
         request: Vec<LlmMessage>,
         turn: TurnContext,
+        tools_enabled: bool,
     ) {
-        let Some(llm) = slot_snapshot(&self.llm).await else {
-            let _ = channel.send(DirectorAgentEvent::Error {
-                message: "导演没有可用的对话模型".to_string(),
-            });
-            self.finish_turn(&db, &turn, String::new(), String::new(), None)
-                .await;
-            return;
-        };
-
-        let mut content = String::new();
-        let mut reasoning = String::new();
-        let mut usage: Option<LlmUsage> = None;
-        let mut error: Option<String> = None;
-        let cancel = turn.cancel.clone();
-
-        match llm.complete_stream(&request).await {
-            Err(e) => error = Some(format!("导演请求失败：{e}")),
-            Ok(mut stream) => {
-                loop {
-                    tokio::select! {
-                        _ = cancel.cancelled() => {
-                            let _ = channel.send(DirectorAgentEvent::Status {
-                                content: "已停止生成".to_string(),
-                            });
-                            break;
-                        }
-                        chunk = stream.next() => {
-                            match chunk {
-                                None => break,
-                                Some(Err(e)) => {
-                                    error = Some(e.to_string());
-                                    break;
-                                }
-                                Some(Ok(chunk)) => match chunk {
-                                    LlmChunk::Content(c) => {
-                                        content.push_str(&c);
-                                        let _ = channel.send(DirectorAgentEvent::MessageDelta { content: c });
-                                    }
-                                    LlmChunk::Reasoning(r) => {
-                                        reasoning.push_str(&r);
-                                        let _ = channel.send(DirectorAgentEvent::Reasoning { content: r });
-                                    }
-                                    LlmChunk::StreamEnd { usage: end, .. } => usage = end,
-                                    // 本期工具集为空，模型不会返回工具调用；协议先留着
-                                    LlmChunk::ToolCalls(_) | LlmChunk::ToolCallProgress { .. } => {}
-                                },
-                            }
-                        }
-                    }
-                }
+        let outcome = run(
+            &self.llm,
+            RunRequest {
+                app,
+                registry: Arc::clone(&self.registry),
+                channel: channel.clone(),
+                messages: request,
+                cancel: turn.cancel.clone(),
+                tools_enabled,
             },
-        }
+        )
+        .await;
 
-        let message_id = self
-            .finish_turn(&db, &turn, content.clone(), reasoning, usage)
-            .await;
-        match error {
-            Some(message) => {
+        // 终态通知前清除运行状态，允许立即发送下一轮。
+        let message_id = self.finish_turn(&db, &turn, &outcome).await;
+        if outcome.cancelled {
+            let _ = channel.send(DirectorAgentEvent::Status {
+                content: "已停止生成".to_string(),
+            });
+        }
+        match (outcome.error, message_id) {
+            (Some(message), result) => {
+                let message = match result {
+                    Ok(_) => message,
+                    Err(error) => format!("{message}；{error}"),
+                };
                 let _ = channel.send(DirectorAgentEvent::Error { message });
             },
-            None => {
+            (None, Err(message)) => {
+                let _ = channel.send(DirectorAgentEvent::Error { message });
+            },
+            (None, Ok(message_id)) => {
                 let _ = channel.send(DirectorAgentEvent::Done {
-                    final_text: content,
+                    final_text: outcome.content,
                     message_id,
                 });
             },
         }
     }
 
-    /// 收尾：落库 assistant 回复、写回会话、清掉运行位。返回消息 id。
+    async fn save_pending(
+        session: &mut DirectorSession,
+        db: &DatabaseConnection,
+    ) -> Result<i32, String> {
+        if session.pending_messages.is_empty() {
+            return Ok(0);
+        }
+        let ids = match session.conversation_id {
+            Some(id) => crate::ai_service::skill_agent::db::append_director_messages(
+                db,
+                id,
+                &session.pending_messages,
+            )
+            .await
+            .map_err(|e| format!("导演回复尚未保存，内容保留在当前会话，下次发送时重试：{e}"))?,
+            None => vec![0; session.pending_messages.len()],
+        };
+        let start = session.messages.len() - ids.len();
+        for (message, id) in session.messages[start..].iter_mut().zip(ids.iter()) {
+            message.id = *id;
+        }
+        session.pending_messages.clear();
+        Ok(ids.last().copied().unwrap_or(0))
+    }
+
     async fn finish_turn(
         &self,
         db: &DatabaseConnection,
         turn: &TurnContext,
-        content: String,
-        reasoning: String,
-        usage: Option<LlmUsage>,
-    ) -> i32 {
-        let has_output = !content.is_empty() || !reasoning.is_empty();
-        let reasoning_opt = (!reasoning.is_empty()).then_some(reasoning);
-        let mut message_id = 0;
-
-        if has_output {
-            if let Some(conversation_id) = turn.conversation_id {
-                let usage = usage.map(to_agent_usage);
-                match db::append_director_message(
-                    db,
-                    conversation_id,
-                    &LlmMessage::assistant(&content),
-                    reasoning_opt.as_deref(),
-                    usage.as_ref(),
-                )
-                .await
-                {
-                    Ok(id) => message_id = id,
-                    Err(e) => tracing::warn!("导演回复落库失败: {e}"),
-                }
-            }
-        }
-
+        outcome: &RunOutcome,
+    ) -> Result<i32, String> {
         let mut session = self.session.lock().await;
-        session.running = false;
-        session.cancel = None;
-        // 生成期间切了存档：消息已写进旧存档的会话，内存里只保留新档的线
-        if has_output && session.conversation_id == turn.conversation_id {
+        if session.turn_id != turn.turn_id
+            || !session.running
+            || session.conversation_id != turn.conversation_id
+        {
+            return Err("导演请求已经失效".to_string());
+        }
+        for (message, reasoning) in &outcome.messages {
             session.messages.push(DirectorMessage {
-                id: message_id,
-                role: "assistant".to_string(),
-                content,
-                reasoning: reasoning_opt,
-                tool_calls: None,
-                tool_call_id: None,
+                id: 0,
+                role: message.role.clone(),
+                content: message.content.clone(),
+                reasoning: reasoning.clone(),
+                tool_calls: message.tool_calls.clone(),
+                tool_call_id: message.tool_call_id.clone(),
                 created_at: Local::now().naive_local().to_string(),
             });
         }
-        message_id
-    }
-
-    // ============================================================
-    // 上下文装配
-    // ============================================================
-
-    /// 装配导演本轮看到的 system：人设 + 当前现场 + 在场角色 + 最近对话。
-    pub fn assemble(gs: &GameStatus, window: usize) -> AssembledSystem {
-        let mut remaining = SYSTEM_CHAR_LIMIT;
-        let mut truncated = false;
-        let mut sections = Vec::new();
-
-        push_section(
-            &mut sections,
-            "persona",
-            "导演人设",
-            DIRECTOR_PERSONA.to_string(),
-            &mut remaining,
-            &mut truncated,
-        );
-        push_section(
-            &mut sections,
-            "scene",
-            "当前现场",
-            build_scene(gs),
-            &mut remaining,
-            &mut truncated,
-        );
-        push_section(
-            &mut sections,
-            "roles",
-            "在场角色",
-            build_roles(gs),
-            &mut remaining,
-            &mut truncated,
-        );
-
-        let (recent, recent_truncated) =
-            build_recent(gs, window, remaining.min(RECENT_BLOCK_LIMIT));
-        truncated |= recent_truncated;
-        push_section(
-            &mut sections,
-            "recent",
-            "最近对话",
-            recent,
-            &mut remaining,
-            &mut truncated,
-        );
-
-        let prompt = sections
-            .iter()
-            .map(|s| s.content.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        AssembledSystem {
-            prompt,
-            sections,
-            truncated,
-        }
+        session.pending_messages.extend(outcome.messages.clone());
+        let result = Self::save_pending(&mut session, db).await;
+        session.running = false;
+        session.cancel = None;
+        session.task = None;
+        result
     }
 }
-
-fn to_agent_usage(usage: LlmUsage) -> AgentUsage {
-    AgentUsage {
-        prompt_tokens: usage.prompt_tokens,
-        completion_tokens: usage.completion_tokens,
-        total_tokens: usage.total_tokens,
-        cached_tokens: usage.cached_tokens,
-    }
-}
-
-/// 从 DB 读回该会话的全部消息。
-async fn load_messages(
-    db: &DatabaseConnection,
-    conversation_id: i32,
-) -> Result<Vec<DirectorMessage>, String> {
-    Ok(db::list_messages(db, conversation_id)
-        .await?
-        .iter()
-        .map(model_to_message)
-        .collect())
-}
-
-fn model_to_message(m: &agent_message::Model) -> DirectorMessage {
-    DirectorMessage {
-        id: m.id,
-        role: m.role.clone(),
-        content: m.content.clone().unwrap_or_default(),
-        reasoning: m.reasoning.clone(),
-        tool_calls: m
-            .tool_calls
-            .as_ref()
-            .and_then(|s| serde_json::from_str(s).ok()),
-        tool_call_id: m.tool_call_id.clone(),
-        created_at: m.created_at.to_string(),
-    }
-}
-
-fn compose_request(
-    messages: &[DirectorMessage],
-    assembled: AssembledSystem,
-    source: &str,
-    provider: Option<String>,
-    model: Option<String>,
-) -> (Vec<LlmMessage>, DirectorContext) {
-    let history: Vec<LlmMessage> = messages.iter().map(DirectorMessage::to_llm).collect();
-    let sanitized = sanitize_tool_pairing(&history);
-    let (kept, dropped_messages) = trim_history(&sanitized, HISTORY_CHAR_LIMIT);
-    let history_chars: usize = kept.iter().map(|m| m.content.chars().count()).sum();
-
-    let mut request = Vec::with_capacity(kept.len() + 1);
-    request.push(LlmMessage::system(assembled.prompt.clone()));
-    request.extend(kept);
-
-    let stats = ContextStats {
-        system_chars: assembled.prompt.chars().count(),
-        history_chars,
-        message_count: request.len(),
-        dropped_messages,
-        truncated: assembled.truncated || dropped_messages > 0,
-    };
-    let context = DirectorContext {
-        source: source.to_string(),
-        built_at: Local::now().to_rfc3339(),
-        provider,
-        model,
-        system_prompt: assembled.prompt,
-        sections: assembled.sections,
-        messages: request.iter().map(to_context_message).collect(),
-        stats,
-    };
-    (request, context)
-}
-
-fn to_context_message(m: &LlmMessage) -> ContextMessage {
-    ContextMessage {
-        role: m.role.clone(),
-        content: (!m.content.is_empty()).then(|| m.content.clone()),
-        tool_calls: m.tool_calls.clone(),
-        tool_call_id: m.tool_call_id.clone(),
-    }
-}
-
-// ============================================================
-// system 分段
-// ============================================================
-
-fn push_section(
-    sections: &mut Vec<ContextSection>,
-    key: &str,
-    title: &str,
-    content: String,
-    remaining: &mut usize,
-    truncated: &mut bool,
-) {
-    if *remaining == 0 {
-        *truncated = true;
-        return;
-    }
-    let len = content.chars().count();
-    let body = if len > *remaining {
-        *truncated = true;
-        let body = truncate_chars(&content, *remaining);
-        *remaining = 0;
-        body
-    } else {
-        *remaining -= len;
-        content
-    };
-    sections.push(ContextSection {
-        key: key.to_string(),
-        title: title.to_string(),
-        content: body,
-    });
-}
-
-fn build_scene(gs: &GameStatus) -> String {
-    let mode = match gs.script_status.as_ref() {
-        Some(script) => format!("剧本《{}》", script.name),
-        None => "自由对话".to_string(),
-    };
-    let time = gs
-        .last_dialog_time
-        .as_ref()
-        .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_else(|| "未记录".to_string());
-    let scene = gs
-        .current_scene_id
-        .clone()
-        .unwrap_or_else(|| "未选择".to_string());
-    let speaker = gs
-        .current_role_id
-        .and_then(|id| role_label(gs, id))
-        .unwrap_or_else(|| "无".to_string());
-
-    let mut out = String::from("【当前现场】\n");
-    out.push_str(&format!("模式：{mode}\n"));
-    out.push_str(&format!("时间：{time}\n"));
-    out.push_str(&format!("场景：{scene}\n"));
-    out.push_str(&format!("背景：{}\n", present_value(&gs.background)));
-    out.push_str(&format!(
-        "背景音乐：{}\n",
-        present_value(&gs.background_music)
-    ));
-    out.push_str(&format!("氛围：{}\n", present_value(&gs.background_effect)));
-    out.push_str(&format!("天气：{}\n", present_value(&gs.weather_effect)));
-    out.push_str(&format!("当前发言者：{speaker}"));
-    out
-}
-
-fn build_roles(gs: &GameStatus) -> String {
-    let mut out = String::from("【在场角色】\n");
-    let player = &gs.player;
-    let player_name = player.user_name.trim();
-    if player_name.is_empty() {
-        out.push_str("玩家：未知\n");
-    } else {
-        let subtitle = player.user_subtitle.trim();
-        if subtitle.is_empty() {
-            out.push_str(&format!("玩家：{player_name}\n"));
-        } else {
-            out.push_str(&format!("玩家：{player_name}（{subtitle}）\n"));
-        }
-    }
-
-    let mut ids: Vec<i32> = gs
-        .present_role_ids
-        .iter()
-        .copied()
-        .filter(|id| *id != 0)
-        .collect();
-    ids.sort_unstable();
-    if ids.is_empty() {
-        out.push_str("（暂无其他在场角色）");
-        return out;
-    }
-
-    for id in ids.iter().take(MAX_LISTED_ROLES) {
-        let Some(role) = gs.role_manager.get_loaded(*id) else {
-            out.push_str(&format!("- #{id}（角色未加载）\n"));
+fn recent_executions(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
+    let mut results = Vec::new();
+    for result in messages.iter().rev().filter(|m| m.role == "tool") {
+        let Some(id) = &result.tool_call_id else {
             continue;
         };
-        let name = role
-            .display_name
-            .clone()
-            .unwrap_or_else(|| role.settings.ai_name.clone());
-        let subtitle = role.settings.ai_subtitle.as_deref().unwrap_or("").trim();
-        let info = role.settings.info.as_deref().unwrap_or("").trim();
-        out.push_str(&format!("- {name}"));
-        if !subtitle.is_empty() {
-            out.push_str(&format!("（{subtitle}）"));
-        }
-        if !gs.onstage_role_ids.contains(id) {
-            out.push_str("（不在舞台）");
-        }
-        if !info.is_empty() {
-            out.push_str(&format!("：{}", truncate_chars(info, ROLE_INFO_LIMIT)));
-        }
-        out.push('\n');
-    }
-    if ids.len() > MAX_LISTED_ROLES {
-        out.push_str(&format!(
-            "（另有 {} 位在场角色未列出）",
-            ids.len() - MAX_LISTED_ROLES
-        ));
-    }
-    out
-}
-
-/// 最近对话段，从最新往回取，装不下就停在更旧的一条之前。
-fn build_recent(gs: &GameStatus, window: usize, budget: usize) -> (String, bool) {
-    let lines = tail_lines(gs, window);
-    let mut kept: Vec<String> = Vec::new();
-    let mut used = 0usize;
-    let mut truncated = false;
-    for line in lines.iter().rev() {
-        let text = format_line(gs, line);
-        let len = text.chars().count() + 1;
-        if used + len > budget {
-            truncated = true;
-            break;
-        }
-        used += len;
-        kept.push(text);
-    }
-    kept.reverse();
-
-    if kept.is_empty() {
-        return ("【最近对话】\n（还没有对话）".to_string(), truncated);
-    }
-    (format!("【最近对话】\n{}", kept.join("\n")), truncated)
-}
-
-fn format_line(gs: &GameStatus, line: &GameLine) -> String {
-    let content = truncate_chars(&line.base.content, LINE_CHAR_LIMIT);
-    match line.attribute() {
-        LineAttribute::Assistant => {
-            let role_id = line.sender_role_id().unwrap_or(0);
-            let name = role_label(gs, role_id)
-                .or_else(|| line.base.display_name.clone())
-                .unwrap_or_else(|| "角色".to_string());
-            let emotion = line
-                .base
-                .predicted_emotion
-                .as_deref()
-                .or(line.base.original_emotion.as_deref())
-                .map(|e| format!("({e})"))
-                .unwrap_or_default();
-            format!("[{role_id}] {name}{emotion}: {content}")
-        },
-        LineAttribute::User => {
-            let role_id = line.sender_role_id().unwrap_or(0);
-            if role_id == 0 {
-                format!("[旁白] {content}")
-            } else {
-                let name = line
-                    .base
-                    .display_name
-                    .clone()
-                    .unwrap_or_else(|| gs.player.user_name.clone());
-                format!("[{role_id}] {name}: {content}")
-            }
-        },
-        LineAttribute::System => format!("[系统] {content}"),
-        LineAttribute::Tool => format!("[工具] {content}"),
-    }
-}
-
-fn role_label(gs: &GameStatus, role_id: i32) -> Option<String> {
-    if role_id == 0 {
-        return None;
-    }
-    let role = gs.role_manager.get_loaded(role_id)?;
-    Some(
-        role.display_name
-            .clone()
-            .unwrap_or_else(|| role.settings.ai_name.clone()),
-    )
-}
-
-fn present_value(value: &str) -> String {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
-        "无".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn truncate_chars(s: &str, limit: usize) -> String {
-    if s.chars().count() <= limit {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(limit.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
-// ============================================================
-// 历史清洗与裁剪
-// ============================================================
-
-/// 丢弃不成对的工具消息：assistant 的 tool_calls 必须紧跟着全部对应的 tool 结果。
-fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
-    let mut out = Vec::with_capacity(messages.len());
-    let mut i = 0;
-    while i < messages.len() {
-        let message = &messages[i];
-        if message.role == "tool" {
-            // 前面没有承接它的 assistant，孤立结果丢弃
-            i += 1;
-            continue;
-        }
-        let Some(calls) = &message.tool_calls else {
-            out.push(message.clone());
-            i += 1;
+        let Some(call) = messages
+            .iter()
+            .rev()
+            .filter_map(|m| m.tool_calls.as_ref())
+            .flatten()
+            .find(|call| &call.id == id)
+        else {
             continue;
         };
-
-        let mut j = i + 1;
-        let mut results = Vec::new();
-        while j < messages.len() && messages[j].role == "tool" {
-            results.push(messages[j].clone());
-            j += 1;
+        if !super::event_tools::DIRECTOR_EVENT_TOOLS
+            .contains(&call.function.name.trim_start_matches("director_"))
+        {
+            continue;
         }
-        let paired = !calls.is_empty()
-            && calls.iter().all(|call| {
-                results
-                    .iter()
-                    .any(|r| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            });
-        if paired {
-            out.push(message.clone());
-            out.extend(results.into_iter().filter(|r| {
-                calls
-                    .iter()
-                    .any(|call| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            }));
-        }
-        i = j;
-    }
-    out
-}
-
-/// 历史超出预算时，从最旧的整块开始丢（一块 = 单条消息，或 assistant + 其工具结果）。
-fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
-    let mut blocks: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0;
-    while i < messages.len() {
-        let start = i;
-        i += 1;
-        if messages[start].tool_calls.is_some() {
-            while i < messages.len() && messages[i].role == "tool" {
-                i += 1;
-            }
-        }
-        blocks.push((start, i));
-    }
-    if blocks.is_empty() {
-        return (Vec::new(), 0);
-    }
-
-    let mut total = 0usize;
-    let mut keep_from = blocks.len();
-    for (idx, (start, end)) in blocks.iter().enumerate().rev() {
-        let len: usize = messages[*start..*end]
-            .iter()
-            .map(|m| m.content.chars().count())
-            .sum();
-        // 最新一块无条件保留，否则预算过小时一条都发不出去
-        if total + len > budget && keep_from < blocks.len() {
+        results.push(LlmMessage::assistant(format!(
+            "事件 {}，参数 {}，执行结果 {}",
+            call.function.name, call.function.arguments, result.content
+        )));
+        if results.len() == 10 {
             break;
         }
-        total += len;
-        keep_from = idx;
     }
-
-    let dropped: usize = blocks
-        .iter()
-        .take(keep_from)
-        .map(|(start, end)| end - start)
-        .sum();
-    (messages[blocks[keep_from].0..].to_vec(), dropped)
+    results.reverse();
+    results
 }

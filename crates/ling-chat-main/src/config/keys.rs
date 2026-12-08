@@ -164,6 +164,10 @@ pub const GOD_AGENT_MAX_CONSECUTIVE_NPC: &str = "god_agent.max_consecutive_npc";
 pub const GOD_AGENT_RECENT_WINDOW: &str = "god_agent.recent_window";
 /// 好感度评估间隔（每累计多少段真实对话评估一次）。
 pub const GOD_AGENT_AFFECTION_EVAL_INTERVAL: &str = "god_agent.affection_eval_interval";
+/// 导演模式开关（小剧本自动生成）
+pub const DIRECTOR_DRAFT_ENABLED: &str = "director.draft_enabled";
+/// 导演小剧本生成间隔（玩家消息轮数）
+pub const DIRECTOR_DRAFT_INTERVAL: &str = "director.draft_interval";
 
 // ========== 好感度（Affection） ==========
 /// 好感度系统总开关（默认开启）：关闭后上帝 Agent 不再评估情感、不写情感状态旁白，

@@ -355,6 +355,7 @@ pub async fn init_game(app: AppHandle) -> Result<WebInitData, String> {
 
 #[tauri::command]
 pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebInitData, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     // 1. 从 DB 加载角色设定
     let state = app.state::<AppState>();
 
@@ -384,6 +385,9 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
             .await
             .map_err(|e| format!("初始化初始好感度失败: {}", e))?;
     }
+    if let Some(core) = &state.god_agent {
+        core.director.reset_session().await;
+    }
 
     // 3b. 换角色等于开新一局：起算自动存档冷却（此刻不持 ai_service 锁）
     state.auto_save_manager.lock().await.arm_grace();
@@ -410,6 +414,7 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
 
 #[tauri::command]
 pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
+    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
 
     // 清空对话同样是会话边界，先真正停掉在跑的剧本（与切换角色同款收尾）
@@ -425,6 +430,10 @@ pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
             .reset_game_status()
             .await
             .map_err(|e| format!("重置对话失败: {}", e))?;
+    }
+
+    if let Some(core) = &state.god_agent {
+        core.director.reset_session().await;
     }
 
     // 清空对话等于开新一局：起算自动存档冷却（此刻不持 ai_service 锁）

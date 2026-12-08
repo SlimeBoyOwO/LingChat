@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::Mutex;
 
 use crate::ai_service::service::SharedAIService;
@@ -185,6 +185,10 @@ impl AutoSaveManager {
 
     /// Perform a save only when there is real dialogue whose content changed since last save.
     async fn perform_save(&mut self) -> Result<(), String> {
+        let _director_guard = match crate::api::director::lock_session_change(&self.app).await {
+            Ok(guard) => guard,
+            Err(_) => return Ok(()),
+        };
         // 0. 开关：关闭时定时与退出存档都跳过
         let cfg = AppConfig::load(&self.app).unwrap_or_default();
         if !cfg.auto_save_enabled {
@@ -262,6 +266,11 @@ impl AutoSaveManager {
             if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
                 tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
             }
+            if let Some(core) = &self.app.state::<crate::AppState>().god_agent {
+                core.director
+                    .copy_to_save(&self.db, gs.active_save_id, save_id)
+                    .await?;
+            }
             gs.active_save_id = Some(save_id);
             // 回填行 id：让后续锚点按 id 命中（重建人设行后仍能安全落档）。
             SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
@@ -293,7 +302,13 @@ impl AutoSaveManager {
             .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
         // 4f. Persist script state (if running)
-        let script_status_snapshot = service.game_status.lock().await.script_status.clone();
+        let script_status_snapshot = service
+            .game_status
+            .lock()
+            .await
+            .script_status
+            .clone()
+            .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
         match script_status_snapshot {
             Some(script_status) => {
                 let vars_json = serde_json::to_string(&script_status.vars).unwrap_or_default();

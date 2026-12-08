@@ -33,7 +33,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
 use crate::ai_service::config::AIServiceConfig;
@@ -100,6 +100,45 @@ pub struct ScriptContext<'a> {
     /// 标记，前端据此丢弃中止后迟到的流式回复（见 `ReplyResponse.preview_gen`）。
     /// 正式游玩显式置 `false`。
     pub is_preview: bool,
+    pub generation_guard: Option<&'a tokio::sync::OwnedMutexGuard<()>>,
+    /// 导演独立环境更新的播放编号；普通剧本仍按原顺序播放。
+    pub immediate_environment: Option<&'a str>,
+}
+
+impl ScriptContext<'_> {
+    pub async fn lock_dialogue_generation(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        if self.generation_guard.is_some() {
+            return None;
+        }
+        use tauri::Manager;
+        Some(
+            self.app
+                .state::<crate::AppState>()
+                .generation_lock
+                .clone()
+                .lock_owned()
+                .await,
+        )
+    }
+
+    pub fn emit_environment<T: serde::Serialize + Clone>(
+        &self,
+        event: &str,
+        payload: &T,
+    ) -> Result<()> {
+        if let Some(id) = self.immediate_environment {
+            let mut value = serde_json::to_value(payload)?;
+            value["type"] = event.trim_start_matches("script:").replace('-', "_").into();
+            self.app.emit_to(
+                "main",
+                "director:environment",
+                serde_json::json!({ "id": id, "event": value }),
+            )?;
+            Ok(())
+        } else {
+            crate::ai_service::message_system::events::emit(self.app, event, payload)
+        }
+    }
 }
 
 // ============================================================

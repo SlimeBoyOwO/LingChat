@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { initializeDirectorPlayback } from "./director-playback";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { eventQueue } from "../core/events/event-queue";
@@ -53,6 +54,7 @@ function isStalePreviewReply(payload: Record<string, unknown>): boolean {
 }
 
 export function initializeTauriEventListeners() {
+  initializeDirectorPlayback();
   const currentWindow = getCurrentWindow();
   const mainWindow = currentWindow.label === "main" ? currentWindow : null;
 

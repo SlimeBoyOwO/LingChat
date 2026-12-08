@@ -174,7 +174,11 @@ impl<'a> ToolExecutor<'a> {
             }),
             Ok(Err(error)) => {
                 tracing::warn!(tool = name, "工具执行失败: {error}");
-                error_result("tool_error", error.to_string())
+                let code = match error {
+                    ToolError::InvalidArguments(_) => "invalid_arguments",
+                    ToolError::Execution(_) => "tool_error",
+                };
+                error_result(code, error.to_string())
             },
             Err(_) => {
                 tracing::warn!(tool = name, "工具执行超时");
@@ -184,13 +188,10 @@ impl<'a> ToolExecutor<'a> {
     }
 }
 
-/// 校验当前工具定义使用到的 JSON Schema 子集。所有内置工具只依赖 object、
-/// string、integer、number、boolean、array/items、required 与
-/// additionalProperties；在执行器统一校验，避免每个工具各自静默忽略类型错误。
-fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), String> {
-    let Some(expected) = schema.get("type").and_then(Value::as_str) else {
-        return Ok(());
-    };
+/// 校验工具定义的类型、枚举、嵌套字段和联合事件结构，汇总独立字段错误。
+pub(crate) fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), String> {
+    let expected = schema.get("type").and_then(Value::as_str).unwrap_or("");
+    let mut errors = Vec::new();
     match expected {
         "object" => {
             let object = value
@@ -204,18 +205,26 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
             if let Some(required) = schema.get("required").and_then(Value::as_array) {
                 for key in required.iter().filter_map(Value::as_str) {
                     if !object.contains_key(key) {
-                        return Err(format!("{path} 缺少必填字段 {key}"));
+                        errors.push(format!("{path} 缺少必填字段 {key}"));
                     }
                 }
             }
-            if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false)
-                && let Some(key) = object.keys().find(|key| !properties.contains_key(*key))
-            {
-                return Err(format!("{path} 包含未知字段 {key}"));
+            if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
+                for key in object.keys().filter(|key| !properties.contains_key(*key)) {
+                    errors.push(format!("{path} 包含未知字段 {key}"));
+                }
             }
             for (key, child) in object {
-                if let Some(child_schema) = properties.get(key) {
-                    validate_value(&format!("{path}.{key}"), child_schema, child)?;
+                if let Some(child_schema) = properties.get(key).or_else(|| {
+                    schema
+                        .get("additionalProperties")
+                        .filter(|schema| schema.is_object())
+                }) {
+                    if let Err(error) =
+                        validate_value(&format!("{path}.{key}"), child_schema, child)
+                    {
+                        errors.push(error);
+                    }
                 }
             }
         },
@@ -225,7 +234,11 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
                 .ok_or_else(|| format!("{path} 必须是 array"))?;
             if let Some(item_schema) = schema.get("items") {
                 for (index, item) in array.iter().enumerate() {
-                    validate_value(&format!("{path}[{index}]"), item_schema, item)?;
+                    if let Err(error) =
+                        validate_value(&format!("{path}[{index}]"), item_schema, item)
+                    {
+                        errors.push(error);
+                    }
                 }
             }
         },
@@ -240,6 +253,50 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
         "number" if !value.is_number() => return Err(format!("{path} 必须是 number")),
         "boolean" if !value.is_boolean() => return Err(format!("{path} 必须是 boolean")),
         _ => {},
+    }
+    if let Some(text) = value.as_str() {
+        let length = text.chars().count() as u64;
+        if let Some(min) = schema.get("minLength").and_then(Value::as_u64)
+            && (length < min || (min > 0 && text.trim().is_empty()))
+        {
+            errors.push(format!("{path} 需要至少 {min} 个字符，不能全为空白"));
+        }
+        if let Some(max) = schema.get("maxLength").and_then(Value::as_u64)
+            && length > max
+        {
+            errors.push(format!("{path} 最多 {max} 个字符"));
+        }
+    }
+    if let Some(options) = schema.get("enum").and_then(Value::as_array)
+        && !options.contains(value)
+    {
+        errors.push(format!(
+            "{path} 必须为以下值之一：{}；收到 {value}",
+            Value::Array(options.clone())
+        ));
+    }
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    if let Some(variants) = schema.get("anyOf").and_then(Value::as_array) {
+        let mut selected_error = None;
+        for variant in variants {
+            match validate_value(path, variant, value) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let matches_type = value.get("type").is_some_and(|kind| {
+                        variant
+                            .pointer("/properties/type/enum")
+                            .and_then(Value::as_array)
+                            .is_some_and(|types| types.contains(kind))
+                    });
+                    if matches_type || selected_error.is_none() {
+                        selected_error = Some(error);
+                    }
+                },
+            }
+        }
+        return Err(selected_error.unwrap_or_else(|| format!("{path} 没有匹配的结构")));
     }
     Ok(())
 }

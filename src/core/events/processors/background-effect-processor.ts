@@ -14,7 +14,7 @@ export default class BackgroundEffectProcessor implements IEventProcessor {
     const uiStore = useUIStore();
 
     // 处理对话逻辑
-    gameStore.currentStatus = "presenting";
+    if (!event.immediate) gameStore.currentStatus = "presenting";
 
     // 剧本只写一个特效值，落到氛围层还是天气层由注册表决定。
     // 顺带纠大小写：AI 写剧本常写成 thunderstorm，不纠就会被当成未知特效静默清空

@@ -13,7 +13,6 @@ use crate::ai_service::game_system::script_engine::responses::{
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
 
 pub struct AmbientEvent {
     ambient_path: String,
@@ -58,7 +57,7 @@ impl ScriptEvent for AmbientEvent {
                 fade: self.fade,
                 duration: self.duration,
             };
-            let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+            ctx.emit_environment(SCRIPT_AMBIENT, &payload)?;
             tracing::info!("[AmbientEvent] 停止环境音: {}", self.ambient_path);
             return Ok(None);
         }
@@ -87,7 +86,7 @@ impl ScriptEvent for AmbientEvent {
             fade: self.fade,
             duration: self.duration,
         };
-        let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+        ctx.emit_environment(SCRIPT_AMBIENT, &payload)?;
 
         tracing::info!(
             "[AmbientEvent] 环境音: {} (音量: {}, 循环: {})",

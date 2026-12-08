@@ -117,13 +117,35 @@ impl ScriptEvent for ChoiceEvent {
             .clone()
             .ok_or_else(|| anyhow!("ScriptStatus 未设置"))?;
 
+        let automatic =
+            crate::ai_service::god_agent::auto_story::play::is_automatic(&script_status);
+        let mut options = self.options.clone();
+        if automatic {
+            let mut gs = ctx.game_status.lock().await;
+            let line = LineBase {
+                content: user_choice.clone(),
+                attribute: LineAttributeExt(LineAttribute::User),
+                display_name: Some(gs.player.user_name.clone()),
+                sender_role_id: Some(0),
+                ..Default::default()
+            };
+            gs.add_line(ctx.db, line).await?;
+            for option in &mut options {
+                if let Some(actions) = option.get_mut("actions").and_then(Value::as_array_mut) {
+                    actions.retain(|action| {
+                        action.get("type").and_then(Value::as_str) != Some("add_line")
+                    });
+                }
+            }
+        }
+
         let matched = {
             let mut gs = ctx.game_status.lock().await;
             script_function::process_options(
                 &mut gs,
                 ctx.db,
                 &mut script_status,
-                &self.options,
+                &options,
                 Some(&user_choice),
             )
             .await?
@@ -132,7 +154,7 @@ impl ScriptEvent for ChoiceEvent {
         // 写回可能被修改的 script_status
         ctx.game_status.lock().await.script_status = Some(script_status);
 
-        if !matched {
+        if !matched && !automatic {
             // 没有选项命中时，把原始输入作为 USER 台词写入
             let mut gs = ctx.game_status.lock().await;
             let line = LineBase {
