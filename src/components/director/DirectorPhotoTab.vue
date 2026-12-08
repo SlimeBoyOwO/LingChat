@@ -122,7 +122,7 @@
       <div class="grid grid-cols-3 gap-1.5 pt-1">
         <button
           class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || focusing || !store.available || !photoFormat"
+          :disabled="photoBlocked || !store.available || !photoFormat"
           @click="compose()"
         >
           <Sparkles :size="12" :class="{ 'animate-pulse': store.photoBusy === 'compose' }" />
@@ -134,7 +134,7 @@
         </button>
         <button
           class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || focusing || !photoPrompt"
+          :disabled="photoBlocked || !photoPrompt"
           :title="photoPrompt ? '' : $t('game.director.photo.noTags')"
           @click="shoot()"
         >
@@ -147,7 +147,7 @@
         </button>
         <button
           class="bg-brand/80 hover:bg-brand inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || focusing || !store.available || !photoFormat"
+          :disabled="photoBlocked || !store.available || !photoFormat"
           @click="composeAndShoot()"
         >
           <Wand2 :size="12" />
@@ -317,6 +317,21 @@
             <input v-model="photo.use_references" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useReferences") }}
           </label>
+          <label v-else-if="isCodex" class="flex items-center gap-2 text-white/70">
+            <input
+              v-model="photo.use_codex_references"
+              type="checkbox"
+              :disabled="photoBlocked"
+              @change="saveCodexReferences"
+            />
+            {{ $t("game.director.photo.useCodexReferences") }}
+          </label>
+          <p
+            v-if="isCodex && photo.use_codex_references && store.photoSelected.length && !hasSelectedPortrait"
+            class="text-[0.62rem] text-white/45"
+          >
+            {{ $t("game.director.photo.noSelectedPortrait") }}
+          </p>
           <label class="flex items-center gap-2 text-white/70">
             <input v-model="photo.use_screenshot" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useScreenshot") }}
@@ -422,6 +437,10 @@ const gameStore = useGameStore();
 const showSettings = ref(false);
 const viewing = ref(false);
 const focusing = ref(false);
+const savingCodexReferences = ref(false);
+const photoBlocked = computed(
+  () => !!store.photoBusy || focusing.value || savingCodexReferences.value,
+);
 const photoFormat = computed<PhotoPrompt["format"] | null>(() => {
   const settings = providers.active?.settings;
   if (settings?.provider === "novelai") return "tags";
@@ -434,6 +453,10 @@ const photoFormat = computed<PhotoPrompt["format"] | null>(() => {
   return null;
 });
 const isNovelAi = computed(() => photoFormat.value === "tags");
+const isCodex = computed(() => providers.active?.settings.provider === "codex");
+const hasSelectedPortrait = computed(() =>
+  store.photoSubjects.some((subject) => subject.avatar && store.photoSelected.includes(subject.role_id)),
+);
 const photoPrompt = computed<PhotoPrompt | null>(() => {
   if (isNovelAi.value && store.hasPhotoTags) return { format: "tags", ...store.photoTags };
   if (photoFormat.value === "description" && store.photoDescription.trim()) {
@@ -575,7 +598,7 @@ async function capture(): Promise<string | null> {
 
 async function compose() {
   const profileId = providers.active?.id;
-  if (store.photoBusy || focusing.value || !photoFormat.value || !profileId) return false;
+  if (photoBlocked.value || !photoFormat.value || !profileId) return false;
   focusing.value = true;
   let screenshot: string | null;
   try {
@@ -589,7 +612,9 @@ async function compose() {
 async function shoot() {
   const profileId = providers.active?.id;
   const prompt = photoPrompt.value;
-  if (profileId && prompt) await store.shootPhoto(prompt, profileId);
+  if (profileId && prompt && !photoBlocked.value) {
+    await store.shootPhoto(prompt, profileId);
+  }
 }
 
 async function composeAndShoot() {
@@ -685,7 +710,7 @@ function pickSize([width, height]: [number, number]) {
   if (!photo.value) return;
   photo.value.width = width;
   photo.value.height = height;
-  save();
+  void save();
 }
 
 /** 切换分组时保持当前朝向。 */
@@ -711,13 +736,28 @@ async function toggleSettings() {
   }
 }
 
-function save() {
-  if (photo.value)
-    void providers
-      .change({ action: "photography", settings: { ...photo.value } })
-      .catch((error) => {
-        store.photoError = String(error);
-      });
+async function save() {
+  if (!photo.value) return false;
+  try {
+    await providers.change({ action: "photography", settings: { ...photo.value } });
+    return true;
+  } catch (error) {
+    store.photoError = String(error);
+    return false;
+  }
+}
+
+async function saveCodexReferences() {
+  const settings = photo.value;
+  if (!settings) return;
+  savingCodexReferences.value = true;
+  try {
+    if (!(await save())) {
+      settings.use_codex_references = providers.data?.library.photography.use_codex_references ?? true;
+    }
+  } finally {
+    savingCodexReferences.value = false;
+  }
 }
 
 function saveReferences(fields: Partial<ReferenceSettings>) {

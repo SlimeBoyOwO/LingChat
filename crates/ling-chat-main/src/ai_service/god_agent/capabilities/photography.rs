@@ -17,7 +17,8 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumLine, AlbumPhoto};
 use crate::ai_service::image_generation::{
-    self, GenerateImageRequest, ImageGenerationSettings, PhotographySettings,
+    self, CODEX_MAX_REFERENCE_BYTES, CODEX_MAX_REFERENCES, GenerateImageRequest,
+    ImageGenerationSettings, PhotographySettings,
 };
 use crate::ai_service::llm::slot_snapshot;
 use crate::ai_service::types::{GameLine, LlmMessage};
@@ -42,9 +43,9 @@ const NOVELAI_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场
 给出的tags要符合场景且有灵动感，比如在和她一起看星星则场景应该是她在我的旁边近距离拍摄仰望天空。要代入角色，摄影师的视角。作图要符合当前内容，而不是从插画的构图思想出发。
 竟可能多用短词而不是句子类型的 tag， 贴合当前聊天内容。";
 
-const CHATGPT_IMAGE_PROMPT: &str = "你是摄影 Agent。把当前对话中的一个画面写成可直接交给 ChatGPT Image 的自然语言描述。只输出描述正文，用连贯的句子说明场景、拍摄视角、构图、光线和氛围。
-严格按入镜列表确定人数和从左到右的站位。分清每个人的外貌、服装、动作、表情和视线，只描述镜头能看到的细节。立绘只用于确认对应角色的外貌，截图只用于参考场景；动作和情绪来自当前对话。对话明确提到换装时以新服装为准，缺少外貌信息时不要猜测发色、瞳色或服饰。没有入镜角色时只描述场景。
-结合拍摄要求和最近对话选取自然的瞬间，以摄影师的视角描写。不要在画面中加入聊天界面、台词文字或水印。";
+const CHATGPT_IMAGE_PROMPT: &str = "你是摄影 Agent。为当前对话中的一个瞬间写一段可直接交给 ChatGPT Image 的自然语言画面描述，只输出正文。
+有入镜角色时，先按入镜顺序从左到右写清每个人可见的辨识特征。用具体形状和颜色描述立绘里的脸型和瞳色、发型和发色渐变、发饰，以及角、翅膀、尾巴等标志性特征。写清当前服装的轮廓、主辅配色和醒目的饰件。用各自的立绘和服装描述区分人物，缺少依据的特征省略。明确换装时写出新服装，保留角色自身的辨识特征。
+再描述当下的动作、表情、视线、镜头距离、构图、环境和光线。保留立绘的比例、线条和上色风格，沿用角色的固有配色。截图只用来参考场景；对话和拍摄要求决定此刻的动作与情绪。没有入镜角色时只描述场景。画面不出现游戏界面、台词文字或水印。";
 
 enum PhotoPromptFormat {
     Tags,
@@ -392,6 +393,15 @@ async fn screenshot_data_url(app: &AppHandle, path: &str) -> Option<String> {
     vision_data_url(app, bytes).await
 }
 
+fn portrait_path(subject: &PhotoSubject) -> Result<String> {
+    crate::api::character::get_avatar_file(
+        subject.folder.clone(),
+        "正常".into(),
+        subject.clothes.clone(),
+    )
+    .map_err(|e| anyhow!("找不到 {} 的立绘：{e}", subject.name))
+}
+
 /// 入镜角色的正常立绘，让识图模型分清每个人的长相；按入镜顺序，取不到的角色跳过。
 async fn portrait_messages(app: &AppHandle, cast: &[&PhotoSubject]) -> Vec<LlmMessage> {
     if god_agent_vision_provider(app).is_none() {
@@ -399,11 +409,7 @@ async fn portrait_messages(app: &AppHandle, cast: &[&PhotoSubject]) -> Vec<LlmMe
     }
     let mut messages = Vec::new();
     for subject in cast {
-        let Ok(path) = crate::api::character::get_avatar_file(
-            subject.folder.clone(),
-            "正常".into(),
-            subject.clothes.clone(),
-        ) else {
+        let Ok(path) = portrait_path(subject) else {
             continue;
         };
         let Ok(bytes) = tokio::fs::read(&path).await else {
@@ -521,12 +527,7 @@ async fn novelai_request(
     let mut references = Vec::new();
     if photo.use_references {
         for subject in ordered.iter().take(MAX_REFERENCES) {
-            let path = crate::api::character::get_avatar_file(
-                subject.folder.clone(),
-                "正常".into(),
-                subject.clothes.clone(),
-            )
-            .map_err(|e| anyhow!("找不到 {} 的立绘：{e}", subject.name))?;
+            let path = portrait_path(subject)?;
             let bytes = tokio::fs::read(&path)
                 .await
                 .with_context(|| format!("读取 {} 的立绘失败", subject.name))?;
@@ -538,6 +539,43 @@ async fn novelai_request(
     Ok(GenerateImageRequest {
         prompt,
         character_prompts,
+        character_references: references,
+        ..Default::default()
+    })
+}
+
+async fn codex_request(description: &str, subjects: &[PhotoSubject]) -> Result<GenerateImageRequest> {
+    let portraits: Vec<_> = subjects
+        .iter()
+        .filter_map(|subject| portrait_path(subject).ok().map(|path| (subject, path)))
+        .take(CODEX_MAX_REFERENCES)
+        .collect();
+    if portraits.is_empty() {
+        return Ok(GenerateImageRequest {
+            prompt: description.to_string(),
+            ..Default::default()
+        });
+    }
+    let byte_budget = CODEX_MAX_REFERENCE_BYTES / portraits.len();
+    let mut references = Vec::with_capacity(portraits.len());
+    let mut assignments = String::new();
+    for (index, (subject, path)) in portraits.into_iter().enumerate() {
+        let bytes = tokio::fs::read(path)
+            .await
+            .with_context(|| format!("读取 {} 的参考立绘失败", subject.name))?;
+        let image = tokio::task::spawn_blocking(move || {
+            image_generation::prepare_codex_portrait(&bytes, byte_budget)
+        })
+        .await?
+        .with_context(|| format!("处理 {} 的参考立绘失败", subject.name))?;
+        references.push(image);
+        assignments.push_str(&format!("参考图 {} 对应「{}」。\n", index + 1, subject.name));
+    }
+    let prompt = format!(
+        "{assignments}\n用这些立绘确定对应角色的身份和画风。保留原立绘的脸部特征、瞳色、发型发色、身形比例、饰件、服装轮廓与配色，以及角、翅膀、尾巴等辨识特征。沿用立绘的线条和上色风格。按下面的描述重新安排动作、表情、镜头、背景和光线；描述明确要求换装时保留角色其余特征。为没有参考图的角色使用文字描述。\n\n画面描述\n{description}"
+    );
+    Ok(GenerateImageRequest {
+        prompt,
         character_references: references,
         ..Default::default()
     })
@@ -566,14 +604,25 @@ pub async fn shoot(
         (PhotoPromptFormat::Description, PhotoPrompt::Description { description }) => {
             let description = description.trim();
             ensure!(!description.is_empty(), "请先构图或填写画面描述");
-            let request = GenerateImageRequest {
-                prompt: description.to_string(),
-                ..Default::default()
+            let request = if settings.provider == "codex" && photo.use_codex_references {
+                codex_request(description, subjects).await?
+            } else {
+                GenerateImageRequest {
+                    prompt: description.to_string(),
+                    ..Default::default()
+                }
             };
             (request, description.to_string())
         }
         _ => bail!("请重新构图或填写当前生图供应商所需的提示词"),
     };
+    if settings.provider == "codex" {
+        tracing::info!(
+            "[摄影] Codex 拍摄：入镜 {} 人，附立绘 {} 张",
+            subjects.len(),
+            request.character_references.len()
+        );
+    }
     let (png, _model) = image_generation::render(settings, &request).await?;
     let url = format!(
         "data:image/png;base64,{}",

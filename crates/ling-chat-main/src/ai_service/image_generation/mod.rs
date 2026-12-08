@@ -28,6 +28,9 @@ pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
 pub use providers::NovelAiSettings;
 
+pub(crate) const CODEX_MAX_REFERENCES: usize = 5;
+pub(crate) const CODEX_MAX_REFERENCE_BYTES: usize = 20 * 1024 * 1024;
+
 static GENERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -53,6 +56,7 @@ pub struct PhotographySettings {
     pub width: u32,
     pub height: u32,
     pub use_references: bool,
+    pub use_codex_references: bool,
     /// 摄影 Agent 模型支持识图时，构图附带当前主窗口截图。
     pub use_screenshot: bool,
 }
@@ -67,6 +71,7 @@ impl Default for PhotographySettings {
             width: 832,
             height: 1216,
             use_references: true,
+            use_codex_references: true,
             use_screenshot: true,
         }
     }
@@ -143,7 +148,7 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
-    /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
+    /// 摄影使用的角色立绘；由宿主准备为供应商所需的参考图。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
@@ -213,7 +218,8 @@ pub async fn render(
     ensure!(!request.prompt.trim().is_empty(), "请输入图片描述");
     ensure!(request.prompt.chars().count() <= 32_000, "图片描述过长");
     ensure!(
-        request.character_references.is_empty() || settings.provider == "novelai",
+        request.character_references.is_empty()
+            || matches!(settings.provider.as_str(), "novelai" | "codex"),
         "当前图片供应商不支持角色参考"
     );
     let _guard = GENERATION
@@ -291,6 +297,33 @@ fn decode_image(encoded: &str) -> Result<Vec<u8>> {
 }
 
 fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
+    encode_png(&decode_image_pixels(bytes)?)
+}
+
+pub(crate) fn prepare_codex_portrait(bytes: &[u8], byte_budget: usize) -> Result<Vec<u8>> {
+    use image::imageops::FilterType::Lanczos3;
+
+    let image = decode_image_pixels(bytes)?;
+    let image = if image.width().max(image.height()) > 2048 {
+        image.resize(2048, 2048, Lanczos3)
+    } else {
+        image
+    };
+    let png = encode_png(&image)?;
+    if png.len() <= byte_budget {
+        return Ok(png);
+    }
+    let smaller = image::DynamicImage::ImageRgba8(
+        image
+            .resize(image.width().min(960), image.height().min(960), Lanczos3)
+            .into_rgba8(),
+    );
+    let png = encode_png(&smaller)?;
+    ensure!(png.len() <= byte_budget, "Codex 角色参考图超过大小限制");
+    Ok(png)
+}
+
+fn decode_image_pixels(bytes: &[u8]) -> Result<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
@@ -302,8 +335,12 @@ fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
         u64::from(decoded.width()) * u64::from(decoded.height()) <= 32_000_000,
         "图片分辨率过大"
     );
+    Ok(decoded)
+}
+
+fn encode_png(image: &image::DynamicImage) -> Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
-    decoded.write_to(&mut output, image::ImageFormat::Png)?;
+    image.write_to(&mut output, image::ImageFormat::Png)?;
     ensure!(
         output.get_ref().len() <= http::MAX_RESPONSE_BYTES,
         "图片数据超过大小限制"

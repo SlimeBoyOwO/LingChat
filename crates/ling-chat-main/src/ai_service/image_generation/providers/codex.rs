@@ -8,12 +8,14 @@ use async_trait::async_trait;
 use base64::Engine;
 use regex::Regex;
 use reqwest::Client;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::catalog::{cache_key, cached_catalog, fetch_api_catalog};
 use super::super::http::{limited_body, read_openai_image, validate_url};
 use super::super::provider::{ImageModelCatalog, ImageProvider};
-use super::super::{GenerateImageRequest, ImageGenerationSettings};
+use super::super::{
+    CODEX_MAX_REFERENCE_BYTES, CODEX_MAX_REFERENCES, GenerateImageRequest, ImageGenerationSettings,
+};
 use crate::ai_service::llm::codex_auth;
 
 const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
@@ -75,29 +77,10 @@ impl ImageProvider for CodexImageProvider {
         request: &GenerateImageRequest,
         reference: Option<&[u8]>,
     ) -> Result<String> {
+        let (route, body) = image_request(&self.settings, model, request, reference)?;
         let credential = codex_auth::get_valid_credential(http)
             .await?
             .context("请先在大模型管理中登录 Codex 订阅")?;
-        let route = if reference.is_some() {
-            "images/edits"
-        } else {
-            "images/generations"
-        };
-        let mut body = json!({
-            "prompt": request.prompt.trim(), "model": model,
-            "background": "auto", "size": "auto", "quality": "auto"
-        });
-        for (field, value) in [
-            ("size", &self.settings.size),
-            ("quality", &self.settings.quality),
-        ] {
-            if !value.is_empty() {
-                body[field] = json!(value);
-            }
-        }
-        if let Some(image) = reference {
-            body["images"] = json!([{"image_url": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(image))}]);
-        }
         let response = http
             .post(format!("{CODEX_BASE}/{route}"))
             .bearer_auth(&credential.access)
@@ -109,6 +92,44 @@ impl ImageProvider for CodexImageProvider {
             .context("发送图片生成请求失败")?;
         read_openai_image(http, response, &credential.access).await
     }
+}
+
+fn image_request(
+    settings: &ImageGenerationSettings,
+    model: &str,
+    request: &GenerateImageRequest,
+    reference: Option<&[u8]>,
+) -> Result<(&'static str, Value)> {
+    let mut body = json!({
+        "prompt": request.prompt.trim(), "model": model,
+        "background": "auto", "size": "auto", "quality": "auto"
+    });
+    for (field, value) in [("size", &settings.size), ("quality", &settings.quality)] {
+        if !value.is_empty() {
+            body[field] = json!(value);
+        }
+    }
+    let references: Vec<&[u8]> = reference
+        .into_iter()
+        .chain(request.character_references.iter().map(Vec::as_slice))
+        .collect();
+    if references.is_empty() {
+        return Ok(("images/generations", body));
+    }
+    if !request.character_references.is_empty() {
+        ensure!(
+            references.len() <= CODEX_MAX_REFERENCES
+                && references.iter().map(|image| image.len()).sum::<usize>() <= CODEX_MAX_REFERENCE_BYTES,
+            "Codex 角色参考图超过数量或大小限制"
+        );
+    }
+    let encoder = base64::engine::general_purpose::STANDARD;
+    let images: Vec<Value> = references
+        .iter()
+        .map(|image| json!({"image_url": format!("data:image/png;base64,{}", encoder.encode(image))}))
+        .collect();
+    body["images"] = json!(images);
+    Ok(("images/edits", body))
 }
 
 fn parse_official_catalog(html: &str) -> Result<Vec<String>> {

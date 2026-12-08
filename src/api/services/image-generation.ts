@@ -18,6 +18,7 @@ export interface PhotographySettings {
   width: number;
   height: number;
   use_references: boolean;
+  use_codex_references: boolean;
   use_screenshot: boolean;
 }
 export interface NovelAiSettings {

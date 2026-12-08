@@ -165,6 +165,8 @@ export default {
         small: "小",
       },
       useReferences: "使用角色立绘作为准确参考",
+      useCodexReferences: "拍摄时参考角色立绘，保留外观和画风",
+      noSelectedPortrait: "入镜角色没有可用的立绘，本次使用画面描述。",
       useScreenshot: "构图时附带当前画面截图（模型支持识图时）",
       settingsHint:
         "负向 tags、模型与令牌沿用 NovelAI 生图设置。未收藏的照片不会保存。",
