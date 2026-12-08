@@ -812,6 +812,7 @@ export default {
       source: { save: "存档", global: "角色全局" },
       kind: { compression: "记忆压缩", manual: "角色手记" },
       untitled: "无题",
+      unitsTitle: "记下的事情",
       unitCount: "{n} 条原子记忆",
       lineRange: "台词 #{start}–#{end}",
       unsaved: "原文尚未存档",

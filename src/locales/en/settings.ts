@@ -441,6 +441,7 @@ export default {
       character: "Characters",
       assets: "Asset Packs",
       scripts: "Stories",
+      plugins: "Plugins",
       other: "Other",
     },
     all: "All",

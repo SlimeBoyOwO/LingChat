@@ -834,6 +834,7 @@ export default {
       source: { save: "セーブ", global: "キャラクター全体" },
       kind: { compression: "記憶圧縮", manual: "キャラクターの手記" },
       untitled: "無題",
+      unitsTitle: "書き留めたこと",
       unitCount: "原子記憶 {n} 件",
       lineRange: "セリフ #{start}–#{end}",
       unsaved: "原文は未保存",

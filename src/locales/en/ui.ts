@@ -839,6 +839,7 @@ export default {
       source: { save: "Save", global: "Role-global" },
       kind: { compression: "Memory compression", manual: "Written by role" },
       untitled: "Untitled",
+      unitsTitle: "Things noted down",
       unitCount: "{n} atomic memories",
       lineRange: "Lines #{start}–#{end}",
       unsaved: "Source not saved yet",

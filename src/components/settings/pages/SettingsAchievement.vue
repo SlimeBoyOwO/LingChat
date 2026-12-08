@@ -134,7 +134,8 @@
             <g
               v-for="edge in graphEdges"
               :key="edge.key"
-              :class="edge.done ? 'text-(--earned)' : 'text-(--pencil)'"
+              class="text-(--pencil)"
+              :style="edge.done ? { color: edge.color } : undefined"
             >
               <path
                 :d="edge.d"
@@ -190,6 +191,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { BookMarked, BookOpen, ChevronRight, RotateCcw, Trophy } from "@lucide/vue";
 import {
+  achievementKind,
   useAchievementStore,
   type Achievement,
   type AchievementPage,
@@ -287,6 +289,12 @@ function edgePath(parent: Achievement, child: Achievement) {
   );
 }
 
+// 连线取两端中等级更高的一方：进度与成就同为金色，只有挑战换成粉色
+function edgeColor(a: Achievement, b: Achievement): string {
+  const isChallenge = (x: Achievement) => achievementKind(x.type) === "challenge";
+  return isChallenge(a) || isChallenge(b) ? "var(--challenge-ink)" : "var(--earned)";
+}
+
 const graphEdges = computed(() => {
   const list = currentPage.value?.achievements ?? [];
   const byId = new Map(list.map((a) => [a.id, a]));
@@ -299,6 +307,7 @@ const graphEdges = computed(() => {
           key: `${pid}-${child.id}`,
           ...edgePath(parent, child),
           done: !!parent.unlocked && !!child.unlocked,
+          color: edgeColor(parent, child),
         },
       ];
     }),

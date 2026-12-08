@@ -105,45 +105,48 @@
             >
               <p
                 v-if="item.note.source === 'compression'"
-                class="font-journal text-sm leading-relaxed break-words whitespace-pre-wrap"
+                class="journal-rules font-journal rounded-[3px] px-1 text-sm leading-7 break-words whitespace-pre-wrap"
               >
                 {{ item.note.summary }}
               </p>
               <MarkdownText
                 v-else
                 :content="item.note.content ?? ''"
-                class="font-journal break-words"
+                class="journal-rules font-journal rounded-[3px] px-1 leading-7 break-words"
               />
-              <ol class="space-y-2">
-                <li
-                  v-for="(unit, unitIndex) in item.note.units"
-                  :key="unitIndex"
-                  class="rounded-[3px] border border-(--rule) px-3 py-2 text-sm"
-                >
-                  <p class="break-words">{{ unit.fact }}</p>
-                  <div
-                    class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-(--muted)"
+              <div class="min-w-0">
+                <p class="stage-caption">{{ t("ui.memory.notes.unitsTitle") }}</p>
+                <ol class="space-y-2">
+                  <li
+                    v-for="(unit, unitIndex) in item.note.units"
+                    :key="unitIndex"
+                    class="rounded-[3px] border border-(--rule) px-3 py-2 text-sm"
                   >
-                    <span v-if="unit.eventTime">{{ unit.eventTime }}</span>
-                    <span v-if="item.note.source === 'compression'">
-                      {{
-                        unit.lineStartId !== null
-                          ? t("ui.memory.notes.lineRange", {
-                              start: unit.lineStartId,
-                              end: unit.lineEndId ?? unit.lineStartId,
-                            })
-                          : t("ui.memory.notes.unsaved")
-                      }}
-                    </span>
-                  </div>
-                  <details v-if="unit.sourceText" class="mt-1 text-xs text-(--muted)">
-                    <summary class="cursor-pointer select-none">
-                      {{ t("ui.memory.notes.sourceText") }}
-                    </summary>
-                    <p class="mt-1 break-words whitespace-pre-wrap">{{ unit.sourceText }}</p>
-                  </details>
-                </li>
-              </ol>
+                    <p class="break-words">{{ unit.fact }}</p>
+                    <div
+                      class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-(--muted)"
+                    >
+                      <span v-if="unit.eventTime">{{ unit.eventTime }}</span>
+                      <span v-if="item.note.source === 'compression'">
+                        {{
+                          unit.lineStartId !== null
+                            ? t("ui.memory.notes.lineRange", {
+                                start: unit.lineStartId,
+                                end: unit.lineEndId ?? unit.lineStartId,
+                              })
+                            : t("ui.memory.notes.unsaved")
+                        }}
+                      </span>
+                    </div>
+                    <details v-if="unit.sourceText" class="mt-1 text-xs text-(--muted)">
+                      <summary class="cursor-pointer select-none">
+                        {{ t("ui.memory.notes.sourceText") }}
+                      </summary>
+                      <p class="mt-1 break-words whitespace-pre-wrap">{{ unit.sourceText }}</p>
+                    </details>
+                  </li>
+                </ol>
+              </div>
             </div>
 
             <div

@@ -106,18 +106,18 @@ type MemoryTab = "relations" | "impressions" | "notes" | "recall";
 defineProps<{ role?: GameRole; avatarUrl?: string }>();
 const { t } = useI18n();
 
-const tab = ref<MemoryTab>("relations");
-const visited = ref(new Set<MemoryTab>(["relations"]));
+const tab = ref<MemoryTab>("notes");
+const visited = ref(new Set<MemoryTab>(["notes"]));
 const impressions = ref<InstanceType<typeof MemoryImpressions> | null>(null);
 const tabClass =
   "index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--accent-color) aria-[current=page]:border-(--accent-color) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--accent-color)";
 
 const tabs = computed(() => [
   {
-    key: "relations" as const,
-    icon: UsersRound,
-    label: t("ui.memory.tab.relations"),
-    hint: t("ui.memory.hint.relations"),
+    key: "notes" as const,
+    icon: NotebookPen,
+    label: t("ui.memory.tab.notes"),
+    hint: t("ui.memory.hint.notes"),
   },
   {
     key: "impressions" as const,
@@ -126,16 +126,16 @@ const tabs = computed(() => [
     hint: t("ui.memory.hint.impressions"),
   },
   {
-    key: "notes" as const,
-    icon: NotebookPen,
-    label: t("ui.memory.tab.notes"),
-    hint: t("ui.memory.hint.notes"),
-  },
-  {
     key: "recall" as const,
     icon: Clock,
     label: t("ui.memory.tab.recall"),
     hint: t("ui.memory.hint.recall"),
+  },
+  {
+    key: "relations" as const,
+    icon: UsersRound,
+    label: t("ui.memory.tab.relations"),
+    hint: t("ui.memory.hint.relations"),
   },
 ]);
 const current = computed(() => tabs.value.find((item) => item.key === tab.value));

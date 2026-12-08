@@ -803,6 +803,7 @@ export default {
       source: { save: "存檔", global: "角色全域" },
       kind: { compression: "記憶壓縮", manual: "角色手記" },
       untitled: "無題",
+      unitsTitle: "記下的事情",
       unitCount: "{n} 條原子記憶",
       lineRange: "台詞 #{start}–#{end}",
       unsaved: "原文仲未存檔",

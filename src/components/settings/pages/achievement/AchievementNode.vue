@@ -13,7 +13,28 @@
       class="relative grid size-[54px] shrink-0 place-items-center text-(--seal-ink) transition-transform group-hover:-translate-y-0.5 motion-reduce:transition-none"
       :class="{ '-translate-y-0.5': selected }"
     >
+      <svg
+        v-if="kind === 'challenge'"
+        viewBox="0 0 100 100"
+        class="challenge-seal absolute inset-0 size-full overflow-visible"
+        aria-hidden="true"
+      >
+        <polygon
+          :points="starOuter"
+          fill="var(--seal-paper)"
+          stroke="var(--seal-line)"
+          stroke-width="2.8"
+        />
+        <polygon
+          :points="starInner"
+          fill="none"
+          stroke="var(--seal-line)"
+          stroke-width="1.8"
+          :stroke-dasharray="achievement.unlocked ? undefined : '4 4'"
+        />
+      </svg>
       <span
+        v-else
         class="seal absolute inset-0 rounded-full border-[1.5px] border-(--seal-line) bg-(--seal-paper) group-data-[kind=achievement]:rounded-[12px] before:absolute before:inset-[3px] before:rounded-[inherit] before:border before:border-(--seal-line)"
         :class="achievement.unlocked ? 'before:border-solid' : 'before:border-dashed'"
       ></span>
@@ -74,6 +95,32 @@ const kind = computed(() => achievementKind(props.achievement.type));
 const masked = computed(() => !!props.achievement.hidden && !props.achievement.unlocked);
 const title = computed(() => (masked.value ? "???" : achievementTitle(props.achievement)));
 
+// 挑战用十六角星：外框填印章纸色并描边，内圈再加一条细线，结构与成就印章一致
+const STAR: [number, number][] = [
+  [50, 0],
+  [62, 11],
+  [85, 9],
+  [89, 32],
+  [100, 50],
+  [88, 63],
+  [87, 85],
+  [64, 88],
+  [50, 100],
+  [36, 88],
+  [13, 85],
+  [12, 63],
+  [0, 50],
+  [11, 32],
+  [15, 9],
+  [38, 11],
+];
+const starPoints = (scale: number) =>
+  STAR.map(
+    ([x, y]) => `${(50 + (x - 50) * scale).toFixed(1)},${(50 + (y - 50) * scale).toFixed(1)}`,
+  ).join(" ");
+const starOuter = starPoints(1);
+const starInner = starPoints(0.89);
+
 const showProgress = computed(
   () =>
     !props.achievement.unlocked && !masked.value && (props.achievement.target_progress ?? 1) > 1,
@@ -100,33 +147,9 @@ const progressPercent = computed(() => {
   --seal-line: var(--challenge-line);
   --seal-paper: var(--challenge-paper);
 }
-[data-kind="challenge"] .seal {
-  clip-path: polygon(
-    50% 0%,
-    62% 11%,
-    85% 9%,
-    89% 32%,
-    100% 50%,
-    88% 63%,
-    87% 85%,
-    64% 88%,
-    50% 100%,
-    36% 88%,
-    13% 85%,
-    12% 63%,
-    0 50%,
-    11% 32%,
-    15% 9%,
-    38% 11%
-  );
-  border: 0;
-  border-radius: 0;
-  background: var(--seal-line);
-}
-[data-kind="challenge"] .seal::before {
-  inset: 2px;
-  clip-path: inherit;
-  border: 0;
-  background: var(--seal-paper);
+/* 已解锁的成就与挑战带一圈光晕，和同为金色的进度印章区分开 */
+.achievement-node[data-unlocked="true"][data-kind="achievement"] .seal,
+.achievement-node[data-unlocked="true"][data-kind="challenge"] .challenge-seal {
+  filter: drop-shadow(0 0 6px var(--seal-line));
 }
 </style>
