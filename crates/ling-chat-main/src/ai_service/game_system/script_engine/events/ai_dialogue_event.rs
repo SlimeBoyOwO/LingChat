@@ -122,8 +122,7 @@ impl ScriptEvent for AIDialogueEvent {
             cancel_token: CancellationToken::new(),
         };
 
-        let generation_lock = state.generation_lock.clone();
-        let _generation = generation_lock.lock().await;
+        let _generation = ctx.lock_dialogue_generation().await;
         let generator = MessageGenerator::new(deps);
         let result = generator.process_message(None).await;
         if let Some(text) = temporary {

@@ -150,6 +150,7 @@ pub(crate) async fn spawn_script_execution(
             llm: llm.as_ref(),
             channels,
             is_preview: false,
+            generation_guard: None,
             immediate_environment: None,
         };
 

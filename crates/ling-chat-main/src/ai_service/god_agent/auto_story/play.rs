@@ -67,8 +67,7 @@ pub async fn spawn(
     }
     let task_app = app.clone();
     *slot = Some(tokio::spawn(async move {
-        let _lock = lock;
-        let result = run(&task_app, generation, &candidate_id).await;
+        let result = run(&task_app, generation, &candidate_id, &lock).await;
         let state = task_app.state::<AppState>();
         let Some(core) = state.god_agent.as_ref() else {
             return;
@@ -142,7 +141,12 @@ fn story_notice(app: &AppHandle, id: &str, message: &str) {
     );
 }
 
-async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<StageLease> {
+async fn run(
+    app: &AppHandle,
+    generation: u64,
+    candidate_id: &str,
+    generation_guard: &OwnedMutexGuard<()>,
+) -> Result<StageLease> {
     let state = app.state::<AppState>();
     let core = state.god_agent.as_ref().context("导演服务不可用")?;
     let handle = game_status_handle(app).await;
@@ -208,6 +212,7 @@ async fn run(app: &AppHandle, generation: u64, candidate_id: &str) -> Result<Sta
         llm: llm.as_ref(),
         channels: state.script_channels.clone(),
         is_preview: false,
+        generation_guard: Some(generation_guard),
         immediate_environment: None,
     };
     candidate

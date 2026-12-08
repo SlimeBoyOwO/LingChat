@@ -419,6 +419,7 @@ async fn run_event(
         llm: llm.as_ref(),
         channels,
         is_preview: false,
+        generation_guard: None,
         immediate_environment,
     };
     if let Err(error) = handler.execute(&mut ctx).await {
