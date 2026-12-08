@@ -1,11 +1,11 @@
 //! 摄影 Agent：读最近台词、当前场景与入镜角色的服装描述（模型支持识图时附主窗口截图），
-//! 产出人物与构图的 NovelAI tags，拼上固有画风前缀并以角色立绘作准确参考出图。
+//! 按生图供应商生成 NovelAI tags 或 ChatGPT Image 的自然语言描述。
 //! 手动触发，结果先暂存，收藏才入相册。
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -16,7 +16,9 @@ use super::super::core::{GodAgentCore, tail_lines};
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumLine, AlbumPhoto};
-use crate::ai_service::image_generation::{self, GenerateImageRequest};
+use crate::ai_service::image_generation::{
+    self, GenerateImageRequest, ImageGenerationSettings, PhotographySettings,
+};
 use crate::ai_service::llm::slot_snapshot;
 use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
@@ -25,7 +27,7 @@ use crate::utils::image::image_bytes_to_native_data_url;
 /// 准确参考一次最多带的角色数。
 const MAX_REFERENCES: usize = 4;
 
-const SYSTEM_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场景中，输出 AI Tag 描绘出当前场景的图片，其中：
+const NOVELAI_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场景中，输出 AI Tag 描绘出当前场景的图片，其中：
 
 1. 按行输出，格式固定：第一行以「画面:」开头，写人数（如 1girl, 2girls, 1boy, solo）以及整体的场景、构图、摄影视角、光线与氛围；之后每个入镜角色单独一行，以「角色名:」开头（角色名与入镜角色列表完全一致，按列表顺序输出，列表顺序就是画面中从左到右的站位），写该角色的体型与形态（如 girl, loli, petite, cute）、发型发色、瞳色、服饰、动作、表情和视线。每个角色的外观只依据该角色自己的服装描述与立绘，不得套用其他角色的外观；既没有服装描述也没有立绘的角色不写发色、瞳色与服饰。服饰依据提供的角色服装描述转写成 tag；如果最近对话内容表明角色已经换了衣服、与服装描述不符，以对话内容为准。tag 一律使用英文。没有入镜角色时只输出「画面:」一行，不写人物 tag。
 2. 画面行写当前场景的描述，构图，摄影视角，氛围等；人物的动作与表情写在对应的角色行
@@ -39,6 +41,29 @@ const SYSTEM_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场�
 注意，如果你的拍摄角度不包含某些服饰（比如如果只拍脸，上半身之类的）则提示词不要包含拍不到的服饰内容（比如upper body且 standing 则不描述脚部服饰比如鞋子或者袜子。
 给出的tags要符合场景且有灵动感，比如在和她一起看星星则场景应该是她在我的旁边近距离拍摄仰望天空。要代入角色，摄影师的视角。作图要符合当前内容，而不是从插画的构图思想出发。
 竟可能多用短词而不是句子类型的 tag， 贴合当前聊天内容。";
+
+const CHATGPT_IMAGE_PROMPT: &str = "你是摄影 Agent。把当前对话中的一个画面写成可直接交给 ChatGPT Image 的自然语言描述。只输出描述正文，用连贯的句子说明场景、拍摄视角、构图、光线和氛围。
+严格按入镜列表确定人数和从左到右的站位。分清每个人的外貌、服装、动作、表情和视线，只描述镜头能看到的细节。立绘只用于确认对应角色的外貌，截图只用于参考场景；动作和情绪来自当前对话。对话明确提到换装时以新服装为准，缺少外貌信息时不要猜测发色、瞳色或服饰。没有入镜角色时只描述场景。
+结合拍摄要求和最近对话选取自然的瞬间，以摄影师的视角描写。不要在画面中加入聊天界面、台词文字或水印。";
+
+enum PhotoPromptFormat {
+    Tags,
+    Description,
+}
+
+fn prompt_format(settings: &ImageGenerationSettings) -> Result<PhotoPromptFormat> {
+    match settings.provider.as_str() {
+        "novelai" => Ok(PhotoPromptFormat::Tags),
+        "codex" => Ok(PhotoPromptFormat::Description),
+        "openai-compatible"
+            if settings.model.starts_with("gpt-image-")
+                || settings.model.starts_with("chatgpt-image-") =>
+        {
+            Ok(PhotoPromptFormat::Description)
+        }
+        _ => bail!("摄影需要 NovelAI、Codex 订阅或已选择 GPT Image 模型的兼容供应商"),
+    }
+}
 
 /// 可入镜的在场角色。
 #[derive(Clone, Serialize)]
@@ -232,7 +257,7 @@ fn build_payload(
 }
 
 /// 去掉模型偶尔包裹的代码块围栏与首尾空白。
-fn clean_tags(output: &str) -> String {
+fn clean_output(output: &str) -> String {
     let trimmed = output.trim();
     let inner = trimmed
         .strip_prefix("```")
@@ -240,6 +265,13 @@ fn clean_tags(output: &str) -> String {
         .map(|body| body.trim_end().strip_suffix("```").unwrap_or(body))
         .unwrap_or(trimmed);
     inner.trim().to_string()
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "format", rename_all = "snake_case")]
+pub enum PhotoPrompt {
+    Tags(PhotoTags),
+    Description { description: String },
 }
 
 /// 画面 tags 与逐角色 tags；角色 tags 进 NovelAI 的角色提示词。
@@ -396,7 +428,14 @@ pub async fn compose(
     time: Option<String>,
     extra: &str,
     screenshot: Option<String>,
-) -> Result<PhotoTags> {
+    expected_profile_id: &str,
+) -> Result<PhotoPrompt> {
+    let library = image_generation::profiles::load(app);
+    let format = prompt_format(library.settings_for(Some(expected_profile_id))?)?;
+    let instructions = match format {
+        PhotoPromptFormat::Tags => NOVELAI_PROMPT,
+        PhotoPromptFormat::Description => CHATGPT_IMAGE_PROMPT,
+    };
     let llm = slot_snapshot(core.slot(GodTier::Medium))
         .await
         .ok_or_else(|| anyhow!("上帝Agent LLM 未配置"))?;
@@ -427,7 +466,7 @@ pub async fn compose(
         Some(path) => screenshot_data_url(app, &path).await,
         None => None,
     };
-    let mut messages = vec![LlmMessage::system(SYSTEM_PROMPT)];
+    let mut messages = vec![LlmMessage::system(instructions)];
     messages.extend(portrait_messages(app, &cast).await);
     tracing::info!(
         "[摄影] 构图：入镜 {} 人，附立绘 {} 张，附截图={}",
@@ -439,10 +478,15 @@ pub async fn compose(
         Some(url) => LlmMessage::user_with_image(payload, url),
         None => LlmMessage::user(payload),
     });
-    let output = clean_tags(&llm.complete(&messages).await?);
-    ensure!(!output.is_empty(), "摄影 Agent 没有输出 tags");
+    let output = clean_output(&llm.complete(&messages).await?);
+    ensure!(!output.is_empty(), "摄影 Agent 没有输出构图内容");
     tracing::info!("[摄影] 构图结果：{output}");
-    Ok(parse_tags(&output, &cast))
+    Ok(match format {
+        PhotoPromptFormat::Tags => PhotoPrompt::Tags(parse_tags(&output, &cast)),
+        PhotoPromptFormat::Description => PhotoPrompt::Description {
+            description: output,
+        },
+    })
 }
 
 struct PendingPhoto {
@@ -455,24 +499,12 @@ struct PendingPhoto {
 
 static PENDING: LazyLock<Mutex<Option<PendingPhoto>>> = LazyLock::new(|| Mutex::new(None));
 
-/// 拍摄：前缀 + tags 出图，暂存为待收藏照片，返回 PNG 的 data URL。
-pub async fn shoot(
-    app: &AppHandle,
+async fn novelai_request(
+    photo: &PhotographySettings,
     tags: &PhotoTags,
     subjects: &[PhotoSubject],
-    scene_name: String,
-    lines: Vec<AlbumLine>,
-) -> Result<String> {
+) -> Result<GenerateImageRequest> {
     ensure!(!tags.is_empty(), "请先构图或填写 tags");
-    let library = image_generation::profiles::load(app);
-    let mut settings = library.settings_for(None)?.clone();
-    let photo = library.photography;
-    ensure!(
-        settings.provider == "novelai",
-        "摄影目前仅支持 NovelAI，请在生图设置中切换供应商"
-    );
-    settings.novelai.width = photo.width;
-    settings.novelai.height = photo.height;
     // 角色提示词与参考图同序（即画面从左到右）：参考图按角色提示词的顺序排，未构图的角色排最后。
     let prompted: Vec<&CharacterTags> = tags
         .characters
@@ -503,14 +535,44 @@ pub async fn shoot(
     }
     let prompt = join_prompt(&photo.prefix_tags, &tags.scene);
     let character_prompts = prompted.iter().map(|c| c.tags.trim().to_string()).collect();
-    let request = GenerateImageRequest {
-        prompt: prompt.clone(),
+    Ok(GenerateImageRequest {
+        prompt,
         character_prompts,
-        negative_prompt: None,
-        name: String::new(),
-        apply_background: false,
-        reference_image: None,
         character_references: references,
+        ..Default::default()
+    })
+}
+
+/// 拍摄并暂存待收藏照片，返回 PNG 的 data URL。
+pub async fn shoot(
+    app: &AppHandle,
+    prompt: &PhotoPrompt,
+    subjects: &[PhotoSubject],
+    scene_name: String,
+    lines: Vec<AlbumLine>,
+    expected_profile_id: &str,
+) -> Result<String> {
+    let library = image_generation::profiles::load(app);
+    let mut settings = library.settings_for(Some(expected_profile_id))?.clone();
+    let photo = library.photography;
+    let (request, album_prompt) = match (prompt_format(&settings)?, prompt) {
+        (PhotoPromptFormat::Tags, PhotoPrompt::Tags(tags)) => {
+            settings.novelai.width = photo.width;
+            settings.novelai.height = photo.height;
+            let request = novelai_request(&photo, tags, subjects).await?;
+            let album_prompt = tags.describe(&request.prompt);
+            (request, album_prompt)
+        }
+        (PhotoPromptFormat::Description, PhotoPrompt::Description { description }) => {
+            let description = description.trim();
+            ensure!(!description.is_empty(), "请先构图或填写画面描述");
+            let request = GenerateImageRequest {
+                prompt: description.to_string(),
+                ..Default::default()
+            };
+            (request, description.to_string())
+        }
+        _ => bail!("请重新构图或填写当前生图供应商所需的提示词"),
     };
     let (png, _model) = image_generation::render(settings, &request).await?;
     let url = format!(
@@ -527,7 +589,7 @@ pub async fn shoot(
             })
             .collect(),
         scene_name,
-        prompt: tags.describe(&prompt),
+        prompt: album_prompt,
         lines,
     });
     Ok(url)

@@ -131,7 +131,7 @@ pub async fn list_models(
     provider.list_models(&http, refresh).await
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerateImageRequest {
     pub prompt: String,

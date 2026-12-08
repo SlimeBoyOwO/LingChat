@@ -140,22 +140,29 @@ export interface PhotoSubject {
 
 export const getPhotoSubjects = () => invoke<PhotoSubject[]>("photography_get_subjects");
 
-/** 按当前现场与入镜角色构图，返回 tags。 */
 /** 画面 tags 与逐角色 tags；角色 tags 作为 NovelAI 的角色提示词单独发送。 */
 export interface PhotoTags {
   scene: string;
   characters: { role_id: number; name: string; tags: string }[];
 }
 
-export const composePhoto = (extra: string, roleIds: number[], screenshot: string | null) =>
-  invoke<PhotoTags>("photography_compose", { extra, roleIds, screenshot });
+export type PhotoPrompt =
+  | ({ format: "tags" } & PhotoTags)
+  | { format: "description"; description: string };
+
+export const composePhoto = (
+  extra: string,
+  roleIds: number[],
+  screenshot: string | null,
+  expectedProfileId: string,
+) => invoke<PhotoPrompt>("photography_compose", { extra, roleIds, screenshot, expectedProfileId });
 
 /** 构图前是否需要隐藏界面截图（开启截图且模型支持识图）。 */
 export const photoScreenshotEnabled = () => invoke<boolean>("photography_screenshot_enabled");
 
 /** 拍摄并暂存，返回预览 data URL。 */
-export const shootPhoto = (tags: PhotoTags, roleIds: number[]) =>
-  invoke<string>("photography_shoot", { tags, roleIds });
+export const shootPhoto = (prompt: PhotoPrompt, roleIds: number[], expectedProfileId: string) =>
+  invoke<string>("photography_shoot", { prompt, roleIds, expectedProfileId });
 
 export const savePhotoToAlbum = (title: string) =>
   invoke<AlbumPhoto>("photography_save_to_album", { title });
