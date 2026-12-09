@@ -1437,6 +1437,7 @@ export default {
       checkButton: "检查程序更新",
       downloading: "下载中...",
       updateTo: "更新到 v{version}",
+      goDownload: "前往下载 v{version}",
       syncData: "同步数据",
       statusChecking: "正在检查更新...",
       statusDownloading: "正在下载更新... {progress}%",

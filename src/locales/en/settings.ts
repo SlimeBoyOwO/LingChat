@@ -1196,6 +1196,7 @@ export default {
       checkButton: "Check for Updates",
       downloading: "Downloading...",
       updateTo: "Update to v{version}",
+      goDownload: "Download v{version}",
       syncData: "Sync Data",
       statusChecking: "Checking for updates...",
       statusDownloading: "Downloading update... {progress}%",

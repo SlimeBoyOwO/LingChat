@@ -285,6 +285,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         resource_sync::check_resource_sync,
         resource_sync::apply_resource_sync,
         resource_sync::get_data_version,
+        api::update::check_mobile_update,
         lan_sync::lan_sync_start_server,
         lan_sync::lan_sync_stop_server,
         lan_sync::lan_sync_scan_peers,

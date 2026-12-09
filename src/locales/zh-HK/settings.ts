@@ -1154,6 +1154,7 @@ export default {
       checkButton: "檢查程式更新",
       downloading: "下載緊...",
       updateTo: "更新到 v{version}",
+      goDownload: "前往下載 v{version}",
       syncData: "同步數據",
       statusChecking: "檢查緊更新...",
       statusDownloading: "下載緊更新... {progress}%",

@@ -488,8 +488,9 @@
                       : $t("settings.text.update.checkButton")
                   }}
                 </button>
+                <!-- 桌面端：自动更新 -->
                 <button
-                  v-if="updateAvailable"
+                  v-if="updateAvailable && !isMobileDevice"
                   type="button"
                   class="stage-btn-primary"
                   :disabled="updatePhase === 'downloading'"
@@ -500,6 +501,15 @@
                       ? $t("settings.text.update.downloading")
                       : $t("settings.text.update.updateTo", { version: updateLatestVersion })
                   }}
+                </button>
+                <!-- 移动端：跳转浏览器下载 -->
+                <button
+                  v-if="updateAvailable && isMobileDevice && mobileUpdateInfo"
+                  type="button"
+                  class="stage-btn-primary"
+                  @click="openMobileUpdateLinks"
+                >
+                  {{ $t("settings.text.update.goDownload", { version: updateLatestVersion }) }}
                 </button>
                 <button
                   v-if="resourceSyncAvailable && updatePhase !== 'downloading'"
@@ -775,6 +785,9 @@ const {
   applyResourceSync,
   getDataVersion,
   resetResourceSync,
+  // 移动端更新
+  mobileUpdateInfo,
+  checkMobileUpdate,
 } = updater;
 
 const currentAppVersion = ref("0.1.0");
@@ -836,9 +849,17 @@ async function handleCheckUpdate() {
   updateChecking.value = true;
   updateLatestVersion.value = "";
   try {
-    const hasUpdate = await updater.checkForUpdates();
-    if (hasUpdate) {
-      updateLatestVersion.value = updateAppVersion.value;
+    // 移动端走独立检测链路
+    if (isMobile()) {
+      const hasUpdate = await checkMobileUpdate();
+      if (hasUpdate && mobileUpdateInfo.value) {
+        updateLatestVersion.value = mobileUpdateInfo.value.latestVersion;
+      }
+    } else {
+      const hasUpdate = await updater.checkForUpdates();
+      if (hasUpdate) {
+        updateLatestVersion.value = updateAppVersion.value;
+      }
     }
     // 失败或错误状态通过 updatePhase / updateStatusText 内联展示
   } finally {
@@ -863,6 +884,26 @@ async function handleCheckResourceSync() {
   }
   // 刷新数据版本号
   await loadDataVersion();
+}
+
+/** 移动端：打开官方渠道（GitHub Release 页，可看更新说明） */
+function openMobileRelease() {
+  if (mobileUpdateInfo.value?.releaseUrl) {
+    openUrl(mobileUpdateInfo.value.releaseUrl);
+  }
+}
+
+/** 移动端：打开国内镜像直链（APK 文件） */
+function openMobileMirror() {
+  if (mobileUpdateInfo.value?.apkUrl) {
+    openUrl(mobileUpdateInfo.value.apkUrl);
+  }
+}
+
+/** 移动端：合并打开两个下载渠道（GitHub + 镜像） */
+function openMobileUpdateLinks() {
+  openMobileRelease();
+  openMobileMirror();
 }
 
 async function handleApplyResourceSync(selectedFiles: string[]) {

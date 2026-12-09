@@ -1181,6 +1181,7 @@ export default {
       checkButton: "更新を確認",
       downloading: "ダウンロード中...",
       updateTo: "v{version} に更新",
+      goDownload: "v{version} をダウンロード",
       syncData: "データを同期",
       statusChecking: "更新を確認中...",
       statusDownloading: "更新をダウンロード中... {progress}%",

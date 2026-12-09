@@ -173,6 +173,31 @@ export function useUpdater() {
     resourceSyncError.value = "";
   }
 
+  // ─── 移动端更新检测 ─────────────────────────────────────────
+
+  interface MobileUpdateInfo {
+    available: boolean;
+    currentVersion: string;
+    latestVersion: string;
+    notes: string;
+    apkUrl: string;
+    releaseUrl: string;
+  }
+
+  const mobileUpdateInfo = ref<MobileUpdateInfo | null>(null);
+
+  /** 检查移动端更新（仅 Android/iOS 调用）。返回是否有更新。 */
+  async function checkMobileUpdate(): Promise<boolean> {
+    try {
+      const info = await invoke<MobileUpdateInfo>("check_mobile_update");
+      mobileUpdateInfo.value = info;
+      return info.available;
+    } catch (e) {
+      console.error("[Updater] Mobile update check failed:", e);
+      return false;
+    }
+  }
+
   return {
     // App 更新
     phase,
@@ -191,5 +216,8 @@ export function useUpdater() {
     applyResourceSync,
     getDataVersion,
     resetResourceSync,
+    // 移动端更新
+    mobileUpdateInfo,
+    checkMobileUpdate,
   };
 }
