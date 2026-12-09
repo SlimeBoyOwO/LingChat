@@ -60,6 +60,12 @@ export default {
       "Switching characters will clear the current character's memory — don't forget to save first if you need it!",
     fav: "Favorite (move to front)",
     unfav: "Unfavorite",
+    resourceLost: "Resources missing",
+    resourceLostHint:
+      'Character resources "{folder}" are missing or incomplete. Restore the resources or delete this character.',
+    openFolder: "Open character folder",
+    importResource: "Import character resources",
+    delete: "Delete character",
   },
   archiveProgress: {
     importing: "Importing",

@@ -60,6 +60,12 @@ export default {
       "キャラクターを切り替えると、現在のキャラクターの記憶はクリアされます。必要な場合は忘れずにセーブしてくださいね",
     fav: "お気に入り（先頭へ移動）",
     unfav: "お気に入りを解除",
+    resourceLost: "リソースが見つかりません",
+    resourceLostHint:
+      "キャラクターのリソース「{folder}」が見つからないか不完全です。リソースを復元するか、このキャラクターを削除してください。",
+    openFolder: "キャラクターフォルダを開く",
+    importResource: "キャラクターリソースをインポート",
+    delete: "キャラクターを削除",
   },
   archiveProgress: {
     importing: "インポート中",

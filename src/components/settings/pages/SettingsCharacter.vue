@@ -107,6 +107,7 @@
                 :info="character.info"
                 :clothes="character.clothes || []"
                 :resource-folder="character.resourceFolder"
+                :resource-missing="character.resourceMissing"
                 :source="character.source"
                 :favored="favoredCharacterIds.includes(character.id)"
                 @saved="handleSettingsSaved"
@@ -429,6 +430,7 @@ interface CharacterCardData {
   subName: string;
   clothes?: Clothes[];
   resourceFolder?: string;
+  resourceMissing?: boolean;
   source?: string | null;
 }
 
@@ -514,6 +516,7 @@ const mapCharacter = (char: ApiCharacter): CharacterCardData => {
         }))
       : [],
     resourceFolder: char.resource_folder,
+    resourceMissing: Boolean(char.resource_missing),
     source: char.source,
   };
 };

@@ -58,6 +58,11 @@ export default {
     confirmSwitch: "切换角色会导致当前角色记忆清空，有需要的话不要忘记存档哦",
     fav: "收藏（移到最前）",
     unfav: "取消收藏",
+    resourceLost: "资源丢失",
+    resourceLostHint: "角色资源「{folder}」已丢失或不完整，请补回资源内容或删除该角色。",
+    openFolder: "打开角色文件夹",
+    importResource: "导入角色资源",
+    delete: "删除角色",
   },
   archiveProgress: {
     importing: "导入中",

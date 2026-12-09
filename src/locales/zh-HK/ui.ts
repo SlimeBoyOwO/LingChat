@@ -59,6 +59,11 @@ export default {
     confirmSwitch: "轉角色會令而家呢個角色嘅記憶清空，有需要嘅話記住存檔喎",
     fav: "收藏（移到最前）",
     unfav: "取消收藏",
+    resourceLost: "資源丟失",
+    resourceLostHint: "角色資源「{folder}」已經丟失或者唔完整，請補回資源或者刪咗呢個角色。",
+    openFolder: "打開角色資料夾",
+    importResource: "匯入角色資源",
+    delete: "刪除角色",
   },
   archiveProgress: {
     importing: "匯入緊",

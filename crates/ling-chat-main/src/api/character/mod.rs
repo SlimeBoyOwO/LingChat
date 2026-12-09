@@ -73,6 +73,8 @@ pub struct CharacterListItem {
     pub adventure_count: i32,
     pub total_adventures: i32,
     pub resource_folder: String,
+    /// 角色目录或设定文件已不存在，前端按资源丢失处理。
+    pub resource_missing: bool,
     /// 来源："game" 或提供该角色的插件 id。
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -186,6 +188,16 @@ pub(crate) fn read_character_settings(resource_folder: &str) -> CharacterSetting
             }
         },
     }
+}
+
+/// 角色资源是否已从磁盘移除：目录不存在，或目录里两份设定文件都没有。
+/// 插件角色由插件同步流程负责增删，不走丢失态。
+fn is_character_resource_missing(resource_folder: &str) -> bool {
+    if decode_plugin_folder(resource_folder).is_some() {
+        return false;
+    }
+    let dir = resolve_character_dir(resource_folder);
+    !dir.is_dir() || !resolve_settings_file(&dir).is_file()
 }
 
 /// 在指定目录中查找头像文件（名为"头像"的图片）
@@ -335,6 +347,33 @@ pub async fn get_character_list(
     let mut items = Vec::new();
     for role in page_roles {
         let folder = role.resource_folder.clone().unwrap_or_default();
+
+        let (plugin_id, source) = match crate::api::decode_plugin_folder(&folder) {
+            Some((pid, _)) => (Some(pid.to_string()), pid.to_string()),
+            None => (None, "game".to_string()),
+        };
+
+        // 资源已从磁盘移除时不再伪造默认设定，显示名回退数据库角色名，
+        // 由前端呈现资源丢失态并提供补回/删除入口。
+        if is_character_resource_missing(&folder) {
+            items.push(CharacterListItem {
+                character_id: role.id,
+                title: role.name.clone(),
+                name: role.name.clone(),
+                sub_name: String::new(),
+                info: String::new(),
+                avatar_path: String::new(),
+                clothes: Vec::new(),
+                adventure_count: 0,
+                total_adventures: 0,
+                resource_folder: folder,
+                resource_missing: true,
+                source,
+                plugin_id,
+            });
+            continue;
+        }
+
         let settings = read_character_settings(&folder);
 
         let (total_adventures, adventure_count) = {
@@ -359,11 +398,6 @@ pub async fn get_character_list(
             (total, unlocked)
         };
 
-        let (plugin_id, source) = match crate::api::decode_plugin_folder(&folder) {
-            Some((pid, _)) => (Some(pid.to_string()), pid.to_string()),
-            None => (None, "game".to_string()),
-        };
-
         items.push(CharacterListItem {
             character_id: role.id,
             title: role.name.clone(),
@@ -375,6 +409,7 @@ pub async fn get_character_list(
             adventure_count,
             total_adventures,
             resource_folder: folder,
+            resource_missing: false,
             source,
             plugin_id,
         });
