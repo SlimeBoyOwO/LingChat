@@ -27,7 +27,9 @@ jobs:
           - platform: windows-amd64
             os: windows-latest
           - platform: linux-amd64
-            os: ubuntu-latest
+            # ubuntu-latest 已切到 26.04，apt 源缺少 webkit2gtk-4.1 等构建依赖，
+            # 先固定在 24.04（与 arm 任务保持一致）
+            os: ubuntu-24.04
           - platform: macos
             os: macos-latest
           - platform: linux-aarch64
