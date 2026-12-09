@@ -18,6 +18,9 @@ pub const KNOWN_EFFECTS: &[&str] = &[
     "BA",
     "Fireflies",
     "MeteorShower",
+    "Leaves",
+    "Dandelion",
+    "Confetti",
     "Drizzle",
     "Rain",
     "Thunderstorm",
@@ -30,8 +33,14 @@ pub const KNOWN_EFFECTS: &[&str] = &[
 ///
 /// 前端按这个集合决定特效落在哪一层；后端据此把天气名的特效写进
 /// `weather_effect`，从而能检测天气变化并生成旁白。
-pub const WEATHER_EFFECTS: &[&str] =
-    &["Drizzle", "Rain", "Thunderstorm", "Snow", "Blizzard", "Fog"];
+pub const WEATHER_EFFECTS: &[&str] = &[
+    "Drizzle",
+    "Rain",
+    "Thunderstorm",
+    "Snow",
+    "Blizzard",
+    "Fog",
+];
 
 /// 是否天气层特效（大小写敏感，与前端按 === 比较一致）。
 pub fn is_weather_effect(effect: &str) -> bool {

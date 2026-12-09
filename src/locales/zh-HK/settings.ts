@@ -971,6 +971,9 @@ export default {
       ba: "星輝",
       fireflies: "螢火蟲",
       meteorShower: "流星雨",
+      leaves: "落葉",
+      dandelion: "蒲公英",
+      confetti: "彩帶",
     },
     weather: {
       title: "天氣",

@@ -6,8 +6,11 @@ import {
   CloudLightning,
   CloudRain,
   CloudSnow,
+  Flower,
   Flower2,
+  Leaf,
   PartyPopper,
+  Ribbon,
   Snowflake,
   Sparkles,
   Sun,
@@ -18,6 +21,9 @@ const PARTICLE_ICONS: Record<string, Component> = {
   Sakura: Flower2,
   Fireworks: PartyPopper,
   BA: Sun,
+  Leaves: Leaf,
+  Dandelion: Flower,
+  Confetti: Ribbon,
 };
 
 const WEATHER_ICONS: Record<string, Component> = {

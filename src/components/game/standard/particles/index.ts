@@ -40,6 +40,12 @@ export const PARTICLE_EFFECTS: ParticleEffect[] = [
   { key: "Fireflies", label: "萤火虫", i18n: "fireflies" },
   // 流星雨：夜场氛围件，只画流星不带星空 —— 夜空背景多半本来就画了星星，再叠一层会重
   { key: "MeteorShower", label: "流星雨", i18n: "meteorShower" },
+  // 落叶：秋日氛围件，叶片比花瓣重，落得更快、风更斜
+  { key: "Leaves", label: "落叶", i18n: "leaves" },
+  // 蒲公英：种子几乎没有重量，落速极慢，横向风占主导
+  { key: "Dandelion", label: "蒲公英", i18n: "dandelion" },
+  // 彩带：庆典氛围件，飘带落得快、翻得急
+  { key: "Confetti", label: "彩带", i18n: "confetti" },
 ];
 
 /**

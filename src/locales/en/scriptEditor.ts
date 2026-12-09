@@ -258,6 +258,9 @@ export default {
       thunderstorm: "Thunderstorm",
       fireflies: "Fireflies",
       meteorShower: "Meteor shower",
+      leaves: "Fallen leaves",
+      dandelion: "Dandelion",
+      confetti: "Confetti",
     },
   },
   characters: {

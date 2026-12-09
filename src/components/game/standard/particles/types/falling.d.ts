@@ -37,6 +37,15 @@ export interface FallingSpin {
   maxSpeed: number;
 }
 
+/** 左右摇摆：绕正上方做正弦摆动，粒子始终保持朝向 */
+export interface FallingRock {
+  /** 最大摆角，弧度 */
+  amplitude: number;
+  /** 摆动角速度区间，弧度每秒 */
+  minSpeed: number;
+  maxSpeed: number;
+}
+
 /** 花瓣翻滚：用横向缩放的正弦振荡伪造三维翻面 */
 export interface FallingFlip {
   /** 翻面角速度区间，弧度每秒 */
@@ -63,7 +72,10 @@ export interface FallingPhysics {
   sizeAtZ1: number;
   wind: FallingWind;
   sway: FallingSway;
-  spin: FallingSpin;
+  /** 连续自转。给了 rock 时不生效；两者都不给则粒子不转 */
+  spin?: FallingSpin;
+  /** 左右摇摆，替代连续自转。蒲公英这类有朝向的粒子用它 */
+  rock?: FallingRock;
   /** 雪花不需要翻面，留空即可 */
   flip?: FallingFlip;
   fade: FallingFade;
@@ -98,7 +110,44 @@ export interface PetalSpriteSpec {
   glowBlur: number;
 }
 
-export type SpriteSpec = GlyphSpriteSpec | PetalSpriteSpec;
+/** 落叶：预渲染成精灵的叶片，每个色相一张 */
+export interface LeafSpriteSpec {
+  kind: "leaf";
+  hues: number[];
+  /** 饱和度，百分比。叶片是哑光的，用花瓣那样的纯色会像塑料片 */
+  saturation: number;
+  /** 渐变两端的明度，百分比 */
+  lightFrom: number;
+  lightTo: number;
+  glow: string;
+  glowBlur: number;
+}
+
+/** 蒲公英：预渲染成精灵的冠毛种子，每种丝数一张 */
+export interface SeedSpriteSpec {
+  kind: "seed";
+  /** 每个变体的冠毛丝数。丝数不同，伞顶的疏密也不同 */
+  filaments: number[];
+  color: string;
+  glow: string;
+  glowBlur: number;
+}
+
+/** 彩带：预渲染成精灵的波浪飘带，每个色相一张 */
+export interface RibbonSpriteSpec {
+  kind: "ribbon";
+  hues: number[];
+  /** 饱和度，百分比 */
+  saturation: number;
+  /** 渐变两端的明度，百分比 */
+  lightFrom: number;
+  lightTo: number;
+  glow: string;
+  glowBlur: number;
+}
+
+export type SpriteSpec =
+  GlyphSpriteSpec | PetalSpriteSpec | LeafSpriteSpec | SeedSpriteSpec | RibbonSpriteSpec;
 
 /** 一个特效的完整描述：物理参数加形态 */
 export interface FallingEffect {

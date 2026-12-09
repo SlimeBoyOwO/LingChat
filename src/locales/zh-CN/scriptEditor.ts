@@ -240,6 +240,9 @@ export default {
       thunderstorm: "雷阵雨",
       fireflies: "萤火虫",
       meteorShower: "流星雨",
+      leaves: "落叶",
+      dandelion: "蒲公英",
+      confetti: "彩带",
     },
   },
   characters: {

@@ -57,6 +57,24 @@
       :intensity="1"
       :style="`z-index:${BACKGROUND_ZINDEX}`"
     />
+    <Leaves
+      v-if="uiStore.currentBackgroundEffect === 'Leaves'"
+      :enabled="true"
+      :intensity="1.5"
+      :style="`z-index:${BACKGROUND_ZINDEX}`"
+    />
+    <Dandelion
+      v-if="uiStore.currentBackgroundEffect === 'Dandelion'"
+      :enabled="true"
+      :intensity="1"
+      :style="`z-index:${BACKGROUND_ZINDEX}`"
+    />
+    <Confetti
+      v-if="uiStore.currentBackgroundEffect === 'Confetti'"
+      :enabled="true"
+      :intensity="1.5"
+      :style="`z-index:${BACKGROUND_ZINDEX}`"
+    />
   </div>
 
   <!-- 背景光照叠加层（在背景上方、角色下方） -->
@@ -143,6 +161,9 @@ import Fireworks from "./particles/Fireworks.vue";
 import BAParticles from "./particles/BAParticles.vue";
 import Fireflies from "./particles/Fireflies.vue";
 import MeteorShower from "./particles/MeteorShower.vue";
+import Leaves from "./particles/Leaves.vue";
+import Dandelion from "./particles/Dandelion.vue";
+import Confetti from "./particles/Confetti.vue";
 import Thunderstorm from "./particles/Thunderstorm.vue";
 import Drizzle from "./particles/Drizzle.vue";
 import Blizzard from "./particles/Blizzard.vue";

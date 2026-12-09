@@ -1009,6 +1009,9 @@ export default {
       ba: "Starglow",
       fireflies: "Fireflies",
       meteorShower: "Meteor Shower",
+      leaves: "Fallen Leaves",
+      dandelion: "Dandelion",
+      confetti: "Confetti",
     },
     weather: {
       title: "Weather",

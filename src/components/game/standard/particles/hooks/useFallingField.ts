@@ -230,16 +230,21 @@ export class FallingField {
     layer.swaySpeed[i] =
       physics.sway.minSpeed + Math.random() * (physics.sway.maxSpeed - physics.sway.minSpeed);
     layer.spin[i] = Math.random() * TAU;
-    layer.spinSpeed[i] =
-      physics.spin.minSpeed + Math.random() * (physics.spin.maxSpeed - physics.spin.minSpeed);
+    // 摇摆与自转共用 spinSpeed 数组：两者互斥，粒子只取其一
+    const rock = physics.rock;
+    const spin = physics.spin;
+    layer.spinSpeed[i] = rock
+      ? rock.minSpeed + Math.random() * (rock.maxSpeed - rock.minSpeed)
+      : spin
+        ? spin.minSpeed + Math.random() * (spin.maxSpeed - spin.minSpeed)
+        : 0;
     const flip = physics.flip;
     layer.flipSpeed[i] = flip ? flip.minSpeed + Math.random() * (flip.maxSpeed - flip.minSpeed) : 0;
     layer.variant[i] = Math.floor(Math.random() * this.spriteCount());
   }
 
   private spriteCount(): number {
-    const sprite = this.effect.sprite;
-    return sprite.kind === "glyph" ? sprite.chars.length : sprite.hues.length;
+    return spriteVariantCount(this.effect.sprite);
   }
 
   /** 当前风速，深度为 1 时的像素每秒 */
@@ -307,13 +312,14 @@ export class FallingField {
 
     const physics = this.effect.physics;
     const flip = physics.flip;
+    const rock = physics.rock;
     const fade = physics.fade;
     const fadeSpan = Math.max(1, this.cssH * (1 - fade.start));
     const fadeTop = this.cssH * fade.start;
     const t = this.elapsed;
 
     for (const layer of this.layers) {
-      const { x, y, z, phase, swaySpeed, spin, flipSpeed, variant, count } = layer;
+      const { x, y, z, phase, swaySpeed, spin, spinSpeed, flipSpeed, variant, count } = layer;
       if (count === 0) continue;
       const baseAlpha = layer.option.alpha;
 
@@ -321,7 +327,8 @@ export class FallingField {
         const depth = z[i]!;
         const quad = physics.sizeAtZ1 * depth * SPRITE_PAD;
         const half = quad / 2;
-        const rot = spin[i]!;
+        // 摇摆：绕正上方做正弦摆动，粒子始终保持朝向；否则按连续自转的角度
+        const rot = rock ? rock.amplitude * Math.sin(phase[i]! + t * spinSpeed[i]!) : spin[i]!;
         const cos = Math.cos(rot);
         const sin = Math.sin(rot);
         // 翻面：横向宽度按正弦振荡，看起来就是花瓣在三维里翻了个身
@@ -362,7 +369,7 @@ function clampIntensity(value: number): number {
  * 这也正是原先「每个粒子一个 style 标签」想要却又付不起的效果。
  */
 function paintSprites(spec: SpriteSpec): HTMLCanvasElement[] {
-  const count = spec.kind === "glyph" ? spec.chars.length : spec.hues.length;
+  const count = spriteVariantCount(spec);
   const cells: HTMLCanvasElement[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -385,7 +392,7 @@ function paintSprites(spec: SpriteSpec): HTMLCanvasElement[] {
       ctx.fillText(spec.chars[i]!, 0, 0);
       ctx.shadowBlur = 0;
       ctx.fillText(spec.chars[i]!, 0, 0);
-    } else {
+    } else if (spec.kind === "petal") {
       const hue = spec.hues[i]!;
       const gradient = ctx.createLinearGradient(
         -SPRITE_RADIUS,
@@ -400,12 +407,141 @@ function paintSprites(spec: SpriteSpec): HTMLCanvasElement[] {
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.fill();
+    } else if (spec.kind === "leaf") {
+      const hue = spec.hues[i]!;
+      ctx.fillStyle = hueGradient(ctx, hue, spec.saturation, spec.lightFrom, spec.lightTo);
+      leafPath(ctx, SPRITE_RADIUS);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fill();
+      // 叶脉与叶柄压一层深色：缩到十几像素时靠它读出「这是叶子」而不是水滴
+      ctx.strokeStyle = `hsl(${hue}, ${spec.saturation}%, ${Math.max(10, spec.lightTo - 22)}%)`;
+      ctx.lineWidth = SPRITE_RADIUS * 0.07;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, -SPRITE_RADIUS * 0.84);
+      ctx.lineTo(0, SPRITE_RADIUS);
+      ctx.stroke();
+    } else if (spec.kind === "seed") {
+      paintSeed(ctx, spec.filaments[i]!, spec.color);
+    } else if (spec.kind === "ribbon") {
+      ctx.strokeStyle = hueGradient(
+        ctx,
+        spec.hues[i]!,
+        spec.saturation,
+        spec.lightFrom,
+        spec.lightTo,
+      );
+      ribbonPath(ctx, SPRITE_RADIUS);
+      ctx.lineWidth = SPRITE_RADIUS * 0.3;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.stroke();
     }
 
     cells.push(cell);
   }
 
   return cells;
+}
+
+/** 精灵张数：字形与冠毛按变体数，花瓣、叶片与飘带按色相数 */
+function spriteVariantCount(spec: SpriteSpec): number {
+  switch (spec.kind) {
+    case "glyph":
+      return spec.chars.length;
+    case "seed":
+      return spec.filaments.length;
+    default:
+      return spec.hues.length;
+  }
+}
+
+/** 沿对角线的双色渐变。色相、饱和度与两端明度都来自调参表 */
+function hueGradient(
+  ctx: CanvasRenderingContext2D,
+  hue: number,
+  saturation: number,
+  lightFrom: number,
+  lightTo: number,
+): CanvasGradient {
+  const gradient = ctx.createLinearGradient(
+    -SPRITE_RADIUS,
+    -SPRITE_RADIUS,
+    SPRITE_RADIUS,
+    SPRITE_RADIUS,
+  );
+  gradient.addColorStop(0, `hsl(${hue}, ${saturation}%, ${lightFrom}%)`);
+  gradient.addColorStop(1, `hsl(${hue}, ${saturation}%, ${lightTo}%)`);
+  return gradient;
+}
+
+/**
+ * 叶片轮廓：尖端朝上的卵形叶，下端收窄成叶柄。
+ * 比花瓣宽、尖端更尖，也没有花瓣顶上那个缺口。
+ */
+function leafPath(ctx: CanvasRenderingContext2D, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.bezierCurveTo(r * 0.5, -r * 0.6, r * 0.66, r * 0.2, 0, r * 0.72);
+  ctx.bezierCurveTo(-r * 0.66, r * 0.2, -r * 0.5, -r * 0.6, 0, -r);
+  ctx.closePath();
+}
+
+/**
+ * 飘带轮廓：一条横向的 S 形曲线，靠粗描边填出带身。
+ * 画成曲线而不是直条，缩到十几像素时仍看得出它在飘。
+ */
+function ribbonPath(ctx: CanvasRenderingContext2D, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.92, r * 0.12);
+  ctx.bezierCurveTo(-r * 0.4, -r * 0.42, r * 0.4, r * 0.42, r * 0.92, -r * 0.12);
+}
+
+/**
+ * 蒲公英种子：冠毛伞顶在上、瘦果垂在下面，重心落在画布中心附近。
+ *
+ * 丝与绒球各画两遍：第一遍带阴影铺出光晕，第二遍关掉阴影压实，
+ * 否则光晕会把十几根细丝糊成一团白。
+ */
+function paintSeed(ctx: CanvasRenderingContext2D, filaments: number, color: string) {
+  const r = SPRITE_RADIUS;
+  const hubY = -r * 0.12;
+  const tip = r * 0.86;
+  const fluff = r * 0.045;
+  const span = filaments > 1 ? filaments - 1 : 1;
+
+  const lines = new Path2D();
+  const dots = new Path2D();
+  for (let k = 0; k < filaments; k++) {
+    const angle = -Math.PI * (0.08 + (0.84 * k) / span);
+    const x = Math.cos(angle) * tip;
+    const y = hubY + Math.sin(angle) * tip;
+    lines.moveTo(0, hubY);
+    lines.lineTo(x, y);
+    dots.moveTo(x + fluff, y);
+    dots.arc(x, y, fluff, 0, TAU);
+  }
+
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = "round";
+  // 瘦果：一根细柄加末端的椭圆
+  ctx.lineWidth = r * 0.045;
+  ctx.beginPath();
+  ctx.moveTo(0, hubY);
+  ctx.lineTo(0, r * 0.78);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.84, r * 0.07, r * 0.14, 0, 0, TAU);
+  ctx.fill();
+
+  ctx.lineWidth = r * 0.03;
+  ctx.stroke(lines);
+  ctx.fill(dots);
+  ctx.shadowBlur = 0;
+  ctx.stroke(lines);
+  ctx.fill(dots);
 }
 
 /**

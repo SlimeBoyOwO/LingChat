@@ -997,6 +997,9 @@ export default {
       ba: "星の輝き",
       fireflies: "蛍",
       meteorShower: "流星群",
+      leaves: "落ち葉",
+      dandelion: "たんぽぽ",
+      confetti: "紙吹雪",
     },
     weather: {
       title: "天気",
