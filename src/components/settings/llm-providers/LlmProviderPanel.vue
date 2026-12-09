@@ -89,7 +89,7 @@
 
           <GlassRow :title="$t('settings.llmProviders.form.modelName')" stack>
             <input
-              v-if="!isOAuthProvider"
+              v-if="!supportsModelDiscovery"
               v-model="editing.model"
               type="text"
               class="stage-field"
@@ -99,7 +99,7 @@
                   : $t('settings.llmProviders.form.modelPlaceholderDefault')
               "
             />
-            <!-- OAuth 提供商：模型在线发现 -->
+            <!-- OAuth 提供商与 MiniMax：模型在线发现 -->
             <template v-else>
               <div class="flex gap-2">
                 <select
@@ -116,7 +116,7 @@
                   v-model="editing.model"
                   type="text"
                   class="stage-field min-w-0 flex-1"
-                  :placeholder="editing.provider === 'codex' ? 'gpt-5.6-sol' : 'kimi-for-coding'"
+                  :placeholder="modelPlaceholder"
                 />
                 <button
                   type="button"
@@ -303,8 +303,11 @@
             />
           </GlassRow>
 
-          <!-- 思考等级：仅在开启思考模式时可调整（OAuth 提供商走上方按模型能力渲染的下拉） -->
-          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.thinkingLevel')">
+          <!-- 思考等级：仅在开启思考模式时可调整（支持模型发现的提供商走上方按模型能力渲染的下拉） -->
+          <GlassRow
+            v-if="!supportsModelDiscovery"
+            :title="$t('settings.llmProviders.form.thinkingLevel')"
+          >
             <select
               v-model="editing.reasoning_effort"
               :disabled="!editing.enable_thinking"
@@ -540,6 +543,10 @@ const audioCapable = computed(() => ["openai", "lmstudio", "gemini"].includes(ed
 const isOAuthProvider = computed(
   () => editing.provider === "kimicode" || editing.provider === "codex",
 );
+// 支持模型在线发现的提供商：OAuth 订阅类与 MiniMax（接口直接返回模型列表）
+const supportsModelDiscovery = computed(
+  () => isOAuthProvider.value || editing.provider === "minimax",
+);
 const invalidCodexVersion = computed(() => {
   if (editing.provider !== "codex") return false;
   const version = codexClientVersion.value.trim();
@@ -549,7 +556,7 @@ const invalidCodexVersion = computed(() => {
 // 推理深度档位完全由模型声明的 think_efforts.valid_efforts 驱动：
 // 列表非空时按其渲染档位；为空（思考常开、不可调档）或列表尚未加载时不显示
 const reasoningEffortOptions = computed<string[]>(() => {
-  if (!isOAuthProvider.value) return [];
+  if (!supportsModelDiscovery.value) return [];
   const info = availableModels.value.find((m) => m.id === editing.model);
   return info?.think_efforts?.valid_efforts ?? [];
 });
@@ -557,6 +564,13 @@ const showReasoningEffort = computed(() => reasoningEffortOptions.value.length >
 
 // 非 OAuth 提供商的思考等级固定档位（仅开启思考模式时生效）
 const thinkingLevelOptions = ["low", "medium", "high", "xhigh", "max"];
+
+// 模型列表尚未拉取时的输入框占位符
+const modelPlaceholder = computed(() => {
+  if (editing.provider === "codex") return "gpt-5.6-sol";
+  if (editing.provider === "kimicode") return "kimi-for-coding";
+  return "MiniMax-M3.1-Flash";
+});
 
 function effortLabel(effort: string): string {
   const labels: Record<string, string> = {
@@ -574,8 +588,10 @@ function effortLabel(effort: string): string {
 // 切到不可调档的模型/提供商，或已选档位不在新模型的档位列表中时清空，避免残留值发往其他模型；
 // OAuth 模型列表尚未加载时无法判断能力，先保留已配置值
 watch([() => editing.provider, () => editing.model, reasoningEffortOptions], () => {
-  if (isOAuthProvider.value && availableModels.value.length === 0) return;
-  const options = isOAuthProvider.value ? reasoningEffortOptions.value : thinkingLevelOptions;
+  if (supportsModelDiscovery.value && availableModels.value.length === 0) return;
+  const options = supportsModelDiscovery.value
+    ? reasoningEffortOptions.value
+    : thinkingLevelOptions;
   if (
     options.length === 0 ||
     (editing.reasoning_effort && !options.includes(editing.reasoning_effort))
@@ -612,6 +628,8 @@ function applyPreset(preset: LlmPreset) {
     fetchProviderModels();
     refreshCodexStatus();
   }
+  // MiniMax 已有密钥时直接拉取模型列表
+  if (preset.provider === "minimax" && editing.api_key.trim()) fetchProviderModels();
 }
 
 // LM Studio 本质是 OpenAI 协议，这里只帮用户预填默认地址和假 key
@@ -632,6 +650,7 @@ function onProviderChange() {
     // MiniMax 走 Anthropic 兼容通道，国内站默认端点；切到国际站手动改 base_url 即可
     editing.model = "MiniMax-M3.1-Flash";
     editing.base_url = "https://api.minimaxi.com/anthropic/v1";
+    if (editing.api_key.trim()) fetchProviderModels();
   } else if (editing.provider === "codex") {
     // Codex：OAuth 订阅，无需 key/base_url；模型从登录账号在线发现
     editing.model = "gpt-5.6-sol";
@@ -821,8 +840,13 @@ if (props.panel.kind === "edit") {
   const source = props.panel.provider;
   Object.assign(editing, source ?? { category: props.panel.category });
   codexClientVersion.value = source ? (store.codexClientVersions[source.id] ?? "") : "";
-  // Kimi Code 已有密钥时自动拉取模型列表，以便按模型能力显示推理深度
-  if (editing.provider === "kimicode" && editing.api_key.trim()) fetchProviderModels();
+  // Kimi Code / MiniMax 已有密钥时自动拉取模型列表，以便按模型能力显示推理深度
+  if (
+    (editing.provider === "kimicode" || editing.provider === "minimax") &&
+    editing.api_key.trim()
+  ) {
+    fetchProviderModels();
+  }
   if (editing.provider === "codex") {
     fetchProviderModels();
     refreshCodexStatus();

@@ -16,7 +16,8 @@ use genai::chat::{
 use genai::resolver::{AuthData, Endpoint};
 use reqwest::Client;
 
-use crate::ai_service::llm::provider::{LlmProvider, LlmResponseWithTools};
+use super::minimax_models;
+use crate::ai_service::llm::provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
 use crate::ai_service::llm::vision::audio_needs_data_url;
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
 use crate::ai_service::types::{LlmMessage, ToolDefinition};
@@ -38,6 +39,9 @@ pub struct GenaiProvider {
     /// 走 genai 原生 Anthropic 通道（当前仅 provider=minimax）：不注入 OpenAI 私有
     /// thinking 字段，且图片必须拆成 base64 内联（adapter 丢弃 URL 图片）。
     is_anthropic: bool,
+    /// 模型发现用（当前仅 minimax）：接口地址与密钥。
+    base_url: String,
+    api_key: String,
 }
 
 /// 规范化 base_url：确保以 `/` 结尾。
@@ -170,6 +174,8 @@ impl GenaiProvider {
             reasoning_effort: cfg.reasoning_effort.clone(),
             audio_as_data_url: audio_needs_data_url(&cfg.base_url),
             is_anthropic: cfg.provider.eq_ignore_ascii_case("minimax"),
+            base_url: cfg.base_url.clone(),
+            api_key: cfg.api_key.clone(),
         })
     }
 
@@ -399,7 +405,8 @@ impl GenaiProvider {
 
         // 用户配置的思考等级（low/medium/high/xhigh/max）：仅开启思考模式时生效。
         // 显式设置 effort 还会让 OpenAI 系 adapter 保留完整模型名，天然规避 #787 的剥名。
-        let user_effort = if self.enable_thinking {
+        // MiniMax 的 Anthropic 通道不走这里，见下方 extra_body。
+        let user_effort = if self.enable_thinking && !self.is_anthropic {
             self.reasoning_effort
                 .as_deref()
                 .and_then(ReasoningEffort::from_keyword)
@@ -423,13 +430,36 @@ impl GenaiProvider {
             opts = opts.with_reasoning_effort(ReasoningEffort::Budget(0));
         }
 
-        // DeepSeek Reasoner 等模型在 thinking 字段缺失时默认启用思考，
-        // 对 OpenAI 兼容通道始终注入 thinking 字段；不支持该字段的 provider 会忽略，无害。
-        //
-        // provider=minimax 走 genai 原生 Anthropic 通道：思考由 adapter 经
-        // output_config.effort 处理，不在此注入 OpenAI 私有 thinking 字段
-        //（MiniMax Anthropic 端点会拒绝），也不发 prompt_cache_key。
-        if !self.is_anthropic {
+        if self.is_anthropic {
+            // MiniMax 走 Anthropic 兼容通道：推理深度是 output_config.effort，思考开关是 thinking。
+            // genai 按 Claude 模型名推断能力，认不出 MiniMax 家族，reasoning_effort 只会落成
+            // legacy thinking.budget_tokens，所以这两项直接经 extra_body 注入。
+            // 档位不合法时不下发（服务端默认 max）；思考关闭时不发 thinking（disabled 会 400），
+            // 省略即保持服务端默认。也不发 prompt_cache_key。
+            let mut body = serde_json::Map::new();
+            if let Some(effort) = self
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|effort| minimax_models::VALID_EFFORTS.contains(effort))
+            {
+                body.insert(
+                    "output_config".to_string(),
+                    serde_json::json!({ "effort": effort }),
+                );
+            }
+            if self.enable_thinking {
+                body.insert(
+                    "thinking".to_string(),
+                    serde_json::json!({ "type": "adaptive" }),
+                );
+            }
+            if !body.is_empty() {
+                opts = opts.with_extra_body(serde_json::Value::Object(body));
+            }
+        } else {
+            // DeepSeek Reasoner 等模型在 thinking 字段缺失时默认启用思考，
+            // 对 OpenAI 兼容通道始终注入 thinking 字段；不支持该字段的 provider 会忽略，无害。
             let thinking_type = if self.enable_thinking {
                 "enabled"
             } else {
@@ -605,6 +635,13 @@ impl GenaiProvider {
 
 #[async_trait]
 impl LlmProvider for GenaiProvider {
+    async fn list_models(&self, http: &Client) -> Result<Vec<LlmModelInfo>> {
+        if self.is_anthropic {
+            return minimax_models::fetch_models(http, &self.base_url, &self.api_key).await;
+        }
+        Ok(Vec::new())
+    }
+
     async fn complete(
         &self,
         _http: &Client,

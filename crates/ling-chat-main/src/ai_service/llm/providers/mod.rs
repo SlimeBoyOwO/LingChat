@@ -1,5 +1,6 @@
 mod genai_provider;
 mod kimi_code;
+mod minimax_models;
 
 pub use crate::ai_service::llm::codex::provider::CodexProvider;
 pub use genai_provider::GenaiProvider;
