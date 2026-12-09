@@ -12,7 +12,9 @@ use super::super::{
     game_status_handle,
 };
 use crate::ai_service::game_system::memory::notes::source_text;
-use crate::ai_service::game_system::memory::recall::{DEFAULT_TOP_K, MAX_TOP_K, RecallHit};
+use crate::ai_service::game_system::memory::recall::{
+    DEFAULT_TOP_K, EPHEMERAL_MEMORY_RESULT, MAX_TOP_K, RecallHit,
+};
 use crate::{AppState, ai_service::types::ToolDefinition, config::AppConfig};
 
 pub struct MemorySearch;
@@ -74,6 +76,10 @@ impl Tool for MemorySearch {
 
     fn timeout_hint(&self) -> Option<Duration> {
         Some(Duration::from_secs(11))
+    }
+
+    fn transient_result(&self) -> Option<&'static str> {
+        Some(EPHEMERAL_MEMORY_RESULT)
     }
 
     async fn execute(

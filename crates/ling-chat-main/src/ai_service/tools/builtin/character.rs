@@ -87,6 +87,10 @@ impl Tool for CharacterSwitch {
         ])
     }
 
+    fn switches_role(&self) -> bool {
+        true
+    }
+
     async fn execute(
         &self,
         context: &ToolContext,

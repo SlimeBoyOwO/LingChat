@@ -22,7 +22,7 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::status_ops::{
     TemporaryMemory, TemporaryPlacement, apply_temporary,
 };
-use crate::ai_service::types::{GameLine, LlmMessage};
+use crate::ai_service::types::{GameLine, GameRole, LlmMessage};
 use crate::db::managers::memory_note_repo::MemoryNoteRepo;
 use crate::utils::prompt::PromptRole;
 
@@ -117,10 +117,21 @@ struct RecallBudget {
     hits: usize,
 }
 
+/// 本轮请求在角色记忆之外附加的内容；切换角色后在新角色的上下文上重放。
+#[derive(Default)]
+struct TurnExtras {
+    user_input: Option<String>,
+    /// 触发本轮的用户消息（取自角色记忆，未经世界书与临时记忆加工）。
+    user_message: Option<LlmMessage>,
+    temporary: Vec<TemporaryMemory>,
+    /// 附件、后台通知等直接追加在末尾的消息。
+    appended: Vec<LlmMessage>,
+}
+
 pub struct RecallSession {
     stamp: RwLock<RecallStamp>,
     budget: Mutex<RecallBudget>,
-    base_context: RwLock<Vec<LlmMessage>>,
+    extras: RwLock<TurnExtras>,
 }
 
 impl std::fmt::Debug for RecallSession {
@@ -132,12 +143,21 @@ impl std::fmt::Debug for RecallSession {
 }
 
 impl RecallSession {
-    pub fn new(stamp: RecallStamp, messages: &[LlmMessage]) -> Arc<Self> {
-        // 保存注入检索资料之前的上下文，笔记修改后才能撤掉旧引用并继续对话。
+    pub fn new(
+        stamp: RecallStamp,
+        user_input: Option<&str>,
+        user_message: Option<LlmMessage>,
+        temporary: Vec<TemporaryMemory>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             stamp: RwLock::new(stamp),
             budget: Mutex::new(RecallBudget::default()),
-            base_context: RwLock::new(messages.to_vec()),
+            extras: RwLock::new(TurnExtras {
+                user_input: user_input.map(str::to_string),
+                user_message,
+                temporary,
+                appended: Vec::new(),
+            }),
         })
     }
 
@@ -159,31 +179,16 @@ impl RecallSession {
         *self.stamp.read().unwrap_or_else(|error| error.into_inner()) == *stamp
     }
 
-    pub(crate) fn latest_base_user_message(&self) -> Option<LlmMessage> {
-        self.base_context
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .iter()
-            .rfind(|message| message.role == "user")
-            .cloned()
-    }
-
     pub fn append_context(&self, message: LlmMessage) {
-        self.base_context
+        self.extras
             .write()
             .unwrap_or_else(|error| error.into_inner())
+            .appended
             .push(message);
     }
 
-    pub fn prepend_context(&self, message: LlmMessage) {
-        self.base_context
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(0, message);
-    }
-
-    /// 切换角色后用新上下文重置引用和预算，避免继承旧角色的记忆。
-    pub fn rebase(&self, mut stamp: RecallStamp, messages: &[LlmMessage]) {
+    /// 切换角色后换成新角色的标记并清空本轮回忆额度，避免继承旧角色的记忆。
+    pub fn rebase(&self, mut stamp: RecallStamp) {
         let mut current = self
             .stamp
             .write()
@@ -194,10 +199,19 @@ impl RecallSession {
             .budget
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = RecallBudget::default();
-        *self
-            .base_context
-            .write()
-            .unwrap_or_else(|error| error.into_inner()) = messages.to_vec();
+    }
+
+    /// 以新角色的记忆重建本轮上下文：补上触发本轮的用户消息与世界书，再重放临时记忆和追加消息。
+    pub fn rebuild_context(&self, role: &GameRole) -> Vec<LlmMessage> {
+        let extras = self
+            .extras
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut context =
+            role.request_context(extras.user_message.as_ref(), extras.user_input.as_deref());
+        apply_temporary(&mut context, &extras.temporary);
+        context.extend(extras.appended.iter().cloned());
+        context
     }
 
     /// 从命中里挑出本轮尚未提供的单元，并计入本轮额度。
