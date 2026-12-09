@@ -164,6 +164,7 @@ const TABS: { id: string; icon: IconType; label: string }[] = [
   { id: "sound", icon: "sound", label: "nav.sound" },
   { id: "history", icon: "history", label: "nav.history" },
   { id: "save", icon: "save", label: "nav.save" },
+  { id: "stats", icon: "sliders", label: "nav.stats" },
   { id: "advance", icon: "advance", label: "nav.advance" },
   { id: "log", icon: "log", label: "nav.log" },
   { id: "plugins", icon: "package", label: "nav.plugins" },

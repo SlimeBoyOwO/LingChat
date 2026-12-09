@@ -10,6 +10,7 @@ export default {
   achievement: "Achievements",
   memory: "Memory",
   save: "Save",
+  stats: "Stats",
   advance: "Advanced Settings",
   log: "Logs",
   plugins: "Plugins",

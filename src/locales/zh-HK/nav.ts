@@ -10,6 +10,7 @@ export default {
   achievement: "成就",
   memory: "記憶",
   save: "存檔",
+  stats: "數值",
   advance: "進階設定",
   log: "日誌",
   plugins: "插件",

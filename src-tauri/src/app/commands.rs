@@ -169,6 +169,9 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::save::update_save_title,
         api::save::save_screenshot,
         api::save::capture_main_window_screenshot,
+        api::stats::get_stats,
+        api::stats::get_stat_definitions,
+        api::stats::save_stat_definitions,
         // ── 我的身份 ──
         api::player_identity::list_player_identities,
         api::player_identity::get_player_identity,

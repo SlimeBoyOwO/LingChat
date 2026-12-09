@@ -1,5 +1,5 @@
 <template>
-  <!-- 仅自由对话模式显示：地点 + 日程 + 好感度（并列、挨在一起） -->
+  <!-- 仅自由对话模式显示：地点 + 日程 + 好感度 + 数值（并列、挨在一起） -->
   <div
     v-if="shouldShow"
     class="fixed top-[calc(15px+var(--safe-area-inset-top))] left-5 z-2000 flex items-start gap-3 transition-all duration-300 ease-in-out"
@@ -19,6 +19,7 @@
          计时状态持久化在 localStorage，重新挂上即按原进度续跑 -->
     <SchedulePanel />
     <AffectionPanel />
+    <StatsPanel />
   </div>
 </template>
 
@@ -31,6 +32,7 @@ import { useUIStore } from "@/stores/modules/ui/ui";
 import Button from "@/components/base/widget/Button.vue";
 import SchedulePanel from "@/components/schedule/SchedulePanel.vue";
 import AffectionPanel from "@/components/tools/AffectionPanel.vue";
+import StatsPanel from "@/components/tools/StatsPanel.vue";
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();

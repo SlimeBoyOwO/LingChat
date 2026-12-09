@@ -28,6 +28,7 @@ pub mod screenshot;
 pub mod script;
 pub mod script_editor;
 pub mod settings;
+pub mod stats;
 pub mod tool_settings;
 pub mod workshop;
 

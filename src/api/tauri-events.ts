@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { eventQueue } from "../core/events/event-queue";
 import type { ScriptEventType } from "../types";
 import { useAdventureStore } from "../stores/modules/adventure";
+import { useStatsStore } from "../stores/modules/stats";
 import { useUIStore } from "../stores/modules/ui/ui";
 import { useGameStore } from "../stores/modules/game";
 import { useSettingsStore } from "../stores/modules/settings";
@@ -27,6 +28,7 @@ import { useDialogStore } from "../stores/modules/ui/dialog";
 import { useAsrStore } from "../stores/modules/settings/asr";
 import type { VadEvent } from "../api/services/asr";
 import type { SceneInfo } from "./services/scene";
+import type { StatEntry } from "./services/stats";
 import type { WebInitData } from "./services/game-info";
 import { getAffection, type AffectionChangedPayload } from "./services/affection";
 import { sendSystemNotification } from "@/composables/useSedentaryReminder";
@@ -556,6 +558,11 @@ export function initializeTauriEventListeners() {
     console.log("[Tauri] 收到 character:clothes-changed", payload);
     const role = useGameStore().gameRoles[payload.roleId];
     if (role) role.clothesName = payload.clothesName;
+  });
+
+  // 数值变动（AI 工具 / 设置页改定义）：直接同步 store，不进对话事件队列
+  listen("stats:changed", (event) => {
+    useStatsStore().setEntries(event.payload as StatEntry[]);
   });
 
   listen("character:full-switch", (event) => {

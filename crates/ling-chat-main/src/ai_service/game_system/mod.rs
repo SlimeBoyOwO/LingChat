@@ -5,5 +5,6 @@ pub mod player_identity;
 pub mod role_manager;
 pub mod scene_store;
 pub mod script_engine;
+pub mod stat_store;
 pub mod status_ops;
 pub mod world_actions;

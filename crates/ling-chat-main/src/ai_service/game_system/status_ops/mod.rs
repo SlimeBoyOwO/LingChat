@@ -13,6 +13,7 @@ pub mod line;
 pub mod narration;
 pub mod pending;
 pub mod request;
+pub mod stats;
 
 use std::time::Duration;
 

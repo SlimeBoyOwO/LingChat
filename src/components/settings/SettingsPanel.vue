@@ -53,6 +53,7 @@ import {
   SettingsPlugins,
   SettingsSave,
   SettingsSound,
+  SettingsStats,
   SettingsText,
   SettingsWorkshop,
 } from "./pages";
@@ -223,6 +224,7 @@ const TABS = [
   "sound",
   "history",
   "save",
+  "stats",
   "advance",
   "log",
   "plugins",
@@ -232,6 +234,7 @@ const TABS = [
 // 标签 → 组件映射（推入推出转场用 v-if 动态组件）
 const tabComponents: Record<string, Component> = {
   save: SettingsSave,
+  stats: SettingsStats,
   text: SettingsText,
   sound: SettingsSound,
   advance: SettingsAdvance,

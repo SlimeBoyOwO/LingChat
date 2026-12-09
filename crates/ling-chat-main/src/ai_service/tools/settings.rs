@@ -166,6 +166,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         "status",
         &["status_get_current", "status_get_scene", "query_weather"],
     ),
+    ("stats", &["stat_list", "stat_set", "stat_add"]),
     ("clock", &["get_current_time"]),
     ("skills", &["list_skills", "read_skill"]),
     ("media", &["ReadMediaFile"]),
@@ -187,7 +188,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 /// 缺省开启的分组；用户关过一次后以配置为准。
-const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music"];
+const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music", "stats"];
 
 /// 插件工具白名单在 `enabled_tools` 中的保留键。
 pub const PLUGIN_TOOL_GROUP: &str = "plugin";

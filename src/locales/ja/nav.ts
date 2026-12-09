@@ -9,6 +9,7 @@ export default {
   achievement: "実績",
   memory: "記憶",
   save: "セーブ",
+  stats: "数値",
   advance: "詳細設定",
   log: "ログ",
   plugins: "プラグイン",

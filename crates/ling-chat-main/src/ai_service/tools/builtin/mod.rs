@@ -18,6 +18,7 @@ pub mod scene;
 pub mod schedule;
 pub mod skill_files;
 pub mod status;
+pub mod stats;
 pub mod tool_search;
 pub mod weather;
 pub mod web_search;
@@ -47,6 +48,7 @@ use skill_files::{
     SearchFiles, WriteFile,
 };
 use status::{CurrentStatus, SceneStatus};
+use stats::{StatAdd, StatList, StatSet};
 use weather::WeatherTool;
 use web_search::WebSearchTool;
 
@@ -79,6 +81,9 @@ pub fn built_in_registry(
     registry.register(Arc::new(LetterUpdate))?;
     registry.register(Arc::new(CurrentStatus))?;
     registry.register(Arc::new(SceneStatus))?;
+    registry.register(Arc::new(StatList))?;
+    registry.register(Arc::new(StatSet))?;
+    registry.register(Arc::new(StatAdd))?;
     registry.register(Arc::new(SceneList))?;
     registry.register(Arc::new(SceneSwitch))?;
     registry.register(Arc::new(SetBackgroundEffect))?;

@@ -2,6 +2,7 @@ import type { GameState, GameMessage, GameRole } from "./state";
 import { getGameInfo } from "../../../api/services/game-info";
 import type { GameLineInit, WebInitData } from "../../../api/services/game-info";
 import { getRoleInfo } from "../../../api/services/character";
+import { useStatsStore } from "../stats";
 import { useUIStore } from "../ui/ui";
 import { useSettingsStore } from "../settings";
 import { useLetterStore } from "../letter";
@@ -246,6 +247,8 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   state.userName = gameInfo.player_identity?.name || characterInfo.user_name;
   state.userSubtitle = gameInfo.player_identity?.subtitle ?? characterInfo.user_subtitle;
   state.activeSaveId = gameInfo.active_save_id ?? null;
+  // 会话换了，数值跟着换成新会话的
+  void useStatsStore().refresh();
 
   uiStore.showCharacterTitle = characterInfo.ai_name;
   uiStore.showCharacterSubtitle = characterInfo.ai_subtitle;

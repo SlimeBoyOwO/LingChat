@@ -10,8 +10,12 @@ use crate::ai_service::game_system::memory::recall::{
     DEFAULT_TOP_K, RecallSession, RecallStamp, inject_references,
 };
 use crate::ai_service::game_system::scene_store::SceneStore;
+use crate::ai_service::game_system::stat_store::StatStore;
 use crate::ai_service::game_system::status_ops::narration::{weather_change_text, weather_changed};
-use crate::ai_service::game_system::status_ops::{PromptLine, apply_temporary};
+use crate::ai_service::game_system::status_ops::stats;
+use crate::ai_service::game_system::status_ops::{
+    PromptLine, TemporaryMemory, TemporaryPlacement, apply_temporary,
+};
 use crate::ai_service::god_agent::capabilities::{
     speaker::{self as god_speaker, SpeakerView},
     tool_hint::{self as god_tool_hint, ToolHintView},
@@ -158,8 +162,20 @@ impl MessageGenerator {
         let memory_system = gs.role_manager.memory_system(rid);
         // 临时记忆只供这一次请求，取走即弃
         let temporary = gs.take_temporary_memories();
+        // 数值随时会变，同样只进本轮请求，不写台词表
+        let stats_block = {
+            let definitions = StatStore::new(&data_dir()).load_all().unwrap_or_else(|e| {
+                tracing::warn!("读取数值定义失败，本轮不注入数值: {e}");
+                Vec::new()
+            });
+            stats::prompt_block(&gs.global_variables, &definitions).map(|text| TemporaryMemory {
+                text: PromptRole::System.build_prompt(&text),
+                placement: TemporaryPlacement::PrependToUser,
+            })
+        };
         drop(gs);
         apply_temporary(&mut context, &temporary);
+        apply_temporary(&mut context, stats_block.as_slice());
         let recall = RecallSession::new(stamp, user_input, user_message, temporary);
         if let Some(query) =
             user_input.filter(|query| !query.trim().is_empty() && query.chars().count() <= 4096)

@@ -9,6 +9,7 @@ export default {
   achievement: "成就",
   memory: "记忆",
   save: "存档",
+  stats: "数值",
   advance: "高级设置",
   log: "日志",
   plugins: "插件",

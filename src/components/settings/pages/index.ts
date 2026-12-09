@@ -14,3 +14,4 @@ export { default as SettingsAsr } from "./SettingsAsr.vue";
 export { default as SettingsWorkshop } from "./SettingsWorkshop.vue";
 export { default as SettingsPlugins } from "./SettingsPlugins.vue";
 export { default as SettingsCast } from "./SettingsCast.vue";
+export { default as SettingsStats } from "./SettingsStats.vue";
