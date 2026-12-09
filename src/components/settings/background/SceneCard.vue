@@ -8,15 +8,23 @@
     @click="$emit('select', scene)"
     @contextmenu.prevent="$emit('context-menu', scene, $event)"
   >
-    <!-- 编辑按钮（右上角扳手）—— 插件场景只读，不提供编辑 -->
-    <button
-      v-if="!scene.source || scene.source === 'game'"
-      class="absolute top-2 right-2 z-10 rounded-lg bg-black/50 p-1.5 text-white/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-black/70 hover:text-white"
-      @click.stop="$emit('edit', scene)"
-      :title="$t('settings.background.scene.edit')"
-    >
-      <Wrench :size="16" />
-    </button>
+    <!-- 编辑按钮（右上角扳手）—— 插件场景只读，不提供编辑与删除 -->
+    <template v-if="!scene.source || scene.source === 'game'">
+      <button
+        class="absolute top-2 right-2 z-10 rounded-lg bg-black/50 p-1.5 text-white/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-black/70 hover:text-white"
+        @click.stop="$emit('edit', scene)"
+        :title="$t('settings.background.scene.edit')"
+      >
+        <Wrench :size="16" />
+      </button>
+      <button
+        class="absolute top-2 right-11 z-10 rounded-lg bg-black/50 p-1.5 text-white/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/70 hover:text-white"
+        @click.stop="$emit('delete', scene)"
+        :title="$t('settings.background.scene.delete')"
+      >
+        <Trash2 :size="16" />
+      </button>
+    </template>
     <!-- 收藏置顶按钮（左上角星星） -->
     <button
       class="absolute top-2 left-2 z-10 rounded-lg bg-black/50 p-1.5 transition-all"
@@ -107,7 +115,7 @@
 <script setup lang="ts">
 import { computed, type Component } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { CircleHelp, Home, Image, Music, Star, TreePine, Wind, Wrench } from "@lucide/vue";
+import { CircleHelp, Home, Image, Music, Star, Trash2, TreePine, Wind, Wrench } from "@lucide/vue";
 import { audioLabel, bindingKey, smartMusicConfig } from "@/composables/useSmartMusic";
 import PluginTag from "@/components/ui/PluginTag.vue";
 import { setSceneLocationType, type SceneInfo, type SceneLocationType } from "@/api/services/scene";
@@ -123,6 +131,7 @@ const props = defineProps<{
 defineEmits<{
   (e: "select", scene: SceneInfo): void;
   (e: "edit", scene: SceneInfo): void;
+  (e: "delete", scene: SceneInfo): void;
   (e: "toggle-favorite", scene: SceneInfo): void;
   (e: "context-menu", scene: SceneInfo, event: MouseEvent): void;
   (e: "music", scene: SceneInfo): void;

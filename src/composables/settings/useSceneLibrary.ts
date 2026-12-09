@@ -142,10 +142,8 @@ export function useSceneLibrary() {
     }
   }
 
-  /** 删除当前选中的场景；插件场景只读，不可删除 */
-  async function deleteCurrentScene(): Promise<void> {
-    const scene = currentScene.value;
-    if (!scene) return;
+  /** 删除指定场景并清理前端引用；插件场景只读，不可删除 */
+  async function deleteSceneById(scene: SceneInfo): Promise<void> {
     if (scene.source && scene.source !== "game") {
       await dialogStore.alert(t("settings.background.scene.pluginNotDeletable"));
       return;
@@ -159,13 +157,21 @@ export function useSceneLibrary() {
 
     try {
       await deleteScene(scene.id);
-      gameStore.clearCurrentScene();
-      // 背景文件常随场景一起删掉，前端不留着已失效的路径
-      uiStore.setCurrentBackground("");
+      if (gameStore.currentScene?.id === scene.id) {
+        gameStore.clearCurrentScene();
+        // 背景文件常随场景一起删掉，前端不留着已失效的路径
+        uiStore.setCurrentBackground("");
+      }
       await fetchScenes();
     } catch (error) {
       console.error("删除场景失败", error);
     }
+  }
+
+  /** 删除当前选中的场景 */
+  async function deleteCurrentScene(): Promise<void> {
+    const scene = currentScene.value;
+    if (scene) await deleteSceneById(scene);
   }
 
   return {
@@ -181,6 +187,7 @@ export function useSceneLibrary() {
     openCreateScene,
     openEditScene,
     submitScene,
+    deleteSceneById,
     deleteCurrentScene,
   };
 }

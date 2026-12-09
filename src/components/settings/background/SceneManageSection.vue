@@ -91,6 +91,7 @@
         :favored="isFavored(scene.id)"
         @select="handleSceneClick"
         @edit="openEditScene"
+        @delete="deleteSceneById"
         @toggle-favorite="handleToggleFavorite"
         @context-menu="openSceneContextMenu"
         @music="openSceneMusic"
@@ -239,6 +240,7 @@ const {
   openCreateScene,
   openEditScene,
   submitScene,
+  deleteSceneById,
   deleteCurrentScene,
 } = useSceneLibrary();
 
