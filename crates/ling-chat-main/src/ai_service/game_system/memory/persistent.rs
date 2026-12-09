@@ -324,6 +324,39 @@ impl PersistentMemorySystem {
         (cache.notes.clone(), cache.revision())
     }
 
+    /// 手动管理的入口：改写、删除笔记与单条 AMU。返回 false 表示目标不存在。
+    pub fn rename_note(&self, uid: u64, title: Option<String>, summary: Option<String>) -> bool {
+        lock_notes(&self.notes).rename_note(uid, title, summary)
+    }
+
+    pub fn delete_note(&self, uid: u64) -> bool {
+        lock_notes(&self.notes).delete_note(uid)
+    }
+
+    pub fn add_unit(
+        &self,
+        note_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+        now: &str,
+    ) -> bool {
+        lock_notes(&self.notes).add_unit(note_uid, fact, event_time, now)
+    }
+
+    pub fn update_unit(
+        &self,
+        note_uid: u64,
+        unit_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+    ) -> bool {
+        lock_notes(&self.notes).update_unit(note_uid, unit_uid, fact, event_time)
+    }
+
+    pub fn delete_unit(&self, note_uid: u64, unit_uid: u64) -> bool {
+        lock_notes(&self.notes).delete_unit(note_uid, unit_uid)
+    }
+
     pub fn store_embeddings(&self, vectors: Vec<(u64, Vec<f32>)>, model: &str) {
         lock_notes(&self.notes).store_embeddings(vectors, model);
     }

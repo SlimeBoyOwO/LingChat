@@ -33,6 +33,8 @@ pub struct RuntimeUnit {
 
 #[derive(Clone, Debug)]
 pub struct RuntimeNote {
+    /// 会话内唯一 id：存档级笔记在库里没有单条 id，面板靠它定位编辑目标。
+    pub uid: u64,
     /// 全局手记的库 id，供模型按 id 修改或删除；存档级压缩笔记为空。
     pub note_id: Option<i32>,
     pub title: String,
@@ -78,6 +80,100 @@ impl NoteCache {
         if after != before {
             self.revision = next_id();
         }
+    }
+
+    /// 手动改写笔记标题或摘要；找不到返回 false。版本变化后下一次落库会写入这次改动。
+    pub fn rename_note(
+        &mut self,
+        uid: u64,
+        title: Option<String>,
+        summary: Option<String>,
+    ) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|note| note.uid == uid) else {
+            return false;
+        };
+        if let Some(title) = title {
+            note.title = title;
+        }
+        if let Some(summary) = summary {
+            note.summary = summary;
+        }
+        self.revision = next_id();
+        true
+    }
+
+    /// 手动删除整篇笔记。
+    pub fn delete_note(&mut self, uid: u64) -> bool {
+        let before = self.notes.len();
+        self.notes.retain(|note| note.uid != uid);
+        if self.notes.len() == before {
+            return false;
+        }
+        self.revision = next_id();
+        true
+    }
+
+    /// 手动补一条 AMU：没有原文指针，检索时按需补算向量。
+    pub fn add_unit(
+        &mut self,
+        note_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+        now: &str,
+    ) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|note| note.uid == note_uid) else {
+            return false;
+        };
+        note.units.push(RuntimeUnit {
+            uid: next_id(),
+            fact,
+            event_time,
+            start: None,
+            end: None,
+            embedding: None,
+            embedding_model: None,
+            created_at: now.to_string(),
+        });
+        self.revision = next_id();
+        true
+    }
+
+    /// 手动改写一条 AMU 的事实与时间；旧向量作废，检索时重新补算。
+    pub fn update_unit(
+        &mut self,
+        note_uid: u64,
+        unit_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+    ) -> bool {
+        let Some(unit) = self
+            .notes
+            .iter_mut()
+            .find(|note| note.uid == note_uid)
+            .and_then(|note| note.units.iter_mut().find(|unit| unit.uid == unit_uid))
+        else {
+            return false;
+        };
+        unit.fact = fact;
+        unit.event_time = event_time;
+        unit.embedding = None;
+        unit.embedding_model = None;
+        self.revision = next_id();
+        true
+    }
+
+    /// 手动删除一条 AMU。
+    pub fn delete_unit(&mut self, note_uid: u64, unit_uid: u64) -> bool {
+        let Some(note) = self.notes.iter_mut().find(|note| note.uid == note_uid) else {
+            return false;
+        };
+        let before = note.units.len();
+        note.units.retain(|unit| unit.uid != unit_uid);
+        if note.units.len() == before {
+            return false;
+        }
+        self.revision = next_id();
+        true
     }
 
     /// 需要写入该存档时返回待写记录与对应版本；已是最新则返回 `None`。
@@ -137,6 +233,7 @@ pub fn from_extracted(notes: Vec<ExtractedNote>, base: usize, now: &str) -> Vec<
     notes
         .into_iter()
         .map(|note| RuntimeNote {
+            uid: next_id(),
             note_id: None,
             title: note.title,
             summary: note.summary,
@@ -207,6 +304,7 @@ pub fn from_rows(
         .map(|(note, mut units)| {
             units.sort_by_key(|unit| unit.id);
             RuntimeNote {
+                uid: next_id(),
                 note_id: None,
                 title: note.title,
                 summary: note.summary,
@@ -247,6 +345,7 @@ pub fn global_from_rows(
         .map(|(note, mut units)| {
             units.sort_by_key(|unit| unit.id);
             RuntimeNote {
+                uid: next_id(),
                 note_id: Some(note.id),
                 title: note.title,
                 summary: note.content.unwrap_or(note.summary),
@@ -332,6 +431,7 @@ mod tests {
 
     fn sample_note(start: usize, end: usize) -> RuntimeNote {
         RuntimeNote {
+            uid: next_id(),
             note_id: None,
             title: "t".into(),
             summary: "s".into(),

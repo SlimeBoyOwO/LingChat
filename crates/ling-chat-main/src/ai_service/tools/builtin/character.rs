@@ -148,12 +148,20 @@ impl Tool for CharacterSwitch {
 
         // 与前端 character:switch 的语义保持一致：目标角色原本不在场时，视为
         // 单角色替换；若已在多人场景中，则只切换当前说话者而保留其他在场角色。
-        if !gs.present_role_ids.contains(&role_id) {
+        let replaced_cast = !gs.present_role_ids.contains(&role_id);
+        if replaced_cast {
             gs.onstage_role_ids.clear();
             gs.present_role_ids.clear();
             gs.onstage_role(role_id);
         }
         gs.current_role_id = Some(role_id);
+
+        // 阵容被整体替换时，新角色感知不到此前的场景与天气旁白
+        if replaced_cast {
+            gs.add_scene_brief_for_role(&state.db, role_id)
+                .await
+                .map_err(|e| ToolError::Execution(format!("添加入场现场速写失败: {e}")))?;
+        }
 
         crate::ai_service::game_system::player_identity::persona::rebuild_and_refresh(
             &mut gs,

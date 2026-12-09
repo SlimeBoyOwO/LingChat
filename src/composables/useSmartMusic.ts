@@ -141,11 +141,15 @@ export function nextAutoTrack(): string | null {
   const list = autoPlaylist.value;
   if (!musicSource || list.length < 2) return null;
   const uiStore = useUIStore();
-  const index = list.indexOf(uiStore.currentBackgroundMusic);
-  autoTrack =
-    uiStore.bgMusicMode === "random"
-      ? list[Math.floor(Math.random() * list.length)]
-      : list[(index + 1) % list.length];
+  const current = uiStore.currentBackgroundMusic;
+  const index = list.indexOf(current);
+  if (uiStore.bgMusicMode === "random") {
+    // 排除当前曲目：随机选中自己会被上层当成赋值无变化，播放直接停住
+    const candidates = list.filter((track) => track !== current);
+    autoTrack = candidates[Math.floor(Math.random() * candidates.length)] ?? list[0];
+  } else {
+    autoTrack = list[(index + 1) % list.length];
+  }
   return autoTrack;
 }
 

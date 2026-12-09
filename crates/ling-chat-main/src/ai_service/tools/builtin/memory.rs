@@ -95,6 +95,40 @@ fn now_str() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
+/// 面板手动新建或改写全局手记后，按角色重建拆分任务。
+pub(crate) async fn split_note_for_role(
+    app: tauri::AppHandle,
+    role_id: i32,
+    note_id: i32,
+    title: String,
+    content: String,
+) {
+    let state = app.state::<AppState>();
+    let game_status = game_status_handle(&app).await;
+    let (ai_name, player_name) = {
+        let mut gs = game_status.lock().await;
+        let ai_name = gs
+            .get_role(&state.db, role_id)
+            .await
+            .map(|role| role.display_name.clone().unwrap_or_default())
+            .unwrap_or_default();
+        let player_name = Some(gs.player.user_name.trim().to_string())
+            .filter(|name| !name.is_empty() && name != "玩家");
+        (ai_name, player_name)
+    };
+    spawn_note_split(
+        app,
+        Author {
+            role_id,
+            ai_name,
+            player_name,
+        },
+        note_id,
+        title,
+        content,
+    );
+}
+
 /// 后台把手记拆成原子记忆并写库；期间手记被改写或删除时结果作废。
 fn spawn_note_split(
     app: tauri::AppHandle,
@@ -309,14 +343,17 @@ impl Tool for UpdateNote {
         let app = context.require_app()?;
         let author = current_author(&app).await?;
         let state = app.state::<AppState>();
-        let note =
+        let (note, content_changed) =
             MemoryNoteRepo::update_global_note(&state.db, author.role_id, id, title, content)
                 .await
                 .map_err(|e| ToolError::Execution(e.to_string()))?
                 .ok_or_else(|| ToolError::Execution(format!("笔记 {id} 不存在")))?;
         state.memory_recall.invalidate_global(author.role_id);
-        let content = note.content.unwrap_or_default();
-        spawn_note_split(app.clone(), author, id, note.title, content);
+        // 只改标题不动正文时，原有原子记忆仍然有效
+        if content_changed {
+            let content = note.content.unwrap_or_default();
+            spawn_note_split(app.clone(), author, id, note.title, content);
+        }
         Ok(json!({"ok": true, "id": id}))
     }
 }

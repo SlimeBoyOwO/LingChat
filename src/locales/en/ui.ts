@@ -762,6 +762,7 @@ export default {
       impressions: "Impressions",
       notes: "Notes",
       recall: "Recall",
+      context: "Context",
     },
     hint: {
       relations:
@@ -771,6 +772,8 @@ export default {
       notes:
         "Notes distilled during memory compression, plus notes the character wrote (kept across saves). Expand a note to see its atomic memories; compressed notes also show source lines.",
       recall: "History automatically retrieved in the latest turn, plus retrieval cache hits.",
+      context:
+        "Scale of the latest main-chat request, the tools sent with it, and prompt cache hits.",
     },
     refresh: "Refresh",
     loading: "Loading…",
@@ -844,6 +847,23 @@ export default {
       lineRange: "Lines #{start}–#{end}",
       unsaved: "Source not saved yet",
       sourceText: "Source",
+      create: "New note",
+      titleLabel: "Title",
+      contentLabel: "Content",
+      summaryLabel: "Summary",
+      factLabel: "A searchable fact",
+      eventTimeLabel: "Time (optional)",
+      save: "Save",
+      cancel: "Cancel",
+      edit: "Edit",
+      delete: "Delete",
+      addUnit: "Add atomic memory",
+      confirmDeleteNote: "Delete this note?",
+      confirmDeleteUnit: "Delete this atomic memory?",
+      titleRequired: "Title cannot be empty",
+      contentRequired: "Content cannot be empty",
+      factRequired: "Fact cannot be empty",
+      opFailed: "Operation failed: {error}",
     },
     recall: {
       status: {
@@ -888,6 +908,32 @@ export default {
       hintOff:
         "Auto recall is off: enable memory retrieval in Settings → Advanced → Memory system.",
       roleMismatch: "This record belongs to role #{id}, not the role you are viewing.",
+    },
+    context: {
+      empty: "No main-chat request yet. Send a message first.",
+      requestTitle: "Latest request",
+      model: "Model",
+      round: "Tool round",
+      messages: "Messages",
+      systemChars: "System chars",
+      toolCount: "Tools",
+      toolsTitle: "Tool set",
+      toolsChanged: "Changed since last request",
+      toolsSame: "Same as last request",
+      toolsHint:
+        "Tool definitions sit at the front of the request; any change to the set invalidates the prompt cache prefix.",
+      usageTitle: "Usage & cache",
+      promptTokens: "Prompt tokens",
+      completionTokens: "Completion tokens",
+      cachedTokens: "Cached tokens",
+      cacheRate: "Cache hit rate",
+      usageHint: "Hit rate = cached tokens / prompt tokens.",
+      usageMissing: "Usage not reported yet; some providers omit cache details.",
+      ragTitle: "Tool RAG",
+      ragOn: "Enabled",
+      ragOff: "Disabled",
+      ragMeta: "Role: {name}, activation cap {n}",
+      ragEmpty: "No retrieved tools activated for this role yet.",
     },
   },
   resourceSync: {

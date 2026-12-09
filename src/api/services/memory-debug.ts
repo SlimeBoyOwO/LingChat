@@ -181,6 +181,10 @@ export const getRoleMemorySnapshot = async (roleId: number): Promise<RoleMemoryS
 };
 
 export interface MemoryUnitView {
+  /** 全局 AMU 的库 id；压缩笔记的 AMU 为空。 */
+  unitId: number | null;
+  /** 压缩笔记 AMU 的会话内 id；全局 AMU 为空。 */
+  unitUid: number | null;
   fact: string;
   eventTime: string | null;
   /** 原文台词 id，未存档时为空。 */
@@ -190,6 +194,10 @@ export interface MemoryUnitView {
 }
 
 export interface MemoryNoteView {
+  /** 全局手记的库 id；压缩笔记为空。 */
+  noteId: number | null;
+  /** 压缩笔记的会话内 id；全局手记为空。 */
+  noteUid: number | null;
   scope: "save" | "global";
   source: "compression" | "manual";
   title: string;
@@ -212,6 +220,41 @@ export interface RoleMemoryNotes {
 export const getRoleMemoryNotes = (roleId: number): Promise<RoleMemoryNotes> =>
   invoke("get_role_memory_notes", { roleId });
 
+/** 面板对压缩笔记（存档级）的操作。 */
+export type SaveNoteEdit =
+  | { action: "rename"; noteUid: number; title?: string; summary?: string }
+  | { action: "delete"; noteUid: number }
+  | { action: "addUnit"; noteUid: number; fact: string; eventTime?: string | null }
+  | {
+      action: "updateUnit";
+      noteUid: number;
+      unitUid: number;
+      fact: string;
+      eventTime?: string | null;
+    }
+  | { action: "deleteUnit"; noteUid: number; unitUid: number };
+
+/** 面板对全局手记的操作。 */
+export type GlobalNoteEdit =
+  | { action: "create"; title: string; content: string }
+  | { action: "update"; noteId: number; title?: string; content?: string }
+  | { action: "delete"; noteId: number }
+  | { action: "addUnit"; noteId: number; fact: string; eventTime?: string | null }
+  | {
+      action: "updateUnit";
+      noteId: number;
+      unitId: number;
+      fact: string;
+      eventTime?: string | null;
+    }
+  | { action: "deleteUnit"; noteId: number; unitId: number };
+
+export const editSaveMemoryNote = (roleId: number, edit: SaveNoteEdit): Promise<void> =>
+  invoke("edit_save_memory_note", { roleId, edit });
+
+export const editGlobalMemoryNote = (roleId: number, edit: GlobalNoteEdit): Promise<void> =>
+  invoke("edit_global_memory_note", { roleId, edit });
+
 /** 检索缓存统计；Rust 结构无 rename_all，键名为 snake_case。 */
 export interface LruStats {
   hits: number;
@@ -232,3 +275,45 @@ export interface MemoryCacheStats {
 
 export const getMemoryCacheStats = (): Promise<MemoryCacheStats> =>
   invoke("get_memory_cache_stats");
+
+/** 主对话最近一次请求的上下文规模与工具集。 */
+export interface ChatRequestSnapshot {
+  round: number;
+  at: string;
+  provider: string;
+  model: string;
+  messageCount: number;
+  systemChars: number;
+  tools: string[];
+  /** 相对上一次请求新增/移除的工具；工具集变化会让缓存前缀失效。 */
+  addedTools: string[];
+  removedTools: string[];
+  toolSetChanged: boolean;
+}
+
+/** 主对话最近一次请求的用量；供应商不上报缓存时为 0。 */
+export interface ChatUsageSnapshot {
+  at: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedTokens: number;
+}
+
+export interface ToolRagStatus {
+  enabled: boolean;
+  capacity: number;
+  roleId: number | null;
+  roleName: string | null;
+  /** 该角色已激活、会随请求下发的普通工具（不含常驻工具）。 */
+  activated: string[];
+}
+
+export interface LlmContextStatus {
+  request: ChatRequestSnapshot | null;
+  usage: ChatUsageSnapshot | null;
+  toolRag: ToolRagStatus;
+}
+
+export const getLlmContextStatus = (roleId?: number): Promise<LlmContextStatus> =>
+  invoke("get_llm_context_status", { roleId: roleId ?? null });

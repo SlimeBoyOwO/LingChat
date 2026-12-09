@@ -4,6 +4,7 @@
        保留真实 DOM <audio>（AudioAcrossFade 内含两条、带 crossorigin），
        以继续兼容 audioOutputManager 的 DOM 扫描与频谱采集。 -->
   <AudioAcrossFade
+    ref="player"
     :src="backgroundMusicSrc"
     :volume="uiStore.backgroundVolume * volumeScaleOf(uiStore.currentBackgroundMusic)"
     :paused="bgmPaused"
@@ -74,15 +75,28 @@ watch(
 
 // 当前曲目自然播完（单曲循环由 AudioAcrossFade 内部处理，不会走到这里）→ 按播放模式接下一首。
 // 原先这段逻辑在声音设置页里，只有设置页打开时才生效
+const player = ref<InstanceType<typeof AudioAcrossFade> | null>(null);
+
+/** 下一首恰好就是当前曲目时 src 不变、不会重新加载，必须显式重播，否则停在结尾。 */
+function playOrReplay(url: string) {
+  if (url === uiStore.currentBackgroundMusic) {
+    uiStore.bgMusicPaused = false;
+    uiStore.bgMusicStoped = false;
+    player.value?.replay();
+    return;
+  }
+  uiStore.currentBackgroundMusic = url;
+  uiStore.bgMusicPaused = false;
+  uiStore.bgMusicStoped = false;
+}
+
 const handleTrackEnd = async () => {
   if (uiStore.bgMusicMode === "loop-single") return;
 
   // 智能音乐的时段或场景歌单在自己的列表里轮换
   const auto = nextAutoTrack();
   if (auto) {
-    uiStore.currentBackgroundMusic = auto;
-    uiStore.bgMusicPaused = false;
-    uiStore.bgMusicStoped = false;
+    playOrReplay(auto);
     return;
   }
 
@@ -95,15 +109,18 @@ const handleTrackEnd = async () => {
   }
   if (list.length === 0) return;
 
-  const currentIndex = list.findIndex((m) => m.url === uiStore.currentBackgroundMusic);
-  const next =
-    uiStore.bgMusicMode === "random"
-      ? list[Math.floor(Math.random() * list.length)]
-      : list[currentIndex === -1 ? 0 : (currentIndex + 1) % list.length];
+  const current = uiStore.currentBackgroundMusic;
+  let next: MusicTrack | undefined;
+  if (uiStore.bgMusicMode === "random") {
+    // 排除当前曲目；只剩它一首时原地重播
+    const candidates = list.filter((m) => m.url !== current);
+    const pool = candidates.length ? candidates : list;
+    next = pool[Math.floor(Math.random() * pool.length)];
+  } else {
+    const currentIndex = list.findIndex((m) => m.url === current);
+    next = list[currentIndex === -1 ? 0 : (currentIndex + 1) % list.length];
+  }
   if (!next) return;
-
-  uiStore.currentBackgroundMusic = next.url;
-  uiStore.bgMusicPaused = false;
-  uiStore.bgMusicStoped = false;
+  playOrReplay(next.url);
 };
 </script>

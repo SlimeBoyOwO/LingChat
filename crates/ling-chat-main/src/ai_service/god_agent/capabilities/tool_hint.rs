@@ -179,7 +179,10 @@ fn render_hint(view: &ToolHintView, picked: &[String]) -> Option<ToolHint> {
 /// 与旁白/系统提示同一种信封：临时记忆注入后模型看到的是一条 `{旁白: （系统提示：…）}`，
 /// 而不是 system 消息——后者会跟人设层抢位置，模型也几乎不感知。
 fn hint_text(names: &[String]) -> String {
-    PromptRole::System.build_prompt(&format!("参考推荐工具：{}", names.join("、")))
+    PromptRole::System.build_prompt(&format!(
+        "参考推荐工具：{}。工具仅供参考，非必须不用调用。",
+        names.join("、")
+    ))
 }
 
 // ============================================================

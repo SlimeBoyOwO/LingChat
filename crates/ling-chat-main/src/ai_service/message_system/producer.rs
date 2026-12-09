@@ -234,8 +234,17 @@ impl StreamProducer {
                 PresentationChunk::Chunk(LlmChunk::ToolCallProgress { .. }) => {
                     // 参数生成进度：不进正文，由 tool_loop 直接转发为前端事件
                 },
-                PresentationChunk::Chunk(LlmChunk::StreamEnd { .. }) => {
+                PresentationChunk::Chunk(LlmChunk::StreamEnd { usage, .. }) => {
                     // 终止信号：主对话流忽略（截断检测仅供剧本导师等工具闭环消费）。
+                    // 用量顺带留给上下文状态面板。
+                    if let Some(usage) = usage {
+                        crate::utils::llm_call_logger::record_chat_usage(
+                            usage.prompt_tokens,
+                            usage.completion_tokens,
+                            usage.total_tokens,
+                            usage.cached_tokens,
+                        );
+                    }
                 },
                 PresentationChunk::BeforeTools(ack) => {
                     // 栅栏是「一轮 LLM 生成」的边界：越过它的内容属于工具执行后的新一轮，

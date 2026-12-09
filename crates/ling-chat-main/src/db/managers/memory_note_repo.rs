@@ -193,18 +193,22 @@ impl MemoryNoteRepo {
             .map_err(|e| anyhow!("{e}"))
     }
 
-    /// 改写全局手记并清空旧 AMU，返回改写后的笔记；笔记不属于该角色时返回 `None`。
+    /// 改写全局手记，返回改写后的笔记与正文是否变化；笔记不属于该角色时返回 `None`。
+    /// 旧 AMU 原地保留，改写正文后由后台重新拆分，拆分成功才整体替换，失败则维持原样。
     pub async fn update_global_note(
         db: &DatabaseConnection,
         role_id: i32,
         note_id: i32,
         title: Option<String>,
         content: Option<String>,
-    ) -> Result<Option<memory_note::Model>> {
+    ) -> Result<Option<(memory_note::Model, bool)>> {
         let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
         let Some(note) = Self::find_global_note(&txn, role_id, note_id).await? else {
             return Ok(None);
         };
+        let content_changed = content
+            .as_deref()
+            .is_some_and(|content| note.content.as_deref() != Some(content));
         let mut active: memory_note::ActiveModel = note.into();
         if let Some(title) = title {
             active.title = Set(title);
@@ -213,13 +217,103 @@ impl MemoryNoteRepo {
             active.content = Set(Some(content));
         }
         let updated = active.update(&txn).await.map_err(|e| anyhow!("{e}"))?;
-        memory_unit::Entity::delete_many()
+        txn.commit().await.map_err(|e| anyhow!("{e}"))?;
+        Ok(Some((updated, content_changed)))
+    }
+
+    /// 在全局手记下手动补一条 AMU；笔记不属于该角色时返回 `None`。
+    pub async fn insert_global_unit(
+        db: &DatabaseConnection,
+        role_id: i32,
+        note_id: i32,
+        fact: String,
+        event_time: Option<String>,
+        created_at: String,
+    ) -> Result<Option<i32>> {
+        let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
+        if Self::find_global_note(&txn, role_id, note_id)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let unit = UnitRecord {
+            fact,
+            event_time,
+            line_start_id: None,
+            line_end_id: None,
+            embedding: None,
+            embedding_model: None,
+            created_at,
+        };
+        let inserted = Self::unit_model(note_id, role_id, None, &unit)
+            .insert(&txn)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        txn.commit().await.map_err(|e| anyhow!("{e}"))?;
+        Ok(Some(inserted.id))
+    }
+
+    /// 手动改写一条全局 AMU；旧向量作废，检索时重新补算。
+    pub async fn update_global_unit(
+        db: &DatabaseConnection,
+        role_id: i32,
+        note_id: i32,
+        unit_id: i32,
+        fact: String,
+        event_time: Option<String>,
+    ) -> Result<bool> {
+        let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
+        if Self::find_global_note(&txn, role_id, note_id)
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let Some(unit) = memory_unit::Entity::find_by_id(unit_id)
             .filter(memory_unit::Column::NoteId.eq(note_id))
+            .filter(memory_unit::Column::RoleId.eq(role_id))
+            .filter(memory_unit::Column::SaveId.is_null())
+            .one(&txn)
+            .await
+            .map_err(|e| anyhow!("{e}"))?
+        else {
+            return Ok(false);
+        };
+        let mut active: memory_unit::ActiveModel = unit.into();
+        active.fact = Set(fact);
+        active.event_time = Set(event_time);
+        active.embedding = Set(None);
+        active.embedding_model = Set(None);
+        active.update(&txn).await.map_err(|e| anyhow!("{e}"))?;
+        txn.commit().await.map_err(|e| anyhow!("{e}"))?;
+        Ok(true)
+    }
+
+    /// 手动删除一条全局 AMU。
+    pub async fn delete_global_unit(
+        db: &DatabaseConnection,
+        role_id: i32,
+        note_id: i32,
+        unit_id: i32,
+    ) -> Result<bool> {
+        let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
+        if Self::find_global_note(&txn, role_id, note_id)
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let deleted = memory_unit::Entity::delete_many()
+            .filter(memory_unit::Column::Id.eq(unit_id))
+            .filter(memory_unit::Column::NoteId.eq(note_id))
+            .filter(memory_unit::Column::RoleId.eq(role_id))
+            .filter(memory_unit::Column::SaveId.is_null())
             .exec(&txn)
             .await
             .map_err(|e| anyhow!("{e}"))?;
         txn.commit().await.map_err(|e| anyhow!("{e}"))?;
-        Ok(Some(updated))
+        Ok(deleted.rows_affected > 0)
     }
 
     pub async fn delete_global_note(

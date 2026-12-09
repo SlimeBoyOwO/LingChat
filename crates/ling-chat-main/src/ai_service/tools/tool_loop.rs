@@ -31,10 +31,8 @@ const MAX_PERSISTED_TOOL_RESULT_CHARS: usize = 32_000;
 const MAX_PERSISTED_SINGLE_TOOL_RESULT_CHARS: usize = 12_000;
 const TOOL_RESULT_TRUNCATION_MARKER: &str = "\n...[工具结果过长，长期记忆已截断]";
 // 工具结果返回后的续写引导由 ReplyLengthMode::tool_continuation_text 生成，再经
-// attach_line_budget 写进最后一条工具结果。不能在对话中间追加 system 消息：部分
-// 提供商会把它当成新的人设提示，导致人设漂移。
-/// 收尾轮只返回工具调用、没有任何正文时的补救提示：明确调用未执行、已无工具可用，
-/// 要求直接输出总结正文，避免整条回复落空触发前端报错。
+// attach_line_budget 写进最后一条工具结果。
+
 const FINAL_SYNTHESIS_RETRY_PROMPT: &str = "你刚才尝试调用的工具未被执行：当前已没有可用工具。请不要再尝试调用工具，直接基于已完成的工具结果，用正文给出最终答复；如仍有未完成事项，请明确说明。";
 /// 工具轮数用满、收掉工具定义后的收尾提示：还要报一次本回合的台词额度。
 fn final_synthesis_text(mode: ReplyLengthMode, spoken: usize) -> String {
@@ -195,6 +193,7 @@ pub async fn stream_with_tool_loop(
         if !initial_definitions.is_empty() {
             tracing::info!("当前 LLM Provider 不支持原生流式工具调用，跳过普通聊天工具闭环");
         }
+        record_request_context(llm, 0, &messages, &[]);
         return Ok(ToolLoopResult {
             stream: presentation_stream(
                 llm.for_session(conversation.as_ref())
@@ -228,7 +227,6 @@ pub async fn stream_with_tool_loop(
         let active_user_message = recall.latest_base_user_message();
         let mut active_role_name = role_name;
         let mut persisted_tool_result_chars = 0usize;
-        let mut continuation_history = Vec::new();
         // 这一回合已经说出去的台词句数：台词额度按整回合算，不按单轮算。
         // 每轮各自守「1~2 句」的话，连着几个工具下来就是十几句，而且大半在复述旧事。
         let mut spoken_lines = 0usize;
@@ -301,6 +299,7 @@ pub async fn stream_with_tool_loop(
                 }
                 definitions
             };
+            record_request_context(&llm, round, &messages, &definitions);
             let mut response_stream = if definitions.is_empty() {
                 llm
                     .for_session(conversation.as_ref())
@@ -436,23 +435,12 @@ pub async fn stream_with_tool_loop(
                 .with_app(app.clone())
                 .with_memory_session(recall.clone());
             let mut character_switched = false;
-            let mut notes_changed = false;
             for call in calls {
-                if character_switched || notes_changed {
-                    round_messages.push(LlmMessage::tool_result(call.id, "{\"ok\":false,\"error\":\"角色或笔记上下文已更新，本批剩余调用未执行；请基于新上下文重新发起。\"}"));
+                if character_switched {
+                    round_messages.push(LlmMessage::tool_result(call.id, "{\"ok\":false,\"error\":\"角色上下文已更新，本批剩余调用未执行；请基于新上下文重新发起。\"}"));
                     continue;
                 }
                 validate_recall(&app, &recall).await?;
-                // 写笔记可能改变已经引用的资料，先废弃旧引用，再重建后续请求。
-                if is_note_write(&call.function.name) {
-                    let status = super::game_status_handle(&app).await;
-                    let status = status.lock().await;
-                    if !recall.matches(&status) {
-                        Err(anyhow!("写笔记前会话已变化，取消旧请求"))?;
-                    }
-                    recall.invalidate_references();
-                    notes_changed = true;
-                }
                 tracing::info!(tool = call.function.name, call_id = call.id, "执行聊天工具");
 
                 if context.base_allowed.contains(&call.function.name)
@@ -515,8 +503,6 @@ pub async fn stream_with_tool_loop(
                 // LLM 上下文本身，否则同一请求的最终回复仍会沿用旧角色人设。
                 let (refreshed, refreshed_name) = current_role_context(&app, &recall).await?;
                 let safe_messages = ephemeral_tool_history(&live_round_messages);
-                continuation_history = safe_messages.clone();
-                continuation_history.extend(pending_images.clone());
                 messages = rebase_after_character_switch(
                     refreshed,
                     active_user_message.as_ref(),
@@ -525,14 +511,7 @@ pub async fn stream_with_tool_loop(
                 messages.extend(pending_images);
                 active_role_name = refreshed_name;
                 attach_line_budget(&mut messages, reply_mode, spoken_lines);
-            } else if notes_changed {
-                continuation_history.extend(live_round_messages.clone());
-                continuation_history.extend(pending_images);
-                messages = rebase_after_note_write(recall.base_context(), &continuation_history);
-                attach_line_budget(&mut messages, reply_mode, spoken_lines);
             } else {
-                continuation_history.extend(live_round_messages.clone());
-                continuation_history.extend(pending_images.clone());
                 messages.extend(live_round_messages);
                 messages.extend(pending_images);
             }
@@ -620,26 +599,30 @@ async fn validate_recall(app: &AppHandle, recall: &RecallSession) -> Result<()> 
     Ok(())
 }
 
-fn is_note_write(name: &str) -> bool {
-    matches!(
-        name,
-        "memory_add_note" | "memory_update_note" | "memory_delete_note"
-    )
-}
-
-// 保留当轮提示、图片和完整工具配对，清除旧引用及基于旧引用生成的助手正文。
-fn rebase_after_note_write(mut base: Vec<LlmMessage>, messages: &[LlmMessage]) -> Vec<LlmMessage> {
-    base.extend(
-        ephemeral_tool_history(messages)
-            .into_iter()
-            .map(|mut message| {
-                if message.role == "assistant" {
-                    message.content.clear();
-                }
-                message
-            }),
+/// 把本轮请求的规模与工具集写进上下文状态快照，供记忆手记查看。
+fn record_request_context(
+    llm: &LlmClient,
+    round: usize,
+    messages: &[LlmMessage],
+    definitions: &[ToolDefinition],
+) {
+    let config = llm.config();
+    let system_chars = messages
+        .iter()
+        .filter(|message| message.role == "system")
+        .map(|message| message.content.chars().count())
+        .sum();
+    crate::utils::llm_call_logger::record_chat_request(
+        round,
+        &config.provider,
+        &config.model,
+        messages.len(),
+        system_chars,
+        definitions
+            .iter()
+            .map(|definition| definition.function.name.clone())
+            .collect(),
     );
-    base
 }
 
 // 只替换记忆检索的返回正文，保留调用 ID，让历史中的工具请求与结果仍然成对。

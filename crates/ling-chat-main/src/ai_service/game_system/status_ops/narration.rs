@@ -10,9 +10,62 @@ use anyhow::Result;
 use sea_orm::DatabaseConnection;
 
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::game_system::scene_store::SceneStore;
+use crate::api::data_dir;
 use crate::utils::prompt::PromptRole;
 
 use super::PromptLine;
+
+/// 刚入场角色的现场速写：身在何处、天气如何、面前有谁。
+///
+/// 角色只能感知自己入场之后的台词，此前的场景与天气旁白它永远看不到；换角色时
+/// 阵容被整体替换，情况相同。这条行只给该角色感知，其余角色不受影响。
+fn scene_brief_text(gs: &GameStatus, role_id: i32) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(scene) = gs
+        .current_scene_id
+        .as_deref()
+        .and_then(|id| SceneStore::new(&data_dir()).find_by_id(id).ok().flatten())
+    {
+        let description = scene.description.trim();
+        if description.is_empty() {
+            parts.push(format!("你来到了「{}」。", scene.name));
+        } else {
+            parts.push(format!("你来到了「{}」——{description}。", scene.name));
+        }
+    }
+    if let Some(weather) = crate::ai_service::tools::builtin::weather::current_weather_text(gs) {
+        parts.push(format!("此刻天气：{weather}。"));
+    }
+    let mut names: Vec<String> = Vec::new();
+    let player_name = gs.player.user_name.trim();
+    if !player_name.is_empty() {
+        names.push(player_name.to_string());
+    }
+    let mut present: Vec<i32> = gs
+        .present_role_ids
+        .iter()
+        .copied()
+        .filter(|id| *id != 0 && *id != role_id)
+        .collect();
+    present.sort_unstable();
+    for id in present {
+        if let Some(role) = gs.role_manager.get_loaded(id) {
+            let name = role
+                .display_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| role.settings.ai_name.clone());
+            if !name.trim().is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    if !names.is_empty() {
+        parts.push(format!("在场的还有：{}。", names.join("、")));
+    }
+    (!parts.is_empty()).then(|| parts.concat())
+}
 
 /// 天气层特效的变化判定。清空值（None / none / 空串）统一视作同一状态，
 /// 避免 AI 写 None、天气同步写 None 时被当成两次变化。
@@ -59,6 +112,21 @@ pub fn weather_change_text(from: &str, to: &str) -> Option<String> {
 }
 
 impl GameStatus {
+    /// 给刚入场或刚切换到的角色补一条只它可见的现场速写。
+    pub async fn add_scene_brief_for_role(
+        &mut self,
+        db: &DatabaseConnection,
+        role_id: i32,
+    ) -> Result<()> {
+        let Some(text) = scene_brief_text(self, role_id) else {
+            return Ok(());
+        };
+        let line = PromptLine::new(PromptRole::Narrator, text)
+            .display_name("系统")
+            .into_base();
+        self.add_line_perceived(db, line, vec![role_id]).await
+    }
+
     /// 播一条「感情档位」旁白。
     pub async fn add_affection_state_narration(
         &mut self,

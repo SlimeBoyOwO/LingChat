@@ -159,13 +159,6 @@ impl RecallSession {
         *self.stamp.read().unwrap_or_else(|error| error.into_inner()) == *stamp
     }
 
-    pub fn base_context(&self) -> Vec<LlmMessage> {
-        self.base_context
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-
     pub(crate) fn latest_base_user_message(&self) -> Option<LlmMessage> {
         self.base_context
             .read()
@@ -187,21 +180,6 @@ impl RecallSession {
             .write()
             .unwrap_or_else(|error| error.into_inner())
             .insert(0, message);
-    }
-
-    /// 写笔记前先作废旧引用；递增版本让队列中尚未发布的旧回复也失效。
-    pub fn invalidate_references(&self) {
-        let mut stamp = self
-            .stamp
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
-        stamp.revision = stamp.revision.wrapping_add(1);
-        // 重建上下文会撤掉旧引用，去重记录也要清理；已消耗的条数仍按整轮累计。
-        self.budget
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .seen
-            .clear();
     }
 
     /// 切换角色后用新上下文重置引用和预算，避免继承旧角色的记忆。
@@ -646,8 +624,9 @@ pub fn inject_references(messages: &mut Vec<LlmMessage>, hits: &[RecallHit]) {
         .map(|hit| format!("- {}", fact_line(hit)))
         .collect::<Vec<_>>()
         .join("\n");
-    let text =
-        PromptRole::Narrator.build_prompt(&format!("以下为你记得的往事，仅供本轮参考：\n{body}"));
+    let text = PromptRole::Narrator.build_prompt(&format!(
+        "以下是过去的回忆，仅供补足信息，不必围绕它回应：\n{body}"
+    ));
     apply_temporary(
         messages,
         &[TemporaryMemory {
