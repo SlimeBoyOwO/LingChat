@@ -4,7 +4,7 @@
   "version": "0.5.2",
   "identifier": "com.noiq.ling-chat",
   "build": {
-    "beforeDevCommand": "node scripts/prepare-desktop-resources.mjs && pnpm dev",
+    "beforeDevCommand": "node scripts/prepare-game-data.mjs --ensure && node scripts/prepare-desktop-resources.mjs && pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "node scripts/prepare-game-data.mjs && node scripts/prepare-desktop-resources.mjs && pnpm build",
     "frontendDist": "../dist"

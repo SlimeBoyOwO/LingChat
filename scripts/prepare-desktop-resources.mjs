@@ -145,14 +145,25 @@ console.log(`✅ 已复制 ${trackedCount} 个 git 跟踪资源文件`);
 
 const gameDataSrc = join(projectRoot, "data", "game_data");
 const gameDataDst = join(stagingDir, "game_data");
+// 只有显式空跑（CI 验证打包链路）才允许缺默认素材，其余情况宁可中断也不出残缺包。
+const skipData = ["1", "true", "yes"].includes(
+  (process.env.LINGCHAT_DATA_SKIP || "").toLowerCase(),
+);
 
 let gameDataCount = 0;
 if (!isMobile) {
-  if (!existsSync(join(gameDataSrc, "characters"))) {
-    console.warn(
-      `⚠ data/game_data 缺失，本包不含默认角色/剧本（LINGCHAT_DATA_SKIP 空跑属正常，` +
-        `否则说明素材拉取失败，请检查 prepare-game-data 输出）`,
-    );
+  const hasCharacters =
+    existsSync(join(gameDataSrc, "characters")) &&
+    readdirSync(join(gameDataSrc, "characters")).length > 0;
+  if (!hasCharacters) {
+    if (!skipData) {
+      console.error(
+        `❌ data/game_data 缺少默认角色/剧本，已中断资源准备。` +
+          `请先运行 pnpm game-data 补全；仅验证打包链路时可置 LINGCHAT_DATA_SKIP=1 空跑。`,
+      );
+      process.exit(1);
+    }
+    console.warn(`⚠ LINGCHAT_DATA_SKIP 已置位，本包不含默认角色/剧本`);
     // 仍需建空占位目录：tauri_build 编译期校验 bundle.resources 源路径必须存在。
     mkdirSync(gameDataDst, { recursive: true });
   } else {

@@ -101,7 +101,8 @@ jobs:
           mkdir -p data/third_party
           touch data/.official/game_data/.gitkeep
           touch data/third_party/.gitkeep
-          LINGCHAT_DATA_SKIP=1 node scripts/prepare-game-data.mjs
+          export LINGCHAT_DATA_SKIP=1
+          node scripts/prepare-game-data.mjs
           node scripts/prepare-desktop-resources.mjs
           pip install Pillow
           rm -rf ./src-tauri/icons/icon.png
