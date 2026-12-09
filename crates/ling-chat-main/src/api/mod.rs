@@ -14,6 +14,7 @@ pub mod font;
 pub mod game;
 pub mod hotword;
 pub mod image_generation;
+pub mod inventory;
 pub mod letter;
 pub mod live2d;
 pub mod locale;

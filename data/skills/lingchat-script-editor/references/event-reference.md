@@ -1,6 +1,6 @@
 # LingChat 剧本事件大全（源码级参考）
 
-本文件为 LingChat 脚本引擎全部 17 种事件类型的权威参考，字段与默认值均取自 Rust 源码：
+本文件为 LingChat 脚本引擎全部 18 种事件类型的权威参考，字段与默认值均取自 Rust 源码：
 `crates/ling-chat-main/src/ai_service/game_system/script_engine/events/events/*.rs`
 
 ---
@@ -351,6 +351,23 @@
 
 ---
 
+### 18. give_item — 发放物品
+
+```yaml
+- type: give_item
+  name: 旧车票 # 物品名称
+  description: 一张褪色的单程车票。 # 可选，物品描述
+  count: 1 # 可选，默认 1
+```
+
+| 字段          | 必填 | 类型   | 默认值 | 说明                         |
+| ------------- | ---- | ------ | ------ | ---------------------------- |
+| `name`        | ✅   | string | —      | 物品名称，同名物品会合并数量 |
+| `description` | 否   | string | 空     | 一句话说明它是什么、有什么用 |
+| `count`       | 否   | int    | `1`    | 发放数量                     |
+
+---
+
 ## 事件类型速查表
 
 | type                 | 用途             | 必填字段                                 |
@@ -372,3 +389,4 @@
 | `set_variable`       | 设置变量         | `options`                                |
 | `chapter_end`        | 章节结束         | `end_type` + (next/options)              |
 | `unlock_achievement` | 解锁成就         | `achievement_id`, `title`, `description` |
+| `give_item`          | 发放物品         | `name`                                   |

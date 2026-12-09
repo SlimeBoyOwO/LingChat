@@ -149,6 +149,10 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "inventory",
+        &["inventory_list", "inventory_grant", "inventory_remove"],
+    ),
+    (
         "character",
         &[
             "character_list",
@@ -187,7 +191,7 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 /// 缺省开启的分组；用户关过一次后以配置为准。
-const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music"];
+const GROUPS_ON_BY_DEFAULT: &[&str] = &["letter", "music", "inventory"];
 
 /// 插件工具白名单在 `enabled_tools` 中的保留键。
 pub const PLUGIN_TOOL_GROUP: &str = "plugin";

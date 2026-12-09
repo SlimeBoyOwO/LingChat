@@ -8,6 +8,7 @@ import { useUIStore } from "../stores/modules/ui/ui";
 import { useGameStore } from "../stores/modules/game";
 import { useSettingsStore } from "../stores/modules/settings";
 import { useLetterStore } from "../stores/modules/letter";
+import { useInventoryStore } from "../stores/modules/inventory";
 import { isWeatherEffect } from "@/components/game/standard/particles";
 import { setWeatherAutoSync } from "./services/scene";
 import { applyWebInitData } from "../stores/modules/game/actions";
@@ -29,6 +30,7 @@ import type { VadEvent } from "../api/services/asr";
 import type { SceneInfo } from "./services/scene";
 import type { WebInitData } from "./services/game-info";
 import { getAffection, type AffectionChangedPayload } from "./services/affection";
+import type { InventoryItem } from "./services/inventory";
 import { sendSystemNotification } from "@/composables/useSedentaryReminder";
 
 function asEvent(
@@ -500,6 +502,11 @@ export function initializeTauriEventListeners() {
   listen("letter:show", (event) => {
     const payload = event.payload as { page: number };
     void useLetterStore().showPage(payload.page);
+  });
+
+  // 背包变动（AI 工具 / 剧本发放 / 玩家使用）：直接同步 store，不进对话事件队列
+  listen("inventory:changed", (event) => {
+    useInventoryStore().setItems(event.payload as InventoryItem[]);
   });
 
   // ambient:effect 按来源落层：

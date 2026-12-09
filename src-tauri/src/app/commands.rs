@@ -161,6 +161,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::letter::get_session_letters,
         api::letter::get_letter_path,
         api::letter::export_letter,
+        api::inventory::get_inventory,
+        api::inventory::use_inventory_item,
         api::save::list_saves,
         api::save::create_save,
         api::save::load_save,

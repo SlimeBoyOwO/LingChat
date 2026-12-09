@@ -5,6 +5,7 @@ import { getRoleInfo } from "../../../api/services/character";
 import { useUIStore } from "../ui/ui";
 import { useSettingsStore } from "../settings";
 import { useLetterStore } from "../letter";
+import { useInventoryStore } from "../inventory";
 import type { SceneInfo } from "@/api/services/scene";
 import { canonicalEffectKey } from "@/components/game/standard/particles";
 import { invoke } from "@tauri-apps/api/core";
@@ -165,6 +166,7 @@ export const actions = {
 export function applyWebInitData(state: GameState, gameInfo: WebInitData): void {
   // 会话换了，信纸跟着收起并换成新会话的
   useLetterStore().resetSession();
+  void useInventoryStore().refresh();
   const characterInfo = gameInfo.character_settings;
   const charId = characterInfo.character_id ?? 0;
 

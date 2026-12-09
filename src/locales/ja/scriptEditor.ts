@@ -104,6 +104,7 @@ export default {
       sound: "効果音",
       ambient: "環境音",
       unlockAchievement: "実績の解放",
+      giveItem: "アイテム付与",
     },
     category: {
       narrative: "物語",
@@ -155,6 +156,9 @@ export default {
       achievementId: "実績キー名",
       achievementTitle: "実績タイトル",
       achievementDesc: "実績の説明",
+      itemName: "アイテム名",
+      itemDescription: "アイテムの説明",
+      itemCount: "個数",
       condition: "発動条件",
       duration: "イベント間隔（秒）",
       scriptName: "シナリオ名",
@@ -206,6 +210,8 @@ export default {
         "この実績に付ける英語の識別子です。内蔵実績やこのシナリオの他の実績と同名にしないでください（検証器が警告します）",
       achievementTitle: "実績リストでプレイヤーに表示される実績の名前です",
       achievementDesc: "達成条件の説明です。プレイヤーに表示されます",
+      itemName: "同名のアイテムは個数が合算されます",
+      itemDescription: "それが何か、何に役立つかを一言で。プレイヤーの持ち物に表示されます",
       condition:
         "条件を設定すると、条件を満たした場合のみこのイベントが実行されます。空欄なら必ず発動します",
       duration:

@@ -107,6 +107,7 @@ export default {
       sound: "Sound effect",
       ambient: "Ambient sound",
       unlockAchievement: "Unlock achievement",
+      giveItem: "Give item",
     },
     category: {
       narrative: "Narrative",
@@ -158,6 +159,9 @@ export default {
       achievementId: "Achievement key",
       achievementTitle: "Achievement title",
       achievementDesc: "Achievement description",
+      itemName: "Item name",
+      itemDescription: "Item description",
+      itemCount: "Count",
       condition: "Trigger condition",
       duration: "Event gap (seconds)",
       scriptName: "Script name",
@@ -210,6 +214,9 @@ export default {
         "The English identifier for this achievement; it must not collide with built-in achievements or other achievements in this script (the validator will warn)",
       achievementTitle: "The achievement name shown to players in the achievement list",
       achievementDesc: "The completion-condition description shown to players",
+      itemName: "Items with the same name are merged",
+      itemDescription:
+        "One line on what it is and what it does; shown to the player in the inventory",
       condition: "When set, this event only runs if the condition is met; empty always triggers",
       duration:
         "After the event is shown, waits N seconds before continuing, as a cooldown between events; empty or negative waits for the player to click",

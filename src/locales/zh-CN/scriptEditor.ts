@@ -104,6 +104,7 @@ export default {
       sound: "音效",
       ambient: "环境音",
       unlockAchievement: "解锁成就",
+      giveItem: "发放物品",
     },
     category: {
       narrative: "叙事",
@@ -155,6 +156,9 @@ export default {
       achievementId: "成就键名",
       achievementTitle: "成就标题",
       achievementDesc: "成就描述",
+      itemName: "物品名称",
+      itemDescription: "物品描述",
+      itemCount: "数量",
       condition: "触发条件",
       duration: "事件间隔（秒）",
       scriptName: "剧本名",
@@ -194,6 +198,8 @@ export default {
       achievementId: "给这个成就起的英文标识，不能与内置成就或本剧本其他成就重名（校验器会提示）",
       achievementTitle: "玩家在成就列表里看到的成就名字",
       achievementDesc: "达成条件说明，展示给玩家看",
+      itemName: "同名物品会合并数量",
+      itemDescription: "一句话说明它是什么、有什么用；玩家在背包里能看到",
       condition: "设置条件后，只有满足条件时本事件才会执行；留空则必定触发",
       duration:
         "事件展示后自动等待 N 秒再继续，作为事件之间的 CD；留空或填负数表示等玩家点击后才继续",

@@ -9,6 +9,7 @@
 //! 排的是第一种，好感度旁白排的是第二种。
 
 pub mod affection;
+pub mod inventory;
 pub mod line;
 pub mod narration;
 pub mod pending;

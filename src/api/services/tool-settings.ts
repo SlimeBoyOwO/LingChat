@@ -49,7 +49,7 @@ export interface ToolSettings {
   media_file: MediaFileSettings;
   /** 笔记语义检索与 Tool RAG 的向量化后端 */
   embedding: EmbeddingSettings;
-  /** 分组开关：组名 → 是否启用（schedule/memory/letter/character/scene/music/status/clock/skills/media/file_ops/command） */
+  /** 分组开关：组名 → 是否启用（schedule/memory/letter/inventory/character/scene/music/status/clock/skills/media/file_ops/command） */
   groups: Record<string, boolean>;
   /** 工具级白名单：组名 → 组内已勾选的工具名。缺失某个组时沿用整组开关。 */
   enabled_tools: Record<string, string[]>;
@@ -85,6 +85,7 @@ export const TOOL_GROUP_KEYS = [
   "schedule",
   "memory",
   "letter",
+  "inventory",
   "character",
   "scene",
   "music",
@@ -103,6 +104,7 @@ export const TOOL_PACKAGE_ORDER = [
   "schedule",
   "memory",
   "letter",
+  "inventory",
   "media",
   "file_ops",
   "command",

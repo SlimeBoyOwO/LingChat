@@ -1,4 +1,4 @@
-//! 事件 schema —— 17 种事件及其全部字段的单一真相源。
+//! 事件 schema —— 18 种事件及其全部字段的单一真相源。
 //!
 //! 在这之前，同一份 schema 散落在三处：Rust 的 16 个 handler、前端
 //! `src/types/script.ts` 的运行时 payload 类型、原型编辑器的 `constants/events.ts`。
@@ -157,7 +157,7 @@ pub struct EventSpec {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptSchema {
-    /// 17 种事件
+    /// 18 种事件
     pub events: Vec<EventSpec>,
     /// 所有事件共有的字段（触发条件 / 事件间隔）
     pub common_fields: Vec<FieldSpec>,
@@ -349,6 +349,23 @@ pub fn build_schema() -> ScriptSchema {
                 // 保留，校验器会提示把它并到 next_chapter 去。
                 FieldSpec::new("next", "下一章（旧字段）", FieldKind::Deprecated)
                     .disabled("引擎里它的优先级高于「下一章」。老剧本才有，新剧本请只用上面那个"),
+            ],
+        },
+        EventSpec {
+            type_key: "give_item",
+            label: "发放物品",
+            category: "流程",
+            color: "#f59e0b",
+            fields: vec![
+                FieldSpec::new("name", "物品名称", FieldKind::Text)
+                    .required()
+                    .placeholder("如：旧车票")
+                    .hint("同名物品会合并数量"),
+                FieldSpec::new("description", "物品描述", FieldKind::Textarea)
+                    .hint("一句话说明它是什么、有什么用；玩家在背包里能看到"),
+                FieldSpec::new("count", "数量", FieldKind::Number)
+                    .placeholder("1")
+                    .default_desc("1"),
             ],
         },
         // ---------- 演出 ----------

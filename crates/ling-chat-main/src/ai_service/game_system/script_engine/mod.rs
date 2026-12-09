@@ -43,6 +43,8 @@ pub fn init_event_registry() {
     events::ambient_event::register();
     // 注册成就解锁事件处理器
     events::achievement_event::register();
+    // 注册发放物品事件处理器
+    events::give_item_event::register();
 
     tracing::info!("[ScriptEngine] 所有事件处理器已注册");
 }

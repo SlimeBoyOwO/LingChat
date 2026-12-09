@@ -47,6 +47,7 @@ const EVENT_KEYS: Record<string, string> = {
   sound: "event.sound",
   ambient: "event.ambient",
   unlock_achievement: "event.unlockAchievement",
+  give_item: "event.giveItem",
 };
 
 /** 事件类型 label */
@@ -88,6 +89,9 @@ const FIELD_KEYS: Record<string, string> = {
   "chapter_end.options": "field.branchOptions",
   "background.imagePath": "field.backgroundImage",
   "present_pic.imagePath": "field.picImage",
+  "give_item.name": "field.itemName",
+  "give_item.description": "field.itemDescription",
+  "give_item.count": "field.itemCount",
   character: "field.character",
   emotion: "field.emotion",
   displaySubtitle: "field.displaySubtitle",
@@ -153,6 +157,8 @@ const HINT_KEYS: Record<string, string> = {
   achievementId: "hint.achievementId",
   title: "hint.achievementTitle",
   description: "hint.achievementDesc",
+  "give_item.name": "hint.itemName",
+  "give_item.description": "hint.itemDescription",
   condition: "hint.condition",
   duration: "hint.duration",
 };
