@@ -5,8 +5,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::Serialize;
 
-use super::GenerateImageRequest;
+use super::photography::{PhotoPrompt, PhotoPromptFormat, PhotoSubject, PreparedPhoto};
 use super::providers::novelai::NovelAiMetadata;
+use super::{GenerateImageRequest, PhotographySettings};
 
 #[derive(Serialize)]
 pub struct ImageProviderInfo {
@@ -51,6 +52,19 @@ pub(super) trait ImageProvider: Send + Sync {
     fn prompt_hints(&self) -> ImagePromptHints {
         ImagePromptHints::default()
     }
+
+    fn supports_character_references(&self) -> bool {
+        false
+    }
+
+    fn photography_prompt_format(&self) -> Result<PhotoPromptFormat>;
+
+    async fn prepare_photo(
+        &mut self,
+        settings: &PhotographySettings,
+        prompt: &PhotoPrompt,
+        subjects: &[PhotoSubject],
+    ) -> Result<PreparedPhoto>;
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog>;
 

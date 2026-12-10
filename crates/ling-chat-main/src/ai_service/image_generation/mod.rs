@@ -6,6 +6,7 @@ mod catalog;
 mod codex_photography;
 mod factory;
 mod http;
+pub mod photography;
 pub mod profiles;
 mod provider;
 mod providers;
@@ -24,14 +25,12 @@ use crate::ai_service::game_system::world_actions;
 use crate::ai_service::tools::atomic_replace;
 use crate::api::scene::{CreateSceneRequest, SceneInfo, create_scene};
 use crate::utils::proxy::build_proxied_client;
+use provider::ImageProvider;
 
 pub use codex_photography::CodexPhotographySettings;
 pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
 pub use providers::NovelAiSettings;
-
-pub(crate) const CODEX_MAX_REFERENCES: usize = 5;
-pub(crate) const CODEX_MAX_REFERENCE_BYTES: usize = 20 * 1024 * 1024;
 
 static GENERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -181,8 +180,6 @@ pub struct GenerateImageRequest {
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
     #[serde(skip)]
     pub character_prompts: Vec<String>,
-    #[serde(skip)]
-    pub(crate) codex_photography: Option<CodexPhotographySettings>,
 }
 
 #[derive(Clone, Serialize)]
@@ -244,17 +241,31 @@ pub async fn render(
     settings: ImageGenerationSettings,
     request: &GenerateImageRequest,
 ) -> Result<(Vec<u8>, String)> {
+    let provider = factory::create_image_provider(&settings)?;
+    render_with_provider(
+        provider.as_ref(),
+        &settings.model,
+        settings.timeout_secs,
+        request,
+    )
+    .await
+}
+
+async fn render_with_provider(
+    provider: &dyn ImageProvider,
+    model: &str,
+    timeout_secs: u64,
+    request: &GenerateImageRequest,
+) -> Result<(Vec<u8>, String)> {
     ensure!(!request.prompt.trim().is_empty(), "请输入图片描述");
     ensure!(request.prompt.chars().count() <= 32_000, "图片描述过长");
     ensure!(
-        request.character_references.is_empty()
-            || matches!(settings.provider.as_str(), "novelai" | "codex"),
+        request.character_references.is_empty() || provider.supports_character_references(),
         "当前图片供应商不支持角色参考"
     );
     let _guard = GENERATION
         .try_lock()
         .map_err(|_| anyhow::anyhow!("已有图片正在生成，请稍后重试"))?;
-    let provider = factory::create_image_provider(&settings)?;
     provider.validate()?;
     if let Some(negative) = request.negative_prompt.as_deref() {
         ensure!(
@@ -273,8 +284,8 @@ pub async fn render(
     } else {
         None
     };
-    let http = build_proxied_client(settings.timeout_secs).await?;
-    let model = if settings.model.is_empty() {
+    let http = build_proxied_client(timeout_secs).await?;
+    let model = if model.is_empty() {
         let catalog = provider
             .list_models(&http, false)
             .await
@@ -289,10 +300,10 @@ pub async fn render(
             .next()
             .context("供应商未返回图片模型，请刷新模型列表或手动填写")?
     } else {
-        settings.model.clone()
+        model.to_owned()
     };
     let payload = tokio::time::timeout(
-        std::time::Duration::from_secs(settings.timeout_secs),
+        std::time::Duration::from_secs(timeout_secs),
         provider.generate(&http, &model, request, reference.as_deref()),
     )
     .await
@@ -327,29 +338,6 @@ fn decode_image(encoded: &str) -> Result<Vec<u8>> {
 
 fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
     encode_png(&decode_image_pixels(bytes)?)
-}
-
-pub(crate) fn prepare_codex_portrait(bytes: &[u8], byte_budget: usize) -> Result<Vec<u8>> {
-    use image::imageops::FilterType::Lanczos3;
-
-    let image = decode_image_pixels(bytes)?;
-    let image = if image.width().max(image.height()) > 2048 {
-        image.resize(2048, 2048, Lanczos3)
-    } else {
-        image
-    };
-    let png = encode_png(&image)?;
-    if png.len() <= byte_budget {
-        return Ok(png);
-    }
-    let smaller = image::DynamicImage::ImageRgba8(
-        image
-            .resize(image.width().min(960), image.height().min(960), Lanczos3)
-            .into_rgba8(),
-    );
-    let png = encode_png(&smaller)?;
-    ensure!(png.len() <= byte_budget, "Codex 角色参考图超过大小限制");
-    Ok(png)
 }
 
 fn decode_image_pixels(bytes: &[u8]) -> Result<image::DynamicImage> {

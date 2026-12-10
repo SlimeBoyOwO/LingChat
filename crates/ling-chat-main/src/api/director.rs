@@ -8,13 +8,12 @@ use tauri::{AppHandle, State};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::capabilities::photography::{
-    self, PhotoPrompt, PhotoSubject, PhotoView,
-};
+use crate::ai_service::god_agent::capabilities::photography::{self, PhotoView};
 use crate::ai_service::god_agent::director::{
     DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
 };
 use crate::ai_service::image_generation::album::AlbumPhoto;
+use crate::ai_service::image_generation::photography::{PhotoPrompt, PhotoSubject};
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
@@ -230,12 +229,7 @@ pub async fn photography_get_subjects(
         .subjects
         .into_iter()
         .map(|subject| PhotoSubjectInfo {
-            avatar: crate::api::character::get_avatar_file(
-                subject.folder.clone(),
-                "正常".into(),
-                subject.clothes.clone(),
-            )
-            .ok(),
+            avatar: subject.portrait_path().ok(),
             subject,
         })
         .collect())
@@ -287,9 +281,16 @@ pub async fn photography_shoot(
         .into_iter()
         .filter(|s| role_ids.contains(&s.role_id))
         .collect();
-    photography::shoot(&app, &prompt, &subjects, scene_name, lines, &expected_profile_id)
-        .await
-        .map_err(|e| e.to_string())
+    photography::shoot(
+        &app,
+        &prompt,
+        &subjects,
+        scene_name,
+        lines,
+        &expected_profile_id,
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 构图前前端是否需要隐藏界面截图。
