@@ -420,7 +420,9 @@ impl SaveRepo {
         if !stale_lines.is_empty() {
             let stale_ids: Vec<i32> = stale_lines.iter().map(|l| l.id).collect();
 
-            for batch in stale_ids.chunks(ID_BATCH) {
+            // 台词按 parent_line_id 串成父链，必须从链尾往前删：正序分批会在批次边界
+            // 留下仍被后面批次引用的父行，SQLite 的立即外键检查会直接拒绝。
+            for batch in stale_ids.chunks(ID_BATCH).rev() {
                 line_perception::Entity::delete_many()
                     .filter(line_perception::Column::LineId.is_in(batch.to_vec()))
                     .exec(&txn)
