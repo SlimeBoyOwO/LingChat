@@ -764,10 +764,15 @@ pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue
         name
     }; // 释放 GameStatus 锁
 
-    // Phase 2: 添加旁白台词
+    // Phase 2: 添加入场旁白
     {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
+
+        // 新角色此前不在场，场景与天气旁白都不在它的感知里，先单独写给它
+        gs.add_scene_brief_for_role(db, role_id)
+            .await
+            .map_err(|e| format!("添加入场现场速写失败: {}", e))?;
 
         let line = PromptLine::new(PromptRole::Narrator, format!("{role_name}加入了对话"))
             .display_name("系统")

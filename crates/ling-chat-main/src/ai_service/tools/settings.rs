@@ -134,7 +134,6 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
         &[
             "memory_get_current",
             "memory_search",
-            "memory_get_notes",
             "memory_add_note",
             "memory_update_note",
             "memory_delete_note",

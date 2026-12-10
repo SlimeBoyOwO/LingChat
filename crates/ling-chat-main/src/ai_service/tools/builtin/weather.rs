@@ -37,6 +37,15 @@ fn cached_summary_in(gs: &GameStatus) -> Option<String> {
     (unix_now() - fetched_at <= WEATHER_TTL.as_secs() as i64).then_some(summary)
 }
 
+/// 供其它模块引用的天气描述：优先现实天气摘要，缓存无货时回退到天气特效名。
+pub(crate) fn current_weather_text(gs: &GameStatus) -> Option<String> {
+    if let Some(summary) = cached_summary_in(gs) {
+        return Some(summary);
+    }
+    let effect = gs.weather_effect.trim();
+    (!effect.is_empty() && !effect.eq_ignore_ascii_case("none")).then(|| effect.to_string())
+}
+
 /// 从存档全局变量读取未过期缓存的天气码（自动同步特效用）。
 fn cached_code_in(gs: &GameStatus) -> Option<i64> {
     let cache = gs.get_variable(CACHE_VAR_KEY)?;

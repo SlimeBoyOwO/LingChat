@@ -66,7 +66,7 @@
                 <div class="flex gap-2">
                   <select
                     v-model="formData.sceneImage"
-                    class="flex-1 appearance-none rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white transition-all focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/50 focus:outline-none"
+                    class="min-w-0 flex-1 appearance-none truncate rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white transition-all focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/50 focus:outline-none"
                   >
                     <option value="" class="bg-slate-800 text-white/50">
                       {{ $t("settings.sceneEdit.option.selectBackground") }}
@@ -82,7 +82,7 @@
                   </select>
                   <Button
                     @click="$emit('upload')"
-                    class="rounded-xl border border-white/20 bg-white/10! px-4 text-sm! whitespace-nowrap text-white! hover:bg-white/20!"
+                    class="shrink-0 rounded-xl border border-white/20 bg-white/10! px-4 text-sm! whitespace-nowrap text-white! hover:bg-white/20!"
                   >
                     {{ $t("settings.sceneEdit.button.upload") }}
                   </Button>

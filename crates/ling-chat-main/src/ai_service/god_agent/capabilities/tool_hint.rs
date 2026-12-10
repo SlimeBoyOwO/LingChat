@@ -9,7 +9,7 @@
 //!
 //! 两者都只产出一条临时记忆（走 `status_ops::RequestScoped`，只搭本轮请求、
 //! 不写台词表、不进记忆），外加几个要并进本轮工具集的名字。推荐不构成授权：命中的
-//! 名字在调用方（`tool_loop::activate_recommended`）还要过一遍权限集才会真正下发。
+//! 名字在调用方（`tool_loop::toolset`）还要过一遍权限集才会真正下发。
 //!
 //! 另有一条回复后的补充检索：生成结束时拿助手自己说过的正文与动作再检索一次，
 //! 只暂存工具名，下一轮再由 [`hint_for_names`] 渲染成同样的提示文本。
@@ -179,7 +179,10 @@ fn render_hint(view: &ToolHintView, picked: &[String]) -> Option<ToolHint> {
 /// 与旁白/系统提示同一种信封：临时记忆注入后模型看到的是一条 `{旁白: （系统提示：…）}`，
 /// 而不是 system 消息——后者会跟人设层抢位置，模型也几乎不感知。
 fn hint_text(names: &[String]) -> String {
-    PromptRole::System.build_prompt(&format!("参考推荐工具：{}", names.join("、")))
+    PromptRole::System.build_prompt(&format!(
+        "参考推荐工具：{}。工具仅供参考，非必须不用调用。",
+        names.join("、")
+    ))
 }
 
 // ============================================================

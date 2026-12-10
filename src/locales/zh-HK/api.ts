@@ -86,7 +86,7 @@ export default {
         "27": "創意工坊喺 Github 討論區度㗎，上載自己嘅創意啦！",
         "28": "如果有部分介面載入唔到，記得用國際網絡呀",
         "29": "通用設定介面有 LingChat 文檔可以睇㗎，你需要嘅所有知識都喺度！",
-        "30": "你可以喺 data/game_data/skills 加任何你想畀 AI 用嘅技能庫！",
+        "30": "你可以喺 data/skills 加任何你想畀 AI 用嘅技能庫！",
       },
       ads: {
         "0": "幫LingChat撳個star喵，幫LingChat撳個star唔該喵",

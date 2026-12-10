@@ -62,7 +62,10 @@
       <div
         class="flex min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] flex-col overflow-y-auto overscroll-contain px-4 py-3 md:px-6 md:py-4"
       >
-        <p v-if="current && tab !== 'recall'" class="mb-4 text-sm leading-relaxed text-(--muted)">
+        <p
+          v-if="current && tab !== 'recall' && tab !== 'context'"
+          class="mb-4 text-sm leading-relaxed text-(--muted)"
+        >
           {{ current.hint }}
         </p>
 
@@ -84,6 +87,7 @@
           />
           <MemoryNotes v-if="visited.has('notes')" v-show="tab === 'notes'" :role="role" />
           <MemoryRecall v-if="visited.has('recall')" v-show="tab === 'recall'" :role="role" />
+          <MemoryContext v-if="visited.has('context')" v-show="tab === 'context'" :role="role" />
         </template>
       </div>
     </JournalBook>
@@ -93,31 +97,40 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Clock, NotebookPen, NotebookTabs, RefreshCw, Sparkles, UsersRound } from "@lucide/vue";
+import {
+  Activity,
+  Clock,
+  NotebookPen,
+  NotebookTabs,
+  RefreshCw,
+  Sparkles,
+  UsersRound,
+} from "@lucide/vue";
 import type { GameRole } from "@/stores/modules/game/state";
 import JournalBook from "@/components/ui/JournalBook.vue";
 import MemoryRelations from "./memory/MemoryRelations.vue";
 import MemoryImpressions from "./memory/MemoryImpressions.vue";
 import MemoryNotes from "./memory/MemoryNotes.vue";
 import MemoryRecall from "./memory/MemoryRecall.vue";
+import MemoryContext from "./memory/MemoryContext.vue";
 
-type MemoryTab = "relations" | "impressions" | "notes" | "recall";
+type MemoryTab = "relations" | "impressions" | "notes" | "recall" | "context";
 
 defineProps<{ role?: GameRole; avatarUrl?: string }>();
 const { t } = useI18n();
 
-const tab = ref<MemoryTab>("relations");
-const visited = ref(new Set<MemoryTab>(["relations"]));
+const tab = ref<MemoryTab>("notes");
+const visited = ref(new Set<MemoryTab>(["notes"]));
 const impressions = ref<InstanceType<typeof MemoryImpressions> | null>(null);
 const tabClass =
   "index-entry flex items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2.5 py-2 text-left text-sm text-(--muted) hover:text-(--accent-color) aria-[current=page]:border-(--accent-color) aria-[current=page]:bg-(--slip) aria-[current=page]:font-[650] aria-[current=page]:text-(--accent-color)";
 
 const tabs = computed(() => [
   {
-    key: "relations" as const,
-    icon: UsersRound,
-    label: t("ui.memory.tab.relations"),
-    hint: t("ui.memory.hint.relations"),
+    key: "notes" as const,
+    icon: NotebookPen,
+    label: t("ui.memory.tab.notes"),
+    hint: t("ui.memory.hint.notes"),
   },
   {
     key: "impressions" as const,
@@ -126,16 +139,22 @@ const tabs = computed(() => [
     hint: t("ui.memory.hint.impressions"),
   },
   {
-    key: "notes" as const,
-    icon: NotebookPen,
-    label: t("ui.memory.tab.notes"),
-    hint: t("ui.memory.hint.notes"),
-  },
-  {
     key: "recall" as const,
     icon: Clock,
     label: t("ui.memory.tab.recall"),
     hint: t("ui.memory.hint.recall"),
+  },
+  {
+    key: "context" as const,
+    icon: Activity,
+    label: t("ui.memory.tab.context"),
+    hint: t("ui.memory.hint.context"),
+  },
+  {
+    key: "relations" as const,
+    icon: UsersRound,
+    label: t("ui.memory.tab.relations"),
+    hint: t("ui.memory.hint.relations"),
   },
 ]);
 const current = computed(() => tabs.value.find((item) => item.key === tab.value));

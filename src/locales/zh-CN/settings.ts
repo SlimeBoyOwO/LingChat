@@ -625,6 +625,7 @@ export default {
       character: "人物",
       assets: "资源包",
       scripts: "剧情",
+      plugins: "插件",
       other: "其他",
     },
     all: "全部",

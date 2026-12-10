@@ -101,6 +101,8 @@ jobs:
           mkdir -p data/third_party
           touch data/.official/game_data/.gitkeep
           touch data/third_party/.gitkeep
+          export LINGCHAT_DATA_SKIP=1
+          node scripts/prepare-game-data.mjs
           node scripts/prepare-desktop-resources.mjs
           pip install Pillow
           rm -rf ./src-tauri/icons/icon.png
@@ -109,6 +111,9 @@ jobs:
 
       - name: 构建应用
         env:
+          # 全量测试构建只验证编译与打包链路，不下载默认素材；
+          # beforeBuildCommand 内的 prepare-game-data 同样继承此变量走空占位。
+          LINGCHAT_DATA_SKIP: "1"
           RUSTFLAGS: |
             ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=mold' || '' }}
             ${{ runner.os == 'Windows' && '-C linker=rust-lld' || '' }}

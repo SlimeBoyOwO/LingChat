@@ -60,7 +60,6 @@ const readTools = new Set([
   "glob",
   "grep",
   "memory_get_current",
-  "memory_get_notes",
   "schedule_get_all",
   "character_list",
   "character_get_clothes",

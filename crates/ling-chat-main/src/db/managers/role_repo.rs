@@ -185,7 +185,7 @@ impl RoleRepo {
     /// 风险分析：删除角色是低频用户主动操作；即使 PRAGMA 重启用失败，进程重启后 SQLite 会
     /// 重新应用外键约束（PRAGMA 是 connection-level 的），不留持久影响。
     pub async fn delete_main_role(db: &DatabaseConnection, role_id: i32) -> Result<bool> {
-        super::memory_index_repo::MemoryIndexRepo::delete_for_role(db, role_id).await?;
+        super::memory_note_repo::MemoryNoteRepo::delete_for_role(db, role_id).await?;
         // 1. 关闭 FK 约束
         disable_fk(db).await?;
         // guard 保证即使中间 panic / 早返回，外键也会在最后被重新启用
@@ -266,7 +266,8 @@ impl RoleRepo {
         for role in roles {
             let Some(settings) = Self::get_role_settings_by_id(db, &data_dir, role.id).await?
             else {
-                tracing::warn!("跳过缺少角色设置的工具权限初始化: role_id={}", role.id);
+                // 缺失原因已由设定读取处按角色类型记录，这里只留调试信息。
+                tracing::debug!("跳过缺少角色设置的工具权限初始化: role_id={}", role.id);
                 continue;
             };
             names.push((role.name, settings.ai_name));
@@ -324,7 +325,15 @@ impl RoleRepo {
 
         let yaml = crate::utils::yaml_file::resolve_settings_file(&path);
         if !yaml.exists() {
-            tracing::warn!("角色设置文件不存在: {:?}", path);
+            // NPC 行是剧本的副产物；剧本被删除后这些行仍留在库里，
+            // 此处属于历史残留而非配置损坏，不打警告。
+            if role.role_type == RoleType::Npc {
+                tracing::debug!(
+                    "剧本角色资源已移除，跳过设定加载: role_id={role_id}, folder={folder}"
+                );
+            } else {
+                tracing::warn!("角色设置文件不存在: role_id={role_id}, {:?}", yaml);
+            }
             return Ok(None);
         }
 

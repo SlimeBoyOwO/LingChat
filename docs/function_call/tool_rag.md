@@ -22,7 +22,7 @@
 ### 一个前置澄清
 
 工具本来**不是**写在 System Prompt 里枚举的，而是通过原生 function-calling 的 `tools` 数组下发
-（`tools/tool_loop.rs` 的 `stream_with_tool_loop` → `ToolRegistry::definitions_for_allowed`
+（`tools/tool_loop/` 的 `stream_with_tool_loop` → `ToolRegistry::definitions_for_allowed`
 → `LlmClient::complete_stream_with_tools`）。所以本功能的实质是：**把下发的工具定义从
 「权限全集」收窄为「常驻工具 + 检索激活的工具」**，并把「随附工具不够用就去检索」这层
 要求写进人设系统提示词（`utils/prompt.rs` 的 `TOOL_USE_POLICY_PROMPT`），而不是每轮请求
@@ -71,11 +71,11 @@ re-export，调用路径不变），检索用到 `EmbeddingEngine::embed` / `emb
 
 清单只到名字与用途，**参数不在其中** —— 具体用法依旧靠检索结果取得，token 收益不变。
 真实注册表（35 个工具）下清单约 1.5K 字符量级，而完整 schema 要上万字符；跑应用时开
-debug 日志可以看到实测的 `sent_chars` / `full_chars`（见 `tool_loop.rs` 的
+debug 日志可以看到实测的 `sent_chars` / `full_chars`（见 `tool_loop/toolset.rs` 的
 「Tool RAG 工具集已收窄」）。
 
 渲染逻辑在 `tool_rag.rs` 的 `search_description` / `apply_dynamic_search_description`，
-由 `tool_loop.rs` 在算出本轮 `allowed` 后调用（`base_allowed` 决定清单内容，因此清单
+由 `tool_loop/toolset.rs` 在算出本轮 `allowed` 后调用（`base_allowed` 决定清单内容，因此清单
 天然不会泄漏该角色无权使用的工具）。
 
 ### 缓存

@@ -26,8 +26,8 @@ use crate::ai_service::skill_agent::command_executor::{self, CommandOutput};
 use crate::ai_service::types::GameLine;
 use crate::config::AppConfig;
 
-use super::executor::{ToolError, ToolResult};
-use super::tool_loop::{emit_tool_activity_event, emit_tool_call_event};
+use super::events::{emit_tool_activity_event, emit_tool_call_event};
+use super::executor::{ToolError, ToolResult, tool_result_ok};
 
 pub use command_executor::{DEFAULT_BACKGROUND_COMMAND_TIMEOUT, MAX_BACKGROUND_COMMAND_TIMEOUT};
 
@@ -164,12 +164,14 @@ pub async fn start_background_command(
         );
         let completion_json = completion.to_string();
 
-        let succeeded = emit_tool_call_event(
+        let succeeded = tool_result_ok(&completion_json);
+        emit_tool_call_event(
             &app,
             &spawned_task_id,
             "execute_command",
             &activity_arguments,
             &completion_json,
+            succeeded,
         );
         emit_tool_activity_event(
             &app,

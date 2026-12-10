@@ -6,10 +6,13 @@ use std::collections::{HashMap, HashSet};
 use crate::ai_service::types::{GameLine, LineAttributeExt};
 use crate::db::entities::{
     agent_conversation, agent_message, line, line_perception, memory_bank, running_script, save,
-    save_letter, save_note,
+    save_letter,
 };
 
 pub struct SaveRepo;
+
+/// SQLite 单条语句最多绑定 32766 个变量，长历史存档的台词 id 列表必须分批查询
+const ID_BATCH: usize = 500;
 
 // ========== Save CRUD ==========
 
@@ -175,7 +178,7 @@ impl SaveRepo {
     }
 
     pub async fn delete_save(db: &DatabaseConnection, save_id: i32) -> Result<bool> {
-        super::memory_index_repo::MemoryIndexRepo::delete_for_save(db, save_id).await?;
+        super::memory_note_repo::MemoryNoteRepo::delete_for_save(db, save_id).await?;
         // 导演会话不属于台词树，先按存档清掉
         Self::delete_agent_conversations_by_save(db, save_id).await?;
 
@@ -189,10 +192,12 @@ impl SaveRepo {
             .await
             .map_err(|e| anyhow!("{e}"))?;
 
-        if !line_ids.is_empty() {
+        // 感知关系与台词放在同一事务里分批删除，避免半删状态留下外键悬空
+        let txn = db.begin().await.map_err(|e| anyhow!("{e}"))?;
+        for batch in line_ids.chunks(ID_BATCH) {
             line_perception::Entity::delete_many()
-                .filter(line_perception::Column::LineId.is_in(line_ids.clone()))
-                .exec(db)
+                .filter(line_perception::Column::LineId.is_in(batch.to_vec()))
+                .exec(&txn)
                 .await
                 .map_err(|e| anyhow!("{e}"))?;
         }
@@ -200,16 +205,10 @@ impl SaveRepo {
         // Delete all lines for this save
         line::Entity::delete_many()
             .filter(line::Column::SaveId.eq(save_id))
-            .exec(db)
+            .exec(&txn)
             .await
             .map_err(|e| anyhow!("{e}"))?;
-
-        // 存档级笔记随档删除
-        save_note::Entity::delete_many()
-            .filter(save_note::Column::SaveId.eq(save_id))
-            .exec(db)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
+        txn.commit().await.map_err(|e| anyhow!("{e}"))?;
 
         // 信纸只删归属，正文文件由下次启动的孤立文件清理收走
         save_letter::Entity::delete_many()
@@ -283,15 +282,6 @@ impl SaveRepo {
         Self::load_gamelines(db, lines).await
     }
 
-    /// 检索使用严格历史链，缺失台词或跨存档引用时拒绝使用残缺历史。
-    pub async fn get_memory_gameline_list(
-        db: &impl ConnectionTrait,
-        save_id: i32,
-    ) -> Result<Vec<GameLine>> {
-        let lines = Self::reconstruct_line_history(db, save_id, true).await?;
-        Self::load_gamelines(db, lines).await
-    }
-
     async fn load_gamelines(
         db: &impl ConnectionTrait,
         lines: Vec<line::Model>,
@@ -302,15 +292,16 @@ impl SaveRepo {
 
         let line_ids: Vec<i32> = lines.iter().map(|l| l.id).collect();
 
-        let perceptions = line_perception::Entity::find()
-            .filter(line_perception::Column::LineId.is_in(line_ids.clone()))
-            .all(db)
-            .await
-            .map_err(|e| anyhow!("{e}"))?;
-
         let mut perception_map: HashMap<i32, Vec<i32>> = HashMap::new();
-        for p in perceptions {
-            perception_map.entry(p.line_id).or_default().push(p.role_id);
+        for batch in line_ids.chunks(ID_BATCH) {
+            let perceptions = line_perception::Entity::find()
+                .filter(line_perception::Column::LineId.is_in(batch.to_vec()))
+                .all(db)
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
+            for p in perceptions {
+                perception_map.entry(p.line_id).or_default().push(p.role_id);
+            }
         }
 
         let game_lines: Vec<GameLine> = lines
@@ -429,25 +420,27 @@ impl SaveRepo {
         if !stale_lines.is_empty() {
             let stale_ids: Vec<i32> = stale_lines.iter().map(|l| l.id).collect();
 
-            line_perception::Entity::delete_many()
-                .filter(line_perception::Column::LineId.is_in(stale_ids.clone()))
-                .exec(&txn)
-                .await
-                .map_err(|e| anyhow!("{e}"))?;
+            for batch in stale_ids.chunks(ID_BATCH) {
+                line_perception::Entity::delete_many()
+                    .filter(line_perception::Column::LineId.is_in(batch.to_vec()))
+                    .exec(&txn)
+                    .await
+                    .map_err(|e| anyhow!("{e}"))?;
 
-            line::Entity::delete_many()
-                .filter(line::Column::Id.is_in(stale_ids))
-                .exec(&txn)
-                .await
-                .map_err(|e| anyhow!("{e}"))?;
+                line::Entity::delete_many()
+                    .filter(line::Column::Id.is_in(batch.to_vec()))
+                    .exec(&txn)
+                    .await
+                    .map_err(|e| anyhow!("{e}"))?;
+            }
         }
 
         // 与输入行按位置对齐的最终行号：分歧点之前沿用库里已有的行，之后是新插入的行。
         let mut synced_ids: Vec<i32> = db_lines[..diverge].iter().map(|l| l.id).collect();
         let mut existing_perceptions: HashMap<i32, Vec<i32>> = HashMap::new();
-        if !synced_ids.is_empty() {
+        for batch in synced_ids.chunks(ID_BATCH) {
             let rows = line_perception::Entity::find()
-                .filter(line_perception::Column::LineId.is_in(synced_ids.clone()))
+                .filter(line_perception::Column::LineId.is_in(batch.to_vec()))
                 .all(&txn)
                 .await
                 .map_err(|e| anyhow!("{e}"))?;

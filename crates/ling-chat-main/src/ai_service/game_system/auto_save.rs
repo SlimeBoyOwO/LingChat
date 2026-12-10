@@ -259,10 +259,6 @@ impl AutoSaveManager {
         // 4c. Set active save
         {
             let mut gs = service.game_status.lock().await;
-            // 存档是快照：先按当前会话同步笔记，再切换归属
-            if let Err(e) = gs.rebind_save_notes(&self.db, save_id).await {
-                tracing::warn!("[AutoSave] 存档笔记同步失败: {e}");
-            }
             if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
                 tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
             }

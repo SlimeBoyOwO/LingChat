@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { BookText, Cat, Clover } from "@lucide/vue";
+import { BookText, Cat, Clover, Plug } from "@lucide/vue";
 import type { Component } from "vue";
 import { fetchDiscussions, type Discussion } from "@/api/services/workshop";
 import { unlockAchievement } from "@/api/services/achievement";
@@ -18,15 +18,22 @@ const TAG_RAINBOW = [
   "#d8b4fe", // 紫
 ];
 
-/** 展示分组：上游 Discussion 的细分分类归并为四类 */
-export type WorkshopCategoryKey = "character" | "assets" | "scripts" | "other";
+/** 展示分组：上游 Discussion 的细分分类归并为五类 */
+export type WorkshopCategoryKey = "character" | "assets" | "scripts" | "plugins" | "other";
 
-const CATEGORY_ORDER: WorkshopCategoryKey[] = ["character", "assets", "scripts", "other"];
+const CATEGORY_ORDER: WorkshopCategoryKey[] = [
+  "character",
+  "assets",
+  "scripts",
+  "plugins",
+  "other",
+];
 
 const CATEGORY_COLORS: Record<WorkshopCategoryKey, string> = {
   character: "#79d9ff",
   assets: "#4ade80",
   scripts: "#a855f7",
+  plugins: "#fbbf24",
   other: "#6b7280",
 };
 
@@ -36,6 +43,7 @@ export function getCategoryKey(name: string): WorkshopCategoryKey {
   if (n.includes("character") || n.includes("人物")) return "character";
   if (/assets|资源|音乐|背景|音效/.test(n)) return "assets";
   if (/scripts?|剧本|剧情/.test(n)) return "scripts";
+  if (/plugins?|插件/.test(n)) return "plugins";
   return "other";
 }
 
@@ -58,6 +66,8 @@ export function getCornerIcon(name: string): Component | null {
       return Clover;
     case "scripts":
       return BookText;
+    case "plugins":
+      return Plug;
     default:
       return null;
   }

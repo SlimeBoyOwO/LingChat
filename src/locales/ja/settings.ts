@@ -424,6 +424,7 @@ export default {
       character: "キャラクター",
       assets: "素材",
       scripts: "ストーリー",
+      plugins: "プラグイン",
       other: "その他",
     },
     all: "すべて",

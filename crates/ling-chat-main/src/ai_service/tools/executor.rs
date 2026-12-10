@@ -109,6 +109,18 @@ pub trait Tool: Send + Sync {
         false
     }
 
+    /// 执行成功后会切换当前对话角色。工具闭环据此改用新角色的上下文继续，
+    /// 并放弃本批剩余调用。
+    fn switches_role(&self) -> bool {
+        false
+    }
+
+    /// 结果只对本轮请求有效时返回替换用的占位说明：后续请求、角色切换后的新上下文
+    /// 与长期记忆里都只保留这段占位。
+    fn transient_result(&self) -> Option<&'static str> {
+        None
+    }
+
     /// 使用解析后的 JSON object 参数执行工具。
     async fn execute(
         &self,
@@ -242,6 +254,19 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
         _ => {},
     }
     Ok(())
+}
+
+/// 判定工具结果是否成功：可恢复错误统一编码为 `"ok": false`，缺省视为成功；
+/// 带 `exit_code` 的命令结果以退出码为准，非零即失败。
+pub(crate) fn tool_result_ok(result: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(result) else {
+        return true;
+    };
+    value.get("ok").and_then(Value::as_bool).unwrap_or(true)
+        && value
+            .get("exit_code")
+            .and_then(Value::as_i64)
+            .is_none_or(|code| code == 0)
 }
 
 /// 构造稳定的工具错误 JSON。

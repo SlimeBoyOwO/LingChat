@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow};
 use sea_orm::DatabaseConnection;
 
 use crate::ai_service::game_system::memory::builder::MemoryBuilder;
+use crate::ai_service::game_system::memory::notes::{self, RuntimeNote};
 use crate::ai_service::game_system::memory::persistent::{
     MemorySectionLimits, MemorySystemSnapshot, PersistentMemorySystem,
 };
@@ -19,6 +20,7 @@ use crate::ai_service::types::{
 };
 use crate::config::tts::TtsConfig;
 use crate::db::entities::line::LineAttribute;
+use crate::db::managers::memory_note_repo::MemoryNoteRepo;
 use crate::db::managers::memory_repo::MemoryRepo;
 use crate::db::managers::role_repo::RoleRepo;
 
@@ -810,6 +812,7 @@ impl GameRoleManager {
         db: &DatabaseConnection,
         save_id: i32,
         role_ids: Option<&[i32]>,
+        lines: &[GameLine],
     ) -> Result<()> {
         // 先同步所有压缩系统的最新状态
         for rid in self.loaded_roles.keys().copied().collect::<Vec<_>>() {
@@ -830,8 +833,39 @@ impl GameRoleManager {
                 let info = serde_json::to_string(&role.memory_bank)?;
                 MemoryRepo::upsert_memory(db, save_id, rid, &info, None).await?;
             }
+            if let Some(sys) = self.memory_bank_systems.get(&rid)
+                && let Some((records, revision)) = sys.pending_note_records(save_id, lines)
+            {
+                MemoryNoteRepo::replace_save_notes(db, save_id, rid, &records).await?;
+                sys.mark_notes_persisted(save_id, revision);
+            }
         }
         Ok(())
+    }
+
+    /// 读档后把各角色的存档级笔记装入运行时缓存，需在台词表就位后调用。
+    pub async fn load_memory_notes_from_db(
+        &self,
+        db: &DatabaseConnection,
+        save_id: i32,
+        lines: &[GameLine],
+    ) -> Result<()> {
+        for (&rid, sys) in &self.memory_bank_systems {
+            let rows = MemoryNoteRepo::list_save_notes(db, save_id, rid).await?;
+            sys.load_notes(save_id, notes::from_rows(rows, lines));
+        }
+        Ok(())
+    }
+
+    pub fn memory_system(&self, role_id: i32) -> Option<Arc<PersistentMemorySystem>> {
+        self.memory_bank_systems.get(&role_id).cloned()
+    }
+
+    /// 某角色运行时缓存的存档级笔记；运行时不存在时为 `None`。
+    pub fn memory_notes(&self, role_id: i32) -> Option<Vec<RuntimeNote>> {
+        self.memory_bank_systems
+            .get(&role_id)
+            .map(|sys| sys.notes_snapshot())
     }
 
     /// 将 MemoryBank 作为独立、低优先级的历史资料消息插入上下文。

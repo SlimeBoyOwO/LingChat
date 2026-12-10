@@ -626,7 +626,9 @@ fn build_scene(gs: &GameStatus) -> String {
         present_value(&gs.background_music)
     ));
     out.push_str(&format!("氛围：{}\n", present_value(&gs.background_effect)));
-    out.push_str(&format!("天气：{}\n", present_value(&gs.weather_effect)));
+    let weather = crate::ai_service::tools::builtin::weather::current_weather_text(gs)
+        .unwrap_or_else(|| "无".to_string());
+    out.push_str(&format!("天气：{weather}\n"));
     out.push_str(&format!("当前发言者：{speaker}"));
     out
 }

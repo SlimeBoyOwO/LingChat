@@ -8,6 +8,7 @@ export interface ImageGenerationSettings {
   models_url: string;
   size: string;
   quality: string;
+  codex_background: "auto" | "opaque" | "transparent";
   timeout_secs: number;
   novelai: NovelAiSettings;
 }

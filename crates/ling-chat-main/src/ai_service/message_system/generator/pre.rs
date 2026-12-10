@@ -7,7 +7,7 @@ use tauri::Manager;
 
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::memory::recall::{
-    RecallSession, RecallStamp, inject_references,
+    DEFAULT_TOP_K, RecallSession, RecallStamp, inject_references,
 };
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::game_system::status_ops::narration::{weather_change_text, weather_changed};
@@ -22,7 +22,7 @@ use crate::ai_service::types::{LineAttributeExt, LineBase, LlmMessage, ToolDefin
 use crate::api::data_dir;
 use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
-use crate::utils::prompt::{PromptRole, ensure_memory_recall_policy_in_context};
+use crate::utils::prompt::PromptRole;
 
 use super::{GeneratorSource, MessageGenerator, UserMessageContext};
 
@@ -137,26 +137,30 @@ impl MessageGenerator {
         };
         // 今日首聊天气先入列，再取 memory，保证本轮上下文就能看到这条提醒
         self.inject_weather_first_talk(&mut gs).await;
-        let (mut context, display_name) = {
+        let (mut context, display_name, user_message) = {
             let role = gs.get_role(&self.deps.db, rid).await?;
             // 好感度不再逐轮注入上下文；变化时以旁白台词写入历史（见 maybe_evaluate_affection）
-            let mut context = role.memory.clone();
-            // 旧存档的 SYSTEM 台词可能没有记忆规则；只修正本次请求副本，不改写历史指纹。
-            ensure_memory_recall_policy_in_context(&mut context);
-            // 世界书注入（上游）：随本轮上下文进，不写回记忆
-            if let Some(book) = &role.worldbook {
-                book.inject(&mut context, user_input);
-            }
-            (context, role.display_name.clone().unwrap_or_default())
+            // 用户发言已入列，记忆末尾的用户消息就是本轮的触发消息，切换角色时据此接续。
+            let user_message = user_input.and_then(|_| {
+                role.memory
+                    .iter()
+                    .rfind(|message| message.role == "user")
+                    .cloned()
+            });
+            (
+                role.request_context(None, user_input),
+                role.display_name.clone().unwrap_or_default(),
+                user_message,
+            )
         };
         let stamp = RecallStamp::capture(&gs, display_name)?;
         anyhow::ensure!(stamp.generation == self.deps.generation, "生成任务已过期");
+        let memory_system = gs.role_manager.memory_system(rid);
         // 临时记忆只供这一次请求，取走即弃
         let temporary = gs.take_temporary_memories();
         drop(gs);
         apply_temporary(&mut context, &temporary);
-        // 临时记忆也保留在基础上下文中，更新笔记时只替换检索引用。
-        let recall = RecallSession::new(stamp, &context);
+        let recall = RecallSession::new(stamp, user_input, user_message, temporary);
         if let Some(query) =
             user_input.filter(|query| !query.trim().is_empty() && query.chars().count() <= 4096)
         {
@@ -165,11 +169,10 @@ impl MessageGenerator {
             let outcome = state
                 .memory_recall
                 .recall(
-                    &self.deps.db,
-                    &ling_chat_notes::NotesStore::new(data_dir()),
                     &recall,
+                    memory_system,
                     query,
-                    ling_chat_notes::memory_retrieval::SearchSettings::default(),
+                    DEFAULT_TOP_K,
                     config.memory_rag_enabled && !self.deps.is_preview,
                     std::time::Duration::from_millis(u64::from(
                         config.memory_rag_timeout_ms.clamp(100, 10000),
@@ -180,7 +183,7 @@ impl MessageGenerator {
                 recall.matches(&*self.deps.game_status.lock().await),
                 "检索期间当前会话已变化"
             );
-            inject_references(&mut context, &outcome.selection.references);
+            inject_references(&mut context, &outcome.selection.hits);
         }
         Ok(Some((context, recall)))
     }

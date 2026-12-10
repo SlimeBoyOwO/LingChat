@@ -140,9 +140,12 @@ pub struct DbRecords {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotword_categories: Option<Vec<serde_json::Value>>,
     pub saves: Vec<serde_json::Value>,
-    /// 存档级笔记。旧版 payload 不带该字段时跳过清空，避免旧客户端镜像抹掉本机笔记。
+    /// 角色笔记与原子记忆（不含向量，对端召回时重算）。两者同组，旧版 payload 不带时
+    /// 跳过清空，避免旧客户端镜像抹掉本机笔记。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save_notes: Option<Vec<serde_json::Value>>,
+    pub memory_notes: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_units: Option<Vec<serde_json::Value>>,
     pub running_scripts: Vec<serde_json::Value>,
     pub adventure_unlocks: Vec<serde_json::Value>,
     pub lines: Vec<serde_json::Value>,
@@ -157,7 +160,8 @@ impl DbRecords {
             + self.hotwords.as_ref().map_or(0, Vec::len)
             + self.hotword_categories.as_ref().map_or(0, Vec::len)
             + self.saves.len()
-            + self.save_notes.as_ref().map_or(0, Vec::len)
+            + self.memory_notes.as_ref().map_or(0, Vec::len)
+            + self.memory_units.as_ref().map_or(0, Vec::len)
             + self.running_scripts.len()
             + self.adventure_unlocks.len()
             + self.lines.len()
@@ -208,14 +212,15 @@ pub struct SyncResult {
 mod tests {
     use super::*;
 
-    /// 旧设备的数据包没有 saveNotes 字段，必须解析为 None 而不是空数组，
-    /// 否则导入侧会把本机存档笔记当空表清空。
+    /// 旧设备的数据包没有笔记字段，必须解析为 None 而不是空数组，
+    /// 否则导入侧会把本机笔记当空表清空。
     #[test]
-    fn legacy_payload_without_save_notes_parses_as_none() {
+    fn legacy_payload_without_memory_notes_parses_as_none() {
         let json = r#"{
             "deviceId": "old",
             "roles": [],
             "saves": [],
+            "saveNotes": [],
             "runningScripts": [],
             "adventureUnlocks": [],
             "lines": [],
@@ -223,19 +228,21 @@ mod tests {
             "linePerceptions": []
         }"#;
         let records: DbRecords = serde_json::from_str(json).unwrap();
-        assert!(records.save_notes.is_none());
+        assert!(records.memory_notes.is_none());
+        assert!(records.memory_units.is_none());
     }
 
-    /// 新设备即使没有存档笔记也会显式带 Some([])，用于镜像清空。
+    /// 新设备即使没有笔记也会显式带 Some([])，用于镜像清空。
     #[test]
-    fn new_payload_carries_explicit_empty_save_notes() {
+    fn new_payload_carries_explicit_empty_memory_notes() {
         let records = DbRecords {
             device_id: "new".into(),
             roles: Vec::new(),
             hotwords: None,
             hotword_categories: None,
             saves: Vec::new(),
-            save_notes: Some(Vec::new()),
+            memory_notes: Some(Vec::new()),
+            memory_units: Some(Vec::new()),
             running_scripts: Vec::new(),
             adventure_unlocks: Vec::new(),
             lines: Vec::new(),
@@ -244,7 +251,7 @@ mod tests {
         };
         let json = serde_json::to_string(&records).unwrap();
         let parsed: DbRecords = serde_json::from_str(&json).unwrap();
-        assert!(parsed.save_notes.is_some());
-        assert!(parsed.save_notes.unwrap().is_empty());
+        assert!(parsed.memory_notes.is_some_and(|rows| rows.is_empty()));
+        assert!(parsed.memory_units.is_some_and(|rows| rows.is_empty()));
     }
 }

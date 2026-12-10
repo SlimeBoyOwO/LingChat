@@ -35,6 +35,15 @@ pub(crate) const CODEX_MAX_REFERENCE_BYTES: usize = 20 * 1024 * 1024;
 
 static GENERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodexImageBackground {
+    #[default]
+    Auto,
+    Opaque,
+    Transparent,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImageGenerationSettings {
@@ -45,6 +54,7 @@ pub struct ImageGenerationSettings {
     pub models_url: String,
     pub size: String,
     pub quality: String,
+    pub codex_background: CodexImageBackground,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
 }
@@ -99,6 +109,7 @@ impl Default for ImageGenerationSettings {
             models_url: String::new(),
             size: String::new(),
             quality: String::new(),
+            codex_background: CodexImageBackground::default(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
         }
@@ -115,6 +126,17 @@ impl ImageGenerationSettings {
         self.base_url = self.base_url.trim().trim_end_matches('/').to_string();
         self.models_url = self.models_url.trim().to_string();
         self.size = self.size.trim().to_string();
+        if self.provider == "codex" {
+            let size = self.size.to_ascii_lowercase().replace('×', "x");
+            if let Some((width, height)) = size.split_once('x')
+                && let (Ok(width), Ok(height)) =
+                    (width.trim().parse::<u32>(), height.trim().parse::<u32>())
+            {
+                self.size = format!("{width}x{height}");
+            } else {
+                self.size = size;
+            }
+        }
         self.quality = self.quality.trim().to_string();
         self.timeout_secs = self.timeout_secs.clamp(30, 900);
         self.novelai.normalize();

@@ -40,7 +40,6 @@ use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::tools::tool_loop::stream_with_tool_loop;
 use crate::ai_service::translator::Translator;
 use crate::ai_service::types::{LineAttributeExt, LineBase, LlmMessage};
-use crate::api::data_dir;
 use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
 use crate::utils::prompt::{RoundReply, scan_reply_shape};
@@ -430,8 +429,6 @@ impl MessageGenerator {
         let guard = PublishGuard {
             status: self.deps.game_status.clone(),
             recall: recall.clone(),
-            db: self.deps.db.clone(),
-            store: ling_chat_notes::NotesStore::new(data_dir()),
         };
         let publisher = tokio::spawn(async move {
             publish_ordered(publish_rx, Some(guard), move |index, resp, stamp| {
@@ -661,8 +658,6 @@ impl PublishItem {
 pub(super) struct PublishGuard {
     status: Arc<Mutex<GameStatus>>,
     recall: Arc<RecallSession>,
-    db: DatabaseConnection,
-    store: ling_chat_notes::NotesStore,
 }
 
 /// 按索引顺序提交并发布；栅栏在其索引被推进到时回传此前是否提交并发布过回复。
@@ -689,10 +684,6 @@ where
                     .is_none_or(|stamp| !guard.recall.is_current(stamp))
                 {
                     continue;
-                }
-                if let Err(error) = guard.recall.validate(&guard.db, &guard.store).await {
-                    tracing::warn!("发送前记忆来源复核失败: {error}");
-                    return false;
                 }
                 let status = guard.status.lock().await;
                 if !guard.recall.matches(&status) {

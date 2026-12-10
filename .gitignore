@@ -141,7 +141,6 @@ ling_chat/third_party/emotion_model_19emo/*
 data/**
 data/data_manifest.json
 !data/.gitkeep
-!data/game_data/
 !data/third_party/
 !data/third_party/emotion_model_19emo/
 !data/third_party/emotion_model_19emo/.gitkeep
@@ -150,53 +149,11 @@ data/data_manifest.json
 !data/third_party/embedding_model_bge_small_zh/
 !data/third_party/embedding_model_bge_small_zh/.gitkeep
 !data/third_party/embedding_model_bge_small_zh/README.md
-# 忽略 game_data/backgrounds/ 下的所有内容，但不忽略该目录本身，并保留指定的几个背景图
-data/game_data/backgrounds/**
-!data/game_data/backgrounds/
-!data/game_data/backgrounds/白天.webp
-!data/game_data/backgrounds/夜晚.webp
-!data/game_data/backgrounds/占卜摊2.webp
-!data/game_data/backgrounds/夕阳.webp
-# 忽略 game_data/characters/ 下的所有内容，但不忽略该目录本身，并保留指定的几个角色图
-data/game_data/characters/**
-!data/game_data/characters/
-!data/game_data/characters/诺一钦灵/
-!data/game_data/characters/诺一钦灵/**
-!data/game_data/characters/风雪/
-!data/game_data/characters/风雪/**
-!data/game_data/characters/DeepSeek/
-!data/game_data/characters/DeepSeek/**
-!data/game_data/characters/松子/
-!data/game_data/characters/松子/**
-data/game_data/characters/DeepSeek/live2d
-# 开发者本地角色配置（优先于 settings.yml，见 utils/yaml_file.rs）：
-data/game_data/characters/*/settings_local.yml
-data/game_data/characters/*/settings_local.yml.bak
-# 忽略 game_data/musics/ 目录下的所有内容，但保留指定的音效文件
-data/game_data/musics/**
-!data/game_data/musics/
-
-data/game_data/ambients/**
-!data/game_data/ambients/
-!data/game_data/ambients/夜晚音效.mp3
-# 忽略 game_data/scripts/ 目录下的所有内容，但保留指定的剧本文件
-data/game_data/scripts/**
-!data/game_data/scripts/
-data/game_data/scripts/character/**
-!data/game_data/scripts/character/诺一钦灵/
-!data/game_data/scripts/character/风雪/
-!data/game_data/scripts/character/DeepSeek/
-!data/game_data/scripts/standalone/
-data/game_data/scripts/standalone/**
-!data/game_data/scripts/character/**
-# 剧本角色的本地配置。剧本 key 是多段的（scripts/character/<作者>/<剧本>/characters/<角色>/），
-data/game_data/scripts/**/characters/*/settings_local.yml
-data/game_data/scripts/**/characters/*/settings_local.yml.bak
-# Skill Agent 技能库（AI 助手读取的 SKILL.md 技能）
-data/game_data/skills/**
-!data/game_data/skills/
-!data/game_data/skills/**/
-!data/game_data/skills/**/*
+# game_data 默认素材已拆到独立数据仓库 LingChat-data，由 scripts/prepare-game-data.mjs
+# 在构建前 clone 到此处；属外部拉取的运行时数据，整体忽略、不纳入版本控制。
+# Skill Agent 技能库（AI 助手读取的 SKILL.md 技能），随安装包分发的默认资源。
+!data/skills/
+!data/skills/**
 
 # 插件，仅随仓库分发的插件保留。
 # 父目录必须先取反：父目录被排除时，git 无法重新包含它下面的任何文件。

@@ -35,6 +35,37 @@ static LAST_CLEANUP_SECS: AtomicI64 = AtomicI64::new(0);
 /// 最近若干条下发请求的摘要（可读文本，旧 → 新）。
 static RECENT_REQUESTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
+/// 主对话最近一次请求的上下文规模与工具集。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRequestSnapshot {
+    pub round: usize,
+    pub at: String,
+    pub provider: String,
+    pub model: String,
+    pub message_count: usize,
+    pub system_chars: usize,
+    pub tools: Vec<String>,
+    /// 相对上一次请求新增与移除的工具。工具在请求体最前面，集合一变缓存前缀即失效。
+    pub added_tools: Vec<String>,
+    pub removed_tools: Vec<String>,
+    pub tool_set_changed: bool,
+}
+
+/// 主对话最近一次请求的用量（流结束时写入）。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatUsageSnapshot {
+    pub at: String,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_tokens: u64,
+    pub cached_tokens: u64,
+}
+
+static CHAT_REQUEST: Mutex<Option<ChatRequestSnapshot>> = Mutex::new(None);
+static CHAT_USAGE: Mutex<Option<ChatUsageSnapshot>> = Mutex::new(None);
+
 /// 环形缓冲容量。一轮回复会连着发出主对话、发言人判定、好感度评估、记忆压缩等多条请求，
 /// 留够一轮有余的深度，才回溯得到想看的那条主对话。
 const MAX_RECENT_REQUESTS: usize = 12;
@@ -210,6 +241,84 @@ pub fn push_request_summary(rendered: String) {
         queue.pop_front();
     }
     queue.push_back(rendered);
+}
+
+/// 记录主对话的一轮真实请求。用量属于上一轮，先清空，等本轮流结束再写。
+pub fn record_chat_request(
+    round: usize,
+    provider: &str,
+    model: &str,
+    message_count: usize,
+    system_chars: usize,
+    tools: Vec<String>,
+) {
+    let mut guard = CHAT_REQUEST
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (added_tools, removed_tools) = match guard.as_ref() {
+        Some(previous) => (
+            tools
+                .iter()
+                .filter(|name| !previous.tools.contains(name))
+                .cloned()
+                .collect(),
+            previous
+                .tools
+                .iter()
+                .filter(|name| !tools.contains(name))
+                .cloned()
+                .collect(),
+        ),
+        None => (Vec::new(), Vec::new()),
+    };
+    let tool_set_changed = !added_tools.is_empty() || !removed_tools.is_empty();
+    *guard = Some(ChatRequestSnapshot {
+        round,
+        at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        provider: provider.to_string(),
+        model: model.to_string(),
+        message_count,
+        system_chars,
+        tools,
+        added_tools,
+        removed_tools,
+        tool_set_changed,
+    });
+    drop(guard);
+    if let Ok(mut usage) = CHAT_USAGE.lock() {
+        *usage = None;
+    }
+}
+
+/// 记录主对话本轮请求的用量。
+pub fn record_chat_usage(
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    total_tokens: u64,
+    cached_tokens: u64,
+) {
+    if let Ok(mut guard) = CHAT_USAGE.lock() {
+        *guard = Some(ChatUsageSnapshot {
+            at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            prompt_tokens,
+            completion_tokens,
+            total_tokens,
+            cached_tokens,
+        });
+    }
+}
+
+/// 主对话最近一次请求与用量（供上下文状态面板读取）。
+pub fn chat_status() -> (Option<ChatRequestSnapshot>, Option<ChatUsageSnapshot>) {
+    let request = CHAT_REQUEST
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let usage = CHAT_USAGE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    (request, usage)
 }
 
 /// 取最近若干条请求摘要，最新的在前（看日志时最关心的那条离顶部最近）。

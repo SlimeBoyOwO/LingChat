@@ -113,24 +113,33 @@
         {{ t("imageGeneration.advanced") }}
       </summary>
       <div class="stage-list">
-        <GlassRow v-if="!isNovelAi" :title="t('imageGeneration.size')">
-          <input
-            :value="modelValue.size"
-            type="text"
-            class="stage-field w-44 py-2"
-            :disabled="disabled"
-            @input="update('size', fieldValue($event))"
-          />
-        </GlassRow>
-        <GlassRow v-if="!isNovelAi" :title="t('imageGeneration.quality')">
-          <input
-            :value="modelValue.quality"
-            type="text"
-            class="stage-field w-44 py-2"
-            :disabled="disabled"
-            @input="update('quality', fieldValue($event))"
-          />
-        </GlassRow>
+        <CodexImageOptions
+          v-if="selectedProvider?.protocol === 'codex'"
+          :model-value="modelValue"
+          :model="modelValue.model || catalog?.models[0] || ''"
+          :disabled="disabled"
+          @update:model-value="emit('update:modelValue', $event)"
+        />
+        <template v-else-if="!isNovelAi">
+          <GlassRow :title="t('imageGeneration.size')">
+            <input
+              :value="modelValue.size"
+              type="text"
+              class="stage-field w-44 py-2"
+              :disabled="disabled"
+              @input="update('size', fieldValue($event))"
+            />
+          </GlassRow>
+          <GlassRow :title="t('imageGeneration.quality')">
+            <input
+              :value="modelValue.quality"
+              type="text"
+              class="stage-field w-44 py-2"
+              :disabled="disabled"
+              @input="update('quality', fieldValue($event))"
+            />
+          </GlassRow>
+        </template>
         <GlassRow :title="t('imageGeneration.timeout')">
           <input
             :value="modelValue.timeout_secs"
@@ -170,6 +179,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RefreshCw } from "@lucide/vue";
 import GlassRow from "@/components/ui/GlassRow.vue";
+import CodexImageOptions from "./CodexImageOptions.vue";
 import NovelAiConfig from "./NovelAiConfig.vue";
 import {
   listImageModels,

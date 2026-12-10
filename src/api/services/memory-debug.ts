@@ -127,96 +127,34 @@ export interface RoleMemorySnapshot {
   context: LlmMessage[];
 }
 
-/** 与 Rust `ling_chat_notes::memory_retrieval::MatchExplanation` 对应；嵌套结构无 rename_all。 */
-export interface MatchExplanation {
-  lexical_score: number;
-  matched_terms: string[];
-  matched_tags: string[];
-  cosine: number | null;
-  lexical_rank: number | null;
-  tag_rank: number | null;
-  vector_rank: number | null;
-  accepted_by: string[];
-}
-
-export interface MemorySearchSource {
-  kind: "line" | "note";
-  line_id?: number;
-  note_id?: string;
-  version: string;
-}
-
-export interface MemorySearchHit {
-  document_id: string;
-  document_version: string;
-  kind: "raw" | "diary" | "note";
-  recorded_at: string | null;
-  event_time: string | null;
-  event_status: string;
-  chunk: {
-    id: string;
-    document_id: string;
-    ordinal: number;
-    content: string;
-    version: string;
-    sources: MemorySearchSource[];
-  };
+/** 一条命中的原子记忆。 */
+export interface RecallHit {
+  uid: number;
   score: number;
+  fact: string;
+  eventTime: string | null;
+  noteTitle: string;
+  noteSummary: string;
+  noteTime: string | null;
+  start: number | null;
+  end: number | null;
 }
 
-export interface ExplainedMemoryHit {
-  hit: MemorySearchHit;
-  explanation: MatchExplanation;
-  reference: string;
-}
-
-export interface SearchDiagnostics {
-  examined_chunks: number;
-  vector_chunks: number;
-  lexical_candidates: number;
-  tag_candidates: number;
-  vector_candidates: number;
-  rejected_weak: number;
-  rejected_date: number;
-  rejected_duplicate: number;
-  rejected_recent: number;
-  rejected_budget: number;
-  used_characters: number;
-  invalid_query_vector: boolean;
-}
-
-/** 自动回忆 / 记忆检索的完整结果；字段名与 Rust 结构一致（无 rename_all）。 */
-export interface MemorySearchResponse {
-  scope_key: {
-    save_id: number;
-    role_id: number;
-    history_version: string;
-    notes_version: string;
-  };
-  index_version: string;
-  index_is_current: boolean;
-  model: { model: string; dimension: number; preprocessing: string };
-  settings_version: string;
-  query: {
-    original: string;
-    effective: string;
-    recent_context: string;
-    used_recent_context: boolean;
-  };
-  vector_status: string;
-  result: {
-    hits: ExplainedMemoryHit[];
-    diagnostics: SearchDiagnostics;
-  };
-  cache: { query_vector_hit: boolean; result_hit: boolean };
-}
-
-/** 当前会话最近一次历史检索快照；历史变化后后端返回空值。 */
+/** 当前会话最近一次召回快照；历史变化后后端返回空值。 */
 export interface MemoryRecallSnapshot {
   status: string;
-  save_id: number | null;
-  role_id: number;
-  response: MemorySearchResponse | null;
+  saveId: number | null;
+  roleId: number;
+  query: string;
+  model: string | null;
+  candidateCount: number;
+  embeddedCount: number;
+  threshold: number;
+  topK: number;
+  elapsedMs: number;
+  /** 嵌套结构无 rename_all，键名为 snake_case。 */
+  cache: { query_vector_hit: boolean; result_hit: boolean };
+  hits: RecallHit[];
 }
 
 export const getMemoryRecallSnapshot = (): Promise<MemoryRecallSnapshot | null> =>
@@ -242,27 +180,80 @@ export const getRoleMemorySnapshot = async (roleId: number): Promise<RoleMemoryS
   }
 };
 
-/** 与 Rust `ling_chat_notes::Note` 对应；外层 DTO 是 camelCase，笔记本身保持 snake_case。 */
-export interface MemoryNote {
-  id: string;
-  content: string;
-  tags: string[];
-  created_at: string;
+export interface MemoryUnitView {
+  /** 全局 AMU 的库 id；压缩笔记的 AMU 为空。 */
+  unitId: number | null;
+  /** 压缩笔记 AMU 的会话内 id；全局 AMU 为空。 */
+  unitUid: number | null;
+  fact: string;
+  eventTime: string | null;
+  /** 原文台词 id，未存档时为空。 */
+  lineStartId: number | null;
+  lineEndId: number | null;
+  sourceText: string | null;
+}
+
+export interface MemoryNoteView {
+  /** 全局手记的库 id；压缩笔记为空。 */
+  noteId: number | null;
+  /** 压缩笔记的会话内 id；全局手记为空。 */
+  noteUid: number | null;
+  scope: "save" | "global";
+  source: "compression" | "manual";
+  title: string;
+  summary: string;
+  /** 手记原文，压缩笔记为空。 */
+  content: string | null;
+  timeStart: string | null;
+  timeEnd: string | null;
+  createdAt: string;
+  units: MemoryUnitView[];
 }
 
 export interface RoleMemoryNotes {
-  /** 笔记文件名所用的权威展示名。 */
   roleName: string;
-  /** `null` = 自由对话，此时只有尚未落档的暂存笔记。 */
+  /** `null` = 自由对话，压缩笔记只在内存里。 */
   activeSaveId: number | null;
-  /** 当前存档内所有角色共享的笔记。 */
-  saveNotes: MemoryNote[];
-  /** 该角色跨存档保留的全局笔记。 */
-  roleNotes: MemoryNote[];
+  notes: MemoryNoteView[];
 }
 
 export const getRoleMemoryNotes = (roleId: number): Promise<RoleMemoryNotes> =>
   invoke("get_role_memory_notes", { roleId });
+
+/** 面板对压缩笔记（存档级）的操作。 */
+export type SaveNoteEdit =
+  | { action: "rename"; noteUid: number; title?: string; summary?: string }
+  | { action: "delete"; noteUid: number }
+  | { action: "addUnit"; noteUid: number; fact: string; eventTime?: string | null }
+  | {
+      action: "updateUnit";
+      noteUid: number;
+      unitUid: number;
+      fact: string;
+      eventTime?: string | null;
+    }
+  | { action: "deleteUnit"; noteUid: number; unitUid: number };
+
+/** 面板对全局手记的操作。 */
+export type GlobalNoteEdit =
+  | { action: "create"; title: string; content: string }
+  | { action: "update"; noteId: number; title?: string; content?: string }
+  | { action: "delete"; noteId: number }
+  | { action: "addUnit"; noteId: number; fact: string; eventTime?: string | null }
+  | {
+      action: "updateUnit";
+      noteId: number;
+      unitId: number;
+      fact: string;
+      eventTime?: string | null;
+    }
+  | { action: "deleteUnit"; noteId: number; unitId: number };
+
+export const editSaveMemoryNote = (roleId: number, edit: SaveNoteEdit): Promise<void> =>
+  invoke("edit_save_memory_note", { roleId, edit });
+
+export const editGlobalMemoryNote = (roleId: number, edit: GlobalNoteEdit): Promise<void> =>
+  invoke("edit_global_memory_note", { roleId, edit });
 
 /** 检索缓存统计；Rust 结构无 rename_all，键名为 snake_case。 */
 export interface LruStats {
@@ -279,8 +270,50 @@ export interface LruStats {
 export interface MemoryCacheStats {
   query_vectors: LruStats;
   results: LruStats;
-  hybrid_searches: number;
+  searches: number;
 }
 
 export const getMemoryCacheStats = (): Promise<MemoryCacheStats> =>
   invoke("get_memory_cache_stats");
+
+/** 主对话最近一次请求的上下文规模与工具集。 */
+export interface ChatRequestSnapshot {
+  round: number;
+  at: string;
+  provider: string;
+  model: string;
+  messageCount: number;
+  systemChars: number;
+  tools: string[];
+  /** 相对上一次请求新增/移除的工具；工具集变化会让缓存前缀失效。 */
+  addedTools: string[];
+  removedTools: string[];
+  toolSetChanged: boolean;
+}
+
+/** 主对话最近一次请求的用量；供应商不上报缓存时为 0。 */
+export interface ChatUsageSnapshot {
+  at: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedTokens: number;
+}
+
+export interface ToolRagStatus {
+  enabled: boolean;
+  capacity: number;
+  roleId: number | null;
+  roleName: string | null;
+  /** 该角色已激活、会随请求下发的普通工具（不含常驻工具）。 */
+  activated: string[];
+}
+
+export interface LlmContextStatus {
+  request: ChatRequestSnapshot | null;
+  usage: ChatUsageSnapshot | null;
+  toolRag: ToolRagStatus;
+}
+
+export const getLlmContextStatus = (roleId?: number): Promise<LlmContextStatus> =>
+  invoke("get_llm_context_status", { roleId: roleId ?? null });
