@@ -471,6 +471,7 @@ export default {
     tools: {
       generate_image: "@:imageGeneration.toolName",
       web_search: "Web Search",
+      minimax_web_search: "MiniMax server-side search",
       tool_search: "Search Tools",
       get_current_time: "Current Time",
       schedule_get_all: "Search Schedule",

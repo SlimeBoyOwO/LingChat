@@ -470,6 +470,7 @@ export default {
     tools: {
       generate_image: "@:imageGeneration.toolName",
       web_search: "ウェブ検索",
+      minimax_web_search: "MiniMax サーバー側検索",
       tool_search: "ツール検索",
       get_current_time: "現在時刻",
       schedule_get_all: "スケジュール検索",

@@ -75,6 +75,8 @@
 
 在「工具配置 → 网页搜索」选择 MiniMax 后，可以输入独立的订阅 API Key。留空时优先复用当前官方 MiniMax 对话模型的订阅凭据。此前在网页搜索中选过的 MiniMax 订阅配置可以作为备用。独立 Key 使用匹配的官方 API 地址，无可用配置时使用默认官方地址。该工具调用 MiniMax 官方 MCP 使用的订阅搜索接口。
 
+使用 MiniMax 对话时，服务端网页搜索返回结果后，「日程 → 工具调用」会显示搜索词。展开记录可以查看返回的标题、链接和摘要。
+
 - [MiniMax 模型目录](https://platform.minimax.cn/docs/api-reference/models/anthropic/list-models)
 - [MiniMax Messages API](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic)
 - [MiniMax 网络搜索 MCP](https://platform.minimax.cn/docs/m-plan/mcp-guide)

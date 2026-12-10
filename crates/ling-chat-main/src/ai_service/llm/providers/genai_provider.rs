@@ -17,6 +17,7 @@ use genai::resolver::{AuthData, Endpoint};
 use reqwest::Client;
 
 use super::minimax::MiniMaxApi;
+use super::minimax_search;
 use crate::ai_service::llm::provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
 use crate::ai_service::llm::vision::audio_needs_data_url;
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
@@ -541,6 +542,15 @@ impl GenaiProvider {
     ) -> Result<ChunkStream> {
         let chat_req = self.build_chat_request(messages, tools)?;
         let opts = self.build_chat_options(tool_choice, tag);
+        let (opts, mut search_results) = if self.minimax_api.is_some()
+            && tools
+                .is_some_and(|tools| tools.iter().any(|tool| tool.function.name == "web_search"))
+        {
+            let (opts, results) = minimax_search::subscribe(opts);
+            (opts, Some(results))
+        } else {
+            (opts, None)
+        };
         self.record_request(&chat_req, &opts);
         // 诊断日志：记录实际 ChatOptions，帮助排查 MiniMax 等兼容问题。
         // ChatOptions 字段为 public，直接访问；ToolChoice 转为字符串避免序列化依赖。
@@ -570,7 +580,25 @@ impl GenaiProvider {
         let mut saw_reasoning_delta = false;
 
         let output = async_stream::try_stream! {
-            while let Some(event) = inner.next().await {
+            loop {
+                let event = if let Some(results) = &mut search_results {
+                    let event = tokio::select! {
+                        Some(search) = results.recv() => {
+                            yield LlmChunk::MiniMaxWebSearch(search);
+                            continue;
+                        }
+                        event = inner.next() => event,
+                    };
+                    while let Ok(search) = results.try_recv() {
+                        yield LlmChunk::MiniMaxWebSearch(search);
+                    }
+                    event
+                } else {
+                    inner.next().await
+                };
+                let Some(event) = event else {
+                    break;
+                };
                 match event.map_err(|e| anyhow!("genai 流式事件错误: {e}"))? {
                     ChatStreamEvent::Start
                     | ChatStreamEvent::Heartbeat

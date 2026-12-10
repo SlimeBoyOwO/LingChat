@@ -1,7 +1,10 @@
 //! 工具调用相关的前端事件：开始/结束、参数生成进度、调用结果提示。
 
+use serde::Serialize;
+use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
+use crate::ai_service::llm::MiniMaxWebSearch;
 use crate::ai_service::message_system::responses::event_names;
 
 /// 向前端广播工具开始/结束事件，call_id 用于正确处理连续或并发调用。
@@ -99,16 +102,56 @@ pub(crate) fn emit_tool_call_event(
     // 参数与结果详情（截断）供前端展开查看完整输出。
     let arguments_detail: String = arguments.chars().take(1000).collect();
     let result_detail: String = result.chars().take(1000).collect();
-    let payload = serde_json::json!({
-        "call_id": call_id,
-        "tool": tool,
-        "ok": ok,
-        "summary": summary,
-        "error": error,
-        "arguments": arguments_detail,
-        "result": result_detail,
-    });
-    if let Err(e) = app.emit(event_names::AI_TOOL_CALL, &payload) {
+    emit_tool_call_notice(
+        app,
+        ToolCallNotice {
+            call_id,
+            tool,
+            ok,
+            summary,
+            error,
+            arguments: arguments_detail,
+            result: result_detail,
+        },
+    );
+}
+
+pub(crate) fn emit_minimax_web_search_event(app: &AppHandle, search: &MiniMaxWebSearch) {
+    let error = search
+        .error_code
+        .as_ref()
+        .map(|code| format!("MiniMax 服务端搜索失败（{code}）"));
+    let result = match &search.error_code {
+        Some(code) => json!({ "error_code": code }),
+        None => json!({ "result_count": search.result_count, "results": search.results }),
+    };
+    emit_tool_call_notice(
+        app,
+        ToolCallNotice {
+            call_id: &search.call_id,
+            tool: "minimax_web_search",
+            ok: error.is_none(),
+            summary: search.query.clone(),
+            error,
+            arguments: json!({ "query": search.query }).to_string(),
+            result: result.to_string(),
+        },
+    );
+}
+
+#[derive(Clone, Serialize)]
+struct ToolCallNotice<'a> {
+    call_id: &'a str,
+    tool: &'a str,
+    ok: bool,
+    summary: String,
+    error: Option<String>,
+    arguments: String,
+    result: String,
+}
+
+fn emit_tool_call_notice(app: &AppHandle, notice: ToolCallNotice<'_>) {
+    if let Err(e) = app.emit(event_names::AI_TOOL_CALL, notice) {
         tracing::warn!("emit ai:tool_call 失败: {e}");
     }
 }

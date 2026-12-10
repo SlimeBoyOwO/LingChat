@@ -439,6 +439,7 @@ export default {
     tools: {
       generate_image: "@:imageGeneration.toolName",
       web_search: "網頁搜尋",
+      minimax_web_search: "MiniMax 伺服器端搜尋",
       tool_search: "檢索工具",
       get_current_time: "目前時間",
       schedule_get_all: "檢索日程",
