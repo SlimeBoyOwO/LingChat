@@ -73,7 +73,7 @@
 
 模型来自 MiniMax 的 Anthropic 兼容目录。应用同时读取官方 Messages OpenAPI，取得可调档的模型和档位。选择默认档时由服务端决定，选定的档位通过 `output_config.effort` 下发。官方规范暂不可用时，表单仍可选择已获取的模型。
 
-在「工具配置 → 网页搜索」选择 MiniMax，再选择已保存的官方 MiniMax 订阅配置。搜索请求使用该配置的订阅 Key，在工具设置里只记录配置 ID。该工具调用 MiniMax 官方 MCP 使用的订阅搜索接口。
+在「工具配置 → 网页搜索」选择 MiniMax 后，可以输入独立的订阅 API Key。留空时优先复用当前官方 MiniMax 对话模型的订阅凭据。此前在网页搜索中选过的 MiniMax 订阅配置可以作为备用。独立 Key 使用匹配的官方 API 地址，无可用配置时使用默认官方地址。该工具调用 MiniMax 官方 MCP 使用的订阅搜索接口。
 
 - [MiniMax 模型目录](https://platform.minimax.cn/docs/api-reference/models/anthropic/list-models)
 - [MiniMax Messages API](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic)

@@ -323,10 +323,9 @@ export default {
     providerCustom: "Custom Endpoint",
     providerCodex: "OpenAI Codex (subscription, no key)",
     providerMiniMax: "MiniMax (subscription)",
-    minimaxProfile: "MiniMax subscription profile",
-    minimaxHint: "Uses the subscription key from the selected profile in Model Management.",
-    minimaxNoProfiles: "Save a MiniMax profile with a subscription key in Model Management first.",
-    minimaxSelectProfile: "Choose a MiniMax profile",
+    minimaxHint:
+      "Enter a separate subscription key to use it for search. Leave it blank to reuse the active official MiniMax chat model's key.",
+    minimaxApiKeyPlaceholder: "Optional when reusing the active MiniMax key",
     providerKeenable: "Keenable (no key needed)",
     codexHint:
       "Searches with the Codex subscription you signed into in LLM Providers — no API Key needed",

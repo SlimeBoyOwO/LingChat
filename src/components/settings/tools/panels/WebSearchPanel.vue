@@ -23,33 +23,13 @@
       </select>
     </GlassRow>
 
-    <GlassRow
-      v-if="isMiniMax"
-      :title="t('ui.toolCalls.minimaxProfile')"
-      :desc="
-        t(minimaxProfiles.length ? 'ui.toolCalls.minimaxHint' : 'ui.toolCalls.minimaxNoProfiles')
-      "
-      stack
-    >
-      <select
-        v-model="settings.web_search.minimax_provider_id"
-        class="stage-field cursor-pointer"
-        :disabled="!minimaxProfiles.length"
-      >
-        <option value="">{{ t("ui.toolCalls.minimaxSelectProfile") }}</option>
-        <option v-for="profile in minimaxProfiles" :key="profile.id" :value="profile.id">
-          {{ profile.label || profile.model }}
-        </option>
-      </select>
-    </GlassRow>
-
-    <GlassRow v-else :title="t('ui.toolCalls.apiKey')" :desc="providerHint" stack>
+    <GlassRow :title="t('ui.toolCalls.apiKey')" :desc="providerHint" stack>
       <p v-if="settings.web_search.provider === 'codex'" class="text-sm text-(--muted)">
         {{ t("ui.toolCalls.codexHint") }}
       </p>
       <input
         v-else
-        v-model="settings.web_search.api_key"
+        v-model="searchApiKey"
         type="password"
         autocomplete="off"
         :placeholder="apiKeyPlaceholder"
@@ -114,12 +94,7 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
-      <button
-        type="button"
-        class="stage-btn"
-        :disabled="testing || (isMiniMax && !hasMiniMaxProfile)"
-        @click="runTest"
-      >
+      <button type="button" class="stage-btn" :disabled="testing" @click="runTest">
         <LoaderCircle v-if="testing" :size="15" class="animate-spin" />
         <Search v-else :size="15" />
         {{ t("ui.toolCalls.test") }}
@@ -141,7 +116,6 @@ import { useI18n } from "vue-i18n";
 import { LoaderCircle, Search } from "@lucide/vue";
 import { testWebSearch, type ToolSettings } from "@/api/services/tool-settings";
 import { useTransientStatus } from "@/composables/settings/useTransientStatus";
-import { useLlmProvidersStore } from "@/stores/modules/llm-providers";
 import { useToolSettingsStore } from "@/stores/modules/settings/tools";
 import { isAndroid } from "@/utils/platform";
 import Toggle from "@/components/base/widget/Toggle.vue";
@@ -150,44 +124,22 @@ import GlassRow from "@/components/ui/GlassRow.vue";
 const settings = defineModel<ToolSettings>({ required: true });
 const { t } = useI18n();
 const store = useToolSettingsStore();
-const llmProviders = useLlmProvidersStore();
 const android = isAndroid();
 const testing = ref(false);
 const { status, show: showStatus } = useTransientStatus(5000, "var(--improved)");
-const isMiniMax = computed(() => settings.value.web_search.provider === "minimax");
-const minimaxProfiles = computed(() =>
-  llmProviders.providers.filter(
-    (profile) => profile.provider === "minimax" && profile.api_key.trim(),
-  ),
+const apiKeyField = computed(() =>
+  settings.value.web_search.provider === "minimax" ? "minimax_api_key" : "api_key",
 );
-const hasMiniMaxProfile = computed(() =>
-  minimaxProfiles.value.some(
-    (profile) => profile.id === settings.value.web_search.minimax_provider_id,
-  ),
-);
-
-watch(
-  isMiniMax,
-  (enabled) => {
-    if (enabled && !llmProviders.loaded) void llmProviders.load();
-  },
-  { immediate: true },
-);
-
-watch(
-  [isMiniMax, minimaxProfiles],
-  ([enabled, profiles]) => {
-    if (enabled && !settings.value.web_search.minimax_provider_id && profiles.length === 1) {
-      settings.value.web_search.minimax_provider_id = profiles[0].id;
-    }
-  },
-  { immediate: true },
-);
+const searchApiKey = computed({
+  get: () => settings.value.web_search[apiKeyField.value],
+  set: (key: string) => (settings.value.web_search[apiKeyField.value] = key),
+});
 
 const apiKeyPlaceholder = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "deepseek") return t("ui.toolCalls.dsApiKeyPlaceholder");
   if (provider === "kimi") return t("ui.toolCalls.kimiApiKeyPlaceholder");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxApiKeyPlaceholder");
   if (provider === "keenable") return t("ui.toolCalls.keenableApiKeyPlaceholder");
   return t("ui.toolCalls.apiKeyPlaceholder");
 });
@@ -196,6 +148,7 @@ const providerHint = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "keenable") return t("ui.toolCalls.keenableHint");
   if (provider === "kimi") return t("ui.toolCalls.kimiHint");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxHint");
   if (provider === "deepseek") return t("ui.toolCalls.dsHint");
   return undefined;
 });

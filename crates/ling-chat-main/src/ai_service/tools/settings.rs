@@ -204,13 +204,15 @@ pub struct WebSearchSettings {
     /// "deepseek"（DeepSeek 网页搜索 https://api.deepseek.com/v1/tools/search）
     /// "tavily"（Tavily https://api.tavily.com/search，body 为 query）
     /// "codex"（ChatGPT Codex alpha/search，复用 Codex OAuth，无需 API Key）
-    /// "minimax"（复用大模型管理中所选的 MiniMax 订阅）
+    /// "minimax"（独立 Key 或复用当前官方 MiniMax 对话凭据）
     /// "keenable"（Keenable 联网搜索；API Key 为空时走免费公共端点）
     /// "custom"（用户配置的 Kimi /search 兼容端点）
     pub provider: String,
     /// API Key（Bearer 认证）。
     pub api_key: String,
-    /// MiniMax 搜索使用的 LLM 配置 ID。
+    /// 网页搜索专用的 MiniMax 订阅 API Key。
+    pub minimax_api_key: String,
+    /// 旧版选定的 MiniMax 配置，作为对话模型不可用时的凭据来源。
     pub minimax_provider_id: String,
     /// 搜索端点（bocha/deepseek/kimi 固定走官方端点，不读此字段；仅 custom 模式需要）。
     pub base_url: String,
@@ -231,6 +233,7 @@ impl Default for WebSearchSettings {
             enabled: false,
             provider: "keenable".to_string(),
             api_key: String::new(),
+            minimax_api_key: String::new(),
             minimax_provider_id: String::new(),
             base_url: "https://api.kimi.com/coding/v1/search".to_string(),
             proxy_enabled: false,
@@ -244,12 +247,10 @@ impl Default for WebSearchSettings {
 impl WebSearchSettings {
     /// 配置是否达到可下发给模型的就绪状态。
     pub fn is_ready(&self) -> bool {
-        if self.provider.eq_ignore_ascii_case("minimax") {
-            return self.enabled && !self.minimax_provider_id.trim().is_empty();
-        }
         self.enabled
             && (self.provider.eq_ignore_ascii_case("codex")
                 || self.provider.eq_ignore_ascii_case("kimi")
+                || self.provider.eq_ignore_ascii_case("minimax")
                 || self.provider.eq_ignore_ascii_case("keenable")
                 || !self.api_key.trim().is_empty())
     }

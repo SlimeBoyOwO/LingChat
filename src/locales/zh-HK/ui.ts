@@ -303,10 +303,8 @@ export default {
     providerCustom: "自訂端點",
     providerCodex: "OpenAI Codex（訂閱免 Key）",
     providerMiniMax: "MiniMax（訂閱）",
-    minimaxProfile: "MiniMax 訂閱設定",
-    minimaxHint: "使用「大模型管理」所選 MiniMax 設定嘅訂閱密鑰搜尋。",
-    minimaxNoProfiles: "請先喺「大模型管理」儲存包含訂閱密鑰嘅 MiniMax 設定。",
-    minimaxSelectProfile: "選擇 MiniMax 設定",
+    minimaxHint: "填寫獨立 Key 會優先用於搜尋。留空時會重用目前官方 MiniMax 對話模型嘅訂閱憑證。",
+    minimaxApiKeyPlaceholder: "可留空重用目前 MiniMax 憑證",
     providerKeenable: "Keenable（免 Key 搜尋）",
     codexHint: "用「大模型管理」已登入嘅 Codex 訂閱憑證上網搜尋，唔使填 API Key",
     kimiHint:

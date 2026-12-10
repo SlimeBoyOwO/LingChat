@@ -6,7 +6,9 @@ use serde_json::json;
 
 use super::{SEARCH_TIMEOUT, WebSearchTool, classify_request_error};
 use crate::ai_service::llm::minimax_api_origin;
-use crate::ai_service::llm::provider_config::load_providers;
+use crate::ai_service::llm::provider_config::{
+    LlmProviderConfig, load_providers, resolve_chat_provider,
+};
 use crate::ai_service::tools::executor::{ToolContext, ToolError, ToolResult};
 use crate::ai_service::tools::settings::WebSearchSettings;
 
@@ -29,30 +31,53 @@ struct SearchResult {
     date: Option<String>,
 }
 
+fn credentials(
+    context: &ToolContext,
+    config: &WebSearchSettings,
+) -> Result<(Url, String), ToolError> {
+    let manual_key = config.minimax_api_key.trim();
+    let from_profile = |profile: LlmProviderConfig| {
+        let key = if manual_key.is_empty() {
+            profile.api_key.trim()
+        } else {
+            manual_key
+        };
+        if !profile.provider.eq_ignore_ascii_case("minimax") || key.is_empty() {
+            return None;
+        }
+        let origin = minimax_api_origin(&profile.base_url)?;
+        Some((origin, key.to_owned()))
+    };
+    if let Some(app) = context.app.as_ref() {
+        if let Some(credential) = resolve_chat_provider(app).and_then(from_profile) {
+            return Ok(credential);
+        }
+        let provider_id = config.minimax_provider_id.trim();
+        if !provider_id.is_empty()
+            && let Some(credential) = load_providers(app)
+                .into_iter()
+                .find(|profile| profile.id == provider_id)
+                .and_then(from_profile)
+        {
+            return Ok(credential);
+        }
+    }
+    if !manual_key.is_empty()
+        && let Some(origin) = minimax_api_origin("")
+    {
+        return Ok((origin, manual_key.to_owned()));
+    }
+    Err(ToolError::Execution(
+        "请填写 MiniMax 订阅 API Key，或将当前对话模型设为已配置订阅 Key 的官方 MiniMax".into(),
+    ))
+}
+
 pub(super) async fn execute(
     context: &ToolContext,
     query: &str,
     config: &WebSearchSettings,
 ) -> Result<ToolResult, ToolError> {
-    let app = context.require_app()?;
-    let provider_id = config.minimax_provider_id.trim();
-    let provider = load_providers(&app)
-        .into_iter()
-        .find(|provider| {
-            provider.id == provider_id && provider.provider.eq_ignore_ascii_case("minimax")
-        })
-        .ok_or_else(|| {
-            ToolError::Execution("请在网页搜索设置中选择已保存的 MiniMax 订阅配置".into())
-        })?;
-    let key = provider.api_key.trim();
-    if key.is_empty() {
-        return Err(ToolError::Execution(
-            "所选 MiniMax 配置缺少订阅 API Key".into(),
-        ));
-    }
-    let mut endpoint = minimax_api_origin(&provider.base_url).ok_or_else(|| {
-        ToolError::Execution("网页搜索只能复用使用 MiniMax 官方 API 地址的订阅配置".into())
-    })?;
+    let (mut endpoint, key) = credentials(context, config)?;
     endpoint.set_path("/v1/coding_plan/search");
 
     let response = WebSearchTool::build_client(config)?
@@ -71,7 +96,7 @@ pub(super) async fn execute(
     if let Some(status) = response.base_resp.filter(|status| status.status_code != 0) {
         let code = status.status_code;
         return Err(ToolError::Execution(format!(
-            "MiniMax 网页搜索失败（错误码 {code}），请检查所选配置的订阅权限和额度"
+            "MiniMax 网页搜索失败（错误码 {code}），请检查 API Key 的订阅权限和额度"
         )));
     }
 
