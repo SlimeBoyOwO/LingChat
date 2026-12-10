@@ -1553,8 +1553,6 @@ export default {
       uploadFailed: "部分或全部环境音上传失败",
     },
     smart: {
-      enabledDesc:
-        "智能音乐总开关：按时段、对话氛围、场景、天气与粒子自动切换音乐和环境音（剧本进行中暂停）",
       timeSlots: "时段默认音乐",
       timeSlotsDesc: "进入设定的时间段时，播放该时段的歌单；手动换歌不受影响",
       addSlot: "添加时段",

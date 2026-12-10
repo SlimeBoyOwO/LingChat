@@ -65,14 +65,6 @@
         </button>
       </template>
 
-      <template v-if="section === 'smart'" #actions>
-        <Toggle
-          :checked="smartMusicConfig.enabled"
-          :title="$t('settings.sound.smart.enabledDesc')"
-          @change="(v: boolean) => (smartMusicConfig.enabled = v)"
-        />
-      </template>
-
       <!-- 基础设置 -->
       <div v-if="section === 'basic'" class="space-y-7">
         <section>
@@ -563,7 +555,7 @@ import GlassSplit from "@/components/ui/GlassSplit.vue";
 import PluginTag from "@/components/ui/PluginTag.vue";
 import AudioMetaModal from "../sound/AudioMetaModal.vue";
 import SmartMusicPanel, { type SmartMusicTab } from "../sound/SmartMusicPanel.vue";
-import { loadSmartMusicConfig, smartMusicConfig } from "@/composables/useSmartMusic";
+import { loadSmartMusicConfig } from "@/composables/useSmartMusic";
 import { musicDialogFilters } from "@/utils/dialogFilters";
 import { unlockAchievement } from "@/api/services/achievement";
 import {

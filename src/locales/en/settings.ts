@@ -1317,8 +1317,6 @@ export default {
       uploadFailed: "Some or all ambient sounds failed to upload",
     },
     smart: {
-      enabledDesc:
-        "Master switch: switch music and ambient sounds automatically by time, conversation mood, scene, weather and particles (paused during stories)",
       timeSlots: "Default music by time",
       timeSlotsDesc:
         "When a time slot begins, play its playlist; picking a song yourself is never undone",

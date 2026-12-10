@@ -29,7 +29,6 @@ export interface TimeSlot {
 }
 
 export interface SmartMusicConfig {
-  enabled: boolean;
   timeSlots: { enabled: boolean; slots: TimeSlot[] };
   /** 氛围选曲：每隔 interval 轮对话参考最近 window 条台词；带描述的曲目超过 ragThreshold 首时先检索 */
   agent: { enabled: boolean; interval: number; window: number; ragThreshold: number };
@@ -38,7 +37,6 @@ export interface SmartMusicConfig {
 }
 
 const defaultConfig = (): SmartMusicConfig => ({
-  enabled: true,
   timeSlots: { enabled: false, slots: [] },
   agent: { enabled: false, interval: 15, window: 25, ragThreshold: 10 },
   ambience: {
@@ -56,7 +54,6 @@ export function loadSmartMusicConfig(): Promise<void> {
       if (saved) {
         const base = defaultConfig();
         smartMusicConfig.value = {
-          enabled: saved.enabled ?? base.enabled,
           timeSlots: { ...base.timeSlots, ...saved.timeSlots },
           agent: { ...base.agent, ...saved.agent },
           ambience: { ...base.ambience, ...saved.ambience },
@@ -208,7 +205,7 @@ export function startSmartMusic() {
   const config = smartMusicConfig;
 
   // 会话初始化前不动手：否则主菜单阶段加的轨道会抢先写回配置，覆盖上次会话保存的环境音
-  const active = () => config.value.enabled && gameStore.initialized && !gameStore.runningScript;
+  const active = () => gameStore.initialized && !gameStore.runningScript;
 
   // 别人改了曲目（玩家点歌、剧本、存档恢复）即不再视为自动选择
   watch(
@@ -323,18 +320,13 @@ export function startSmartMusic() {
         () => settingsStore.weatherEffect,
         () => settingsStore.backgroundEffect,
         () => Boolean(gameStore.runningScript),
-        () => config.value.enabled,
         () => config.value.ambience,
       ],
       () => void evaluateEnv(),
       { deep: true, immediate: true },
     );
     watch(
-      [
-        () => Boolean(gameStore.runningScript),
-        () => config.value.enabled,
-        () => config.value.timeSlots,
-      ],
+      [() => Boolean(gameStore.runningScript), () => config.value.timeSlots],
       () => void evaluateTime(),
       { deep: true, immediate: true },
     );
