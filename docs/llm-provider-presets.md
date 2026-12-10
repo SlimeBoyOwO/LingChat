@@ -66,3 +66,15 @@
 - 若需支持新的 `provider` 类型（除 openai / lmstudio 外），需要同时在 Rust 侧
   `crates/ling-chat-main/src/ai_service/llm/factory.rs`（`create_llm_client`）
   增加对应分支，否则前端填了也连不上。
+
+## MiniMax
+
+在「大模型管理」里选择 MiniMax 并填写 API Key。表单会在线获取模型，也可以点击「自动获取」刷新。打开已有配置时会保留已保存的模型编号。
+
+模型来自 MiniMax 的 Anthropic 兼容目录。应用同时读取官方 Messages OpenAPI，取得可调档的模型和档位。选择默认档时由服务端决定，选定的档位通过 `output_config.effort` 下发。官方规范暂不可用时，表单仍可选择已获取的模型。
+
+在「工具配置 → 网页搜索」选择 MiniMax，再选择已保存的官方 MiniMax 订阅配置。搜索请求使用该配置的订阅 Key，在工具设置里只记录配置 ID。该工具调用 MiniMax 官方 MCP 使用的订阅搜索接口。
+
+- [MiniMax 模型目录](https://platform.minimax.cn/docs/api-reference/models/anthropic/list-models)
+- [MiniMax Messages API](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic)
+- [MiniMax 网络搜索 MCP](https://platform.minimax.cn/docs/m-plan/mcp-guide)

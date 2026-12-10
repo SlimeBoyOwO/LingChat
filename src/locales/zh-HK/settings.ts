@@ -1385,6 +1385,8 @@ export default {
       modelPlaceholderLmstudio: "如: llama-3.2-3b-instruct",
       modelPlaceholderDefault: "如: gpt-4o",
       fetchModels: "自動攞",
+      minimaxConnectHint: "輸入 MiniMax API 密鑰後，自動取得官方模型清單。",
+      minimaxEffortUnavailable: "官方目錄暫未提供呢個模型嘅推理檔位。",
       fetchingModels: "攞緊...",
       reasoningEffort: "推理深度（部分模型支援）",
       reasoningDefault: "預設（跟模型）",

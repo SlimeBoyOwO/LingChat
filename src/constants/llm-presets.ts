@@ -21,6 +21,8 @@ export interface LlmPreset {
   base_url: string;
 }
 
+export const minimaxBaseUrl = "https://api.minimax.cn/anthropic/v1";
+
 export const llmPresets: LlmPreset[] = [
   {
     key: "deepseek-flash",
@@ -72,11 +74,11 @@ export const llmPresets: LlmPreset[] = [
     base_url: "https://open.bigmodel.cn/api/paas/v4",
   },
   {
-    key: "minimax-m31-flash",
-    label: "MiniMax M3.1 Flash",
+    key: "minimax",
+    label: "MiniMax",
     provider: "minimax",
-    model: "MiniMax-M3.1-Flash",
-    base_url: "https://api.minimaxi.com/anthropic/v1",
+    model: "",
+    base_url: minimaxBaseUrl,
   },
   {
     key: "ollama",

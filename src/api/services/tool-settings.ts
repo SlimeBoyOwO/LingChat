@@ -5,9 +5,10 @@ import { i18n } from "@/locales";
 /** 网页搜索工具配置（与后端 WebSearchSettings 对应，字段保持 snake_case）。 */
 export interface WebSearchSettings {
   enabled: boolean;
-  /** 搜索服务提供商："kimi" | "bocha" | "deepseek" | "tavily" | "codex" | "custom"（仅 custom 用 base_url） */
+  /** 搜索服务提供商。仅 custom 用 base_url。 */
   provider: string;
   api_key: string;
+  minimax_provider_id: string;
   base_url: string;
   proxy_enabled: boolean;
   proxy_addr: string;

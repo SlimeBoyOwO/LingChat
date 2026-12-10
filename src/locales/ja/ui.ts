@@ -321,6 +321,11 @@ export default {
     provider: "検索プロバイダー",
     providerCustom: "カスタム端点",
     providerCodex: "OpenAI Codex（サブスク・キー不要）",
+    providerMiniMax: "MiniMax（サブスクリプション）",
+    minimaxProfile: "MiniMax サブスクリプション設定",
+    minimaxHint: "モデル管理で保存した設定のサブスクリプションキーを使用します。",
+    minimaxNoProfiles: "モデル管理でサブスクリプションキー付きの MiniMax 設定を保存してください。",
+    minimaxSelectProfile: "MiniMax の設定を選択",
     providerKeenable: "Keenable（キー不要）",
     codexHint:
       "「LLM プロバイダ」でログイン済みの Codex サブスクリプションで検索します。API Key の入力は不要です",

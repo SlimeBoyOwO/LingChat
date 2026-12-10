@@ -1668,6 +1668,8 @@ export default {
       modelPlaceholderLmstudio: "如: llama-3.2-3b-instruct",
       modelPlaceholderDefault: "如: gpt-4o",
       fetchModels: "自动获取",
+      minimaxConnectHint: "填写 MiniMax API 密钥后，自动获取官方模型列表。",
+      minimaxEffortUnavailable: "官方目录暂未提供此模型的推理档位。",
       fetchingModels: "获取中...",
       reasoningEffort: "推理深度（部分模型支持）",
       thinkingLevel: "思考等级（仅开启思考模式时生效）",

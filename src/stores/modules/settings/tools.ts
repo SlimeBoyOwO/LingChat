@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: ToolSettings = {
     enabled: false,
     provider: "keenable",
     api_key: "",
+    minimax_provider_id: "",
     base_url: "",
     proxy_enabled: false,
     proxy_addr: "http://127.0.0.1:10808",

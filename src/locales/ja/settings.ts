@@ -1418,6 +1418,8 @@ export default {
       modelPlaceholderLmstudio: "例: llama-3.2-3b-instruct",
       modelPlaceholderDefault: "例: gpt-4o",
       fetchModels: "自動取得",
+      minimaxConnectHint: "MiniMax API キーを入力すると、公式モデル一覧を取得します。",
+      minimaxEffortUnavailable: "公式カタログにこのモデルの推論レベルがありません。",
       fetchingModels: "取得中...",
       reasoningEffort: "推論の深さ（一部のモデルのみ対応）",
       reasoningDefault: "デフォルト（モデルに従う）",
