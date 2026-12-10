@@ -804,7 +804,14 @@ impl Tool for WebSearchTool {
         let query = bounded_query(query);
         let cfg = Self::resolve_execution_settings(context, &cfg)?;
 
-        self.execute_search_endpoint(context, &query, &cfg).await
+        let result = self.execute_search_endpoint(context, &query, &cfg).await;
+        // 搜索成功才解锁「就你会上网啊」
+        if result.is_ok()
+            && let Some(app) = context.app.as_ref()
+        {
+            crate::achievements::spawn_unlock(app, "web_search_invoked");
+        }
+        result
     }
 }
 

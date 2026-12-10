@@ -112,8 +112,6 @@ export default {
     unlockedAt: "達成於 {time}",
     locked: "未達成",
     items: {
-      chat_master: { title: "話癆", description: "與欽靈完成了 10 次對話" },
-      first_pomodoro: { title: "專注時刻", description: "第一次使用番茄鍾" },
       night_owl: { title: "夜貓子", description: "在深夜（23:00-04:00）與欽靈聊天" },
     },
   },

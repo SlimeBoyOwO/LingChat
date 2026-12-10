@@ -54,20 +54,45 @@ const elements = new Set<HTMLMediaElement>();
 const contexts = new Set<AudioContext>();
 /** setSinkId 曾失败（元素未就绪/缺激活）、待重试的元素；就绪后或交互时自动重试 */
 const pendingElements = new Set<HTMLMediaElement>();
+/** 每个元素在途的 setSinkId 链：并发下发会互相打断并抛 AbortError，必须串行 */
+const sinkChains = new WeakMap<HTMLMediaElement, Promise<void>>();
+/** 每个元素的延迟重试次数，无音源等无效元素到上限后不再重试 */
+const retryCount = new WeakMap<HTMLMediaElement, number>();
+/** 已挂载就绪监听的元素，避免重复注册 */
+const retryHooked = new WeakSet<HTMLMediaElement>();
+/** 单个元素的延迟重试上限 */
+const MAX_ELEMENT_RETRIES = 2;
 
 function canSetSink(target: unknown): target is SinkTarget {
   return !!target && typeof (target as SinkTarget).setSinkId === "function";
 }
 
-async function applyToElement(el: HTMLMediaElement) {
+/** 下发输出设备；同一元素串行执行，避免并发调用互相 Abort */
+function applyToElement(el: HTMLMediaElement): Promise<void> {
+  if (!canSetSink(el)) return Promise.resolve();
+  const prev = sinkChains.get(el) ?? Promise.resolve();
+  const next = prev
+    .then(() => doApplyToElement(el))
+    .catch((e) => console.warn("[audio-device] setSinkId 应用异常:", e));
+  sinkChains.set(el, next);
+  return next;
+}
+
+async function doApplyToElement(el: HTMLMediaElement) {
   if (!canSetSink(el)) return;
   const id = currentDeviceId.value;
+  // 无音源时 setSinkId 必然失败（AbortError / NotFoundError），等加载完成再应用
+  if (!el.currentSrc && !el.src && !el.srcObject) {
+    pendingElements.add(el);
+    scheduleElementRetry(el);
+    return;
+  }
   const wasPlaying = !el.paused && !!el.currentSrc;
   const resumeTime = el.currentTime;
   try {
     await el.setSinkId!(id);
     pendingElements.delete(el);
-    console.debug("[audio-device] setSinkId 成功:", id, "src:", (el as HTMLAudioElement).src);
+    retryCount.delete(el);
     // 跨音频端点类型（如蓝牙↔有线）切换时，Chromium 不会自动重建正在播放的音频流，
     // 需要重启元素（重新加载资源）才会让新设备生效；这里仅对正在播放的元素做重启
     if (wasPlaying && id) {
@@ -76,31 +101,38 @@ async function applyToElement(el: HTMLMediaElement) {
   } catch (e: any) {
     const name = e && e.name;
     pendingElements.add(el);
-    // 等元素媒体就绪后自动重试（动态创建的 audio 在 src 加载前 setSinkId 可能报 NotFoundError）
-    scheduleElementRetry(el);
     if (name === "NotAllowedError" || name === "SecurityError") {
       // 缺少用户激活 → 待首次交互时重试
       pendingSink = true;
       installActivationFlush();
     } else {
-      // 元素未就绪等情况 → 就绪前先快速重试一次（src 已存在时多半能立即成功）
-      console.warn("[audio-device] setSinkId 待重试（元素可能未就绪）:", id, name, e);
-      queueMicrotask(() => {
-        if (pendingElements.has(el)) applyToElement(el);
-      });
+      // 元素未就绪 → 等就绪事件或延迟退避重试，不做同步重试（会形成微任务死循环）
+      scheduleElementRetry(el);
+      if (name !== "AbortError") {
+        console.warn("[audio-device] setSinkId 失败，稍后重试:", id, name, e);
+      }
     }
   }
 }
 
-/** 元素媒体就绪后自动重试一次 setSinkId（一次性监听） */
+/** 元素媒体就绪时应用设备；并最多做两次延迟退避重试 */
 function scheduleElementRetry(el: HTMLMediaElement) {
-  el.addEventListener(
-    "loadedmetadata",
-    () => {
-      if (pendingElements.has(el)) applyToElement(el);
-    },
-    { once: true },
-  );
+  if (!retryHooked.has(el)) {
+    retryHooked.add(el);
+    el.addEventListener("loadedmetadata", () => {
+      // 新一轮加载，重新给满重试额度
+      retryCount.delete(el);
+      retryPendingElement(el);
+    });
+  }
+  const count = retryCount.get(el) ?? 0;
+  if (count >= MAX_ELEMENT_RETRIES) return;
+  retryCount.set(el, count + 1);
+  window.setTimeout(() => retryPendingElement(el), 300 * (count + 1));
+}
+
+function retryPendingElement(el: HTMLMediaElement) {
+  if (pendingElements.has(el)) applyToElement(el);
 }
 
 /** 重启正在播放的音频元素，强制在新设备上重建音频流 */
@@ -131,7 +163,8 @@ async function applyToContext(ctx: AudioContext) {
 function registerElement(el: HTMLMediaElement) {
   if (elements.has(el)) return;
   elements.add(el);
-  applyToElement(el);
+  // 跟随系统默认时无需下发；切回默认时由 setDevice 全量重放
+  if (currentDeviceId.value) applyToElement(el);
 }
 
 function registerContext(ctx: AudioContext) {
@@ -187,10 +220,12 @@ function installObserver() {
       for (const node of m.removedNodes) {
         if (node instanceof HTMLMediaElement) {
           elements.delete(node);
+          pendingElements.delete(node);
         } else if (node.nodeType === Node.ELEMENT_NODE) {
-          (node as Element)
-            .querySelectorAll?.("audio, video")
-            .forEach((a) => elements.delete(a as HTMLMediaElement));
+          (node as Element).querySelectorAll?.("audio, video").forEach((a) => {
+            elements.delete(a as HTMLMediaElement);
+            pendingElements.delete(a as HTMLMediaElement);
+          });
         }
       }
     }
@@ -234,19 +269,8 @@ function installPlayPatch() {
   (HTMLMediaElement.prototype as any).play = function (this: HTMLMediaElement) {
     const el = this;
     if (canSetSink(el) && currentDeviceId.value) {
-      // 先应用设备（幂等）；失败则排队重试（元素就绪/下次交互），再继续播放
-      const sinkPromise = Promise.resolve()
-        .then(() => el.setSinkId!(currentDeviceId.value))
-        .catch((e: any) => {
-          const name = e && e.name;
-          pendingElements.add(el);
-          scheduleElementRetry(el);
-          if (name === "NotAllowedError" || name === "SecurityError") {
-            pendingSink = true;
-            installActivationFlush();
-          }
-        });
-      return sinkPromise.then(() => originalPlay.call(el));
+      // 先串行应用设备（幂等），失败已由 applyToElement 内部排队重试，再继续播放
+      return applyToElement(el).then(() => originalPlay.call(el));
     }
     return originalPlay.call(el);
   };

@@ -252,10 +252,14 @@ pub async fn create_save(
     }
 
     // 6. 持久化 MemoryBank
-    service
+    let wrote_notes = service
         .persist_memory_banks(save_id)
         .await
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
+    crate::achievements::spawn_unlock(&app, "save_written");
+    if wrote_notes {
+        crate::achievements::spawn_unlock(&app, "memory_triggered");
+    }
 
     // 7. 持久化剧本状态（若有）
     let script_status_snapshot = service.game_status.lock().await.script_status.clone();
@@ -498,6 +502,7 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .lock()
         .await
         .set_baseline(baseline_hash);
+    crate::achievements::spawn_unlock(&app, "save_loaded");
     Ok(result)
 }
 
@@ -552,10 +557,13 @@ pub async fn update_save(
         .map_err(|e| format!("保存状态失败: {}", e))?;
 
     // 5. 持久化 MemoryBank
-    service
+    let wrote_notes = service
         .persist_memory_banks(save_id)
         .await
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
+    if wrote_notes {
+        crate::achievements::spawn_unlock(&app, "memory_triggered");
+    }
 
     // 6. 持久化剧本状态
     let script_status_snapshot = service.game_status.lock().await.script_status.clone();

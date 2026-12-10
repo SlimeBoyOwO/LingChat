@@ -675,6 +675,11 @@ pub async fn commit_character_edit(
         }
         Some(backup)
     };
+    // 触摸区域随角色设置一起提交，与保存前的配置比较后单独判定
+    let touch_changed = self::settings(app.clone(), role_id, None)
+        .await
+        .map(|s| s.body_part != validated.body_part)
+        .unwrap_or(false);
     if let Err(error) = super::update_role_settings(
         app.clone(),
         role_id,
@@ -712,5 +717,8 @@ pub async fn commit_character_edit(
     let _ = app.emit("character:avatars-updated", role_id);
     let _ = app.emit("role:list-updated", ());
     crate::achievements::unlock_by_id(&app, "customize").await;
+    if touch_changed {
+        crate::achievements::spawn_unlock(&app, "touch_areas");
+    }
     Ok(())
 }

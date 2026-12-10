@@ -13,6 +13,7 @@ import { useGameStore } from "@/stores/modules/game";
 import { useSettingsStore } from "@/stores/modules/settings";
 import { musicGetAll } from "@/api/services/music";
 import { ambientGetAll } from "@/api/services/ambient";
+import { unlockAchievement } from "@/api/services/achievement";
 
 /** 一组绑定：音乐歌单与环境音，条目为音频路径（或仅文件名） */
 export interface AudioBinding {
@@ -85,6 +86,11 @@ export function setBinding(key: string, binding: AudioBinding) {
   const bindings = smartMusicConfig.value.ambience.bindings;
   if (binding.music.length || binding.ambients.length) bindings[key] = binding;
   else delete bindings[key];
+  if (key.startsWith("scene:") && (binding.music.length || binding.ambients.length)) {
+    unlockAchievement("scene_ambient").catch(console.error);
+    if (binding.music.length) unlockAchievement("scene_music").catch(console.error);
+    if (binding.ambients.length) unlockAchievement("scene_ambient_team").catch(console.error);
+  }
 }
 
 /** 路径 / 文件名 → 显示名（别名优先），供绑定摘要显示 */

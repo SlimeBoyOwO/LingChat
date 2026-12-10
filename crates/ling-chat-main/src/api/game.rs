@@ -403,6 +403,7 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
         let service = state.ai_service.lock().await;
         build_web_init_data(&service, &app).await?
     };
+    crate::achievements::unlock_by_id(&app, "first_character_switch").await;
     Ok(init)
 }
 
@@ -782,6 +783,7 @@ pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue
             .map_err(|e| format!("添加系统台词失败: {}", e))?;
     }
 
+    crate::achievements::spawn_unlock(&app, "multi_character");
     Ok(serde_json::json!({"success": true, "message": format!("{} 已加入对话", role_name)}))
 }
 

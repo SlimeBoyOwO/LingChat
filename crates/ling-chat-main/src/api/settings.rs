@@ -326,6 +326,10 @@ pub fn set_llm_role(
     };
     *slot = provider_id;
     save_role_assignment(&app, &assignment).map_err(|e| e.to_string())?;
+    // 视觉与音频识别模型都配置好时解锁「兽耳激活」
+    if assignment.vision_provider_id.is_some() && assignment.audio_provider_id.is_some() {
+        crate::achievements::spawn_unlock(&app, "media_models_ready");
+    }
     Ok(())
 }
 

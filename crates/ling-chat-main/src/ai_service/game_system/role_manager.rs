@@ -813,7 +813,7 @@ impl GameRoleManager {
         save_id: i32,
         role_ids: Option<&[i32]>,
         lines: &[GameLine],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // 先同步所有压缩系统的最新状态
         for rid in self.loaded_roles.keys().copied().collect::<Vec<_>>() {
             if let Some(sys) = self.memory_bank_systems.get(&rid)
@@ -828,6 +828,7 @@ impl GameRoleManager {
             None => self.loaded_roles.keys().copied().collect(),
         };
 
+        let mut wrote_notes = false;
         for rid in target_ids {
             if let Some(role) = self.loaded_roles.get(&rid) {
                 let info = serde_json::to_string(&role.memory_bank)?;
@@ -836,11 +837,12 @@ impl GameRoleManager {
             if let Some(sys) = self.memory_bank_systems.get(&rid)
                 && let Some((records, revision)) = sys.pending_note_records(save_id, lines)
             {
+                wrote_notes |= !records.is_empty();
                 MemoryNoteRepo::replace_save_notes(db, save_id, rid, &records).await?;
                 sys.mark_notes_persisted(save_id, revision);
             }
         }
-        Ok(())
+        Ok(wrote_notes)
     }
 
     /// 读档后把各角色的存档级笔记装入运行时缓存，需在台词表就位后调用。

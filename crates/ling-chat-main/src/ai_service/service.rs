@@ -262,7 +262,8 @@ impl AIService {
         Ok(())
     }
 
-    pub async fn persist_memory_banks(&mut self, save_id: i32) -> Result<()> {
+    /// 落盘永久记忆，返回本次是否写入了新的存档笔记。
+    pub async fn persist_memory_banks(&mut self, save_id: i32) -> Result<bool> {
         let mut guard = self.game_status.lock().await;
         let gs = &mut *guard;
         gs.role_manager

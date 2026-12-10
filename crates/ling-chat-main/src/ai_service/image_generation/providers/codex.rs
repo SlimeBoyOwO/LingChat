@@ -108,7 +108,11 @@ impl ImageProvider for CodexImageProvider {
             .bearer_auth(&credential.access)
             .header("chatgpt-account-id", credential.account_id)
             .header("originator", "codex_cli_rs")
-            .json(&with_provider_background(body, model, self.settings.codex_background)?)
+            .json(&with_provider_background(
+                body,
+                model,
+                self.settings.codex_background,
+            )?)
             .send()
             .await
             .context("发送图片生成请求失败")?;

@@ -288,10 +288,24 @@ pub fn photography_screenshot_enabled(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
-pub async fn photography_save_to_album(title: String) -> Result<AlbumPhoto, String> {
-    photography::save_pending(&title)
+pub async fn photography_save_to_album(
+    app: AppHandle,
+    title: String,
+) -> Result<AlbumPhoto, String> {
+    let photo = photography::save_pending(&title)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    crate::achievements::spawn_unlock(&app, "photo_saved");
+    let count =
+        tauri::async_runtime::spawn_blocking(crate::ai_service::image_generation::album::list)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?
+            .len();
+    if count >= 10 {
+        crate::achievements::spawn_unlock(&app, "photo_ten");
+    }
+    Ok(photo)
 }
 
 #[tauri::command]

@@ -300,8 +300,6 @@ export default {
     locked: "未达成",
     // 内置成就文案（按成就 id 索引；剧本动态成就回退后端原文）
     items: {
-      chat_master: { title: "话痨", description: "与钦灵完成了 10 次对话" },
-      first_pomodoro: { title: "专注时刻", description: "第一次使用番茄钟" },
       night_owl: { title: "夜猫子", description: "在深夜（23:00-04:00）与钦灵聊天" },
     },
   },

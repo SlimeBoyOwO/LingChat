@@ -258,6 +258,13 @@ impl Tool for UpdateAffection {
             return Ok(json!({"ok": false, "skipped": true, "role_id": role_id}));
         }
 
+        // 好感度成就按「本次调整跨过阈值」判定：默认好感度较高的角色不会被一开局就送成就
+        let previous_average = gs
+            .role_manager
+            .get_loaded(role_id)
+            .map(|role| role.affection.average())
+            .unwrap_or_default();
+
         let Some((values, negative)) =
             gs.role_manager
                 .adjust_affection(role_id, &deltas, &negative_deltas)
@@ -265,6 +272,20 @@ impl Tool for UpdateAffection {
             // 角色未加载：与内存调整的既有语义一致，静默跳过。
             return Ok(json!({"ok": false, "skipped": true, "role_id": role_id}));
         };
+
+        let average = values.average();
+        for (threshold, id) in [
+            (10, "affection_10"),
+            (30, "affection_30"),
+            (60, "affection_60"),
+            (80, "affection_80"),
+            (100, "affection_100"),
+            (200, "affection_200"),
+        ] {
+            if previous_average < threshold && average >= threshold {
+                crate::achievements::spawn_unlock(&app, id);
+            }
+        }
 
         // 持久化到本存档的全局变量 JSON（跟随存档保存）。这是好感度唯一的落盘点。
         let player_role_id = gs.player.player_role_id;

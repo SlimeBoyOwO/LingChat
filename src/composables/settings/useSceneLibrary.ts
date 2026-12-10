@@ -12,7 +12,44 @@ import {
   type SceneInfo,
   type LightingParams,
 } from "@/api/services/scene";
-import { unlockAchievement } from "@/api/services/achievement";
+import { unlockAchievement, incrementAchievementProgress } from "@/api/services/achievement";
+
+const VISITED_SCENES_KEY = "lingchat.visited_scenes";
+
+function readVisitedScenes(): Set<string> {
+  try {
+    const raw = localStorage.getItem(VISITED_SCENES_KEY);
+    const ids = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** 清空去重记录（成就页重置进度时调用，便于重复测试） */
+export function clearVisitedScenes(): void {
+  try {
+    localStorage.removeItem(VISITED_SCENES_KEY);
+  } catch {
+    /* localStorage 不可用时忽略 */
+  }
+}
+
+/** 记录首次访问的场景，并推进「不同场景」计数型成就 */
+async function recordVisitedScene(sceneId: string): Promise<void> {
+  const visited = readVisitedScenes();
+  if (visited.has(sceneId)) return;
+  visited.add(sceneId);
+  try {
+    localStorage.setItem(VISITED_SCENES_KEY, JSON.stringify([...visited]));
+  } catch {
+    // localStorage 不可用时退化为每次切换都计数
+  }
+  await Promise.all([
+    incrementAchievementProgress("travel_10").catch(console.error),
+    incrementAchievementProgress("travel_50").catch(console.error),
+  ]);
+}
 
 /** 场景编辑弹窗的初始数据 / 提交数据 */
 export interface SceneEditPayload {
@@ -82,6 +119,7 @@ export function useSceneLibrary() {
     try {
       await selectScene(scene.id);
       unlockAchievement("first_scene_switch").catch(console.error);
+      void recordVisitedScene(scene.id);
       gameStore.setCurrentScene(scene);
       // 场景没绑背景时同样要落到空背景，否则上一张图会一直留着
       uiStore.setCurrentBackground(scene.background ?? "");
@@ -120,9 +158,16 @@ export function useSceneLibrary() {
       };
       if (editMode.value === "create") {
         await createScene(payload);
+        unlockAchievement("new_world").catch(console.error);
       } else {
         if (!editingSceneId.value) return;
         await updateScene({ id: editingSceneId.value, ...payload });
+      }
+      if (data.sceneDescription.trim()) {
+        unlockAchievement("scene_description").catch(console.error);
+      }
+      if (data.lighting) {
+        unlockAchievement("scene_lighting").catch(console.error);
       }
       showSceneEdit.value = false;
       await fetchScenes();

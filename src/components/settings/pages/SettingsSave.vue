@@ -210,6 +210,7 @@ import { eventQueue } from "../../../core/events/event-queue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { SaveInfo } from "../../../types";
 import type { WebInitData } from "../../../api/services/game-info";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   Clock,
   FolderOpen,
@@ -328,6 +329,7 @@ const fetchSaves = async () => {
       return;
     }
     saves.value = result.saves;
+    unlockAchievement("save_feature").catch(console.error);
   } catch (e: any) {
     if (seq !== fetchSeq) return;
     console.error("获取存档列表失败:", e);

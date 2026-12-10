@@ -113,8 +113,6 @@ export default {
     unlockedAt: "達成日時 {time}",
     locked: "未達成",
     items: {
-      chat_master: { title: "おしゃべりさん", description: "钦灵との会話を10回完了した" },
-      first_pomodoro: { title: "集中タイム", description: "初めてポモドーロを使った" },
       night_owl: { title: "夜更かし", description: "深夜（23:00-04:00）に钦灵とチャットした" },
     },
   },

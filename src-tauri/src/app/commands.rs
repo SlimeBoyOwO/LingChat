@@ -275,6 +275,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::tool_settings::resolve_file_delete_approval,
         api::achievement::get_achievement_tree,
         api::achievement::unlock_achievement,
+        api::achievement::increment_achievement_progress,
         api::achievement::reset_achievements,
         api::adventure::list_character_adventures,
         api::adventure::list_all_adventures,

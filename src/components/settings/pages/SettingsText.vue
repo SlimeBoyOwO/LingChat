@@ -586,6 +586,7 @@ import {
 } from "@/api/services/codex";
 import type { ConfigItem } from "@/api/services/config";
 import { getEnvConfigByKey, saveEnvConfigSettings } from "@/api/services/config";
+import { unlockAchievement } from "@/api/services/achievement";
 import {
   clearImportedFontsCache,
   getImportedFonts,
@@ -1187,6 +1188,9 @@ async function setReplyLengthMode(mode: ReplyLengthMode) {
   replyLengthSaving.value = true;
   try {
     replyLengthMode.value = await invoke<ReplyLengthMode>("set_reply_length_mode", { mode });
+    if (replyLengthMode.value === "short") {
+      unlockAchievement("reply_length_short").catch(console.error);
+    }
   } catch (e) {
     // 后端拒绝（剧本模式 / 未进入对话等）时回滚显示，避免出现「看起来切了其实没生效」
     replyLengthMode.value = previous;

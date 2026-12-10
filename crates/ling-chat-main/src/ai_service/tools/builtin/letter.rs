@@ -221,6 +221,7 @@ impl Tool for LetterWrite {
             gs.letters.len() - 1
         };
         emit_show(&app, index);
+        crate::achievements::spawn_unlock(&app, "letter_invoked");
         Ok(json!({ "ok": true, "page": index + 1 }))
     }
 }
@@ -263,6 +264,7 @@ impl Tool for LetterUpdate {
         let index = parse_page(obj, "letter_update", letters.len())?;
         write_letter(&letters[index], &content).map_err(exec_err)?;
         emit_show(&app, index);
+        crate::achievements::spawn_unlock(&app, "letter_invoked");
         Ok(json!({ "ok": true, "page": index + 1 }))
     }
 }

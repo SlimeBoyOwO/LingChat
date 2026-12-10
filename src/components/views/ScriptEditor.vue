@@ -86,6 +86,7 @@ import AppearanceTab from "@/components/script-editor/tabs/AppearanceTab.vue";
 import PreviewStage from "@/components/script-editor/preview/PreviewStage.vue";
 import { eventQueue } from "@/core/events/event-queue";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { unlockAchievement } from "@/api/services/achievement";
 import { useSettingsStore } from "@/stores/modules/settings";
 import type { ShortcutAction } from "@/utils/shortcuts";
 import { bindingMatches } from "@/utils/shortcuts";
@@ -336,6 +337,7 @@ onMounted(async () => {
   window.addEventListener("keydown", onKey);
   // 快捷键持久化数据可能被旧版捕获逻辑写坏（如 Ctrl+S 被绑成单独 S），启动时校验回退
   settings.ensureValidShortcuts();
+  unlockAchievement("novelist").catch(console.error);
   await store.init();
 });
 

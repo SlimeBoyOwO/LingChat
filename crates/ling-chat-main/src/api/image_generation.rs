@@ -30,6 +30,9 @@ pub fn update_image_provider_settings(
 ) -> Result<ImageProfiles, String> {
     let library = profiles::update(&app, change).map_err(|e| e.to_string())?;
     let _ = app.emit("image-generation:settings-changed", ());
+    if library.active().is_some() {
+        crate::achievements::spawn_unlock(&app, "image_model_ready");
+    }
     Ok(library)
 }
 

@@ -866,6 +866,7 @@ pub async fn import_live2d(
             .update_role_visual_settings(role_id, &settings);
     }
 
+    crate::achievements::spawn_unlock(&app, "live2d_imported");
     Ok(Live2dImportResult { live2d, models })
 }
 

@@ -287,10 +287,13 @@ impl AutoSaveManager {
             .map_err(|e| format!("保存状态失败: {}", e))?;
 
         // 4e. Persist memory banks
-        service
+        let wrote_notes = service
             .persist_memory_banks(save_id)
             .await
             .map_err(|e| format!("保存记忆库失败: {}", e))?;
+        if wrote_notes {
+            crate::achievements::spawn_unlock(&self.app, "memory_triggered");
+        }
 
         // 4f. Persist script state (if running)
         let script_status_snapshot = service.game_status.lock().await.script_status.clone();
