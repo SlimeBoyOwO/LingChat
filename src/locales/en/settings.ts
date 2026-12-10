@@ -402,6 +402,19 @@ export default {
         opentts_api_key: "OpenTTS API key",
         opentts_model: "OpenTTS model name",
         opentts_voice: "OpenTTS voice / voice ID",
+        minimax_tts_reuse_llm:
+          "Reuse the chat model's MiniMax provider for MiniMax TTS (key and site come from the LLM provider configuration)",
+        minimax_tts_api_url: "MiniMax TTS API address (follows the reused provider's site)",
+        minimax_tts_api_key: "MiniMax TTS API key (ignored when reuse is enabled)",
+        minimax_tts_model:
+          "MiniMax TTS model (speech-2.8-hd / speech-2.8-turbo / speech-2.6-hd / speech-2.6-turbo / speech-02-hd / speech-02-turbo / speech-01-hd / speech-01-turbo)",
+        minimax_tts_voice:
+          "MiniMax TTS default voice ID (used when the character does not specify one)",
+        minimax_tts_speed: "MiniMax TTS speed (0.5–2, default 1)",
+        minimax_tts_vol: "MiniMax TTS volume (0–10, default 1)",
+        minimax_tts_pitch: "MiniMax TTS pitch (-12–12, default 0)",
+        minimax_tts_emotion:
+          "MiniMax TTS emotion (auto follows the conversation's emotion tags; leave empty to let the model match the text; or set happy / sad / angry / fearful / disgusted / surprised / calm; fluent and whisper only work on speech-2.6 models)",
         audio_format: "Audio file format (wav / mp3 / flac / ogg, etc.)",
       },
       workshop: {
@@ -616,9 +629,14 @@ export default {
       voiceDialect: "Chinese Dialect",
 
       openttsVoice: "OpenTTS Voice ID",
+      minimaxTts: "MiniMax TTS",
+      minimaxTtsVoice: "MiniMax Voice",
+      useGlobalVoice: "Use the global default voice",
     },
     placeholders: {
       openttsVoice: "Leave empty to use the global voice ID from Advanced Settings",
+      minimaxTtsVoice:
+        "Leave empty to use the default voice from Advanced Settings, or type a MiniMax voice ID",
       fishS2Voice: "Leave empty to use the default voice from Advanced Settings (paimeng)",
     },
     voiceLangOptions: {
@@ -1655,6 +1673,63 @@ export default {
         uploading: "Uploading voice sample…",
         submitting: "Submitting clone task…",
         submitted: "Submitted for review…",
+      },
+    },
+    minimax: {
+      title: "MiniMax TTS Custom Voices",
+      subtitle:
+        'Clone your own voice from a speech sample with MiniMax voice cloning; pick "MiniMax TTS" as the character\'s TTS type to use it',
+      reuseLabel: "Reuse the chat model's MiniMax provider",
+      reuseDesc: "When enabled, the key and site come from the LLM provider configuration",
+      keyPlaceholder: "Enter the MiniMax API key",
+      keyConfigured: "API key configured",
+      keyChange: "Change",
+      keySave: "Save",
+      configHint:
+        "Current API address: {url}, synthesis model: {model} (speed, volume, pitch and emotion are tuned in Advanced Settings → All Settings → TTS Config → Adapter URL)",
+      voicesLabel: "My Voices ({count})",
+      voicesEmpty: "No custom voices yet — upload a speech sample to clone your first one",
+      systemCount:
+        "{count} system voices are also available directly in the character voice settings",
+      previewVoice: "Preview",
+      deleteVoice: "Delete voice",
+      voiceIdLabel: "Voice ID (required)",
+      voiceIdPlaceholder: "8–256 characters, starts with a letter; letters, digits, - and _ only",
+      voiceNameLabel: "Voice name",
+      voiceNamePlaceholder: "Display name, optional",
+      pickSample: "Select speech sample",
+      cloneTitle: "Clone a Voice",
+      cloneSubtitle: "Upload a clean speech sample to create your own cloned voice",
+      cloneHint:
+        "The sample must be mp3 / m4a / wav, 10 seconds to 5 minutes long and at most 20 MB, with one clear speaker and no background music or noise. Personal or business verification is required first; a cloned voice is reclaimed if it is not used within 7 days",
+      clone: "Upload and clone voice",
+      cloning: "Cloning…",
+      previewTitle: "Preview",
+      previewSubtitle: "Enter text and pick a voice",
+      previewPlaceholder: "Enter text to preview…",
+      previewVoiceLabel: "Voice",
+      previewSelect: "Select a voice",
+      generating: "Generating…",
+      generate: "Generate and play",
+      notices: {
+        loadFailed: "Failed to load the MiniMax TTS configuration: {error}",
+        saveFailed: "Failed to save the MiniMax TTS settings: {error}",
+        keySaved: "MiniMax API key saved",
+        reuseSaved: "Reuse setting saved",
+        needIdAndSample: "Enter a voice ID and select a speech sample first",
+        cloned: "Voice cloned: {voiceId} — pick it in the character voice settings",
+        cloneFailed: "Failed to clone the voice: {error}",
+        deleteConfirm:
+          'Delete voice "{name}"? Both the cloud voice and the local record will be removed',
+        deleteTitle: "Delete voice",
+        deleteFailed: "Failed to delete voice: {error}",
+        needPreviewText: "Enter text to preview",
+        previewFailed: "Preview failed: {error}",
+      },
+      phases: {
+        uploading: "Uploading voice sample…",
+        cloning: "Cloning voice…",
+        done: "Clone complete",
       },
     },
     messages: {

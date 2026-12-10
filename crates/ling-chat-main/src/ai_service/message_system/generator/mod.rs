@@ -881,6 +881,8 @@ fn tts_translation_language(tts_type: &str, voice_lang: &str) -> Option<&'static
         ("gsv" | "opentts", "ko") => Some("ko"),
         ("cosyvoice", "en") => Some("en"),
         ("cosyvoice", "ko") => Some("ko"),
+        ("minimaxtts", "en") => Some("en"),
+        ("minimaxtts", "ko") => Some("ko"),
         ("cosyvoice", "de") => Some("de"),
         ("cosyvoice", "fr") => Some("fr"),
         ("cosyvoice", "ru") => Some("ru"),

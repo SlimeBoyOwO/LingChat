@@ -369,6 +369,8 @@ pub struct VoiceModel {
     pub sbv2_local_cloud_fallback_model: Option<String>,
     pub sbv2_local_cloud_fallback_speaker_id: Option<String>,
     pub cosyvoice_voice_id: Option<String>,
+    /// MiniMax TTS 音色 ID；留空时回退到全局 TTS 配置的默认音色
+    pub minimax_tts_voice_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

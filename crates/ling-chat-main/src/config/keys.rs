@@ -125,6 +125,18 @@ pub const OPENTTS_API_KEY: &str = "tts.opentts_api_key";
 pub const OPENTTS_MODEL: &str = "tts.opentts_model";
 pub const OPENTTS_VOICE: &str = "tts.opentts_voice";
 
+// ========== TTS MiniMax ==========
+pub const MINIMAX_TTS_API_URL: &str = "tts.minimax_tts_api_url";
+pub const MINIMAX_TTS_API_KEY: &str = "tts.minimax_tts_api_key";
+pub const MINIMAX_TTS_REUSE_LLM: &str = "tts.minimax_tts_reuse_llm";
+pub const MINIMAX_TTS_MODEL: &str = "tts.minimax_tts_model";
+pub const MINIMAX_TTS_VOICE: &str = "tts.minimax_tts_voice";
+pub const MINIMAX_TTS_SPEED: &str = "tts.minimax_tts_speed";
+pub const MINIMAX_TTS_VOL: &str = "tts.minimax_tts_vol";
+pub const MINIMAX_TTS_PITCH: &str = "tts.minimax_tts_pitch";
+pub const MINIMAX_TTS_EMOTION: &str = "tts.minimax_tts_emotion";
+pub const MINIMAX_TTS_VOICES: &str = "tts.minimax_tts_voices";
+
 // ========== TTS 音频参数 ==========
 pub const TTS_AUDIO_FORMAT: &str = "tts.audio_format";
 pub const VOICE_LANG: &str = "tts.voice_lang";

@@ -485,6 +485,91 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "text".to_string(),
                     },
                     ConfigSetting {
+                        key: keys::MINIMAX_TTS_REUSE_LLM.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_REUSE_LLM,
+                            &tts_defaults.minimax_tts_reuse_llm.to_string(),
+                        ),
+                        description: "MiniMax TTS 复用对话模型的 MiniMax 供应商（密钥与站点取自大模型供应商配置）"
+                            .to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_API_URL.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_API_URL,
+                            &tts_defaults.minimax_tts_api_url,
+                        ),
+                        description: "MiniMax TTS API 地址（复用供应商时跟随其站点）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_API_KEY.to_string(),
+                        value: read_setting(app, keys::MINIMAX_TTS_API_KEY, ""),
+                        description: "MiniMax TTS API 密钥（开启复用后不生效）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_MODEL.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_MODEL,
+                            &tts_defaults.minimax_tts_model,
+                        ),
+                        description: "MiniMax TTS 模型（speech-2.8-hd / speech-2.8-turbo / speech-2.6-hd / speech-2.6-turbo / speech-02-hd / speech-02-turbo / speech-01-hd / speech-01-turbo）"
+                            .to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_VOICE.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_VOICE,
+                            &tts_defaults.minimax_tts_voice,
+                        ),
+                        description: "MiniMax TTS 默认音色 ID（角色未单独指定时使用）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_SPEED.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_SPEED,
+                            &tts_defaults.minimax_tts_speed.to_string(),
+                        ),
+                        description: "MiniMax TTS 语速（0.5–2，默认 1）".to_string(),
+                        setting_type: "number".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_VOL.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_VOL,
+                            &tts_defaults.minimax_tts_vol.to_string(),
+                        ),
+                        description: "MiniMax TTS 音量（0–10，默认 1）".to_string(),
+                        setting_type: "number".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_PITCH.to_string(),
+                        value: read_setting(
+                            app,
+                            keys::MINIMAX_TTS_PITCH,
+                            &tts_defaults.minimax_tts_pitch.to_string(),
+                        ),
+                        description: "MiniMax TTS 音调（-12–12，默认 0）".to_string(),
+                        setting_type: "number".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MINIMAX_TTS_EMOTION.to_string(),
+                        value: read_setting(app, keys::MINIMAX_TTS_EMOTION, ""),
+                        description: "MiniMax TTS 情绪（auto 跟随对话情绪标签；留空由模型按文本自动匹配；也可填 happy / sad / angry / fearful / disgusted / surprised / calm，fluent 与 whisper 仅 speech-2.6 系列）"
+                            .to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
                         key: keys::COSYVOICE_API_KEY.to_string(),
                         value: read_setting(app, keys::COSYVOICE_API_KEY, ""),
                         description: "CosyVoice 云 API 密钥（语音克隆）".to_string(),

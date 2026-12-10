@@ -36,11 +36,12 @@ export interface SchemaContext {
   avatarModeOptions: FieldOption[];
   cloudVoices: any[];
   installedVoices: any[];
+  minimaxVoices: any[];
 }
 
 /** 角色信息页各 tab 的字段定义。纯数据，不含组件状态。 */
 export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> {
-  const { t, avatarModeOptions, cloudVoices, installedVoices } = ctx;
+  const { t, avatarModeOptions, cloudVoices, installedVoices, minimaxVoices } = ctx;
   return {
     basic: [
       { key: "ai_name", label: t("settings.characterInfo.fields.aiName"), type: "text" },
@@ -173,6 +174,7 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
           { label: t("settings.characterInfo.fields.localSbv2Api"), value: "localsbv2api" },
           { label: "indextts2", value: "indextts2" },
           { label: t("settings.characterInfo.fields.voiceCloneTts"), value: "cosyvoice" },
+          { label: t("settings.characterInfo.fields.minimaxTts"), value: "minimaxtts" },
         ],
       },
 
@@ -187,9 +189,16 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
             label: t("settings.characterInfo.voiceLangOptions.en"),
             value: "en",
             visibleIf: (s) =>
-              ["gsv", "opentts", "sbv2", "sbv2api", "indextts2", "fishs2", "cosyvoice"].includes(
-                s.tts_type,
-              ),
+              [
+                "gsv",
+                "opentts",
+                "sbv2",
+                "sbv2api",
+                "indextts2",
+                "fishs2",
+                "cosyvoice",
+                "minimaxtts",
+              ].includes(s.tts_type),
           },
           { label: t("settings.characterInfo.voiceLangOptions.ja"), value: "ja" },
           {
@@ -210,7 +219,7 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
           {
             label: t("settings.characterInfo.voiceLangOptions.ko"),
             value: "ko",
-            visibleIf: (s) => ["gsv", "opentts", "cosyvoice"].includes(s.tts_type),
+            visibleIf: (s) => ["gsv", "opentts", "cosyvoice", "minimaxtts"].includes(s.tts_type),
           },
           {
             label: t("settings.characterInfo.voiceLangOptions.pt"),
@@ -372,6 +381,24 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
                 value: voice.voice_id,
               })),
         visibleIf: (s) => s.tts_type === "cosyvoice",
+      },
+
+      // --- MiniMax TTS (minimaxtts) ---
+      {
+        key: "minimax_tts_voice_id",
+        parent: "voice_models",
+        label: t("settings.characterInfo.fields.minimaxTtsVoice"),
+        // 音色列表拉取成功时用下拉选择；未配置密钥等情况下退回手填
+        type: minimaxVoices.length > 0 ? "select" : "text",
+        dynamicOptions: () => [
+          { label: t("settings.characterInfo.fields.useGlobalVoice"), value: "" },
+          ...minimaxVoices.map((voice) => ({
+            label: voice.name ? `${voice.name} (${voice.voice_id})` : voice.voice_id,
+            value: voice.voice_id,
+          })),
+        ],
+        placeholder: t("settings.characterInfo.placeholders.minimaxTtsVoice"),
+        visibleIf: (s) => s.tts_type === "minimaxtts",
       },
 
       // --- Local SBV2 (localsbv2api) ---

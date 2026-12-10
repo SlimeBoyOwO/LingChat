@@ -389,6 +389,19 @@ export default {
         opentts_api_key: "OpenTTS API キー",
         opentts_model: "OpenTTS モデル名",
         opentts_voice: "OpenTTS voice / 音色識別子",
+        minimax_tts_reuse_llm:
+          "MiniMax TTS で対話モデルの MiniMax プロバイダーを再利用（キーとサイトは LLM プロバイダー設定から取得）",
+        minimax_tts_api_url: "MiniMax TTS API アドレス（プロバイダー再利用時はそのサイトに従う）",
+        minimax_tts_api_key: "MiniMax TTS API キー（再利用を有効にすると無効）",
+        minimax_tts_model:
+          "MiniMax TTS モデル（speech-2.8-hd / speech-2.8-turbo / speech-2.6-hd / speech-2.6-turbo / speech-02-hd / speech-02-turbo / speech-01-hd / speech-01-turbo）",
+        minimax_tts_voice:
+          "MiniMax TTS のデフォルト音色 ID（キャラクターが指定していない場合に使用）",
+        minimax_tts_speed: "MiniMax TTS の話速（0.5〜2、デフォルト 1）",
+        minimax_tts_vol: "MiniMax TTS の音量（0〜10、デフォルト 1）",
+        minimax_tts_pitch: "MiniMax TTS の音程（-12〜12、デフォルト 0）",
+        minimax_tts_emotion:
+          "MiniMax TTS の感情（auto は対話の感情タグに従う；空欄ならモデルがテキストから自動判定；happy / sad / angry / fearful / disgusted / surprised / calm も指定可、fluent と whisper は speech-2.6 シリーズのみ）",
         audio_format: "音声ファイル形式（wav / mp3 / flac / ogg など）",
       },
       workshop: {
@@ -601,9 +614,14 @@ export default {
       voiceDialect: "中国語方言",
 
       openttsVoice: "OpenTTS 音色識別子",
+      minimaxTts: "MiniMax TTS",
+      minimaxTtsVoice: "MiniMax 音色",
+      useGlobalVoice: "グローバル既定の音色を使用",
     },
     placeholders: {
       openttsVoice: "空欄の場合は詳細設定のグローバル音色識別子を使用します",
+      minimaxTtsVoice:
+        "空欄の場合は詳細設定のデフォルト音色を使用します。MiniMax の音色 ID を直接入力することもできます",
       fishS2Voice: "空欄の場合は詳細設定のデフォルト音色（paimeng）を使用します",
     },
     voiceLangOptions: {
@@ -1635,6 +1653,62 @@ export default {
         uploading: "音声サンプルをアップロード中…",
         submitting: "クローン作成タスクを送信中…",
         submitted: "審査に提出しました…",
+      },
+    },
+    minimax: {
+      title: "MiniMax TTS カスタム音色",
+      subtitle:
+        "MiniMax の音色クローンを使い、音声サンプルから専用音色を作成します。キャラクターの音声タイプで「MiniMax TTS」を選ぶと使用できます",
+      reuseLabel: "対話モデルの MiniMax プロバイダーを再利用",
+      reuseDesc: "有効にすると、キーとサイトは対話モデルのプロバイダー設定から取得されます",
+      keyPlaceholder: "MiniMax API キーを入力",
+      keyConfigured: "API キーは設定済み",
+      keyChange: "変更",
+      keySave: "保存",
+      configHint:
+        "現在の API アドレス：{url}、合成モデル：{model}（話速・音量・音程・感情などは詳細設定 → すべての設定 → TTS 設定 → アダプター URL で調整します）",
+      voicesLabel: "マイ音色（{count}）",
+      voicesEmpty:
+        "カスタム音色がまだありません。音声サンプルをアップロードして最初の音色を作成しましょう",
+      systemCount: "ほかに {count} 個のシステム音色をキャラクターの音声設定で直接選べます",
+      previewVoice: "試聴",
+      deleteVoice: "音色を削除",
+      voiceIdLabel: "音色 ID（必須）",
+      voiceIdPlaceholder: "8〜256 文字、先頭は英字、英数字・-・_ のみ",
+      voiceNameLabel: "音色名",
+      voiceNamePlaceholder: "表示用の名前（空欄可）",
+      pickSample: "音声サンプルを選択",
+      cloneTitle: "音色をクローン",
+      cloneSubtitle: "クリアな音声サンプルをアップロードして専用音色を作成します",
+      cloneHint:
+        "サンプルは mp3 / m4a / wav、長さ 10 秒〜5 分、20MB 以下、単独で明瞭に話し、BGM やノイズがないものが必要です。事前に個人または法人認証が必要で、クローン後 7 日以内に正式呼び出しがない場合は削除されます",
+      clone: "アップロードしてクローン",
+      cloning: "クローン中…",
+      previewTitle: "試聴",
+      previewSubtitle: "テキストを入力して音色を選択します",
+      previewPlaceholder: "試聴テキストを入力…",
+      previewVoiceLabel: "音色",
+      previewSelect: "音色を選択",
+      generating: "生成中…",
+      generate: "生成して再生",
+      notices: {
+        loadFailed: "MiniMax TTS 設定の読み込みに失敗: {error}",
+        saveFailed: "MiniMax TTS 設定の保存に失敗: {error}",
+        keySaved: "MiniMax API キーを保存しました",
+        reuseSaved: "再利用の設定を保存しました",
+        needIdAndSample: "音色 ID を入力し、音声サンプルを選択してください",
+        cloned: "音色を作成しました: {voiceId}。キャラクターの音声設定で選択できます",
+        cloneFailed: "音色のクローンに失敗: {error}",
+        deleteConfirm: "音色「{name}」を削除しますか？クラウドとローカル記録の両方が削除されます",
+        deleteTitle: "音色を削除",
+        deleteFailed: "音色の削除に失敗: {error}",
+        needPreviewText: "試聴テキストを入力してください",
+        previewFailed: "試聴に失敗: {error}",
+      },
+      phases: {
+        uploading: "音声サンプルをアップロード中…",
+        cloning: "音色をクローン中…",
+        done: "クローン完了",
       },
     },
     messages: {

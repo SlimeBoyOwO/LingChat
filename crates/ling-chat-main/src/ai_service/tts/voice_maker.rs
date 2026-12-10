@@ -19,6 +19,7 @@ use crate::ai_service::tts::adapters::cosyvoice::CosyvoiceAdapter;
 use crate::ai_service::tts::adapters::fish_s2::FishS2Adapter;
 use crate::ai_service::tts::adapters::gsv::{GSV_EMO_CATEGORIES, GsvAdapter};
 use crate::ai_service::tts::adapters::indextts::IndexTtsAdapter;
+use crate::ai_service::tts::adapters::minimax_tts::MinimaxTtsAdapter;
 use crate::ai_service::tts::adapters::opentts::OpenTtsAdapter;
 use crate::ai_service::tts::adapters::sbv2::Sbv2Adapter;
 use crate::ai_service::tts::adapters::sbv2api::Sbv2ApiAdapter;
@@ -42,6 +43,7 @@ pub struct TtsAvailability {
     pub fish_s2: bool,
     pub sbv2_local: bool,
     pub cosyvoice: bool,
+    pub minimax_tts: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -240,6 +242,9 @@ impl VoiceMaker {
         let sbv2_local = non_empty(&cfg.sbv2_local_voice_id);
         // CosyVoice 云端音色：角色选了 voice_id 即可用（Key 缺失在初始化时禁用）
         let cosyvoice = non_empty(&cfg.cosyvoice_voice_id);
+        // MiniMax TTS 可用性：角色级音色优先，全局 TTS 配置兜底，任一非空即可用
+        let minimax_tts = non_empty(&cfg.minimax_tts_voice_id)
+            || !self.tts_config.minimax_tts_voice.trim().is_empty();
 
         self.availability = TtsAvailability {
             sva,
@@ -252,6 +257,7 @@ impl VoiceMaker {
             fish_s2,
             sbv2_local,
             cosyvoice,
+            minimax_tts,
         };
     }
 
@@ -523,6 +529,50 @@ impl VoiceMaker {
                         adapter = adapter.with_language_hints(&self.lang);
                     }
                     self.provider.cosyvoice = Some(Arc::new(adapter));
+                }
+            },
+            "minimaxtts" if self.availability.minimax_tts => {
+                // 角色级音色优先；为空时回退到全局 TTS 配置的默认音色
+                let voice = if non_empty(&cfg.minimax_tts_voice_id) {
+                    cfg.minimax_tts_voice_id.clone().unwrap_or_default()
+                } else {
+                    self.tts_config.minimax_tts_voice.clone()
+                };
+                let api_key = self
+                    .tts_config
+                    .minimax_tts_api_key
+                    .clone()
+                    .unwrap_or_default();
+                if api_key.trim().is_empty() {
+                    tracing::warn!(
+                        "MiniMax TTS API 密钥未设置（可开启复用对话模型的 MiniMax 供应商），禁用 TTS"
+                    );
+                    self.provider.disable();
+                } else {
+                    match MinimaxTtsAdapter::new(
+                        self.tts_config.minimax_tts_api_url.clone(),
+                        api_key,
+                        self.tts_config.minimax_tts_model.clone(),
+                        voice,
+                        self.tts_config.minimax_tts_speed,
+                        self.tts_config.minimax_tts_vol,
+                        self.tts_config.minimax_tts_pitch,
+                        self.tts_config.minimax_tts_emotion.clone(),
+                        self.audio_format.clone(),
+                        self.lang.clone(),
+                    ) {
+                        Ok(adapter) => {
+                            // 实际格式可能与全局格式不同（不受支持时回退 mp3），扩展名需一致
+                            let format = adapter.audio_format().to_string();
+                            self.audio_format = format.clone();
+                            self.provider.audio_format = format;
+                            self.provider.minimax_tts = Some(Arc::new(adapter));
+                        },
+                        Err(e) => {
+                            tracing::warn!("MiniMax TTS 初始化失败: {e}");
+                            self.provider.disable();
+                        },
+                    }
                 }
             },
             "indextts2" => {

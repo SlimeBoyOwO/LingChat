@@ -515,6 +515,215 @@
         </div>
       </GlassSection>
     </div>
+
+    <!-- MiniMax TTS 自定义音色 -->
+    <div class="space-y-7 border-t border-(--rule) pt-7">
+      <div class="flex items-start gap-3 px-1">
+        <Mic2 :size="18" class="mt-0.5 shrink-0 text-(--stage-accent)" />
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold">{{ t("settings.tts.minimax.title") }}</h3>
+          <p class="mt-1 text-xs leading-relaxed text-(--muted)">
+            {{ t("settings.tts.minimax.subtitle") }}
+          </p>
+        </div>
+      </div>
+
+      <GlassSection>
+        <GlassRow
+          :title="t('settings.tts.minimax.reuseLabel')"
+          :desc="t('settings.tts.minimax.reuseDesc')"
+        >
+          <Toggle
+            :checked="minimaxReuse"
+            :disabled="minimaxSaving"
+            @change="(v: boolean) => saveMinimaxReuse(v)"
+          />
+        </GlassRow>
+        <div v-if="!minimaxReuse" class="flex flex-wrap items-center gap-2 px-4 py-3.5 md:px-5">
+          <KeyRound :size="16" class="shrink-0 text-(--muted)" />
+          <input
+            v-model="minimaxKey"
+            type="password"
+            class="stage-field min-w-40 flex-1 py-2 sm:max-w-80"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="
+              minimaxKeyConfigured
+                ? t('settings.tts.minimax.keyConfigured')
+                : t('settings.tts.minimax.keyPlaceholder')
+            "
+            :disabled="minimaxKeyConfigured || minimaxSaving"
+          />
+          <button
+            v-if="minimaxKeyConfigured"
+            type="button"
+            class="stage-btn"
+            :disabled="minimaxSaving"
+            @click="minimaxKeyConfigured = false"
+          >
+            <KeyRound :size="15" />
+            {{ t("settings.tts.minimax.keyChange") }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="stage-btn-primary"
+            :disabled="!minimaxKey.trim() || minimaxSaving"
+            @click="saveMinimaxKey"
+          >
+            {{ t("settings.tts.minimax.keySave") }}
+          </button>
+        </div>
+        <p class="px-4 pb-3.5 text-xs leading-relaxed text-(--muted) md:px-5">
+          {{ t("settings.tts.minimax.configHint", { url: minimaxApiUrl, model: minimaxModel }) }}
+        </p>
+      </GlassSection>
+
+      <GlassSection
+        :title="t('settings.tts.minimax.voicesLabel', { count: minimaxCustomVoices.length })"
+      >
+        <p v-if="minimaxCustomVoices.length === 0" class="py-6 text-center text-sm text-(--muted)">
+          {{ t("settings.tts.minimax.voicesEmpty") }}
+        </p>
+        <div
+          v-for="voice in minimaxCustomVoices"
+          :key="voice.voice_id"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-(--rule) px-4 py-3 first:border-t-0 md:px-5"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-sm">{{ voice.name || voice.voice_id }}</p>
+            <p class="truncate font-mono text-xs text-(--muted)">{{ voice.voice_id }}</p>
+          </div>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="stage-icon-btn disabled:pointer-events-none disabled:opacity-40"
+              :title="t('settings.tts.minimax.previewVoice')"
+              :aria-label="t('settings.tts.minimax.previewVoice')"
+              :disabled="!minimaxKeyConfigured || minimaxPreviewing"
+              @click="previewMinimaxVoice(voice)"
+            >
+              <Play :size="15" />
+            </button>
+            <button
+              type="button"
+              class="stage-icon-btn hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-40"
+              :title="t('settings.tts.minimax.deleteVoice')"
+              :aria-label="t('settings.tts.minimax.deleteVoice')"
+              :disabled="!minimaxKeyConfigured || minimaxCloning"
+              @click="removeMinimaxVoice(voice)"
+            >
+              <Trash2 :size="15" />
+            </button>
+          </div>
+        </div>
+        <p class="border-t border-(--rule) px-4 py-3 text-xs text-(--muted) md:px-5">
+          {{ t("settings.tts.minimax.systemCount", { count: minimaxSystemCount }) }}
+        </p>
+      </GlassSection>
+
+      <GlassSection
+        :title="t('settings.tts.minimax.cloneTitle')"
+        :desc="t('settings.tts.minimax.cloneSubtitle')"
+      >
+        <GlassRow :title="t('settings.tts.minimax.voiceIdLabel')" stack>
+          <input
+            v-model="minimaxVoiceId"
+            class="stage-field"
+            maxlength="256"
+            :placeholder="t('settings.tts.minimax.voiceIdPlaceholder')"
+            :disabled="!minimaxKeyConfigured || minimaxCloning"
+          />
+        </GlassRow>
+        <GlassRow :title="t('settings.tts.minimax.voiceNameLabel')" stack>
+          <input
+            v-model="minimaxVoiceName"
+            class="stage-field"
+            maxlength="32"
+            :placeholder="t('settings.tts.minimax.voiceNamePlaceholder')"
+            :disabled="!minimaxKeyConfigured || minimaxCloning"
+          />
+        </GlassRow>
+        <div class="space-y-3 px-4 py-3.5 md:px-5">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              class="stage-btn min-w-0"
+              :disabled="!minimaxKeyConfigured || minimaxCloning"
+              @click="pickMinimaxSample"
+            >
+              <FileArchive :size="15" class="shrink-0" />
+              <span class="max-w-60 truncate">
+                {{
+                  minimaxSamplePath
+                    ? minimaxSamplePath.split(/[\\/]/).pop()
+                    : t("settings.tts.minimax.pickSample")
+                }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="stage-btn-primary"
+              :disabled="!minimaxKeyConfigured || minimaxCloning || !minimaxSamplePath"
+              @click="cloneMinimaxVoice"
+            >
+              <LoaderCircle v-if="minimaxCloning" :size="15" class="animate-spin" />
+              <Mic2 v-else :size="15" />
+              {{
+                minimaxCloning ? t("settings.tts.minimax.cloning") : t("settings.tts.minimax.clone")
+              }}
+            </button>
+          </div>
+          <p class="text-xs leading-relaxed text-(--muted)">
+            {{ t("settings.tts.minimax.cloneHint") }}
+          </p>
+        </div>
+      </GlassSection>
+
+      <GlassSection
+        :title="t('settings.tts.minimax.previewTitle')"
+        :desc="t('settings.tts.minimax.previewSubtitle')"
+      >
+        <div class="px-4 py-3.5 md:px-5">
+          <textarea
+            v-model="minimaxPreviewText"
+            class="stage-field min-h-28 resize-y"
+            maxlength="500"
+            :placeholder="t('settings.tts.minimax.previewPlaceholder')"
+            :disabled="!minimaxKeyConfigured"
+          ></textarea>
+        </div>
+        <GlassRow :title="t('settings.tts.minimax.previewVoiceLabel')">
+          <select
+            v-model="minimaxPreviewVoice"
+            class="stage-field w-56 max-w-full cursor-pointer py-2"
+            :disabled="!minimaxKeyConfigured || minimaxVoices.length === 0"
+          >
+            <option value="">{{ t("settings.tts.minimax.previewSelect") }}</option>
+            <option v-for="voice in minimaxVoices" :key="voice.voice_id" :value="voice.voice_id">
+              {{ voice.name ? `${voice.name} (${voice.voice_id})` : voice.voice_id }}
+            </option>
+          </select>
+        </GlassRow>
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 md:px-5">
+          <button
+            type="button"
+            class="stage-btn-primary"
+            :disabled="!minimaxKeyConfigured || !minimaxPreviewVoice || minimaxPreviewing"
+            @click="runMinimaxPreview"
+          >
+            <LoaderCircle v-if="minimaxPreviewing" :size="15" class="animate-spin" />
+            <Play v-else :size="15" />
+            {{
+              minimaxPreviewing
+                ? t("settings.tts.minimax.generating")
+                : t("settings.tts.minimax.generate")
+            }}
+          </button>
+          <audio ref="minimaxAudioRef" controls class="h-9 min-w-48 flex-1" />
+        </div>
+      </GlassSection>
+    </div>
   </div>
 </template>
 
@@ -545,6 +754,8 @@ import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import * as TtsLocal from "@/api/services/tts/tts-local";
 import * as TtsCosyvoice from "@/api/services/tts/tts-cosyvoice";
+import * as TtsMinimax from "@/api/services/tts/tts-minimax";
+import { saveEnvConfigSettings } from "@/api/services/config";
 import { speedToLengthScale } from "@/utils/tts/tts-speed";
 import { catalogRowState } from "@/utils/tts/tts-download-state";
 import type {
@@ -593,7 +804,29 @@ const cosySamplePath = ref("");
 const cosyRegistering = ref(false);
 const cosyPreviewVoice = ref("");
 const cosyPreviewing = ref(false);
-// 参考音频语言(cosyvoice-v3.5-flash 的 language_hints 官方支持范围)
+// MiniMax TTS 自定义音色
+const minimaxKey = ref("");
+const minimaxKeyConfigured = ref(false);
+const minimaxReuse = ref(false);
+const minimaxApiUrl = ref("");
+const minimaxModel = ref("");
+const minimaxVoices = ref<TtsMinimax.MinimaxVoiceView[]>([]);
+const minimaxVoiceId = ref("");
+const minimaxVoiceName = ref("");
+const minimaxSamplePath = ref("");
+const minimaxCloning = ref(false);
+const minimaxSaving = ref(false);
+const minimaxPreviewVoice = ref("");
+const minimaxPreviewText = ref("");
+const minimaxPreviewing = ref(false);
+const minimaxAudioRef = ref<HTMLAudioElement | null>(null);
+let minimaxAudioUrl: string | null = null;
+const minimaxCustomVoices = computed(() =>
+  minimaxVoices.value.filter((voice) => voice.kind !== "system"),
+);
+const minimaxSystemCount = computed(
+  () => minimaxVoices.value.filter((voice) => voice.kind === "system").length,
+); // 参考音频语言(cosyvoice-v3.5-flash 的 language_hints 官方支持范围)
 const COSYVOICE_LANGUAGES = [
   "zh",
   "en",
@@ -1096,6 +1329,7 @@ onMounted(async () => {
   await loadLocalTtsSwitch();
   await refreshAll();
   await loadCosyvoice();
+  await loadMinimax();
   // 审核状态轮询(每 5s;终态自动停止,失败自动暂停)
   statusTimer = setInterval(startStatusPolling, 5000);
   startStatusPolling();
@@ -1131,6 +1365,7 @@ onUnmounted(() => {
   stopStatusPolling();
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   if (cosyAudioUrl) URL.revokeObjectURL(cosyAudioUrl);
+  if (minimaxAudioUrl) URL.revokeObjectURL(minimaxAudioUrl);
   unlistenProgress?.();
   unlistenProgress = null;
   unlistenInstallComplete?.();
@@ -1279,6 +1514,168 @@ async function runCosyPreview(): Promise<void> {
     };
   } finally {
     cosyPreviewing.value = false;
+  }
+}
+
+// ---- MiniMax TTS 自定义音色 ----
+async function loadMinimax(): Promise<void> {
+  try {
+    const cfg = await TtsMinimax.getConfig();
+    minimaxKeyConfigured.value = cfg.api_key_configured;
+    minimaxReuse.value = cfg.reuse_llm;
+    minimaxApiUrl.value = cfg.api_url;
+    minimaxModel.value = cfg.model;
+    if (!cfg.api_key_configured) {
+      minimaxVoices.value = [];
+      return;
+    }
+    const voices = await TtsMinimax.listVoices();
+    minimaxVoices.value = voices;
+    if (!voices.some((voice) => voice.voice_id === minimaxPreviewVoice.value)) {
+      minimaxPreviewVoice.value = voices[0]?.voice_id ?? "";
+    }
+  } catch (e) {
+    notice.value = {
+      kind: "error",
+      text: t("settings.tts.minimax.notices.loadFailed", { error: errorText(e) }),
+    };
+  }
+}
+
+// 复用开关与密钥走通用设置命令，写入后回读真实状态
+async function saveMinimaxSettings(
+  values: Record<string, string>,
+  successKey: string,
+): Promise<boolean> {
+  minimaxSaving.value = true;
+  try {
+    await saveEnvConfigSettings(values);
+    notice.value = { kind: "success", text: t(successKey) };
+    await loadMinimax();
+    return true;
+  } catch (e) {
+    notice.value = {
+      kind: "error",
+      text: t("settings.tts.minimax.notices.saveFailed", { error: errorText(e) }),
+    };
+    await loadMinimax();
+    return false;
+  } finally {
+    minimaxSaving.value = false;
+  }
+}
+
+async function saveMinimaxReuse(checked: boolean): Promise<void> {
+  await saveMinimaxSettings(
+    { "tts.minimax_tts_reuse_llm": checked ? "true" : "false" },
+    "settings.tts.minimax.notices.reuseSaved",
+  );
+}
+
+async function saveMinimaxKey(): Promise<void> {
+  const key = minimaxKey.value.trim();
+  if (!key) return;
+  const saved = await saveMinimaxSettings(
+    { "tts.minimax_tts_api_key": key },
+    "settings.tts.minimax.notices.keySaved",
+  );
+  if (saved) minimaxKey.value = "";
+}
+
+async function pickMinimaxSample(): Promise<void> {
+  // Android 上 plugin-dialog 的 extensions 字段是 MIME 类型(非扩展名),需特判
+  const filters = /android/i.test(navigator.userAgent)
+    ? [{ name: "Audio sample", extensions: ["audio/wav", "audio/mpeg", "audio/mp4"] }]
+    : [{ name: "Audio sample", extensions: ["wav", "mp3", "m4a"] }];
+  const selection = await open({ multiple: false, filters });
+  const path = selectedPath(selection);
+  if (path) minimaxSamplePath.value = path;
+}
+
+async function cloneMinimaxVoice(): Promise<void> {
+  const voiceId = minimaxVoiceId.value.trim();
+  if (!voiceId || !minimaxSamplePath.value) {
+    notice.value = { kind: "error", text: t("settings.tts.minimax.notices.needIdAndSample") };
+    return;
+  }
+  minimaxCloning.value = true;
+  notice.value = null;
+  try {
+    const record = await TtsMinimax.cloneVoice(
+      voiceId,
+      minimaxVoiceName.value.trim(),
+      minimaxSamplePath.value,
+      "",
+      (phase) => {
+        notice.value = { kind: "success", text: t(`settings.tts.minimax.phases.${phase}`) };
+      },
+    );
+    notice.value = {
+      kind: "success",
+      text: t("settings.tts.minimax.notices.cloned", { voiceId: record.voice_id }),
+    };
+    minimaxVoiceId.value = "";
+    minimaxVoiceName.value = "";
+    minimaxSamplePath.value = "";
+    await loadMinimax();
+  } catch (e) {
+    notice.value = {
+      kind: "error",
+      text: t("settings.tts.minimax.notices.cloneFailed", { error: errorText(e) }),
+    };
+  } finally {
+    minimaxCloning.value = false;
+  }
+}
+
+async function removeMinimaxVoice(voice: TtsMinimax.MinimaxVoiceView): Promise<void> {
+  const confirmed = await dialogStore.confirm(
+    t("settings.tts.minimax.notices.deleteConfirm", { name: voice.name || voice.voice_id }),
+    t("settings.tts.minimax.notices.deleteTitle"),
+  );
+  if (!confirmed) return;
+  try {
+    await TtsMinimax.deleteVoice(voice.voice_id, voice.kind);
+    await loadMinimax();
+  } catch (e) {
+    notice.value = {
+      kind: "error",
+      text: t("settings.tts.minimax.notices.deleteFailed", { error: errorText(e) }),
+    };
+  }
+}
+
+async function previewMinimaxVoice(voice: TtsMinimax.MinimaxVoiceView): Promise<void> {
+  minimaxPreviewVoice.value = voice.voice_id;
+  await runMinimaxPreview();
+}
+
+async function runMinimaxPreview(): Promise<void> {
+  if (!minimaxPreviewVoice.value) return;
+  const text = minimaxPreviewText.value.trim();
+  if (!text) {
+    notice.value = { kind: "error", text: t("settings.tts.minimax.notices.needPreviewText") };
+    return;
+  }
+  minimaxPreviewing.value = true;
+  notice.value = null;
+  try {
+    const bytes = await TtsMinimax.synthesizePreview(minimaxPreviewVoice.value, text);
+    if (minimaxAudioUrl) URL.revokeObjectURL(minimaxAudioUrl);
+    minimaxAudioUrl = URL.createObjectURL(new Blob([toAudioBuffer(bytes)], { type: "audio/wav" }));
+    await nextTick();
+    if (minimaxAudioRef.value) {
+      minimaxAudioRef.value.src = minimaxAudioUrl;
+      await minimaxAudioRef.value.play();
+    }
+  } catch (e) {
+    console.error("[minimax] 试听失败", e);
+    notice.value = {
+      kind: "error",
+      text: t("settings.tts.minimax.notices.previewFailed", { error: errorText(e) }),
+    };
+  } finally {
+    minimaxPreviewing.value = false;
   }
 }
 

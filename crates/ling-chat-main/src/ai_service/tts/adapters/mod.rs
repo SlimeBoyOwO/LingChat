@@ -9,6 +9,7 @@
 //! - [`aivis`] — AIVIS Cloud API (`/v1/tts/synthesize`)
 //! - [`fish_s2`] — Fish Audio S2 / s2.cpp (`/generate`)
 //! - [`opentts`] — OpenAI TTS API (`/v1/audio/speech`)
+//! - [`minimax_tts`] — MiniMax T2A v2 (`/v1/t2a_v2`)
 //! - [`indextts`] — IndexTTS2 presets (`/voice/indextts/presets`)
 
 pub mod aivis;
@@ -17,6 +18,7 @@ pub mod cosyvoice;
 pub mod fish_s2;
 pub mod gsv;
 pub mod indextts;
+pub mod minimax_tts;
 pub mod opentts;
 pub mod sbv2;
 pub mod sbv2api;

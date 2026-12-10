@@ -594,8 +594,10 @@ async function discardDraft() {
 const {
   installedVoices,
   cloudVoices,
+  minimaxVoices,
   refreshLocalVoices,
   refreshCloudVoices,
+  refreshMinimaxVoices,
   ensureVoiceModels,
   migrateLegacyVoiceModelFields,
   GSV_EMO_CATEGORIES,
@@ -706,6 +708,7 @@ const schemas = computed(() =>
     avatarModeOptions: avatarModeOptions.value,
     cloudVoices: cloudVoices.value,
     installedVoices: installedVoices.value,
+    minimaxVoices: minimaxVoices.value,
   }),
 );
 
@@ -883,6 +886,10 @@ watch(
       }
       // 云端音色:cosyvoice 下拉随时需要（与 tts_type 无关）
       void refreshCloudVoices();
+      // MiniMax 音色:仅 minimaxtts 需要
+      if (ttsType === "minimaxtts") {
+        void refreshMinimaxVoices();
+      }
     }
   },
 );

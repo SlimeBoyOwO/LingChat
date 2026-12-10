@@ -116,6 +116,21 @@ pub fn save_settings(
         validate_u32_setting(&values, key, label, 0, MAX_MEMORY_SECTION_CHARS)?;
     }
 
+    for (key, label, min, max) in [
+        (keys::MINIMAX_TTS_SPEED, "MiniMax TTS 语速", 0.5, 2.0),
+        (keys::MINIMAX_TTS_VOL, "MiniMax TTS 音量", 0.01, 10.0),
+        (keys::MINIMAX_TTS_PITCH, "MiniMax TTS 音调", -12.0, 12.0),
+    ] {
+        if let Some(raw) = values.get(key) {
+            let value = raw
+                .parse::<f64>()
+                .map_err(|_| format!("{label} 必须是数字"))?;
+            if !(min..=max).contains(&value) {
+                return Err(format!("{label} 必须在 {min}–{max} 之间"));
+            }
+        }
+    }
+
     let memory_settings_changed = values.keys().any(|key| {
         matches!(
             key.as_str(),

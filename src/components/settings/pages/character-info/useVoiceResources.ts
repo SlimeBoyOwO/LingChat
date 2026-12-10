@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import * as TtsLocal from "@/api/services/tts/tts-local";
 import * as TtsCosyvoice from "@/api/services/tts/tts-cosyvoice";
+import * as TtsMinimax from "@/api/services/tts/tts-minimax";
 
 /** 语音模型字段的旧位置清单，迁移时统一搬进 voice_models。 */
 const voiceModelKeys = [
@@ -26,6 +27,7 @@ const GSV_EMO_CATEGORIES = ["吃惊", "开心", "恐惧", "难过", "生气", "�
 export function useVoiceResources(localSettings: Ref<any>) {
   const installedVoices = ref<TtsLocal.VoiceRecord[]>([]);
   const cloudVoices = ref<TtsCosyvoice.CosyVoiceView[]>([]);
+  const minimaxVoices = ref<TtsMinimax.MinimaxVoiceView[]>([]);
 
   async function refreshLocalVoices(): Promise<void> {
     try {
@@ -43,6 +45,15 @@ export function useVoiceResources(localSettings: Ref<any>) {
     } catch (error) {
       console.warn("refreshCloudVoices failed", error);
       cloudVoices.value = [];
+    }
+  }
+
+  async function refreshMinimaxVoices(): Promise<void> {
+    try {
+      minimaxVoices.value = await TtsMinimax.listVoices();
+    } catch (error) {
+      console.warn("refreshMinimaxVoices failed", error);
+      minimaxVoices.value = [];
     }
   }
 
@@ -117,8 +128,10 @@ export function useVoiceResources(localSettings: Ref<any>) {
   return {
     installedVoices,
     cloudVoices,
+    minimaxVoices,
     refreshLocalVoices,
     refreshCloudVoices,
+    refreshMinimaxVoices,
     ensureVoiceModels,
     migrateLegacyVoiceModelFields,
     GSV_EMO_CATEGORIES,
