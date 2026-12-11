@@ -27,27 +27,17 @@
             :page-label="t('imageGeneration.previewTitle')"
           >
             <template #index>
-              <!-- 供应商 slip：对齐成就手记的收集进度卡片 -->
-              <div class="mt-4 mb-4 rounded-xl border border-(--rule) bg-(--slip) px-4 pt-3.5 pb-3">
-                <div class="flex items-center justify-between gap-3">
-                  <div class="min-w-0">
-                    <p class="text-xs font-medium text-(--muted)">
-                      {{ t("imageGeneration.defaultProvider") }}
-                    </p>
-                    <p class="mt-1 truncate text-sm font-semibold" :title="active?.label">
-                      {{ active?.label ?? t("imageGeneration.noProvider") }}
-                    </p>
-                    <p v-if="active?.settings.model" class="mt-0.5 truncate text-xs text-(--muted)">
-                      {{ active.settings.model }}
-                    </p>
-                  </div>
-                  <span
-                    aria-hidden="true"
-                    class="grid size-11 shrink-0 -rotate-12 place-items-center rounded-full border border-dashed border-current text-(--earned) outline outline-offset-2 outline-current"
-                  >
-                    <ImagePlus :size="23" :stroke-width="1.5" />
-                  </span>
-                </div>
+              <!-- 供应商信息：普通文字展示，不带卡片与印章 -->
+              <div class="mt-4 mb-4">
+                <p class="text-xs font-medium text-(--muted)">
+                  {{ t("imageGeneration.defaultProvider") }}
+                </p>
+                <p class="mt-1 truncate text-sm font-semibold" :title="active?.label">
+                  {{ active?.label ?? t("imageGeneration.noProvider") }}
+                </p>
+                <p v-if="active?.settings.model" class="mt-0.5 truncate text-xs text-(--muted)">
+                  {{ active.settings.model }}
+                </p>
                 <button
                   type="button"
                   :class="linkClass"
@@ -55,7 +45,7 @@
                   :disabled="busy"
                   @click="ui.openImageProviders()"
                 >
-                  <Settings2 :size="14" />{{ t("imageGeneration.manage") }}
+                  {{ t("imageGeneration.manage") }}
                 </button>
               </div>
               <nav class="flex flex-col gap-4" :aria-label="t('imageGeneration.title')">
@@ -436,7 +426,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from "vue";
-import { ChevronRight, ImagePlus, Palette, Settings2, SlidersHorizontal, X } from "@lucide/vue";
+import { ChevronRight, ImagePlus, Palette, SlidersHorizontal, X } from "@lucide/vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import JournalBook from "@/components/ui/JournalBook.vue";
