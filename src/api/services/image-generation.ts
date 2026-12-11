@@ -9,6 +9,10 @@ export interface ImageGenerationSettings {
   size: string;
   quality: string;
   codex_background: "auto" | "opaque" | "transparent";
+  codex_output_format: string;
+  codex_output_compression: number | null;
+  codex_moderation: string;
+  codex_input_fidelity: string;
   timeout_secs: number;
   novelai: NovelAiSettings;
 }
@@ -61,6 +65,16 @@ export interface NovelAiGenerationParameters {
   sm_dyn?: boolean | null;
   strength?: number | null;
   noise?: number | null;
+}
+/** 单次背景生成的 Codex 参数覆盖；省略的字段沿用供应商配置。 */
+export interface CodexGenerationParameters {
+  size?: string | null;
+  quality?: string | null;
+  background?: "auto" | "opaque" | "transparent" | null;
+  output_format?: string | null;
+  output_compression?: number | null;
+  moderation?: string | null;
+  input_fidelity?: string | null;
 }
 export interface ImageProviderInfo {
   id: string;
@@ -116,6 +130,7 @@ export const generateImage = (
   negativePrompt: string | null = null,
   expectedProfileId?: string,
   parameters?: NovelAiGenerationParameters,
+  codexParameters?: CodexGenerationParameters,
 ) =>
   invoke<GeneratedImage>("generate_image", {
     expectedProfileId,
@@ -126,6 +141,7 @@ export const generateImage = (
       reference_image: referenceImage,
       negative_prompt: negativePrompt,
       parameters,
+      codex_parameters: codexParameters,
     },
   });
 export interface AlbumPhoto {

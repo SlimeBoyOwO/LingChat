@@ -18,6 +18,24 @@ export default {
     high: "High",
     opaque: "Opaque",
     transparent: "Transparent",
+    resolutionHint:
+      "Pick an official size; custom sizes must be multiples of 16 with an aspect ratio up to 3:1.",
+    qualityHint: "Low is for quick drafts; high adds detail but is slower and costs more.",
+    backgroundHint: "Transparency is model-dependent and requires PNG/WebP output.",
+    outputFormat: "Output format",
+    outputFormatHint:
+      "PNG by default; JPEG is faster, WebP is smaller. A compression slider appears for both.",
+    formatPng: "PNG (default)",
+    outputCompression: "Output compression",
+    outputCompressionHint:
+      "JPEG/WebP only; higher means stronger compression and smaller files, 100 disables it.",
+    moderation: "Content moderation",
+    moderationHint:
+      "Auto applies standard filtering; low is less restrictive. Content must still follow the platform policy.",
+    inputFidelity: "Input fidelity (reference)",
+    inputFidelityHint:
+      "How closely edits preserve reference details; gpt-image-2 and newer are always high fidelity.",
+    followConfig: "Follow config",
   },
   defaultProvider: "Default image provider",
   defaultBadge: "Default",

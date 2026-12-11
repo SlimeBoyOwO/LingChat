@@ -132,7 +132,7 @@
                     </ToolField>
                   </div>
                 </div>
-                <div v-if="isNovelAi">
+                <div v-if="isNovelAi || isCodex">
                   <button
                     type="button"
                     class="flex w-full items-center gap-2 py-1.5 text-left text-sm font-bold hover:text-(--rose)"
@@ -153,195 +153,215 @@
                     v-show="paramsOpen"
                     class="mt-1 grid grid-cols-2 gap-3 max-md:landscape:grid-cols-1"
                   >
-                    <ToolField
-                      :label="t('imageGeneration.width')"
-                      :hint="t('imageGeneration.widthHint')"
-                    >
-                      <ToolInput
-                        :model-value="paramOverrides.width ?? ''"
-                        class="stage-field"
-                        type="number"
-                        :min="64"
-                        :max="4096"
-                        :step="64"
-                        :disabled="busy"
-                        @update:model-value="setParam('width', $event)"
-                      />
-                    </ToolField>
-                    <ToolField
-                      :label="t('imageGeneration.height')"
-                      :hint="t('imageGeneration.heightHint')"
-                    >
-                      <ToolInput
-                        :model-value="paramOverrides.height ?? ''"
-                        class="stage-field"
-                        type="number"
-                        :min="64"
-                        :max="4096"
-                        :step="64"
-                        :disabled="busy"
-                        @update:model-value="setParam('height', $event)"
-                      />
-                    </ToolField>
-                    <ToolParamSlider
-                      :label="t('imageGeneration.steps')"
-                      :model-value="paramOverrides.steps ?? null"
-                      :fallback="defaults.steps"
-                      :min="1"
-                      :max="50"
-                      :step="1"
-                      :hint="t('imageGeneration.stepsHint')"
-                      :disabled="busy"
-                      @update:model-value="paramOverrides.steps = $event"
-                    />
-                    <ToolParamSlider
-                      :label="t('imageGeneration.scale')"
-                      :model-value="paramOverrides.scale ?? null"
-                      :fallback="defaults.scale"
-                      :min="1"
-                      :max="20"
-                      :step="0.5"
-                      :hint="t('imageGeneration.scaleHint')"
-                      :disabled="busy"
-                      @update:model-value="paramOverrides.scale = $event"
-                    />
-                    <ToolField
-                      :label="t('imageGeneration.sampler')"
-                      :hint="t('imageGeneration.samplerHint')"
-                    >
-                      <ToolSelect
-                        :model-value="samplerSelect"
-                        class="stage-field"
-                        :disabled="busy"
-                        @update:model-value="setSampler"
-                      >
-                        <option value="">{{ t("imageGeneration.followDefault") }}</option>
-                        <option v-for="s in SAMPLERS" :key="s" :value="s">{{ s }}</option>
-                        <option value="__custom">{{ t("imageGeneration.samplerCustom") }}</option>
-                      </ToolSelect>
-                      <ToolInput
-                        v-if="samplerCustom"
-                        :model-value="paramOverrides.sampler ?? ''"
-                        class="stage-field mt-2"
-                        :disabled="busy"
-                        :placeholder="t('imageGeneration.samplerCustomPlaceholder')"
-                        @update:model-value="setParam('sampler', $event)"
-                      />
-                    </ToolField>
-                    <ToolField
-                      :label="t('imageGeneration.seed')"
-                      :hint="t('imageGeneration.seedHint')"
-                    >
-                      <div class="mt-2 flex gap-2">
-                        <ToolInput
-                          class="stage-field min-w-0 flex-1"
-                          :model-value="paramOverrides.seed ?? ''"
-                          type="number"
-                          :min="0"
-                          :max="4294967295"
-                          :step="1"
+                    <template v-if="isCodex">
+                      <div class="col-span-full flex flex-col gap-3">
+                        <CodexOptionRows
+                          :model-value="codexRows"
+                          :model="active?.settings.model ?? ''"
                           :disabled="busy"
-                          @update:model-value="setParam('seed', $event)"
+                          overrides
+                          :config-background="active?.settings.codex_background"
+                          :config-format="active?.settings.codex_output_format"
+                          @update:model-value="codexRows = $event"
                         />
-                        <button
-                          type="button"
-                          class="stage-btn shrink-0"
-                          :disabled="busy"
-                          @click="randomSeed"
-                        >
-                          {{ t("imageGeneration.randomSeed") }}
-                        </button>
                       </div>
-                    </ToolField>
-                    <ToolParamSlider
-                      :label="t('imageGeneration.cfgRescale')"
-                      :model-value="paramOverrides.cfg_rescale ?? null"
-                      :fallback="defaults.cfg_rescale"
-                      :min="0"
-                      :max="1"
-                      :step="0.05"
-                      :hint="t('imageGeneration.cfgRescaleHint')"
-                      :disabled="busy"
-                      @update:model-value="paramOverrides.cfg_rescale = $event"
-                    />
-                    <ToolParamSlider
-                      :label="t('imageGeneration.skipCfgAboveSigma')"
-                      :model-value="paramOverrides.skip_cfg_above_sigma ?? null"
-                      :fallback="0"
-                      :min="0"
-                      :max="60"
-                      :step="1"
-                      :hint="t('imageGeneration.skipCfgHint')"
-                      :disabled="busy"
-                      @update:model-value="setSigma"
-                    />
-                    <ToolField
-                      class="col-span-full"
-                      :label="t('imageGeneration.noiseSchedule')"
-                      :hint="t('imageGeneration.noiseScheduleHint')"
-                    >
-                      <ToolSelect
-                        :model-value="paramOverrides.noise_schedule ?? ''"
-                        class="stage-field"
-                        :disabled="busy"
-                        @update:model-value="setParam('noise_schedule', $event)"
-                      >
-                        <option value="">{{ t("imageGeneration.noiseScheduleAuto") }}</option>
-                        <option value="native">native</option>
-                        <option value="karras">karras</option>
-                        <option value="exponential">exponential</option>
-                        <option value="polyexponential">polyexponential</option>
-                      </ToolSelect>
-                    </ToolField>
-                    <div class="col-span-full block">
-                      <span class="text-sm font-medium text-(--ink)">{{
-                        t("imageGeneration.smeaMode")
-                      }}</span>
-                      <div class="stage-segment mt-2">
-                        <button
-                          v-for="opt in SMEA_OPTIONS"
-                          :key="opt.value"
-                          type="button"
-                          :aria-pressed="smeaChoice === opt.value"
-                          :disabled="busy"
-                          @click="setSmeaChoice(opt.value)"
-                        >
-                          {{
-                            opt.value === "default" ? t("imageGeneration.followDefault") : opt.label
-                          }}
-                        </button>
-                      </div>
-                      <p class="mt-1 text-xs leading-relaxed text-(--muted)">
-                        {{ t("imageGeneration.smeaHint") }}
+                      <p class="col-span-full text-xs text-(--muted)">
+                        {{ t("imageGeneration.generationParametersHint") }}
                       </p>
-                    </div>
-                    <ToolParamSlider
-                      v-if="referenceImage"
-                      :label="t('imageGeneration.strength')"
-                      :model-value="paramOverrides.strength ?? null"
-                      :fallback="defaults.strength"
-                      :min="0"
-                      :max="1"
-                      :step="0.05"
-                      :hint="t('imageGeneration.strengthHint')"
-                      :disabled="busy"
-                      @update:model-value="paramOverrides.strength = $event"
-                    />
-                    <ToolParamSlider
-                      v-if="referenceImage"
-                      :label="t('imageGeneration.noise')"
-                      :model-value="paramOverrides.noise ?? null"
-                      :fallback="defaults.noise"
-                      :min="0"
-                      :max="1"
-                      :step="0.05"
-                      :hint="t('imageGeneration.noiseHint')"
-                      :disabled="busy"
-                      @update:model-value="paramOverrides.noise = $event"
-                    />
-                    <p class="col-span-full text-xs text-(--muted)">
-                      {{ t("imageGeneration.generationParametersHint") }}
-                    </p>
+                    </template>
+                    <template v-else>
+                      <ToolField
+                        :label="t('imageGeneration.width')"
+                        :hint="t('imageGeneration.widthHint')"
+                      >
+                        <ToolInput
+                          :model-value="paramOverrides.width ?? ''"
+                          class="stage-field"
+                          type="number"
+                          :min="64"
+                          :max="4096"
+                          :step="64"
+                          :disabled="busy"
+                          @update:model-value="setParam('width', $event)"
+                        />
+                      </ToolField>
+                      <ToolField
+                        :label="t('imageGeneration.height')"
+                        :hint="t('imageGeneration.heightHint')"
+                      >
+                        <ToolInput
+                          :model-value="paramOverrides.height ?? ''"
+                          class="stage-field"
+                          type="number"
+                          :min="64"
+                          :max="4096"
+                          :step="64"
+                          :disabled="busy"
+                          @update:model-value="setParam('height', $event)"
+                        />
+                      </ToolField>
+                      <ToolParamSlider
+                        :label="t('imageGeneration.steps')"
+                        :model-value="paramOverrides.steps ?? null"
+                        :fallback="defaults.steps"
+                        :min="1"
+                        :max="50"
+                        :step="1"
+                        :hint="t('imageGeneration.stepsHint')"
+                        :disabled="busy"
+                        @update:model-value="paramOverrides.steps = $event"
+                      />
+                      <ToolParamSlider
+                        :label="t('imageGeneration.scale')"
+                        :model-value="paramOverrides.scale ?? null"
+                        :fallback="defaults.scale"
+                        :min="1"
+                        :max="20"
+                        :step="0.5"
+                        :hint="t('imageGeneration.scaleHint')"
+                        :disabled="busy"
+                        @update:model-value="paramOverrides.scale = $event"
+                      />
+                      <ToolField
+                        :label="t('imageGeneration.sampler')"
+                        :hint="t('imageGeneration.samplerHint')"
+                      >
+                        <ToolSelect
+                          :model-value="samplerSelect"
+                          class="stage-field"
+                          :disabled="busy"
+                          @update:model-value="setSampler"
+                        >
+                          <option value="">{{ t("imageGeneration.followDefault") }}</option>
+                          <option v-for="s in SAMPLERS" :key="s" :value="s">{{ s }}</option>
+                          <option value="__custom">{{ t("imageGeneration.samplerCustom") }}</option>
+                        </ToolSelect>
+                        <ToolInput
+                          v-if="samplerCustom"
+                          :model-value="paramOverrides.sampler ?? ''"
+                          class="stage-field mt-2"
+                          :disabled="busy"
+                          :placeholder="t('imageGeneration.samplerCustomPlaceholder')"
+                          @update:model-value="setParam('sampler', $event)"
+                        />
+                      </ToolField>
+                      <ToolField
+                        :label="t('imageGeneration.seed')"
+                        :hint="t('imageGeneration.seedHint')"
+                      >
+                        <div class="mt-2 flex gap-2">
+                          <ToolInput
+                            class="stage-field min-w-0 flex-1"
+                            :model-value="paramOverrides.seed ?? ''"
+                            type="number"
+                            :min="0"
+                            :max="4294967295"
+                            :step="1"
+                            :disabled="busy"
+                            @update:model-value="setParam('seed', $event)"
+                          />
+                          <button
+                            type="button"
+                            class="stage-btn shrink-0"
+                            :disabled="busy"
+                            @click="randomSeed"
+                          >
+                            {{ t("imageGeneration.randomSeed") }}
+                          </button>
+                        </div>
+                      </ToolField>
+                      <ToolParamSlider
+                        :label="t('imageGeneration.cfgRescale')"
+                        :model-value="paramOverrides.cfg_rescale ?? null"
+                        :fallback="defaults.cfg_rescale"
+                        :min="0"
+                        :max="1"
+                        :step="0.05"
+                        :hint="t('imageGeneration.cfgRescaleHint')"
+                        :disabled="busy"
+                        @update:model-value="paramOverrides.cfg_rescale = $event"
+                      />
+                      <ToolParamSlider
+                        :label="t('imageGeneration.skipCfgAboveSigma')"
+                        :model-value="paramOverrides.skip_cfg_above_sigma ?? null"
+                        :fallback="0"
+                        :min="0"
+                        :max="60"
+                        :step="1"
+                        :hint="t('imageGeneration.skipCfgHint')"
+                        :disabled="busy"
+                        @update:model-value="setSigma"
+                      />
+                      <ToolField
+                        class="col-span-full"
+                        :label="t('imageGeneration.noiseSchedule')"
+                        :hint="t('imageGeneration.noiseScheduleHint')"
+                      >
+                        <ToolSelect
+                          :model-value="paramOverrides.noise_schedule ?? ''"
+                          class="stage-field"
+                          :disabled="busy"
+                          @update:model-value="setParam('noise_schedule', $event)"
+                        >
+                          <option value="">{{ t("imageGeneration.noiseScheduleAuto") }}</option>
+                          <option value="native">native</option>
+                          <option value="karras">karras</option>
+                          <option value="exponential">exponential</option>
+                          <option value="polyexponential">polyexponential</option>
+                        </ToolSelect>
+                      </ToolField>
+                      <div class="col-span-full block">
+                        <span class="text-sm font-medium text-(--ink)">{{
+                          t("imageGeneration.smeaMode")
+                        }}</span>
+                        <div class="stage-segment mt-2">
+                          <button
+                            v-for="opt in SMEA_OPTIONS"
+                            :key="opt.value"
+                            type="button"
+                            :aria-pressed="smeaChoice === opt.value"
+                            :disabled="busy"
+                            @click="setSmeaChoice(opt.value)"
+                          >
+                            {{
+                              opt.value === "default"
+                                ? t("imageGeneration.followDefault")
+                                : opt.label
+                            }}
+                          </button>
+                        </div>
+                        <p class="mt-1 text-xs leading-relaxed text-(--muted)">
+                          {{ t("imageGeneration.smeaHint") }}
+                        </p>
+                      </div>
+                      <ToolParamSlider
+                        v-if="referenceImage"
+                        :label="t('imageGeneration.strength')"
+                        :model-value="paramOverrides.strength ?? null"
+                        :fallback="defaults.strength"
+                        :min="0"
+                        :max="1"
+                        :step="0.05"
+                        :hint="t('imageGeneration.strengthHint')"
+                        :disabled="busy"
+                        @update:model-value="paramOverrides.strength = $event"
+                      />
+                      <ToolParamSlider
+                        v-if="referenceImage"
+                        :label="t('imageGeneration.noise')"
+                        :model-value="paramOverrides.noise ?? null"
+                        :fallback="defaults.noise"
+                        :min="0"
+                        :max="1"
+                        :step="0.05"
+                        :hint="t('imageGeneration.noiseHint')"
+                        :disabled="busy"
+                        @update:model-value="paramOverrides.noise = $event"
+                      />
+                      <p class="col-span-full text-xs text-(--muted)">
+                        {{ t("imageGeneration.generationParametersHint") }}
+                      </p>
+                    </template>
                   </div>
                 </div>
               </nav>
@@ -430,6 +450,9 @@ import { ChevronRight, ImagePlus, Palette, SlidersHorizontal, X } from "@lucide/
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useI18n } from "vue-i18n";
 import JournalBook from "@/components/ui/JournalBook.vue";
+import CodexOptionRows, {
+  type CodexOptionValues,
+} from "@/components/settings/image-generation/CodexOptionRows.vue";
 import ToolField from "@/components/settings/tools/fields/ToolField.vue";
 import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
 import ToolParamSlider from "@/components/settings/tools/fields/ToolParamSlider.vue";
@@ -438,6 +461,7 @@ import ToolTextarea from "@/components/settings/tools/fields/ToolTextarea.vue";
 import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
 import {
   generateImage,
+  type CodexGenerationParameters,
   type GeneratedImage,
   type NovelAiGenerationParameters,
 } from "@/api/services/image-generation";
@@ -454,6 +478,7 @@ const basicOpen = ref(true);
 const paramsOpen = ref(true);
 const active = computed(() => providers.active);
 const isNovelAi = computed(() => active.value?.settings.provider === "novelai");
+const isCodex = computed(() => active.value?.settings.provider === "codex");
 const defaults = computed(
   () =>
     active.value?.settings.novelai ?? {
@@ -478,9 +503,35 @@ watch(
     paramOverrides.value = {};
     samplerCustom.value = false;
     smeaChoice.value = "default";
+    codexRows.value = emptyCodexRows();
   },
 );
 const paramOverrides = ref<NovelAiGenerationParameters>({});
+function emptyCodexRows(): CodexOptionValues {
+  return {
+    size: null,
+    quality: null,
+    background: null,
+    output_format: null,
+    output_compression: null,
+    moderation: null,
+    input_fidelity: null,
+  };
+}
+const codexRows = ref<CodexOptionValues>(emptyCodexRows());
+function codexParameters(): CodexGenerationParameters | undefined {
+  if (!isCodex.value) return undefined;
+  const rows = codexRows.value;
+  const parameters: CodexGenerationParameters = {};
+  if (rows.size != null) parameters.size = rows.size;
+  if (rows.quality != null) parameters.quality = rows.quality;
+  if (rows.background != null) parameters.background = rows.background;
+  if (rows.output_format != null) parameters.output_format = rows.output_format;
+  if (rows.output_compression != null) parameters.output_compression = rows.output_compression;
+  if (rows.moderation != null) parameters.moderation = rows.moderation;
+  if (rows.input_fidelity != null) parameters.input_fidelity = rows.input_fidelity;
+  return Object.keys(parameters).length ? parameters : undefined;
+}
 function setParam(key: keyof NovelAiGenerationParameters, value: string | number) {
   const numeric = typeof value === "number" && Number.isFinite(value) ? value : null;
   switch (key) {
@@ -649,6 +700,7 @@ async function generate() {
       isNovelAi.value ? negativeOverride.value : null,
       active.value.id,
       generationParameters(),
+      codexParameters(),
     );
     emit("generated", result.value);
   } catch (cause) {
