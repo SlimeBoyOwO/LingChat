@@ -173,12 +173,10 @@ public final class PathingCommands {
                 return 0;
             }
         }
-        ServerPlayer owner = MaidQueries.owner(maid);
-        boolean consume = owner == null || !owner.isCreative();
         String name = house ? "小木屋" : "垫脚测试柱";
         PathDebug.show(maid, EnumSet.allOf(PathDebug.Layer.class));
         MaidBuildController.start(source.getServer(), maid, name,
-                "tlml-test-" + (house ? "house" : "climb"), anchor, baseY, targets, consume);
+                "tlml-test-" + (house ? "house" : "climb"), anchor, baseY, targets);
         if (MaidBuildController.isRunning(maid)) {
             TestFeedback.expectBuild(player, maid, name);
             source.sendSuccess(() -> Component.literal(

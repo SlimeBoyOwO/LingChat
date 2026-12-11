@@ -18,8 +18,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -56,11 +54,9 @@ public class MaidBuildHandler implements MessageHandler {
         if (maid == null) {
             return rejected("maid_not_found", MaidQueries.NOT_FOUND, "", 0);
         }
-        if (MaidCondition.isUnconscious(maid)) {
-            return rejected("maid_unconscious", "她昏迷不醒，叫不动", "", 0);
-        }
-        if (MaidQueries.carriedByPlayer(maid)) {
-            return rejected("maid_carried", "玩家正抱着她，先放下来再让她盖", "", 0);
+        // resume 只带女仆：材料补齐后回到上一座没盖完的工地，图纸还在模组内存里
+        if (boolOf(data, "resume")) {
+            return retry(server, maid);
         }
         return build(server, maid, data);
     }
@@ -69,6 +65,7 @@ public class MaidBuildHandler implements MessageHandler {
         JsonObject anchorObject = objectOf(data, "anchor");
         // 准星指定：图纸以玩家指着的那一格为中心，它上面一格起算施工区
         boolean looked = anchorObject != null && boolOf(anchorObject, "looked");
+        boolean exact = false;
         BlockPos anchor;
         if (looked) {
             ServerPlayer owner = MaidQueries.owner(maid);
@@ -88,6 +85,7 @@ public class MaidBuildHandler implements MessageHandler {
                 return rejected("bad_anchor", "施工起点缺少坐标", "", 0);
             }
             anchor = new BlockPos(anchorX, anchorY, anchorZ);
+            exact = true;
         } else {
             return rejected("bad_anchor", "没有给出施工起点", "", 0);
         }
@@ -120,11 +118,7 @@ public class MaidBuildHandler implements MessageHandler {
                 return rejected(
                         "bad_cell", "图纸里有认不出的方块：" + Envelope.string(cell, "block"), "", 0);
             }
-            Item item = block.asItem();
-            if (item == net.minecraft.world.item.Items.AIR || !(item instanceof BlockItem)) {
-                return rejected(
-                        "bad_cell", "图纸里的方块没有能放下的物品：" + Envelope.string(cell, "block"), "", 0);
-            }
+            // 方块不需要有对应物品：花盆里的花、火这类没有物品的方块直接按状态落下去
             Float yaw = PlaceRules.yawOf(Envelope.string(cell, "facing"));
             specs.add(new CellSpec(x, y, z, block, yaw));
             if (specs.size() > MAX_CELLS) {
@@ -135,9 +129,9 @@ public class MaidBuildHandler implements MessageHandler {
             return rejected("no_cells", "图纸里没有格子", "", 0);
         }
 
-        // 补料后接着盖：图纸没变、上一张还没盖完，就走回原来的工地接着放。图纸可能已经按
-        // 她此刻的朝向转过了，签名按四个旋转方向归一；命中后直接用上次算好的世界坐标，
-        // 免得半成品和新朝向对不上，也免得她跑远之后又另起一座。
+        // 同一张图纸再发一次：上一张还没盖完，就走回原来的工地接着放。签名按四个旋转
+        // 方向归一；命中后直接用上次算好的世界坐标，免得半成品和新朝向对不上，也免得
+        // 她跑远之后又另起一座。
         String signature = signatureOf(specs);
         MaidBuildController.Resume resume = MaidBuildController.resume(signature, maid);
         // 准星指着别处再喊一次：那是另起一座，不是走回旧工地补料
@@ -147,7 +141,7 @@ public class MaidBuildHandler implements MessageHandler {
 
         String name = Envelope.string(data, "name");
         if (name.isEmpty()) {
-            name = "小木屋";
+            name = "房子";
         }
         if (name.length() > MAX_NAME) {
             name = name.substring(0, MAX_NAME);
@@ -160,19 +154,82 @@ public class MaidBuildHandler implements MessageHandler {
             baseY = resume.baseY();
             targets = new ArrayList<>(resume.targets());
         } else {
-            baseY = baseY(level, anchor, specs);
+            // 明确坐标来自蓝图：格子里的 y 已经相对那一格算好，原样起算；准星锚点才在
+            // 现场找一次地面，把最低层不在锚点层的图纸抬上去
+            baseY = exact ? anchor.getY() : baseY(level, anchor, specs);
             targets = new ArrayList<>(specs.size());
             for (CellSpec spec : specs) {
                 BlockPos pos = new BlockPos(anchor.getX() + spec.x(), baseY + spec.y(), anchor.getZ() + spec.z());
                 targets.add(new MaidBuildController.Target(pos, spec.block(), spec.yaw()));
             }
         }
+        // 她这会儿动不了：图纸先存着，等玩家把她放下来或叫醒之后接着盖
+        if (MaidCondition.isUnconscious(maid)) {
+            MaidBuildController.remember(maid, name, signature, anchor, baseY, targets);
+            return rejected("maid_unconscious", "她昏迷不醒，叫不动", name, targets.size());
+        }
+        if (MaidQueries.carriedByPlayer(maid)) {
+            MaidBuildController.remember(maid, name, signature, anchor, baseY, targets);
+            return rejected("maid_carried", "玩家正抱着她，先放下来再让她盖", name, targets.size());
+        }
+        JsonObject invalid = validate(level, maid, targets, name, resume != null);
+        if (invalid != null) {
+            // 区块没加载、超出活动范围这类问题玩家能处理，图纸同样留着
+            MaidBuildController.remember(maid, name, signature, anchor, baseY, targets);
+            return invalid;
+        }
+
+        logAccepted(level, name, anchor, baseY, looked, resume != null, targets);
+        MaidBuildController.start(server, maid, name, signature, anchor, baseY, targets);
+
+        JsonObject result = baseResult(name, targets.size());
+        result.addProperty("accepted", true);
+        result.addProperty("async", true);
+        result.addProperty("resumed", resume != null);
+        return Envelope.response(Protocol.MAID_BUILD_RESULT, result);
+    }
+
+    /** 走到一半被打断或停下后，接着盖上一座：图纸、锚点与进度都从施工器的上一轮状态里取。 */
+    private static JsonObject retry(MinecraftServer server, EntityMaid maid) {
+        if (MaidBuildController.isRunning(maid)) {
+            return rejected("still_building", "她还在盖上一座，等盖完或者卡住再说", "", 0);
+        }
+        MaidBuildController.Resume resume = MaidBuildController.resumeLast(maid);
+        if (resume == null) {
+            return rejected("no_unfinished", "没有没盖完的建筑可以接着盖", "", 0);
+        }
+        if (MaidCondition.isUnconscious(maid)) {
+            return rejected("maid_unconscious", "她昏迷不醒，叫不动", "", 0);
+        }
+        if (MaidQueries.carriedByPlayer(maid)) {
+            return rejected("maid_carried", "玩家正抱着她，先放下来再让她盖", "", 0);
+        }
+        String name = MaidBuildController.lastName;
+        Level level = maid.level();
+        JsonObject invalid = validate(level, maid, resume.targets(), name, true);
+        if (invalid != null) {
+            return invalid;
+        }
+        MaidBuildController.start(server, maid, name, MaidBuildController.lastSignature,
+                resume.anchor(), resume.baseY(), resume.targets());
+
+        JsonObject result = baseResult(name, resume.targets().size());
+        result.addProperty("accepted", true);
+        result.addProperty("async", true);
+        result.addProperty("resumed", true);
+        return Envelope.response(Protocol.MAID_BUILD_RESULT, result);
+    }
+
+    /** 逐格核图纸落在已加载的区块里，也不超出她的活动范围。通过时返回 null。 */
+    private static JsonObject validate(
+            Level level, EntityMaid maid, List<MaidBuildController.Target> targets,
+            String name, boolean resumed) {
         for (MaidBuildController.Target target : targets) {
             BlockPos pos = target.pos();
             if (!level.isLoaded(pos)) {
                 return rejected(
                         "not_loaded",
-                        resume != null ? "上一座还没盖完的工地还没加载出来，先过去看看" : "图纸有一格还没加载出来",
+                        resumed ? "上一座还没盖完的工地还没加载出来，先过去看看" : "图纸有一格还没加载出来",
                         name,
                         targets.size());
             }
@@ -180,22 +237,7 @@ public class MaidBuildHandler implements MessageHandler {
                 return rejected("out_of_restriction", "图纸超出了她的活动范围", name, targets.size());
             }
         }
-
-        logAccepted(level, name, anchor, baseY, looked, resume != null, targets);
-        ServerPlayer owner = MaidQueries.owner(maid);
-        boolean creative = owner != null && owner.isCreative();
-        // 创造模式下她不用背包里的材料；生存模式默认扣料，图纸也可以显式说不要扣
-        boolean consume = !creative && !"false".equalsIgnoreCase(Envelope.string(data, "consume_materials"));
-
-        MaidBuildController.start(server, maid, name, signature, anchor, baseY, targets, consume);
-
-        JsonObject result = baseResult(name, targets.size());
-        result.addProperty("accepted", true);
-        result.addProperty("async", true);
-        result.addProperty("resumed", resume != null);
-        result.addProperty("creative", creative);
-        result.addProperty("consume_materials", consume);
-        return Envelope.response(Protocol.MAID_BUILD_RESULT, result);
+        return null;
     }
 
     /** 受理时打一行现场：锚点、起点、最低层各格上下是什么方块，卡住时好对账。 */
@@ -413,8 +455,6 @@ public class MaidBuildHandler implements MessageHandler {
         data.addProperty("resumed", false);
         data.addProperty("name", name);
         data.addProperty("cells", cells);
-        data.addProperty("creative", false);
-        data.addProperty("consume_materials", true);
         data.addProperty("reason_code", "");
         data.addProperty("reason", "");
         return data;

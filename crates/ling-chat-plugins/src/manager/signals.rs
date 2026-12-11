@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -9,7 +10,12 @@ use tauri::{AppHandle, Manager};
 
 use super::PluginManager;
 use crate::python_backend;
+use crate::signal::SIGNAL_WS_MESSAGE;
 use crate::types::PluginRecord;
+
+/// ws 帧在并发槽位满时最多再排这么多条，再多才丢：游戏事件与玩家发言不能悄悄漏掉。
+static WS_BACKLOG: AtomicUsize = AtomicUsize::new(0);
+const MAX_WS_BACKLOG: usize = 64;
 
 impl PluginManager {
     /// 按当前记录重建信号订阅索引。任何影响「哪些插件在跑」的操作之后都要调一次
@@ -55,14 +61,32 @@ impl PluginManager {
                 tracing::debug!(plugin = %sub.plugin_id, signal, "插件已停用，跳过派发");
                 continue;
             }
-            let Ok(permit) = slots.clone().try_acquire_owned() else {
-                tracing::warn!(
-                    plugin = %sub.plugin_id,
-                    signal,
-                    "信号 handler 并发已达上限，本次派发跳过"
-                );
-                continue;
+            // ws 帧允许排队等槽位：事件与玩家发言漏一条就是一处静默的错误。
+            // 其它信号（上屏、导演完成）丢了可以补，维持原来的直接跳过。
+            let permit = match slots.clone().try_acquire_owned() {
+                Ok(permit) => Some(permit),
+                Err(_) if signal == SIGNAL_WS_MESSAGE => {
+                    if WS_BACKLOG.fetch_add(1, Ordering::AcqRel) >= MAX_WS_BACKLOG {
+                        WS_BACKLOG.fetch_sub(1, Ordering::AcqRel);
+                        tracing::warn!(
+                            plugin = %sub.plugin_id,
+                            signal,
+                            "信号 handler 排队已达上限，本次派发跳过"
+                        );
+                        continue;
+                    }
+                    None
+                },
+                Err(_) => {
+                    tracing::warn!(
+                        plugin = %sub.plugin_id,
+                        signal,
+                        "信号 handler 并发已达上限，本次派发跳过"
+                    );
+                    continue;
+                },
             };
+            let slots_for_wait = slots.clone();
             let plugin_dir = sub.dir.clone();
             let script_path = plugin_dir.join(&sub.decl.script);
             let handler = sub.decl.handler.clone();
@@ -75,6 +99,18 @@ impl PluginManager {
             let app = app.clone();
 
             tauri::async_runtime::spawn(async move {
+                // 排队的 ws 帧先等一个槽位再开工：等位时间不算进 handler 超时。
+                let permit = match permit {
+                    Some(permit) => permit,
+                    None => {
+                        let acquired = slots_for_wait.acquire_owned().await;
+                        WS_BACKLOG.fetch_sub(1, Ordering::AcqRel);
+                        let Ok(permit) = acquired else {
+                            return;
+                        };
+                        permit
+                    },
+                };
                 // 超时中断不了阻塞线程，permit 跟着线程留到脚本真正跑完，
                 // 免得慢 handler 靠超时把并发槽位「释放」出去。
                 let joined = tokio::time::timeout(

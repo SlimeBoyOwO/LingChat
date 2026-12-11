@@ -12,8 +12,6 @@ import com.lingchat.maidbridge.action.nav.Navigator;
 import com.lingchat.maidbridge.action.nav.ScaffoldBook;
 import com.lingchat.maidbridge.action.nav.Terrain;
 import com.lingchat.maidbridge.action.place.Placement;
-import com.lingchat.maidbridge.maid.MaidInventory;
-import com.lingchat.maidbridge.perception.item.ItemReporter;
 import com.lingchat.maidbridge.perception.spatial.TerrainMemory;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
@@ -22,7 +20,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
@@ -179,14 +176,7 @@ final class BuildPlanner {
                 CellFlow.done(run, cell);
                 yield Step.SKIP;
             }
-            case LIQUID -> {
-                CellFlow.fail(run, cell, Failure.LIQUID);
-                yield Step.SKIP;
-            }
-            case MISSING -> {
-                CellFlow.fail(run, cell, Failure.SHORT_OF_MATERIAL);
-                yield Step.SKIP;
-            }
+            case LIQUID -> liquid(run, maid, cell, mode);
             case HELD_BY_ENTITY -> {
                 if (mode == Mode.PROBE) {
                     yield Step.SKIP;
@@ -197,23 +187,28 @@ final class BuildPlanner {
                 yield Step.SKIP;
             }
             case DIG_BLOCKED -> {
+                // 挖不动的也直接把图纸这一块顶上去：不让一格占位卡住整张图纸
                 if (mode == Mode.PROBE) {
                     yield Step.SKIP;
                 }
-                if (mode == Mode.SCAN) {
-                    run.blockedSkips++;
-                    CellFlow.park(run, cell, Failure.OCCUPIED);
-                } else {
-                    CellFlow.hold(run, cell, Failure.OCCUPIED);
+                if (withinReach(maid, cell.pos)) {
+                    place(run, maid, cell);
+                    yield Step.HANDLED;
                 }
-                yield Step.SKIP;
+                if (mode == Mode.ARRIVE) {
+                    CellFlow.holdThenPark(run, cell, Failure.OCCUPIED);
+                    yield Step.SKIP;
+                }
+                startNav(run, maid, cell, placeStand(maid, cell));
+                yield Step.HANDLED;
             }
             case DIG -> {
                 if (mode == Mode.PROBE) {
                     yield Step.SKIP;
                 }
-                // 被别的方块占着：够得着就挖掉（掉落进她背包），够不着交给寻路送过去
-                if (MineTargets.canMine(maid, cell.pos)) {
+                // 被别的方块占着：够得着就直接挖掉（掉落进她背包），不看视线、也不挑工具；
+                // 够不着交给寻路送到伸手距离内
+                if (withinReach(maid, cell.pos)) {
                     clearCell(run, maid, cell);
                     yield Step.HANDLED;
                 }
@@ -221,7 +216,7 @@ final class BuildPlanner {
                     CellFlow.hold(run, cell, Failure.OCCUPIED);
                     yield Step.SKIP;
                 }
-                startNav(run, maid, cell, stand -> canDigFrom(maid, stand, cell.pos));
+                startNav(run, maid, cell, digStand(maid, cell));
                 yield Step.HANDLED;
             }
             case SELF_INSIDE -> {
@@ -238,7 +233,7 @@ final class BuildPlanner {
                     yield Step.SKIP;
                 }
                 // 自己站在要放的那一格：让寻路把她挪出去，必要时在旁边垫一格站
-                startNav(run, maid, cell, placeStand(maid, cell.pos));
+                startNav(run, maid, cell, placeStand(maid, cell));
                 yield Step.HANDLED;
             }
             case CONTINUE -> Step.CONTINUE;
@@ -246,21 +241,52 @@ final class BuildPlanner {
     }
 
     /**
-     * 世界这边没问题：够得着又看得见就放，否则把「站到哪里」交给寻路。
+     * 液体格：水与岩浆都能被方块直接顶掉，不拼贴面，也不垫依托。
+     *
+     * <p>够得着就强制落块；够不着就站到能伸手的位置去。液体没有能贴的面，所以这一格
+     * 不看视线，只看到没到伸手的距离。
      */
-    private static Step placeChain(Run run, EntityMaid maid, Cell cell) {
-        if (context(maid, cell) == null) {
-            // 依托面还没出现：先垫一块依托；够不着就请寻路把她送到够得着的位置
-            if (prop(run, maid, cell)) {
-                return Step.HANDLED;
+    private static Step liquid(Run run, EntityMaid maid, Cell cell, Mode mode) {
+        // 她正泡在这一格里时先别落块，换到旁边站
+        if (selfInside(cell.pos, maid)) {
+            if (mode == Mode.PROBE) {
+                return Step.SKIP;
             }
-            if (!withinReach(maid, cell.pos) && goPlace(run, maid, cell)) {
-                return Step.HANDLED;
+            if (mode == Mode.ARRIVE) {
+                rememberStand(run, cell);
+                CellFlow.holdThenPark(run, cell, Failure.SELF_BLOCKED);
+                return Step.SKIP;
             }
-            run.noSupportSkips++;
+            startNav(run, maid, cell, stand -> reachFrom(maid, stand, cell.pos));
+            return Step.HANDLED;
+        }
+        if (withinReach(maid, cell.pos)) {
+            // 有能贴的面就走原版放置，没有也会退回强制落块
+            place(run, maid, cell);
+            return Step.HANDLED;
+        }
+        if (mode == Mode.ARRIVE) {
+            CellFlow.holdThenPark(run, cell, Failure.OUT_OF_REACH);
             return Step.SKIP;
         }
-        if (withinReach(maid, cell.pos) && visibleContext(maid, cell) != null) {
+        if (mode == Mode.PROBE) {
+            return Step.SKIP;
+        }
+        startNav(run, maid, cell, stand -> reachFrom(maid, stand, cell.pos));
+        return Step.HANDLED;
+    }
+
+    /** 站过去能不能伸手碰到这一格：液体格不要求视线，只要求距离。 */
+    private static boolean reachFrom(EntityMaid maid, BlockPos stand, BlockPos target) {
+        return !stand.equals(target) && Terrain.reachableFrom(maid, stand, target);
+    }
+
+    /**
+     * 世界这边没问题：够得着就放，否则把「站到哪里」交给寻路。
+     */
+    private static Step placeChain(Run run, EntityMaid maid, Cell cell) {
+        // 够得着就直接放：有没有支撑面、看不看得见都不再拦，原版拼不出上下文就强制落块
+        if (withinReach(maid, cell.pos)) {
             place(run, maid, cell);
             return Step.HANDLED;
         }
@@ -274,24 +300,36 @@ final class BuildPlanner {
 
     /** 叫寻路站到能放下这一格的位置。 */
     static boolean goPlace(Run run, EntityMaid maid, Cell cell) {
-        startNav(run, maid, cell, placeStand(maid, cell.pos));
+        startNav(run, maid, cell, placeStand(maid, cell));
         return true;
     }
 
     /**
      * 能站过去放下这一格的站位。
      *
+     * <p>先挑看得见的站位；这一格一个都找不到时，寻路会回 {@code no_stand}，之后这一格
+     * 放宽到只看伸手距离（{@link Cell#relaxed}），到站强制落块。
+     *
      * <p>这里不能排除她当前站的这一格：寻路每 tick 先用同一个判据问「到了没」，排除掉就永远
      * 到不了，只能等 600 tick 超时。当前这格真放不下时，{@link #arrive} 会把它记进试过的
      * 站位，下一次搜索自然跳过。
      */
-    private static Predicate<BlockPos> placeStand(EntityMaid maid, BlockPos target) {
-        return stand -> canActFrom(maid, stand, target);
+    private static Predicate<BlockPos> placeStand(EntityMaid maid, Cell cell) {
+        return cell.relaxed
+                ? stand -> canReachFrom(maid, stand, cell.pos)
+                : stand -> canActFrom(maid, stand, cell.pos);
     }
 
-    /** 给她开一次寻路：目标、边界、记忆都从这一格上拿。 */
+    /** 能站过去挖掉这一格的站位；同样先要求看得见，找不到再放宽。 */
+    private static Predicate<BlockPos> digStand(EntityMaid maid, Cell cell) {
+        return cell.relaxed
+                ? stand -> canReachFrom(maid, stand, cell.pos)
+                : stand -> canDigFrom(maid, stand, cell.pos);
+    }
+
+    /** 给她开一次寻路：目标、边界、记忆都从这一格上拿。施工不扣料，垫脚直接用圆石。 */
     static void startNav(Run run, EntityMaid maid, Cell cell, Predicate<BlockPos> canAct) {
-        NavPolicy policy = new NavPolicy(run.blueprint, run.built, run.consumeMaterials);
+        NavPolicy policy = new NavPolicy(run.blueprint, run.built, CONSUME_MATERIALS);
         run.nav = Navigator.start(
                 new NavGoal.Stand(cell.pos, canAct), policy, cell.nav, run.book);
         run.navCell = cell;
@@ -301,7 +339,12 @@ final class BuildPlanner {
         run.cooldown = 0;
     }
 
-    /** 站到这一格之后能放下目标吗：够得着、看得见，身体也不能压着目标格。 */
+    /**
+     * 站到这一格之后能放下目标吗：够得着、看得见，身体也不能压着目标格。
+     *
+     * <p>选站位时优先这样的位置；一处都找不到时才放宽到 {@link #canReachFrom}。
+     * 到站之后的落子不再复核视线，够得着就强制放。
+     */
     static boolean canActFrom(EntityMaid maid, BlockPos stand, BlockPos target) {
         if (stand.equals(target)) {
             return false;
@@ -310,14 +353,22 @@ final class BuildPlanner {
         boolean inside = stand.equals(maid.blockPosition())
                 ? Bodies.self(target, maid)
                 : Bodies.selfAt(stand, target, maid);
-        if (inside) {
-            return false;
-        }
-        return Terrain.reachableFrom(maid, stand, target)
+        return !inside && Terrain.reachableFrom(maid, stand, target)
                 && Placement.seesFrom(maid, stand, target, null);
     }
 
-    /** 站到这一格之后能挖到目标吗。 */
+    /** 放宽的站位判据：只看伸手距离，身体不压着目标格，不管看不看得见。 */
+    static boolean canReachFrom(EntityMaid maid, BlockPos stand, BlockPos target) {
+        if (stand.equals(target)) {
+            return false;
+        }
+        boolean inside = stand.equals(maid.blockPosition())
+                ? Bodies.self(target, maid)
+                : Bodies.selfAt(stand, target, maid);
+        return !inside && Terrain.reachableFrom(maid, stand, target);
+    }
+
+    /** 站到这一格之后能挖到目标吗：够得着、看得见。 */
     static boolean canDigFrom(EntityMaid maid, BlockPos stand, BlockPos target) {
         if (stand.equals(target)) {
             return false;
@@ -341,8 +392,8 @@ final class BuildPlanner {
             run.cooldown = PASS_BREAK_TICKS;
             return;
         }
-        // TODO：临时放宽放置判定——站位是算法挑的，到了就直接放，不再复核贴面、视线与距离。
-        // 等其它功能跑通后恢复 context / withinReach / visibleContext 三道检查。
+        // 站位是算法挑的，到了就直接落块：不再复核贴面、视线与距离，原版拼不出上下文
+        // 就按方块默认状态强制写入
         place(run, maid, cell);
     }
 
@@ -394,7 +445,6 @@ final class BuildPlanner {
                 state.getBlock() instanceof LiquidBlock,
                 occupied,
                 occupied && maid.canDestroyBlock(cell.pos),
-                occupied || !run.consumeMaterials || MaidInventory.count(maid, cell.item) > 0,
                 usable && otherEntityInside(run, cell.pos, maid),
                 usable && selfInside(cell.pos, maid));
     }
@@ -410,8 +460,8 @@ final class BuildPlanner {
             if (handleVerdict(run, maid, cell, Mode.PROBE) != Step.CONTINUE) {
                 continue;
             }
-            // 够得着、看得见就放；其余的留给 next() 去叫寻路
-            if (withinReach(maid, cell.pos) && visibleContext(maid, cell) != null) {
+            // 够得着就放；其余的留给 next() 去叫寻路
+            if (withinReach(maid, cell.pos)) {
                 run.active = cell;
                 place(run, maid, cell);
                 return true;
@@ -420,52 +470,22 @@ final class BuildPlanner {
         return false;
     }
 
-    /**
-     * 目标这一格四面都没有能贴的面：在它正下方垫一块实心方块当依托，下一遍再放目标。
-     *
-     * <p>最常见的是图纸把格子落在草、雪、高草这类可替换的方块上：原版点下去会把这些
-     * 方块本身换掉，拼出来的落点不是目标格。先把脚下换成一块实心的垫脚方块，
-     * 目标就有面可以贴了；收尾拆垫脚块时它会一起收走。
-     */
-    static boolean prop(Run run, EntityMaid maid, Cell cell) {
-        if (cell.propped) {
-            return false;
-        }
-        BlockPos foot = cell.pos.below();
-        if (run.blueprint.contains(foot)
-                || Terrain.solid(run.level, foot)
-                || !Terrain.free(run.level, foot)
-                || !withinReach(maid, foot)) {
-            return false;
-        }
-        Item item = ScaffoldBook.item(maid, run.consumeMaterials);
-        // 先核几何：贴不上的位置不必转头去试，免得每扫到这一格就把她的视线拽过来
-        if (item == null
-                || Placement.context(maid, new ItemStack(item), foot, null, null, null) == null
-                || !run.book.put(run.level, maid, foot, item, run.consumeMaterials)) {
-            return false;
-        }
-        cell.propped = true;
-        run.cooldown = PASS_BREAK_TICKS;
-        LOGGER.info("施工垫依托：为 {} 把 {} 垫在 {}", cell.pos, item, foot);
-        return true;
-    }
-
     static void place(Run run, EntityMaid maid, Cell cell) {
         MaidActuator.stopWalking(maid);
         lookToward(maid, cell.pos);
-        BlockPlaceContext placeContext = visibleContext(maid, cell);
-        if (placeContext == null) {
-            // TODO：临时放宽——实际眼睛被边缘挡住时退回只按几何贴面；没有贴面也继续强制落块。
-            placeContext = context(maid, cell);
-        }
-        if (placeContext != null) {
-            ((BlockItem) cell.item).place(placeContext);
+        // 有对应物品的方块先走原版放置（台阶朝向、含水这些由游戏算）；没有物品的
+        // （花盆里的花、火之类）或原版拼不出上下文时，直接把方块状态写进去。
+        if (cell.item instanceof BlockItem blockItem) {
+            BlockPlaceContext placeContext = visibleContext(maid, cell);
+            if (placeContext == null) {
+                placeContext = context(maid, cell);
+            }
+            if (placeContext != null) {
+                blockItem.place(placeContext);
+            }
         }
         BlockState after = run.level.getBlockState(cell.pos);
         if (!matches(cell, after)) {
-            // TODO：临时兜底——算法已判定这一格能放，原版在边缘或朝向上放不下时直接落方块。
-            // 会丢掉台阶朝向、含水等原版规则，放置链路稳定后删掉。
             run.level.setBlock(cell.pos, cell.block.defaultBlockState(), Block.UPDATE_ALL);
             after = run.level.getBlockState(cell.pos);
         }
@@ -474,10 +494,6 @@ final class BuildPlanner {
             return;
         }
         upright(run.level, cell.pos);
-        if (run.consumeMaterials && MaidInventory.takeOne(maid, cell.item)) {
-            // 少掉的是她放下去的那一块，账上记一笔：不然背包差分把这次消耗说成主人拿走了
-            ItemReporter.markRemoval(cell.itemId, 1);
-        }
         maid.swing(InteractionHand.MAIN_HAND);
         run.active = null;
         run.nextPlace = null;

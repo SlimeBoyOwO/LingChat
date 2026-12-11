@@ -13,7 +13,6 @@
 //! - 推理档位映射：`minimal→low`，`xhigh/max` 原样，其余原样
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
@@ -32,7 +31,6 @@ use super::reasoning::ReasoningBuffer;
 
 const RESPONSES_URL: &str = "https://chatgpt.com/backend-api/codex/responses";
 const DEFAULT_MODEL: &str = "gpt-5.6-sol";
-const MAX_RETRIES: usize = 5;
 
 pub struct CodexProvider {
     model: String,
@@ -235,9 +233,8 @@ impl CodexProvider {
         body
     }
 
-    /// 发送请求（带 429/5xx 重试，最多 5 次，backoff 1s 起步封顶 30s）。
-    /// 只在「流尚未产出任何内容」的建立阶段重试。
-    async fn send_with_retry(
+    /// 发送一次请求。限流与临时故障的重试统一交给上层 `LlmClient`。
+    async fn send_request(
         &self,
         http: &Client,
         cred: &CodexCredential,
@@ -245,52 +242,25 @@ impl CodexProvider {
         tag: Option<&ConversationTag>,
     ) -> Result<reqwest::Response> {
         let headers = self.headers(cred, tag)?;
-        let mut last_error = String::new();
-        for attempt in 0..=MAX_RETRIES {
-            let result = http
-                .post(RESPONSES_URL)
-                .headers(headers.clone())
-                .json(body)
-                .send()
-                .await;
-            let resp = match result {
-                Ok(resp) => resp,
-                Err(e) => {
-                    last_error = format!("请求发送失败: {e}");
-                    if attempt < MAX_RETRIES && (e.is_connect() || e.is_timeout()) {
-                        backoff_sleep(attempt, None).await;
-                        continue;
-                    }
-                    return Err(anyhow!(last_error));
-                },
-            };
-            let status = resp.status();
-            if status.is_success() {
-                return Ok(resp);
-            }
-            let retry_after_ms = resp
-                .headers()
-                .get("retry-after-ms")
-                .or_else(|| resp.headers().get("retry-after"))
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok());
-            let text = resp.text().await.unwrap_or_default();
-            last_error = format!("Codex 请求失败 ({status}): {text}");
-            let retryable = matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504);
-            if attempt < MAX_RETRIES && retryable {
-                tracing::warn!("[Codex] {status} 第 {} 次重试", attempt + 1);
-                backoff_sleep(attempt, retry_after_ms).await;
-                continue;
-            }
-            // 401/403：提示重新登录
-            if status.as_u16() == 401 || status.as_u16() == 403 {
-                return Err(anyhow!(
-                    "Codex 登录状态失效（{status}），请重新登录: {text}"
-                ));
-            }
-            return Err(anyhow!(last_error));
+        let resp = http
+            .post(RESPONSES_URL)
+            .headers(headers)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| anyhow!("请求发送失败: {e}"))?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp);
         }
-        Err(anyhow!(last_error))
+        let text = resp.text().await.unwrap_or_default();
+        // 401/403：提示重新登录
+        if status.as_u16() == 401 || status.as_u16() == 403 {
+            return Err(anyhow!(
+                "Codex 登录状态失效（{status}），请重新登录: {text}"
+            ));
+        }
+        Err(anyhow!("Codex 请求失败 ({status}): {text}"))
     }
 
     async fn open_stream(
@@ -306,7 +276,7 @@ impl CodexProvider {
         if let Some(limit) = max_output_tokens {
             body["max_output_tokens"] = json!(limit.max(1));
         }
-        let resp = self.send_with_retry(&http, &cred, &body, tag).await?;
+        let resp = self.send_request(&http, &cred, &body, tag).await?;
 
         let stream = async_stream::try_stream! {
             // 按字节累积：SSE 分隔符 \n\n 是 ASCII，切点必落在字符边界，整段解码才安全
@@ -501,15 +471,6 @@ impl CodexProvider {
     }
 }
 
-async fn backoff_sleep(attempt: usize, retry_after_ms: Option<u64>) {
-    let base = retry_after_ms.unwrap_or_else(|| 1000u64 << attempt.min(5));
-    let capped = base.min(30_000);
-    // ±20% 抖动
-    let jitter = (rand_f64() * 0.4 - 0.2) * capped as f64;
-    let delay = (capped as f64 + jitter).max(200.0) as u64;
-    tokio::time::sleep(Duration::from_millis(delay)).await;
-}
-
 /// 在字节序列中查找子序列首次出现的位置。
 ///
 /// 用于在未解码的 SSE 缓冲区里定位事件分隔符。之所以按字节定位，
@@ -525,15 +486,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
-}
-
-fn rand_f64() -> f64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
-    (nanos % 1000) as f64 / 1000.0
 }
 
 #[async_trait]
