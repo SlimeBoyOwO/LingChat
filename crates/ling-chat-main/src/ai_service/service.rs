@@ -207,6 +207,7 @@ impl AIService {
         gs.entry_greeting_done = false;
         gs.player = Default::default();
         gs.active_save_id = None;
+        gs.player_read_anchor = None;
         gs.letters.clear();
         // 好感度会话边界：存档全局变量里的 `affection.{role_id}` 是「上一个会话/存档」
         gs.global_variables.clear();

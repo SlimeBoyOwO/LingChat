@@ -112,7 +112,7 @@ export const actions = {
   },
 
   /**
-   * 收集写档载荷：截图（必要时等正在进行的截图）+ 剧本阅读锚点。
+   * 收集写档载荷：截图（必要时等正在进行的截图）+ 剧本阅读锚点 + 玩家画面。
    * 锚点缺失时不下发这几个字段，后端回退引擎当前进度。
    */
   async collectSaveProgress(this: GameState): Promise<Record<string, unknown>> {
@@ -121,16 +121,25 @@ export const actions = {
       screenshotPath = await this.screenshotPending;
     }
     const cursor = this.scriptReadCursor;
+    if (!cursor) return { screenshotPath };
+    // 当前正在读的这句原文：引擎的进度广播先于台词事件，单靠 lineCount 会慢一句，
+    // 存档预览与截断都以这句为准。停在输入态时末条可能是玩家刚发的消息/空收尾，
+    // 倒序找最近一条有内容的角色台词或旁白作为展示台词。
+    const lastShown = [...this.dialogHistory]
+      .reverse()
+      .find((m) => (m.content ?? "").trim() && m.displayName !== this.userName);
+    const currentLine =
+      lastShown?.content ?? this.dialogHistory[this.dialogHistory.length - 1]?.content ?? "";
     return {
       screenshotPath,
-      ...(cursor
-        ? {
-            playerChapter: cursor.chapter,
-            playerEventIndex: cursor.eventIndex,
-            playerLineCount: cursor.lineCount,
-            playerVarsJson: JSON.stringify(cursor.vars),
-          }
-        : {}),
+      playerChapter: cursor.chapter,
+      playerEventIndex: cursor.eventIndex,
+      playerLineCount: cursor.lineCount,
+      playerVarsJson: JSON.stringify(cursor.vars),
+      playerCurrentLine: currentLine,
+      // 画面锚点：让存档快照对齐玩家位置，而不是引擎预生成跑到的位置
+      playerBackground: useUIStore().currentBackground,
+      playerPresentRoleIds: [...this.presentRoleIds],
     };
   },
 

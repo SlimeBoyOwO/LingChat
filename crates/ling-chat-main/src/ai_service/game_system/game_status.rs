@@ -58,6 +58,11 @@ pub struct GameStatus {
     /// 当前激活的存档 ID（用于 MemoryBank 持久化/载入/自动压缩）
     pub active_save_id: Option<i32>,
 
+    /// 玩家实际阅读位置：前端随事件队列消费 `script:progress` 推送。
+    /// 引擎是预生成设计，`script_status` 里的进度是它一路跑到下一个栅栏的位置，
+    /// 远超前于玩家；存档必须记这个锚点而不是引擎位置。仅运行时状态，不进快照。
+    pub player_read_anchor: Option<PlayerReadAnchor>,
+
     /// 当前会话的信纸 id（按页序）。有存档时已落库，无存档时首次绑档再写入。
     pub letters: Vec<String>,
 
@@ -105,6 +110,7 @@ impl GameStatus {
             last_dialog_time: None,
             script_status: None,
             active_save_id: None,
+            player_read_anchor: None,
             letters: Vec::new(),
             preview_generation: 0,
             entry_greeting_done: false,
@@ -180,7 +186,9 @@ impl GameStatus {
         outcome
     }
 
-    /// 追加台词，记录当前在场者为感知列表，并刷新相关角色的记忆。
+    /// 追加台词，记录当前在场者为感知列表。
+    /// 记忆不在这里逐条重建——统一在下一轮 LLM 请求前刷新，避免长台词列表
+    /// 每追加一条就全量重建一次。
     pub async fn add_line(&mut self, db: &DatabaseConnection, mut line: LineBase) -> Result<()> {
         // 玩家台词行直接指向当前玩家角色；旁白/系统行保持 0 哨兵。
         if matches!(line.attribute.inner(), LineAttribute::User)
@@ -196,13 +204,12 @@ impl GameStatus {
 
     pub async fn add_line_perceived(
         &mut self,
-        db: &DatabaseConnection,
+        _db: &DatabaseConnection,
         line: LineBase,
         perceived_role_ids: Vec<i32>,
     ) -> Result<()> {
-        let game_line = GameLine::from_base(line, perceived_role_ids);
-        self.line_list.push(game_line);
-        self.refresh_memories(db).await?;
+        self.line_list
+            .push(GameLine::from_base(line, perceived_role_ids));
         Ok(())
     }
 
@@ -449,6 +456,85 @@ impl GameStatus {
         self.scene_awareness_enabled = snapshot.scene_awareness_enabled;
         self.role_manager
             .overlay_affections_from_vars(&self.global_variables, self.player.player_role_id);
+    }
+}
+
+/// 玩家实际阅读位置（见 [`GameStatus::player_read_anchor`]）。
+#[derive(Debug, Clone, Default)]
+pub struct PlayerReadAnchor {
+    /// 锚点所属剧本的 path_key（分隔符已归一化），防止切换剧本后旧锚点被误用
+    pub script_key: String,
+    pub chapter: String,
+    pub event_index: i32,
+    /// 玩家已读到的台词条数
+    pub line_count: i32,
+    pub vars: serde_json::Map<String, Value>,
+    /// 玩家当前正在读的台词原文。引擎进度广播先于台词事件，line_count 会慢一句；
+    /// 存档截断优先按这句定位，保证预览与恢复点正好落在玩家看到的那句上。
+    pub current_line: Option<String>,
+    /// 玩家看到时的背景；None = 前端未提供
+    pub background: Option<String>,
+    /// 玩家看到时的在场角色；None = 前端未提供
+    pub present_role_ids: Option<Vec<i32>>,
+}
+
+impl PlayerReadAnchor {
+    /// 把台词表截到玩家实际读到的位置，并让锚点的 `line_count` 与截断结果同步
+    /// （进度广播的 line_count 指向当前句之前，直接用会把正在读的那句截掉）。
+    /// 优先按 `current_line` 原文从后往前定位（正好包含玩家正在读的这句）；
+    /// 拿不到或匹配失败时回退到 `line_count`。
+    ///
+    /// 匹配成功时 `__line_count` 已包含当前句，读档引擎不能再从当前句所在事件重放
+    /// （会重复生成），故把 `event_index` 同步推进到下一个事件；匹配失败时
+    /// `__line_count` 不含当前句，保持 `event_index` 不变让引擎重放生成当前句。
+    pub fn truncate_to_read_position(&mut self, lines: &mut Vec<GameLine>) {
+        let mut keep = lines.len();
+        let mut matched = false;
+        if let Some(needle) = self.current_line.as_deref() {
+            let needle = needle.trim();
+            if needle.chars().count() >= 4 {
+                if let Some(pos) = lines.iter().rposition(|l| l.base.content.trim() == needle) {
+                    keep = pos + 1;
+                    matched = true;
+                }
+                // 打字机中途存档时前端只拿到前缀，允许一方是另一方的前缀
+                else if let Some(pos) = lines.iter().rposition(|l| {
+                    let content = l.base.content.trim();
+                    content.starts_with(needle) || needle.starts_with(content)
+                }) {
+                    keep = pos + 1;
+                    matched = true;
+                }
+            }
+        }
+        // current_line 匹配失败（如停在无台词处）回退到进度广播的条数
+        if !matched && self.line_count > 0 && (self.line_count as usize) < lines.len() {
+            keep = self.line_count as usize;
+        }
+        lines.truncate(keep);
+        self.line_count = keep as i32;
+        if matched {
+            self.event_index += 1;
+        }
+    }
+
+    /// 转成 `running_script` 的落库字段：(剧本 folder, 章节, 事件下标, 变量 JSON)。
+    /// 台词条数写进变量内部键 `__line_count`，读档侧据此截断台词。
+    pub fn to_running_script_parts(
+        &self,
+        script_status: &ScriptStatus,
+    ) -> (String, String, i32, String) {
+        let mut vars = self.vars.clone();
+        vars.insert(
+            "__line_count".to_string(),
+            serde_json::json!(self.line_count),
+        );
+        (
+            script_status.path_key().replace('\\', "/"),
+            self.chapter.clone(),
+            self.event_index,
+            serde_json::to_string(&vars).unwrap_or_default(),
+        )
     }
 }
 

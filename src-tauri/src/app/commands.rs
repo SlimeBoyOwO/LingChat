@@ -165,6 +165,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::save::create_save,
         api::save::load_save,
         api::save::update_save,
+        api::save::update_read_anchor,
         api::save::delete_save,
         api::save::update_save_title,
         api::save::save_screenshot,
