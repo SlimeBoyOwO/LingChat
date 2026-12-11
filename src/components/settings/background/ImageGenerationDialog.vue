@@ -232,7 +232,7 @@
                         />
                       </ToolField>
                       <ToolField :label="t('imageGeneration.seed')">
-                        <div class="mt-2 flex gap-2">
+                        <div class="flex gap-2">
                           <ToolInput
                             class="stage-field min-w-0 flex-1"
                             :model-value="paramOverrides.seed ?? ''"
@@ -245,7 +245,7 @@
                           />
                           <button
                             type="button"
-                            class="stage-btn shrink-0"
+                            class="stage-btn mt-2 shrink-0 self-center py-2.5"
                             :disabled="busy"
                             @click="randomSeed"
                           >
