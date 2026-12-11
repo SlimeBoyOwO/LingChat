@@ -1,5 +1,11 @@
 <template>
-  <span class="inline-flex">
+  <span
+    class="inline-flex"
+    @mouseenter="openPanel"
+    @mouseleave="scheduleClose"
+    @focusin="openPanel"
+    @focusout="scheduleClose"
+  >
     <button
       ref="triggerRef"
       type="button"
@@ -19,6 +25,8 @@
           :style="panelStyle"
           role="tooltip"
           @click.stop
+          @mouseenter="openPanel"
+          @mouseleave="scheduleClose"
         >
           {{ text }}
         </div>
@@ -36,6 +44,7 @@ const open = ref(false);
 const triggerRef = ref<HTMLButtonElement>();
 const panelRef = ref<HTMLElement>();
 const panelStyle = ref<Record<string, string>>({});
+let closeTimer: number | undefined;
 
 function reposition() {
   const el = triggerRef.value;
@@ -68,6 +77,18 @@ function toggle() {
   open.value = !open.value;
 }
 
+// 悬停/聚焦即显示，移开稍延迟关闭，便于鼠标移入气泡阅读。
+function openPanel() {
+  window.clearTimeout(closeTimer);
+  open.value = true;
+}
+function scheduleClose() {
+  window.clearTimeout(closeTimer);
+  closeTimer = window.setTimeout(() => {
+    open.value = false;
+  }, 150);
+}
+
 watch(open, (value) => {
   if (value) {
     reposition();
@@ -84,6 +105,7 @@ watch(open, (value) => {
 });
 
 onUnmounted(() => {
+  window.clearTimeout(closeTimer);
   document.removeEventListener("mousedown", onDocMouseDown);
   document.removeEventListener("keydown", onKeydown);
   window.removeEventListener("scroll", reposition, true);

@@ -1,10 +1,13 @@
 <template>
   <div class="block">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-sm font-medium text-(--ink)">{{ label }}</span>
+      <span class="flex items-center gap-1.5 text-sm font-medium text-(--ink)">
+        <span>{{ label }}</span>
+        <ToolHelpPopover v-if="hint" :text="hint" />
+      </span>
       <span class="flex items-center gap-2">
         <span class="text-xs text-(--muted) tabular-nums">{{
-          modelValue == null ? t("imageGeneration.followDefault") : modelValue
+          modelValue == null ? t("imageGeneration.followDefault") : displayValue
         }}</span>
         <button
           v-if="modelValue != null"
@@ -17,22 +20,23 @@
         </button>
       </span>
     </div>
-    <input
-      type="range"
-      class="mt-2 w-full cursor-pointer accent-(--earned) disabled:cursor-not-allowed disabled:opacity-50"
+    <Slider
+      class="mt-1"
+      :model-value="modelValue ?? fallback"
       :min="min"
       :max="max"
       :step="step"
-      :value="modelValue ?? fallback"
       :disabled="disabled"
-      @input="emit('update:modelValue', Number(($event.target as HTMLInputElement).value))"
+      @update:model-value="emit('update:modelValue', Number($event))"
     />
-    <p v-if="hint" class="mt-1 text-xs leading-relaxed text-(--muted)">{{ hint }}</p>
   </div>
 </template>
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-defineProps<{
+import { Slider } from "@/components/base";
+import ToolHelpPopover from "@/components/settings/tools/ToolHelpPopover.vue";
+const props = defineProps<{
   label: string;
   modelValue: number | null;
   fallback: number;
@@ -41,7 +45,9 @@ defineProps<{
   step: number;
   hint?: string;
   disabled?: boolean;
+  suffix?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: number | null] }>();
 const { t } = useI18n();
+const displayValue = computed(() => `${props.modelValue}${props.suffix ?? ""}`);
 </script>

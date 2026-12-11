@@ -1,8 +1,8 @@
 <template>
-  <GlassRow
-    :title="t('imageGeneration.codexOptions.resolution')"
-    :desc="t('imageGeneration.codexOptions.resolutionHint')"
-  >
+  <GlassRow :title="t('imageGeneration.codexOptions.resolution')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.resolutionHint')" />
+    </template>
     <select
       v-model="resolution"
       class="stage-field w-full cursor-pointer py-2"
@@ -33,10 +33,10 @@
       @input="update({ size: fieldValue($event) })"
     />
   </GlassRow>
-  <GlassRow
-    :title="t('imageGeneration.codexOptions.quality')"
-    :desc="t('imageGeneration.codexOptions.qualityHint')"
-  >
+  <GlassRow :title="t('imageGeneration.codexOptions.quality')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.qualityHint')" />
+    </template>
     <select
       v-model="quality"
       class="stage-field w-full cursor-pointer py-2"
@@ -54,10 +54,10 @@
       </option>
     </select>
   </GlassRow>
-  <GlassRow
-    :title="t('imageGeneration.codexOptions.background')"
-    :desc="t('imageGeneration.codexOptions.backgroundHint')"
-  >
+  <GlassRow :title="t('imageGeneration.codexOptions.background')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.backgroundHint')" />
+    </template>
     <select
       v-model="background"
       class="stage-field w-full cursor-pointer py-2"
@@ -74,10 +74,10 @@
       </option>
     </select>
   </GlassRow>
-  <GlassRow
-    :title="t('imageGeneration.codexOptions.outputFormat')"
-    :desc="t('imageGeneration.codexOptions.outputFormatHint')"
-  >
+  <GlassRow :title="t('imageGeneration.codexOptions.outputFormat')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.outputFormatHint')" />
+    </template>
     <select
       v-model="outputFormat"
       class="stage-field w-full cursor-pointer py-2"
@@ -92,32 +92,24 @@
       <option value="webp">WebP</option>
     </select>
   </GlassRow>
-  <GlassRow
-    v-if="showCompression"
-    :title="t('imageGeneration.codexOptions.outputCompression')"
-    :desc="t('imageGeneration.codexOptions.outputCompressionHint')"
-  >
-    <div class="flex items-center gap-3">
-      <input
-        :value="compression"
-        type="range"
-        min="0"
-        max="100"
-        step="5"
-        class="min-w-0 flex-1 accent-(--gold)"
-        :disabled="disabled"
-        :aria-label="t('imageGeneration.codexOptions.outputCompression')"
-        @input="update({ output_compression: Number(fieldValue($event)) })"
-      />
-      <span class="w-12 shrink-0 text-right text-xs text-(--muted) tabular-nums"
-        >{{ compression }}%</span
-      >
-    </div>
-  </GlassRow>
-  <GlassRow
-    :title="t('imageGeneration.codexOptions.moderation')"
-    :desc="t('imageGeneration.codexOptions.moderationHint')"
-  >
+  <div v-if="showCompression" class="px-4 py-3.5 md:px-5">
+    <ToolParamSlider
+      :label="t('imageGeneration.codexOptions.outputCompression')"
+      :model-value="modelValue.output_compression"
+      :fallback="100"
+      :min="0"
+      :max="100"
+      :step="5"
+      suffix="%"
+      :hint="t('imageGeneration.codexOptions.outputCompressionHint')"
+      :disabled="disabled"
+      @update:model-value="update({ output_compression: $event })"
+    />
+  </div>
+  <GlassRow :title="t('imageGeneration.codexOptions.moderation')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.moderationHint')" />
+    </template>
     <select
       v-model="moderation"
       class="stage-field w-full cursor-pointer py-2"
@@ -131,11 +123,10 @@
       <option value="low">{{ t("imageGeneration.codexOptions.low") }}</option>
     </select>
   </GlassRow>
-  <GlassRow
-    v-if="supportsFidelity"
-    :title="t('imageGeneration.codexOptions.inputFidelity')"
-    :desc="t('imageGeneration.codexOptions.inputFidelityHint')"
-  >
+  <GlassRow v-if="supportsFidelity" :title="t('imageGeneration.codexOptions.inputFidelity')">
+    <template #help>
+      <ToolHelpPopover :text="t('imageGeneration.codexOptions.inputFidelityHint')" />
+    </template>
     <select
       v-model="inputFidelity"
       class="stage-field w-full cursor-pointer py-2"
@@ -156,6 +147,8 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import GlassRow from "@/components/ui/GlassRow.vue";
+import ToolHelpPopover from "@/components/settings/tools/ToolHelpPopover.vue";
+import ToolParamSlider from "@/components/settings/tools/fields/ToolParamSlider.vue";
 
 /** 供应商设置与生图弹窗共用的取值形状；弹窗用 null 表示“跟随配置”。 */
 export interface CodexOptionValues {
@@ -260,7 +253,6 @@ const showCompression = computed(() =>
     ? modelValue.value.output_format != null && modelValue.value.output_format !== ""
     : !!modelValue.value.output_format,
 );
-const compression = computed(() => modelValue.value.output_compression ?? 100);
 const moderation = computed({
   get: () => modelValue.value.moderation ?? "",
   set: (value: string) => update({ moderation: props.overrides && value === "" ? null : value }),

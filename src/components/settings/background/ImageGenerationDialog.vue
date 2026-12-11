@@ -133,22 +133,25 @@
                   </div>
                 </div>
                 <div v-if="isNovelAi || isCodex">
-                  <button
-                    type="button"
-                    class="flex w-full items-center gap-2 py-1.5 text-left text-sm font-bold hover:text-(--rose)"
-                    :aria-expanded="paramsOpen"
-                    @click="paramsOpen = !paramsOpen"
-                  >
-                    <SlidersHorizontal :size="15" class="shrink-0 text-(--accent-color)" />
-                    <span class="min-w-0 flex-1 break-words">{{
-                      t("imageGeneration.generationParameters")
-                    }}</span>
-                    <ChevronRight
-                      :size="13"
-                      class="shrink-0 text-(--muted) transition-transform"
-                      :class="{ 'rotate-90': paramsOpen }"
-                    />
-                  </button>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm font-bold hover:text-(--rose)"
+                      :aria-expanded="paramsOpen"
+                      @click="paramsOpen = !paramsOpen"
+                    >
+                      <SlidersHorizontal :size="15" class="shrink-0 text-(--accent-color)" />
+                      <span class="min-w-0 flex-1 break-words">{{
+                        t("imageGeneration.generationParameters")
+                      }}</span>
+                      <ChevronRight
+                        :size="13"
+                        class="shrink-0 text-(--muted) transition-transform"
+                        :class="{ 'rotate-90': paramsOpen }"
+                      />
+                    </button>
+                    <ToolHelpPopover :text="t('imageGeneration.generationParametersHint')" />
+                  </div>
                   <div
                     v-show="paramsOpen"
                     class="mt-1 grid grid-cols-2 gap-3 max-md:landscape:grid-cols-1"
@@ -165,9 +168,6 @@
                           @update:model-value="codexRows = $event"
                         />
                       </div>
-                      <p class="col-span-full text-xs text-(--muted)">
-                        {{ t("imageGeneration.generationParametersHint") }}
-                      </p>
                     </template>
                     <template v-else>
                       <ToolField
@@ -311,9 +311,10 @@
                         </ToolSelect>
                       </ToolField>
                       <div class="col-span-full block">
-                        <span class="text-sm font-medium text-(--ink)">{{
-                          t("imageGeneration.smeaMode")
-                        }}</span>
+                        <span class="flex items-center gap-1.5 text-sm font-medium text-(--ink)">
+                          <span>{{ t("imageGeneration.smeaMode") }}</span>
+                          <ToolHelpPopover :text="t('imageGeneration.smeaHint')" />
+                        </span>
                         <div class="stage-segment mt-2">
                           <button
                             v-for="opt in SMEA_OPTIONS"
@@ -330,9 +331,6 @@
                             }}
                           </button>
                         </div>
-                        <p class="mt-1 text-xs leading-relaxed text-(--muted)">
-                          {{ t("imageGeneration.smeaHint") }}
-                        </p>
                       </div>
                       <ToolParamSlider
                         v-if="referenceImage"
@@ -358,9 +356,6 @@
                         :disabled="busy"
                         @update:model-value="paramOverrides.noise = $event"
                       />
-                      <p class="col-span-full text-xs text-(--muted)">
-                        {{ t("imageGeneration.generationParametersHint") }}
-                      </p>
                     </template>
                   </div>
                 </div>
@@ -454,6 +449,7 @@ import CodexOptionRows, {
   type CodexOptionValues,
 } from "@/components/settings/image-generation/CodexOptionRows.vue";
 import ToolField from "@/components/settings/tools/fields/ToolField.vue";
+import ToolHelpPopover from "@/components/settings/tools/ToolHelpPopover.vue";
 import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
 import ToolParamSlider from "@/components/settings/tools/fields/ToolParamSlider.vue";
 import ToolSelect from "@/components/settings/tools/fields/ToolSelect.vue";
