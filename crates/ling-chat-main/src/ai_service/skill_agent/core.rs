@@ -889,7 +889,7 @@ async fn stream_completion(
                         cached_tokens: u.cached_tokens,
                     });
                 },
-                LlmChunk::ToolCallProgress { .. } => {},
+                LlmChunk::ToolCallProgress { .. } | LlmChunk::MiniMaxWebSearch(_) => {},
             }
         }
     } else {

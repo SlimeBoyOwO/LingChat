@@ -365,6 +365,10 @@ pub fn build_llm_client_from_provider(
     app: &AppHandle,
     cfg: &LlmProviderConfig,
 ) -> Option<LlmClient> {
+    if !cfg.is_usable() {
+        tracing::warn!("Skipping unusable LLM provider: {} ({})", cfg.label, cfg.id);
+        return None;
+    }
     build_llm_client_with_catalog_version(app, cfg, None)
 }
 
@@ -373,10 +377,6 @@ pub(crate) fn build_llm_client_with_catalog_version(
     cfg: &LlmProviderConfig,
     client_version: Option<String>,
 ) -> Option<LlmClient> {
-    if !cfg.is_usable() {
-        tracing::warn!("Skipping unusable LLM provider: {} ({})", cfg.label, cfg.id);
-        return None;
-    }
     let timeout_secs = AppConfig::load(app).unwrap_or_default().llm_timeout_secs;
     let llm_config = cfg.to_llm_config(timeout_secs);
     let client = if cfg.provider.eq_ignore_ascii_case("codex") {

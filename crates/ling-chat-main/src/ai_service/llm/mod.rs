@@ -16,8 +16,10 @@ pub use codex::auth as codex_auth;
 
 pub use factory::create_llm_client;
 pub use provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
+pub use providers::MiniMaxWebSearch;
 
 // 云端嵌入后端复用同一套 base_url 规范化，避免尾斜杠拼接踩同一个坑。
+pub(crate) use providers::minimax::official_api_origin as minimax_api_origin;
 pub(crate) use providers::normalize_base_url;
 
 use std::pin::Pin;
@@ -108,6 +110,8 @@ pub enum LlmChunk {
     Reasoning(String),
     /// 一轮流式请求结束后得到的完整工具调用，仅供工具闭环内部消费。
     ToolCalls(Vec<crate::ai_service::types::ToolCall>),
+    /// MiniMax 服务端网页搜索的结果，供调用提示使用。
+    MiniMaxWebSearch(MiniMaxWebSearch),
     /// 工具调用参数的流式生成进度（工具名 + 已生成字符数）。
     /// 仅用于前端实时状态提示（如「正在写入：写入文件（N 字）」），不进正文/记忆。
     ToolCallProgress { name: String, chars: usize },
@@ -181,6 +185,7 @@ struct StreamRecorder {
     content: String,
     reasoning: String,
     tool_calls: Vec<ToolCall>,
+    minimax_web_searches: Vec<MiniMaxWebSearch>,
     usage: Option<LlmUsage>,
     finish_reason: Option<String>,
     error: Option<String>,
@@ -196,6 +201,7 @@ impl StreamRecorder {
             content: String::new(),
             reasoning: String::new(),
             tool_calls: Vec::new(),
+            minimax_web_searches: Vec::new(),
             usage: None,
             finish_reason: None,
             error: None,
@@ -209,6 +215,9 @@ impl StreamRecorder {
                 LlmChunk::Content(text) => self.content.push_str(text),
                 LlmChunk::Reasoning(text) => self.reasoning.push_str(text),
                 LlmChunk::ToolCalls(calls) => self.tool_calls.extend(calls.iter().cloned()),
+                LlmChunk::MiniMaxWebSearch(search) => {
+                    self.minimax_web_searches.push(search.clone())
+                },
                 LlmChunk::ToolCallProgress { .. } => {},
                 LlmChunk::StreamEnd { reason, usage } => {
                     self.finish_reason = reason.clone();
@@ -223,7 +232,7 @@ impl StreamRecorder {
 
 impl Drop for StreamRecorder {
     fn drop(&mut self) {
-        let response = json!({
+        let mut response = json!({
             "content": std::mem::take(&mut self.content),
             "reasoning": std::mem::take(&mut self.reasoning),
             "tool_calls": std::mem::take(&mut self.tool_calls),
@@ -232,6 +241,10 @@ impl Drop for StreamRecorder {
             "error": self.error.take(),
             "aborted": !std::mem::replace(&mut self.completed, true),
         });
+        if !self.minimax_web_searches.is_empty() {
+            response["minimax_web_searches"] =
+                json!(std::mem::take(&mut self.minimax_web_searches));
+        }
         self.call
             .finish(std::mem::take(&mut self.request), response);
     }

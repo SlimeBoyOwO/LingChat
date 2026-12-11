@@ -16,7 +16,9 @@ use genai::chat::{
 use genai::resolver::{AuthData, Endpoint};
 use reqwest::Client;
 
-use crate::ai_service::llm::provider::{LlmProvider, LlmResponseWithTools};
+use super::minimax::MiniMaxApi;
+use super::minimax_search;
+use crate::ai_service::llm::provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
 use crate::ai_service::llm::vision::audio_needs_data_url;
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmConfig, LlmUsage};
 use crate::ai_service::types::{LlmMessage, ToolDefinition};
@@ -38,6 +40,7 @@ pub struct GenaiProvider {
     /// 走 genai 原生 Anthropic 通道（当前仅 provider=minimax）：不注入 OpenAI 私有
     /// thinking 字段，且图片必须拆成 base64 内联（adapter 丢弃 URL 图片）。
     is_anthropic: bool,
+    minimax_api: Option<MiniMaxApi>,
 }
 
 /// 规范化 base_url：确保以 `/` 结尾。
@@ -88,6 +91,7 @@ impl GenaiProvider {
     pub fn new(cfg: &LlmConfig, http: Client) -> Result<Self> {
         let model = cfg.model.clone();
         let mut builder = GenaiClient::builder().with_reqwest(http);
+        let mut minimax_api = None;
 
         match cfg.provider.to_lowercase().as_str() {
             "deepseek" => {
@@ -143,12 +147,9 @@ impl GenaiProvider {
                 }
             },
             "minimax" => {
-                let key = cfg.api_key.clone();
-                let base = if cfg.base_url.is_empty() {
-                    "https://api.minimaxi.com/anthropic/v1/".to_string()
-                } else {
-                    normalize_base_url(&cfg.base_url)
-                };
+                let api = MiniMaxApi::new(&cfg.base_url, &cfg.api_key)?;
+                let base = api.base_url.clone();
+                let key = api.api_key.clone();
                 builder = builder
                     .with_adapter_kind(AdapterKind::MiniMax)
                     .with_auth_resolver_fn(move |_| Ok(Some(AuthData::from_single(key))))
@@ -156,6 +157,7 @@ impl GenaiProvider {
                         t.endpoint = Endpoint::from_owned(base);
                         Ok(t)
                     });
+                minimax_api = Some(api);
             },
             other => return Err(anyhow!("GenaiProvider 不支持的 provider: {other}")),
         }
@@ -170,6 +172,7 @@ impl GenaiProvider {
             reasoning_effort: cfg.reasoning_effort.clone(),
             audio_as_data_url: audio_needs_data_url(&cfg.base_url),
             is_anthropic: cfg.provider.eq_ignore_ascii_case("minimax"),
+            minimax_api,
         })
     }
 
@@ -399,7 +402,7 @@ impl GenaiProvider {
 
         // 用户配置的思考等级（low/medium/high/xhigh/max）：仅开启思考模式时生效。
         // 显式设置 effort 还会让 OpenAI 系 adapter 保留完整模型名，天然规避 #787 的剥名。
-        let user_effort = if self.enable_thinking {
+        let user_effort = if !self.is_anthropic && self.enable_thinking {
             self.reasoning_effort
                 .as_deref()
                 .and_then(ReasoningEffort::from_keyword)
@@ -423,13 +426,22 @@ impl GenaiProvider {
             opts = opts.with_reasoning_effort(ReasoningEffort::Budget(0));
         }
 
-        // DeepSeek Reasoner 等模型在 thinking 字段缺失时默认启用思考，
-        // 对 OpenAI 兼容通道始终注入 thinking 字段；不支持该字段的 provider 会忽略，无害。
-        //
-        // provider=minimax 走 genai 原生 Anthropic 通道：思考由 adapter 经
-        // output_config.effort 处理，不在此注入 OpenAI 私有 thinking 字段
-        //（MiniMax Anthropic 端点会拒绝），也不发 prompt_cache_key。
-        if !self.is_anthropic {
+        if self.is_anthropic {
+            let mut body = serde_json::json!({});
+            let effort = self
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            if let Some(effort) = effort {
+                body["output_config"] = serde_json::json!({ "effort": effort });
+            }
+            if self.enable_thinking || effort.is_some() {
+                body["thinking"] = serde_json::json!({ "type": "adaptive" });
+            }
+            opts = opts.with_extra_body(body);
+        } else {
+            // DeepSeek Reasoner 在 thinking 缺失时默认开启，OpenAI 兼容通道显式传入开关。
             let thinking_type = if self.enable_thinking {
                 "enabled"
             } else {
@@ -530,6 +542,15 @@ impl GenaiProvider {
     ) -> Result<ChunkStream> {
         let chat_req = self.build_chat_request(messages, tools)?;
         let opts = self.build_chat_options(tool_choice, tag);
+        let (opts, mut search_results) = if self.minimax_api.is_some()
+            && tools
+                .is_some_and(|tools| tools.iter().any(|tool| tool.function.name == "web_search"))
+        {
+            let (opts, results) = minimax_search::subscribe(opts);
+            (opts, Some(results))
+        } else {
+            (opts, None)
+        };
         self.record_request(&chat_req, &opts);
         // 诊断日志：记录实际 ChatOptions，帮助排查 MiniMax 等兼容问题。
         // ChatOptions 字段为 public，直接访问；ToolChoice 转为字符串避免序列化依赖。
@@ -559,7 +580,25 @@ impl GenaiProvider {
         let mut saw_reasoning_delta = false;
 
         let output = async_stream::try_stream! {
-            while let Some(event) = inner.next().await {
+            loop {
+                let event = if let Some(results) = &mut search_results {
+                    let event = tokio::select! {
+                        Some(search) = results.recv() => {
+                            yield LlmChunk::MiniMaxWebSearch(search);
+                            continue;
+                        }
+                        event = inner.next() => event,
+                    };
+                    while let Ok(search) = results.try_recv() {
+                        yield LlmChunk::MiniMaxWebSearch(search);
+                    }
+                    event
+                } else {
+                    inner.next().await
+                };
+                let Some(event) = event else {
+                    break;
+                };
                 match event.map_err(|e| anyhow!("genai 流式事件错误: {e}"))? {
                     ChatStreamEvent::Start
                     | ChatStreamEvent::Heartbeat
@@ -605,6 +644,13 @@ impl GenaiProvider {
 
 #[async_trait]
 impl LlmProvider for GenaiProvider {
+    async fn list_models(&self, http: &Client) -> Result<Vec<LlmModelInfo>> {
+        match &self.minimax_api {
+            Some(api) => api.list_models(http).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
     async fn complete(
         &self,
         _http: &Client,

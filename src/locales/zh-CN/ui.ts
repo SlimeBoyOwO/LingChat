@@ -311,6 +311,9 @@ export default {
     provider: "搜索提供商",
     providerCustom: "自定义端点",
     providerCodex: "OpenAI Codex（订阅免 Key）",
+    providerMiniMax: "MiniMax（订阅）",
+    minimaxHint: "填写独立 Key 可优先用于搜索。留空时复用当前官方 MiniMax 对话模型的订阅凭据。",
+    minimaxApiKeyPlaceholder: "可留空复用当前 MiniMax 凭据",
     providerKeenable: "Keenable（免 Key 搜索）",
     codexHint: "复用「大模型管理」中已登录的 Codex 订阅凭据联网搜索，无需填写 API Key",
     kimiHint:
@@ -445,6 +448,7 @@ export default {
     tools: {
       generate_image: "@:imageGeneration.toolName",
       web_search: "网页搜索",
+      minimax_web_search: "MiniMax 服务端搜索",
       tool_search: "检索工具",
       get_current_time: "当前时间",
       schedule_get_all: "检索日程",

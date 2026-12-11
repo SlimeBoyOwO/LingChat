@@ -18,6 +18,7 @@
         <option value="deepseek">{{ t("ui.toolCalls.providerDeepSeek") }}</option>
         <option value="tavily">Tavily</option>
         <option value="codex">{{ t("ui.toolCalls.providerCodex") }}</option>
+        <option value="minimax">{{ t("ui.toolCalls.providerMiniMax") }}</option>
         <option value="custom">{{ t("ui.toolCalls.providerCustom") }}</option>
       </select>
     </GlassRow>
@@ -28,7 +29,7 @@
       </p>
       <input
         v-else
-        v-model="settings.web_search.api_key"
+        v-model="searchApiKey"
         type="password"
         autocomplete="off"
         :placeholder="apiKeyPlaceholder"
@@ -126,11 +127,19 @@ const store = useToolSettingsStore();
 const android = isAndroid();
 const testing = ref(false);
 const { status, show: showStatus } = useTransientStatus(5000, "var(--improved)");
+const apiKeyField = computed(() =>
+  settings.value.web_search.provider === "minimax" ? "minimax_api_key" : "api_key",
+);
+const searchApiKey = computed({
+  get: () => settings.value.web_search[apiKeyField.value],
+  set: (key: string) => (settings.value.web_search[apiKeyField.value] = key),
+});
 
 const apiKeyPlaceholder = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "deepseek") return t("ui.toolCalls.dsApiKeyPlaceholder");
   if (provider === "kimi") return t("ui.toolCalls.kimiApiKeyPlaceholder");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxApiKeyPlaceholder");
   if (provider === "keenable") return t("ui.toolCalls.keenableApiKeyPlaceholder");
   return t("ui.toolCalls.apiKeyPlaceholder");
 });
@@ -139,6 +148,7 @@ const providerHint = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "keenable") return t("ui.toolCalls.keenableHint");
   if (provider === "kimi") return t("ui.toolCalls.kimiHint");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxHint");
   if (provider === "deepseek") return t("ui.toolCalls.dsHint");
   return undefined;
 });

@@ -1,6 +1,8 @@
-//! 网页搜索工具：直接 POST 独立搜索端点（需要单独配置 API Key）。
+//! 网页搜索工具：通过独立端点或订阅凭据查询。
 //! 支持 Kimi /search、BoCha、DeepSeek `/v1/tools/search`、
-//! Tavily 与自定义兼容端点。
+//! Tavily、Keenable、Codex、MiniMax 与自定义兼容端点。
+
+mod minimax;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -141,8 +143,10 @@ impl WebSearchTool {
             effective.api_key = chat.api_key;
         }
         if effective.api_key.trim().is_empty()
-            && effective.provider != "codex"
-            && effective.provider != "keenable"
+            && !matches!(
+                effective.provider.as_str(),
+                "codex" | "keenable" | "minimax"
+            )
         {
             return Err(ToolError::Execution(
                 "网页搜索未配置 API Key，请用户在「高级设置 → 工具配置」填写".into(),
@@ -214,7 +218,7 @@ impl WebSearchTool {
         out
     }
 
-    /// 独立搜索端点模式：按 provider 分发（kimi / bocha / deepseek / tavily / codex / custom）。
+    /// 按搜索供应商分发。
     async fn execute_search_endpoint(
         &self,
         context: &ToolContext,
@@ -227,6 +231,7 @@ impl WebSearchTool {
             "tavily" => self.execute_tavily_search(query, cfg).await,
             "keenable" => self.execute_keenable_search(query, cfg).await,
             "codex" => self.execute_codex_search(context, query, cfg).await,
+            "minimax" => minimax::execute(context, query, cfg).await,
             "kimi" | "custom" => self.execute_kimi_endpoint(query, cfg).await,
             provider => Err(ToolError::Execution(format!(
                 "不支持的网页搜索提供商: {provider}"

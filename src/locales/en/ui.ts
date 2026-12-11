@@ -322,6 +322,10 @@ export default {
     provider: "Search Provider",
     providerCustom: "Custom Endpoint",
     providerCodex: "OpenAI Codex (subscription, no key)",
+    providerMiniMax: "MiniMax (subscription)",
+    minimaxHint:
+      "Enter a separate subscription key to use it for search. Leave it blank to reuse the active official MiniMax chat model's key.",
+    minimaxApiKeyPlaceholder: "Optional when reusing the active MiniMax key",
     providerKeenable: "Keenable (no key needed)",
     codexHint:
       "Searches with the Codex subscription you signed into in LLM Providers — no API Key needed",
@@ -467,6 +471,7 @@ export default {
     tools: {
       generate_image: "@:imageGeneration.toolName",
       web_search: "Web Search",
+      minimax_web_search: "MiniMax server-side search",
       tool_search: "Search Tools",
       get_current_time: "Current Time",
       schedule_get_all: "Search Schedule",

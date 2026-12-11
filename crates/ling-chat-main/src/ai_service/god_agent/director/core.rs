@@ -349,7 +349,9 @@ impl DirectorAgent {
                                     }
                                     LlmChunk::StreamEnd { usage: end, .. } => usage = end,
                                     // 本期工具集为空，模型不会返回工具调用；协议先留着
-                                    LlmChunk::ToolCalls(_) | LlmChunk::ToolCallProgress { .. } => {}
+                                    LlmChunk::ToolCalls(_)
+                                    | LlmChunk::ToolCallProgress { .. }
+                                    | LlmChunk::MiniMaxWebSearch(_) => {}
                                 },
                             }
                         }
