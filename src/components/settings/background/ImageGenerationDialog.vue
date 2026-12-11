@@ -3,7 +3,7 @@
     <Transition name="modal" appear>
       <div
         v-if="ui.currentSettingsTab === 'background' && ui.showSettings"
-        class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl"
+        class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 p-2 backdrop-blur-xl"
         @click.self="close"
         @keydown.esc.stop.prevent="close"
       >
@@ -12,7 +12,7 @@
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
-          class="gen-dialog h-[88dvh] w-full max-w-[1240px]"
+          class="gen-dialog h-[calc(100dvh-1rem)] w-full"
           @click.stop
         >
           <JournalBook
@@ -659,10 +659,10 @@ async function generate() {
 }
 </script>
 <style scoped>
-/* 生图弹窗左索引加宽到约四成，容纳双列参数；其余手记面板不受影响 */
+/* 全屏铺满：左索引固定窄栏贴左、双列参数不压缩，右侧预览占满剩余宽度；其余手记面板不受影响 */
 @media (min-width: 48rem) {
   .gen-dialog :deep(.journal-paper) {
-    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    grid-template-columns: minmax(400px, 480px) minmax(0, 1fr);
   }
 }
 /* 手记玻璃变量下的字段配色统一：标签、提示与开关文字 */
