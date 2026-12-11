@@ -22,6 +22,7 @@
       :class="{ 'translate-x-[max(-20vw,-300px)] max-md:translate-x-0': letterStore.visible }"
       @audio-ended="handleAudioFinished"
       @audio-started="handleAudioStarted"
+      @audio-busy="eventQueue.voiceBusy.value = $event"
     />
     <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
       <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
@@ -72,7 +73,10 @@
           <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
         </Button>
       </div>
-      <GameExtraUI />
+      <GameExtraUI
+        :director-choices="visibleDirectorChoices"
+        @director-choice="(id, choice) => gameDialogRef?.sendChoice(id, choice)"
+      />
 
       <!-- 导演 Agent 侧栏：右边缘把手 / 可拖拽面板，自由对话与剧本模式都可用 -->
       <DirectorSidebar />
@@ -157,6 +161,11 @@ const goToPetMode = () => {
 };
 
 const gameDialogRef = ref<InstanceType<typeof GameDialog> | null>(null);
+const visibleDirectorChoices = computed(() =>
+  !gameStore.runningScript && gameStore.currentStatus === "input"
+    ? eventQueue.directorChoices.value
+    : null,
+);
 const menuPanelRef = ref<HTMLElement | null>(null);
 
 const openSettings = async () => {

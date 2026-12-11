@@ -270,13 +270,7 @@ pub async fn create_save(
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
     // 7. 持久化剧本状态（若有）
-    let script_status_snapshot = service
-        .game_status
-        .lock()
-        .await
-        .script_status
-        .clone()
-        .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
+    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
     match script_status_snapshot {
         Some(script_status) => {
             let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(
@@ -305,13 +299,13 @@ pub async fn create_save(
         },
     }
 
-    let baseline_hash = auto_save::hash_of_real_lines(&lines);
+    let baseline_hash = auto_save::autosave_line_hash(&lines);
     drop(service);
     state
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash);
+        .set_baseline(baseline_hash, snapshot.director_schedule);
 
     Ok(CreateSaveResponse {
         save_id,
@@ -321,8 +315,9 @@ pub async fn create_save(
 
 #[tauri::command]
 pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
+    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
+    let _generation = state.generation_lock.clone().lock_owned().await;
     let db = &state.db;
 
     crate::api::script::abort_running_script(&app).await;
@@ -465,7 +460,7 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .await
         .map_err(|e| eprintln!("[SAVE_WARN] 恢复记忆库失败: {}", e));
 
-    let baseline_hash = auto_save::hash_of_real_lines(&line_list);
+    let baseline_hash = auto_save::autosave_line_hash(&line_list);
     service
         .load_lines(line_list, main_role_id, Some(save_id))
         .await
@@ -502,6 +497,9 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         tracing::warn!("回写旧档身份键失败: {e}");
     }
     service.game_status.lock().await.apply_snapshot(&snapshot);
+    if let Some(core) = state.god_agent.as_ref() {
+        core.director.unit.send_replace(None);
+    }
 
     service.game_status.lock().await.script_status = resume_script.clone();
 
@@ -516,7 +514,7 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash);
+        .set_baseline(baseline_hash, snapshot.director_schedule);
     Ok(result)
 }
 
@@ -587,13 +585,7 @@ pub async fn update_save(
         .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
     // 6. 持久化剧本状态
-    let script_status_snapshot = service
-        .game_status
-        .lock()
-        .await
-        .script_status
-        .clone()
-        .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
+    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
     match script_status_snapshot {
         Some(script_status) => {
             let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(
@@ -622,13 +614,13 @@ pub async fn update_save(
         },
     }
 
-    let baseline_hash = auto_save::hash_of_real_lines(&lines);
+    let baseline_hash = auto_save::autosave_line_hash(&lines);
     drop(service);
     state
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash);
+        .set_baseline(baseline_hash, snapshot.director_schedule);
 
     Ok(())
 }

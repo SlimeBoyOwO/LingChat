@@ -496,8 +496,9 @@ pub async fn start_new_game_with_identity(
     app: AppHandle,
     role_id: i32,
 ) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
+    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
+    let _generation = state.generation_lock.clone().lock_owned().await;
     let (_, card) = player_role_and_card(&state, role_id).await?;
 
     let app_config = AppConfig::load(&app).unwrap_or_default();

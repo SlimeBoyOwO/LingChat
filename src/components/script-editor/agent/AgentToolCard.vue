@@ -1,6 +1,7 @@
 <template>
   <div class="rounded-lg border" :class="[tone.border, tone.bg]">
-    <!-- 工具名称、审批操作与执行状态 -->
+    <!-- 单行紧凑头部：图标 + 工具名 + 审批按钮（仅待审批）+ 详情切换 + 状态徽标。
+         原先是整卡片大留白的多行布局，压缩后 N 个工具 = N 行紧凑条目。 -->
     <div class="flex items-center gap-2 px-2.5 py-[7px]">
       <span class="text-[0.95rem] leading-none">{{ tone.emoji }}</span>
       <span class="min-w-0 truncate font-mono text-[0.8rem] text-white/90">{{ run.tool }}</span>
@@ -49,7 +50,7 @@
       </span>
     </div>
 
-    <!-- 参数与结果详情 -->
+    <!-- 参数 / 结果展开区（保留原有内容，间距收紧） -->
     <div v-if="showDetails" class="space-y-1.5 overflow-hidden border-t border-white/8 px-2.5 py-2">
       <div v-if="hasArgs" class="rounded-lg border border-white/10 bg-black/25 px-2.5 py-1.5">
         <div class="mb-1 text-[0.68rem] text-white/40">{{ t("scriptEditor.agentTool.args") }}</div>
@@ -125,19 +126,13 @@ const statusMap: Record<ToolStatus, { text: string; cls: string }> = {
   },
 };
 
-const hasArgs = computed(
-  () => props.run.rawArgs || (props.run.args && Object.keys(props.run.args).length > 0),
-);
+const hasArgs = computed(() => props.run.args && Object.keys(props.run.args).length > 0);
 
 const argsText = computed(() => {
   try {
-    return JSON.stringify(
-      props.run.rawArgs ? JSON.parse(props.run.rawArgs) : props.run.args,
-      null,
-      2,
-    );
+    return JSON.stringify(props.run.args, null, 2);
   } catch {
-    return props.run.rawArgs || String(props.run.args);
+    return String(props.run.args);
   }
 });
 </script>

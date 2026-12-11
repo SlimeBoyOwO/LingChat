@@ -6,34 +6,6 @@ import type { ScriptEventType } from "../../types";
 import { dialogueMerge } from "./dialogue-merge";
 import { eventProcessorManager } from "./event-processor";
 
-function splitNarration(text: string, limit: number): string[] {
-  const paragraphs = text
-    .replace(/\\r\\n|\\n|\\r/g, "\n")
-    .replace(/\r\n?/g, "\n")
-    .split("\n");
-  const pages: string[] = [];
-  for (const paragraph of paragraphs) {
-    const characters = Array.from(paragraph.trim());
-    while (characters.length > 0) {
-      let end = Math.min(limit, characters.length);
-      if (end < characters.length) {
-        for (const punctuation of [/[。！？!?；;]/, /[，,、：:\s]/]) {
-          let boundary = end - 1;
-          while (boundary >= limit / 2 && !punctuation.test(characters[boundary])) boundary--;
-          if (boundary >= limit / 2) {
-            end = boundary + 1;
-            break;
-          }
-        }
-        while (end < characters.length && /[”’」』）】]/.test(characters[end])) end++;
-      }
-      const page = characters.splice(0, end).join("").trim();
-      if (page) pages.push(page);
-    }
-  }
-  return pages;
-}
-
 export class EventQueue {
   private queue: ScriptEventType[] = [];
   private isProcessing = false;
@@ -43,16 +15,25 @@ export class EventQueue {
   private cancelTimer: (() => void) | null = null;
   private epoch = 0;
   private resetAfterDrain = false;
+  private restoreDirectorRole: number | null = null;
+  readonly chatUnit = ref<{ id: string; generated: boolean; closing: boolean } | null>(null);
+  readonly voiceBusy = ref(false);
+  onUnitAbort?: (id: string) => void;
+  onChoiceAbort?: (id: string) => void;
+  readonly directorChoices = ref<{ id: string; options: string[]; inScene?: boolean } | null>(null);
+  readonly directorStage = ref(false);
+  readonly directorAnswer = ref<string | null>(null);
+  private answerRelease: ((played: boolean) => void) | null = null;
   private director: {
     id: string;
     parallel: boolean;
-    waitingBoundary: boolean;
+    previousRole: number | null;
+    options: string[] | null;
     environment: Promise<void>;
     cancelled: boolean;
     error: string | null;
     finish: ((error: string | null) => void) | null;
   } | null = null;
-  private environments = new Map<string, NonNullable<EventQueue["director"]>>();
   /**
    * 队列状态的版本号：收下事件、处理完一轮时递增。
    *
@@ -100,19 +81,7 @@ export class EventQueue {
       }
     }
 
-    if (event.type === "narration") {
-      const pages = splitNarration(event.text, useUIStore().isNarrowScreen ? 60 : 120);
-      if (pages.length === 0) this.queue.push({ ...event, text: "", duration: 0 });
-      this.queue.push(
-        ...pages.map((text, index) => ({
-          ...event,
-          text,
-          isFinal: index === pages.length - 1 ? event.isFinal : false,
-        })),
-      );
-    } else {
-      this.queue.push(event);
-    }
+    this.queue.push(event);
     this.version.value++;
     if (!this.isProcessing && !this.paused) {
       this.processQueue();
@@ -143,6 +112,10 @@ export class EventQueue {
     } finally {
       if (epoch !== this.epoch) return;
       this.isProcessing = false;
+      if (this.restoreDirectorRole !== null) {
+        this.restoreChatTarget(this.restoreDirectorRole);
+        this.restoreDirectorRole = null;
+      }
       if (this.currentEvent?.isFinal || this.resetAfterDrain) {
         this.resetAfterDrain = false;
         this.resetToInputState();
@@ -158,7 +131,8 @@ export class EventQueue {
     await eventProcessorManager.processEvent(event);
     if (
       epoch !== this.epoch ||
-      (this.director?.cancelled && !this.director.parallel && !this.director.waitingBoundary)
+      this.restoreDirectorRole !== null ||
+      (this.director?.cancelled && !this.director.parallel)
     )
       return;
 
@@ -179,7 +153,10 @@ export class EventQueue {
     if (this.shouldWaitForUser(event)) {
       await this.waitForUserContinue();
     } else {
-      await this.waitForDuration(event.duration);
+      await this.waitForDuration(
+        event.duration,
+        event.type === "reply" && !!this.director && !this.director.parallel,
+      );
       console.log("等待" + event.duration + "秒");
     }
   }
@@ -209,7 +186,11 @@ export class EventQueue {
   }
 
   // 用户继续的方法
-  public continue(): boolean {
+  public continue(byPlayer = false): boolean {
+    if (byPlayer && this.directorStage.value && this.cancelTimer) {
+      useUIStore().currentAvatarAudio = "None";
+      this.cancelTimer();
+    }
     let needWait = false; // 这个用于标记下个消息是否还没到来，要想继续还需要等待的信号
 
     if (this.currentResolve) {
@@ -227,13 +208,19 @@ export class EventQueue {
   }
 
   clear() {
+    const unit = this.chatUnit.value;
+    this.chatUnit.value = null;
+    useUIStore().currentAvatarAudio = "None";
+    this.voiceBusy.value = false;
+    if (unit) this.onUnitAbort?.(unit.id);
+    this.discardDirectorChoice();
+    this.directorStage.value = false;
+    this.restoreDirectorRole = null;
     this.epoch++;
     this.currentResolve?.();
     this.cancelTimer?.();
     this.director?.finish?.("播放队列已清空，插播未完成");
-    if (this.director) this.closeStory(this.director.id);
     this.director = null;
-    this.environments.clear();
     this.resetAfterDrain = false;
     this.queue = [];
     this.isProcessing = false;
@@ -273,79 +260,88 @@ export class EventQueue {
     };
   }
 
-  private waitForDuration(duration: number): Promise<void> {
+  private waitForDuration(duration: number, watchReply = false): Promise<void> {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
+      const deadline = Date.now() + 90_000;
+      const finish = () => {
         this.cancelTimer = null;
         resolve();
-      }, duration * 1000);
+      };
+      const check = () => {
+        if (
+          watchReply &&
+          Date.now() < deadline &&
+          (dialogueMerge.isTyping || dialogueMerge.isAudioPlaying || this.voiceBusy.value)
+        ) {
+          timer = setTimeout(check, 200);
+        } else finish();
+      };
+      let timer = setTimeout(check, duration * 1000);
       this.cancelTimer = () => {
         clearTimeout(timer);
-        this.cancelTimer = null;
-        resolve();
+        finish();
       };
     });
   }
 
-  beginDirector(id: string, parallel = false, handoff = false): string | null {
+  finishUnitIfReady(): string | undefined {
+    const unit = this.chatUnit.value;
+    if (!unit?.generated || unit.closing || this.paused || this.isProcessing || this.queue.length ||
+        this.voiceBusy.value || dialogueMerge.isTyping) return;
+    unit.closing = true;
+    return unit.id;
+  }
+
+  beginDirector(id: string, parallel = false): string | null {
     const game = useGameStore();
-    if (
-      this.paused ||
-      (!parallel && this.director) ||
-      this.environments.has(id) ||
-      (!parallel &&
-        !handoff &&
-        (this.isProcessing || this.queue.length || game.currentStatus !== "input"))
-    ) {
-      return "主聊天尚未播放完毕或未进入聊天页，请稍后再操作舞台";
-    }
-    const stage: NonNullable<EventQueue["director"]> = {
+    if (this.paused) return "请进入主聊天页后再操作舞台";
+    if (this.director) return parallel ? "已有导演插播正在播放" : "stage_busy";
+    if (!parallel && (
+      this.isProcessing || this.queue.length || this.voiceBusy.value || dialogueMerge.isTyping ||
+      (this.chatUnit.value ? !this.chatUnit.value.closing : game.currentStatus !== "input")
+    )) return "stage_busy";
+    this.director = {
       id,
       parallel,
-      waitingBoundary: handoff,
+      previousRole: game.currentInteractRoleId,
+      options: null,
       environment: Promise.resolve(),
       cancelled: false,
       error: null,
       finish: null,
     };
-    if (parallel) this.environments.set(id, stage);
-    else this.director = stage;
-    if (!parallel) game.currentStatus = "responding";
+    if (!parallel) {
+      this.discardDirectorChoice();
+      this.directorStage.value = true;
+      game.currentStatus = "responding";
+    }
     this.version.value++;
     return null;
   }
 
-  async beginStory(id: string): Promise<string | null> {
-    if (useGameStore().runningScript) return "已有剧本正在运行";
-    const error = this.beginDirector(id, false, true);
-    if (error) return error;
-    const director = this.director!;
-    const result = await this.finishDirector(id, false);
-    if (this.director !== director || director.cancelled) return "剧情交接已取消";
-    if (result) return result;
-    director.waitingBoundary = false;
-    director.finish = null;
-    const game = useGameStore();
-    game.enterStoryMode("自动小剧情");
-    game.runningScript!.directorPlaybackId = id;
-    game.scriptReadCursor = null;
-    return result;
-  }
-
-  private closeStory(id: string) {
-    const game = useGameStore();
-    if (game.runningScript?.directorPlaybackId !== id) return;
-    game.exitStoryMode();
-    game.scriptReadCursor = null;
-    useUIStore().showPlayerHintLine = "";
+  addDirectorEvent(
+    id: string,
+    event: ScriptEventType | { type: "director_choices"; options: string[] },
+  ) {
+    const director = this.director;
+    if (!director || director.id !== id || director.parallel || director.cancelled) return;
+    if (event.type === "director_choices") {
+      director.options = event.options;
+    } else {
+      this.addEvent(event);
+    }
   }
 
   applyDirectorEnvironment(id: string, event: ScriptEventType) {
-    const director = this.findDirector(id);
+    const director = this.director;
     if (!director || director.id !== id || director.cancelled) return;
+    if (!director.parallel) {
+      this.addDirectorEvent(id, event);
+      return;
+    }
     director.environment = director.environment
       .then(async () => {
-        if (this.findDirector(id) !== director || director.cancelled) return;
+        if (this.director !== director || director.cancelled) return;
         if (
           !["background", "background_effect", "music", "sound", "ambient"].includes(event.type)
         ) {
@@ -361,51 +357,86 @@ export class EventQueue {
   }
 
   async finishDirector(id: string, cancelled: boolean): Promise<string | null> {
-    const director = this.findDirector(id);
+    const director = this.director;
     if (director?.id !== id) return "插播已经失效";
     if (cancelled) this.cancelDirector(id);
     await director.environment;
-    if (this.findDirector(id) !== director) return "插播已经失效";
-    if (director.parallel || (!this.isProcessing && this.queue.length === 0)) return director.error;
-    return new Promise((resolve) => {
-      this.director!.finish = resolve;
-    });
+    if (this.director !== director) return "插播已经失效";
+    const error =
+      !director.parallel && (this.isProcessing || this.queue.length)
+        ? await new Promise<string | null>((resolve) => {
+            director.finish = resolve;
+          })
+        : director.error;
+    return error;
+  }
+
+  openDirectorChoice(id: string) {
+    const director = this.director;
+    if (director?.id !== id || director.cancelled || !director.options) return false;
+    this.directorChoices.value = { id, options: director.options, inScene: true };
+    director.options = null;
+    useGameStore().currentStatus = "input";
+    return true;
+  }
+
+  discardDirectorChoice() {
+    const choice = this.directorChoices.value;
+    if (choice?.inScene) this.onChoiceAbort?.(choice.id);
+    this.directorChoices.value = null;
+    this.directorAnswer.value = null;
+    this.answerRelease?.(false);
+    this.answerRelease = null;
+  }
+
+  consumeDirectorChoice(id: string) {
+    if (this.directorChoices.value?.id !== id || this.directorAnswer.value) return;
+    this.directorChoices.value = null;
+    this.directorAnswer.value = id;
+    return new Promise<boolean>((resolve) => { this.answerRelease = resolve; });
   }
 
   cancelDirector(id: string) {
-    const director = this.findDirector(id);
-    if (!director) return;
-    director.cancelled = true;
-    if (director.parallel) return;
-    if (director.waitingBoundary) {
-      director.finish?.("剧情交接已取消");
-      return;
-    }
-    this.queue = [];
+    if (this.directorChoices.value?.id === id) this.directorChoices.value = null;
+    if (this.director?.id !== id) return;
+    this.director.cancelled = true;
+    this.interruptDirectorWait();
+  }
+
+  private interruptDirectorWait() {
+    if (this.director?.parallel) return;
     this.currentResolve?.();
     this.currentResolve = null;
     this.cancelTimer?.();
   }
 
-  releaseDirector(id: string) {
-    if (this.environments.has(id)) {
-      this.cancelDirector(id);
-      this.environments.delete(id);
-      return;
-    }
-    if (this.director?.id !== id) return;
-    this.closeStory(id);
-    const preserveReply = this.director.parallel || this.director.waitingBoundary;
-    this.cancelDirector(id);
+  releaseDirector(id: string, cancelled: boolean) {
+    const director = this.director;
+    if (director?.id !== id) return;
+    this.interruptDirectorWait();
     this.director = null;
-    if (preserveReply) return;
-    if (!this.isProcessing) this.resetToInputState();
-    else this.resetAfterDrain = true;
+    if (director.parallel) return;
+    const played = !cancelled && !director.cancelled;
+    if (this.directorChoices.value?.id === id) this.directorChoices.value = null;
+    if (played && director.options) this.directorChoices.value = { id, options: director.options };
+    this.directorStage.value = false;
+    this.answerRelease?.(played);
+    this.answerRelease = null;
+
+    const target = director.previousRole ?? -1;
+    if (this.isProcessing) {
+      this.restoreDirectorRole = target;
+      this.resetAfterDrain = true;
+    } else {
+      this.restoreChatTarget(target);
+      this.resetToInputState();
+    }
     this.version.value++;
   }
 
-  private findDirector(id: string) {
-    return this.director?.id === id ? this.director : this.environments.get(id);
+  private restoreChatTarget(roleId: number) {
+    const game = useGameStore();
+    game.currentInteractRoleId = game.presentRoleIds?.includes(roleId) ? roleId : game.mainRoleId;
   }
 }
 

@@ -118,6 +118,15 @@ export default {
   },
   // 导演 Agent 侧栏（主聊天页右侧）
   director: {
+    schedule: {
+      mode: "导演唤醒模式",
+      manual: "手动",
+      fixed: "固定间隔",
+      self: "自主唤醒",
+      interval: "聊天单元间隔",
+      unscheduled: "未安排唤醒",
+      remaining: "还剩 {n} 个聊天单元",
+    },
     title: "导演",
     statusIdle: "空闲",
     statusRunning: "生成中",
@@ -128,7 +137,6 @@ export default {
       chat: "主对话",
       context: "查看记忆",
       tools: "工具调用",
-      draft: "小剧本",
       photo: "摄影",
     },
     photo: {
@@ -168,6 +176,7 @@ export default {
       useScreenshot: "构图时附带当前画面截图（模型支持识图时）",
       settingsHint:
         "摄影目前仅支持 NovelAI；负向 tags、模型与令牌沿用生图设置。未收藏的照片不会保存。",
+      draft: "小剧本",
     },
     empty: {
       chat: "还没有对话。告诉导演你想看到什么，它会据此安排接下来的剧情。",

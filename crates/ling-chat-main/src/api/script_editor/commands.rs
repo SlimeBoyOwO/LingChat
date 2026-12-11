@@ -1592,6 +1592,7 @@ pub async fn editor_start_preview(
     editor_rescan_scripts(app.clone()).await?;
 
     let state = app.state::<AppState>();
+    let _generation = state.generation_lock.clone().lock_owned().await;
     let dir = paths::resolve_script_dir(&key)?;
     let config_name = yaml_file::read_story_config(&dir)?
         .get("script_name")
@@ -1696,7 +1697,6 @@ pub async fn editor_start_preview(
             channels,
             // 试玩产出标记：ai:reply 会带 preview_gen，前端据此丢弃迟到的流式回复
             is_preview: true,
-            generation_guard: None,
             immediate_environment: None,
         };
         use crate::ai_service::game_system::script_engine::ScriptManager;

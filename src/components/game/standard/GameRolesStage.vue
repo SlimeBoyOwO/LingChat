@@ -44,7 +44,7 @@ import RoleAvatar from "./GameRoleAvatar.vue";
 import Live2DStage from "../live2d/Live2DStage.vue";
 
 const gameStore = useGameStore();
-const emit = defineEmits(["audio-ended", "audio-started"]);
+const emit = defineEmits(["audio-ended", "audio-started", "audio-busy"]);
 
 // 模型文件不在了：切回静态立绘并落盘，下一次进舞台不再重试
 const onModelMissing = useLive2dFallback();
@@ -69,6 +69,7 @@ const mainAudio = ref<HTMLAudioElement | null>(null);
 const { voiceDataUrl, onAudioEnded } = useVoicePlayback({
   audioRef: mainAudio,
   onStarted: () => emit("audio-started"),
+  onBusy: (busy) => emit("audio-busy", busy),
   onEnded: () => emit("audio-ended"),
   respectPluginVoicePlayback: props.respectPluginVoicePlayback,
 });

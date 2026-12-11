@@ -1,6 +1,13 @@
-//! 导演会话、舞台工具和播放回执，共用中级上帝 Agent 模型。
+//! 导演 Agent：上帝 Agent 的交互会话分支。
+//!
+//! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向，导演可调用剧本事件工具改动舞台。
+//! 与上帝 Agent 共用同一个 LLM 槽位，会话绑定当前存档（自由对话只在内存）。
+//!
+//! 层间单向依赖：界面 → 接口 → 状态/工具 → 循环 → 拼接。
 
-pub mod context;
+mod chat_events;
+pub mod schedule;
+mod context;
 pub mod core;
 pub mod event_tools;
 pub mod playback;
@@ -85,6 +92,7 @@ pub struct DirectorState {
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
     pub persistence_error: Option<String>,
+    pub schedule: schedule::Schedule,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,4 +135,10 @@ pub struct DirectorContext {
     pub sections: Vec<ContextSection>,
     pub messages: Vec<ContextMessage>,
     pub stats: ContextStats,
+}
+
+
+pub(crate) fn request_tag(id: &str) -> Option<&str> {
+    id.strip_prefix("director:")?;
+    Some(id.match_indices(':').nth(1).map_or(id, |(at, _)| &id[..at]))
 }

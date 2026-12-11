@@ -55,7 +55,7 @@ impl ScriptEvent for SoundEvent {
             sound_path: resolved,
             duration: self.duration,
         };
-        ctx.emit_environment(SCRIPT_SOUND, &payload)?;
+        ctx.emit_stage_event(SCRIPT_SOUND, &payload)?;
 
         tracing::info!("[SoundEvent] SFX: {}", self.sound_path);
         Ok(None)

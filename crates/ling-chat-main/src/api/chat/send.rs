@@ -2,16 +2,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ChatCancelHandle;
 use crate::ai_service::game_system::status_ops::PromptLine;
-use crate::ai_service::god_agent::auto_story::{
-    model::StoryPhase, play as story_play, runtime as story,
-};
 use crate::ai_service::god_agent::capabilities::audio::deliver_audio;
 use crate::ai_service::god_agent::capabilities::vision::{ImageIntent, deliver_image};
+use crate::ai_service::god_agent::director::schedule::ChatUnit;
 use crate::ai_service::llm::provider_config::{native_audio_enabled, resolve_audio_provider};
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
@@ -34,6 +33,8 @@ pub async fn send_chat_message(
     text: String,
     screenshot_base64: Option<String>,
     attachments: Option<Vec<String>>,
+    director_unit: Option<String>,
+    director_interaction: Option<bool>,
 ) -> Result<(), String> {
     let paths = attachments.unwrap_or_default();
     let mut text = text.trim().to_string();
@@ -69,7 +70,8 @@ pub async fn send_chat_message(
         text = format!("（发送了文件：{}）", attachment_names(&paths).join("、"));
     }
 
-    dispatch_chat_turn(app, Some(text), image, files, None).await
+    let unit = director_unit.map(|id| (id, director_interaction.unwrap_or(false)));
+    dispatch_chat_turn(app, Some(text), image, files, None, unit).await
 }
 
 #[tauri::command]
@@ -89,6 +91,7 @@ pub async fn send_system_message(
         decode_screenshot(screenshot_base64),
         Vec::new(),
         Some(text),
+        None,
     )
     .await
 }
@@ -98,6 +101,49 @@ fn decode_screenshot(screenshot_base64: Option<String>) -> Option<Vec<u8>> {
         .and_then(|b64| base64::Engine::decode(&base64::prelude::BASE64_STANDARD, b64).ok())
 }
 
+struct UnitAdmission<'a> {
+    units: &'a watch::Sender<Option<ChatUnit>>,
+    pending_id: Option<&'a str>,
+}
+
+impl<'a> UnitAdmission<'a> {
+    fn register(
+        units: &'a watch::Sender<Option<ChatUnit>>,
+        id: &'a str,
+        generation: u64,
+        director_interaction: bool,
+    ) -> Result<Self, String> {
+        let registered = units.send_if_modified(|active| {
+            if active.as_ref().is_some_and(|unit| unit.generation == generation) { return false; }
+            *active = Some(ChatUnit {
+            id: id.to_owned(),
+            generation,
+            director_interaction,
+            generated: None,
+            at_boundary: false,
+            choice_answered: false,
+            cancelled: false,
+            });
+            true
+        });
+        if !registered { return Err("当前聊天单元尚未完成".into()); }
+        Ok(Self { units, pending_id: Some(id) })
+    }
+}
+
+impl Drop for UnitAdmission<'_> {
+    fn drop(&mut self) {
+        let Some(id) = self.pending_id else { return; };
+        self.units.send_if_modified(|unit| {
+            if unit.as_ref().is_some_and(|active| active.id == id) {
+                *unit = None;
+                return true;
+            }
+            false
+        });
+    }
+}
+
 /// 一轮对话的公共流程：截图处理 → 组装生成依赖 → 入队生成。
 async fn dispatch_chat_turn(
     app: AppHandle,
@@ -105,6 +151,7 @@ async fn dispatch_chat_turn(
     image: Option<Vec<u8>>,
     attachments: Vec<Attachment>,
     preamble: Option<String>,
+    unit: Option<(String, bool)>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
 
@@ -122,26 +169,25 @@ async fn dispatch_chat_turn(
         svc.game_status.clone()
     };
 
-    let (user_name, is_first_user_line) = {
+    let (user_name, is_first_user_line, preview_generation, free_chat) = {
         let gs = game_status.lock().await;
         let first = gs.script_status.is_none()
             && !gs
                 .line_list
                 .iter()
                 .any(|l| matches!(l.attribute(), LineAttribute::User));
-        (gs.player.user_name.clone(), first)
+        (gs.player.user_name.clone(), first, gs.preview_generation, gs.script_status.is_none())
     };
-    // 捕获当前试玩代号（自由对话恒等，行为不变）
-    let preview_generation = game_status.lock().await.preview_generation;
-    let (eligible_story, counting_round) = {
-        let gs = game_status.lock().await;
-        (
-            gs.auto_story.candidate.as_ref().map(|c| c.id.clone()),
-            (gs.auto_story.enabled
-                && gs.auto_story.phase == StoryPhase::Idle
-                && gs.script_status.is_none())
-            .then(|| gs.auto_story_cancel.clone()),
-        )
+    let director = state.god_agent.clone();
+    if free_chat && unit.is_none() && director.as_ref().is_some_and(|core| {
+        core.director.unit.borrow().as_ref().is_some_and(|u| u.generation == preview_generation)
+    }) { return Err("当前聊天单元尚未完成".into()); }
+
+    let mut admission = match (free_chat, director.as_ref(), unit.as_ref()) {
+        (true, Some(core), Some((id, director_interaction))) => Some(UnitAdmission::register(
+            &core.director.unit, id, preview_generation, *director_interaction,
+        )?),
+        _ => None,
     };
 
     // 当轮附带的多模态图片 data URL（原生识图路径专用，不写入记忆）
@@ -302,12 +348,25 @@ async fn dispatch_chat_turn(
         }
     });
 
+    if let Some(admission) = admission.as_mut() {
+        admission.pending_id = None;
+    }
+    drop(admission);
     let generator = MessageGenerator::new(deps);
     let gen_lock = state.generation_lock.clone();
     let chat_cancel = state.chat_cancel.clone();
 
     tokio::spawn(async move {
-        let generation_lock = gen_lock.lock_owned().await;
+        let _lock = gen_lock.lock().await;
+        let stale_unit = unit.as_ref().zip(director.as_ref()).is_some_and(|((id, _), core)| {
+            core.director.unit.borrow().as_ref().is_none_or(|active| active.id != *id || active.cancelled)
+        });
+        if cancel_token.is_cancelled() || stale_unit {
+            clear_cancel_slot(&chat_cancel, &snapshot_len).await;
+            drop(_lock);
+            finish_director_unit(&app, unit, false);
+            return;
+        }
 
         // 抢到生成锁后重新认领槽位：排队期间可能被后来的回合覆盖，
         // 这里保证停止入口始终命中真正在跑的那一轮。
@@ -320,10 +379,6 @@ async fn dispatch_chat_turn(
         // 上一轮生成期间插件攒下的旁白先补进来，按发生顺序排在本轮输入之前。
         {
             let mut gs = preamble_gs.lock().await;
-            if gs.preview_generation != preview_generation {
-                clear_cancel_slot(&chat_cancel, &snapshot_len).await;
-                return;
-            }
             gs.flush_pending_prompt_lines(&preamble_db).await;
             // 上一轮评估排队的近期记忆，赶在玩家消息落库之前落位。
             gs.flush_recent_memories(&preamble_db).await;
@@ -335,30 +390,9 @@ async fn dispatch_chat_turn(
         // 排队或识图期间已被停止：锚点已定，不再写任何内容，直接收尾
         if cancel_token.is_cancelled() {
             clear_cancel_slot(&chat_cancel, &snapshot_len).await;
+            drop(_lock);
+            finish_director_unit(&app, unit, false);
             return;
-        }
-
-        let transition = match text.as_deref() {
-            Some(input) => {
-                story::before_turn(
-                    &app,
-                    preview_generation,
-                    eligible_story.as_deref(),
-                    input,
-                    &cancel_watch,
-                )
-                .await
-            },
-            None => Default::default(),
-        };
-        {
-            let gs = preamble_gs.lock().await;
-            if gs.preview_generation != preview_generation {
-                clear_cancel_slot(&chat_cancel, &snapshot_len).await;
-                return;
-            }
-            // 公开剧情旁白属于已发生的演出，保留在聊天回滚锚点之前。
-            snapshot_len.store(gs.line_list.len(), Ordering::SeqCst);
         }
 
         // 识图与附件旁白：锚点之后写入，停止或失败回滚时一并撤销
@@ -386,10 +420,6 @@ async fn dispatch_chat_turn(
 
         let had_user_input = text.is_some();
         let result = generator.process_message(text).await;
-        preamble_gs
-            .lock()
-            .await
-            .remove_temporary_memory(&transition.temporary);
 
         // 玩家回合没有产出任何助手内容（出错或空回复）：把台词表回滚到锚点，
         // 让前端恢复输入。主动取消由 chat_stop 统一回滚，这里不重复处理。
@@ -438,36 +468,30 @@ async fn dispatch_chat_turn(
         }
 
         // 槽位里仍是本轮才清空，避免误删下一轮刚装上的句柄。
-        let completed = clear_cancel_slot(&chat_cancel, &snapshot_len).await
-            && !cancel_watch.is_cancelled()
-            && result.is_ok()
-            && rolled_back.is_none()
-            && had_user_input;
-        if completed && let Some(candidate) = transition.enter_candidate.as_ref() {
-            story_play::spawn(app, preview_generation, candidate.clone(), generation_lock).await;
-            return;
-        }
-        drop(generation_lock);
-        if let Some(candidate) = transition.enter_candidate.as_deref() {
-            story::defer_entry(
-                &app,
-                preview_generation,
-                candidate,
-                "人物本轮未完成回答，稍后重新判断剧情衔接",
-            )
-            .await;
-        }
-        if completed && let Some(counting_round) = counting_round {
-            story::completed_turn(app.clone(), preview_generation, &counting_round).await;
-        }
+        clear_cancel_slot(&chat_cancel, &snapshot_len).await;
 
+        let success = result.is_ok() && rolled_back.is_none() && !cancel_watch.is_cancelled();
         if let Some(lines) = rolled_back {
             events::emit_thinking(&app, false);
             if let Err(e) = app.emit("chat:turn_failed", serde_json::json!({ "lines": lines })) {
                 tracing::error!("发送回合失败事件失败: {e}");
             }
         }
+        drop(_lock);
+        finish_director_unit(&app, unit, success);
     });
 
     Ok(())
+}
+
+fn finish_director_unit(app: &AppHandle, unit: Option<(String, bool)>, success: bool) {
+    let Some((id, _)) = unit else { return; };
+    if let Some(core) = &app.state::<AppState>().god_agent {
+        core.director.unit.send_if_modified(|active| {
+            let Some(current) = active.as_mut().filter(|u| u.id == id) else { return false; };
+            if current.cancelled { *active = None; } else { current.generated = Some(success); }
+            true
+        });
+    }
+    let _ = app.emit_to("main", "director:unit-generated", serde_json::json!({"id": id, "success": success}));
 }

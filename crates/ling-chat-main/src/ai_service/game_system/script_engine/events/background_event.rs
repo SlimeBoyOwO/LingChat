@@ -68,7 +68,7 @@ impl ScriptEvent for BackgroundEvent {
             transition: self.transition,
             duration: self.duration,
         };
-        ctx.emit_environment(SCRIPT_BACKGROUND, &payload)?;
+        ctx.emit_stage_event(SCRIPT_BACKGROUND, &payload)?;
 
         tracing::info!("[BackgroundEvent] 背景切换: {}", self.image_path);
         Ok(None)

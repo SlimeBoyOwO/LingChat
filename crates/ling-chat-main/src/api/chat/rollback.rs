@@ -100,16 +100,14 @@ pub async fn rollback_conversation(
 pub(super) async fn clear_cancel_slot(
     slot: &Arc<tokio::sync::Mutex<Option<ChatCancelHandle>>>,
     snapshot_len: &Arc<AtomicUsize>,
-) -> bool {
+) {
     let mut guard = slot.lock().await;
     if guard
         .as_ref()
         .is_some_and(|h| Arc::ptr_eq(&h.snapshot_len, snapshot_len))
     {
         *guard = None;
-        return true;
     }
-    false
 }
 
 /// 把台词表截回锚点，并作废记忆、回拨压缩指针、同步存档。

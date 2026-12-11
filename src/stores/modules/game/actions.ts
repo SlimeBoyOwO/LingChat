@@ -36,12 +36,11 @@ export const actions = {
   },
 
   async getOrCreateGameRole(this: GameState, role_id: number): Promise<GameRole> {
-    if (this.gameRoles[role_id]) {
-      return this.gameRoles[role_id];
-    }
+    const roles = this.gameRoles;
+    if (roles[role_id]) return roles[role_id];
     try {
       const roleInfo = await getRoleInfo(role_id);
-      this.gameRoles[role_id] = {
+      roles[role_id] = {
         roleId: roleInfo.character_id,
         roleName: roleInfo.ai_name,
         roleSubTitle: roleInfo.ai_subtitle,
@@ -66,7 +65,7 @@ export const actions = {
         originalEmotion: "正常",
         show: true,
       };
-      return this.gameRoles[role_id];
+      return roles[role_id];
     } catch (error) {
       console.error("游戏角色信息获取失败:", error);
       throw error;
@@ -247,6 +246,7 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   state.userSubtitle = gameInfo.player_identity?.subtitle ?? characterInfo.user_subtitle;
   state.activeSaveId = gameInfo.active_save_id ?? null;
 
+  uiStore.currentPresentPic = "";
   uiStore.showCharacterTitle = characterInfo.ai_name;
   uiStore.showCharacterSubtitle = characterInfo.ai_subtitle;
 
@@ -334,7 +334,10 @@ export function convertInitLines(lines: GameLineInit[]): GameMessage[] {
     (line) =>
       line.attribute !== "system" &&
       line.attribute !== "tool" &&
-      !(line.attribute === "assistant" && line.content.trim() === ""),
+      !(line.attribute === "assistant" && line.content.trim() === "") &&
+      !(line.attribute === "user" &&
+        line.sender_role_id == null &&
+        /^\{旁白:[^}]*\}$/.test(line.content.trim())),
   );
 
   return filtered.map((line, index, array) => {

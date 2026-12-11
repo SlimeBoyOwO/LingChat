@@ -8,11 +8,13 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::Mutex;
 
+use crate::ai_service::god_agent::director::schedule::Schedule;
 use crate::ai_service::service::SharedAIService;
 use crate::ai_service::types::GameLine;
 use crate::config::AppConfig;
 use crate::db::entities::line::LineAttribute;
 use crate::db::managers::save_repo::SaveRepo;
+use crate::utils::prompt::{NARRATION_TAG, PromptRole};
 
 const AUTO_SAVE_PREFIX: &str = "自动存档";
 const EXIT_SAVE_TIMEOUT_SECS: u64 = 5;
@@ -37,26 +39,28 @@ pub(crate) fn is_real_dialogue(line: &GameLine) -> bool {
     }
 }
 
-/// 计算「真实对话」内容指纹；无真实对话返回 `None`。
+/// 计算真实对话与后台旁白的存档指纹；无真实对话时返回 `None`。
 /// 抽出为自由函数，供载入/手动存档路径在持有 `game_status` 锁时复用，避免与
 /// 定时循环（manager→ai_service）反向取锁造成死锁。
-pub fn hash_of_real_lines(lines: &[GameLine]) -> Option<u64> {
+pub fn autosave_line_hash(lines: &[GameLine]) -> Option<u64> {
     let mut hasher = DefaultHasher::new();
-    let mut real = 0u64;
+    let mut has_real_dialogue = false;
     for line in lines {
-        if !is_real_dialogue(line) {
+        let real_dialogue = is_real_dialogue(line);
+        has_real_dialogue |= real_dialogue;
+        let hidden_narration = line.attribute() == &LineAttribute::User
+            && line.base.sender_role_id.is_none()
+            && line.base.display_name.as_deref() == Some(PromptRole::Narrator.display_name())
+            && line.base.content.starts_with(NARRATION_TAG);
+        let directed = line.base.round_id.as_deref().is_some_and(|id| id.starts_with("director:"));
+        if !real_dialogue && !hidden_narration && !directed {
             continue;
         }
-        real += 1;
         line.base.content.hash(&mut hasher);
         line.base.sender_role_id.hash(&mut hasher);
         line.base.attribute.as_str().hash(&mut hasher);
     }
-    if real == 0 {
-        None
-    } else {
-        Some(hasher.finish())
-    }
+    has_real_dialogue.then(|| hasher.finish())
 }
 
 /// Payload emitted to frontend after each successful auto-save.
@@ -80,7 +84,7 @@ pub struct AutoSaveManager {
     // 保存会更新活动存档编号，需等生成空闲后再做，避免误取消当前回复。
     generation_lock: Arc<Mutex<()>>,
     /// Hash of line_list at the moment of the last successful auto-save.
-    last_saved_hash: Option<u64>,
+    last_saved: (Option<u64>, Schedule),
     /// Resolved auto-save slot ID (lazily found or created on first save).
     auto_save_id: Option<i32>,
     /// 进入新一局的冷却截止时刻，见 [`ENTER_GRACE_SECS`]。
@@ -99,7 +103,7 @@ impl AutoSaveManager {
             db,
             ai_service,
             generation_lock,
-            last_saved_hash: None,
+            last_saved: (None, Schedule::Manual),
             auto_save_id: None,
             grace_until: None,
         }
@@ -202,30 +206,19 @@ impl AutoSaveManager {
             return Ok(());
         }
 
-        // 1. Compute current hash (returns None if there is no real dialogue)
-        let current_hash = self.compute_line_hash().await;
-
-        let current_hash = match current_hash {
-            Some(h) => h,
-            None => {
-                // 无真实对话（主菜单/仅人设/仅旁白）— 绝不覆盖旧档
-                return Ok(());
-            },
-        };
-
-        // 2. Skip if unchanged since last save
-        if self.last_saved_hash == Some(current_hash) {
-            return Ok(());
-        }
-
-        // 3. 解析写目标（方案 A）：已绑档优先，否则解析自动存档位。
-        //    已存在的档位此刻只取 id 不写库：标题/主角/时间戳要等台词写成功之后再刷
-        //    （见 4b），否则写失败会把旧档刷新成"刚刚存过"的样子。
-        let (bound, lines, main_id) = {
+        let (current_hash, bound, lines, main_id) = {
             let service = self.ai_service.lock().await;
             let gs = service.game_status.lock().await;
-            (gs.active_save_id, gs.line_list.clone(), gs.main_role_id)
+            let Some(hash) = autosave_line_hash(&gs.line_list) else {
+                return Ok(());
+            };
+            if self.last_saved == (Some(hash), gs.director_schedule) {
+                return Ok(());
+            }
+            (hash, gs.active_save_id, gs.line_list.clone(), gs.main_role_id)
         };
+
+        // 解析写目标时只读档位；写完台词后再更新标题、主角与时间戳。
         let (save_id, bound_target) = self.resolve_save_target(bound, &lines).await?;
 
         // 4. Perform the actual save
@@ -306,13 +299,7 @@ impl AutoSaveManager {
             .map_err(|e| format!("保存记忆库失败: {}", e))?;
 
         // 4f. Persist script state (if running)
-        let script_status_snapshot = service
-            .game_status
-            .lock()
-            .await
-            .script_status
-            .clone()
-            .filter(|script| !crate::ai_service::god_agent::auto_story::play::is_automatic(script));
+        let script_status_snapshot = service.game_status.lock().await.script_status.clone();
         match script_status_snapshot {
             Some(script_status) => {
                 let vars_json = serde_json::to_string(&script_status.vars).unwrap_or_default();
@@ -342,7 +329,7 @@ impl AutoSaveManager {
         drop(service);
 
         // 5. Update tracking state
-        self.last_saved_hash = Some(current_hash);
+        self.last_saved = (Some(current_hash), snapshot.director_schedule);
 
         // 6. Emit event to frontend
         let timestamp = now.format("%H:%M:%S").to_string();
@@ -369,23 +356,16 @@ impl AutoSaveManager {
 
     // ========== Helpers ==========
 
-    /// 载入存档 / 手动存档成功后同步基线：把 `last_saved_hash` 设为已给定内容的 hash，
+    /// 载入存档 / 手动存档成功后同步基线：同步已保存的对话和导演调度，
     /// 使下一次 tick 不会把刚载入（或刚落盘）的内容当成新变化重存一次而覆盖旧自动存档。
-    pub fn set_baseline(&mut self, hash: Option<u64>) {
-        self.last_saved_hash = hash;
+    pub fn set_baseline(&mut self, hash: Option<u64>, schedule: Schedule) {
+        self.last_saved = (hash, schedule);
     }
 
     /// 起算进入新一局的冷却。主菜单进游戏、切角色、清空对话时调用，
     /// 冷却期内不给自动存档，让玩家有机会先从存档列表读回上一局的自动存档。
     pub fn arm_grace(&mut self) {
         self.grace_until = Some(Instant::now() + Duration::from_secs(ENTER_GRACE_SECS));
-    }
-
-    /// Compute a hash of the current real-dialogue contents (see [`hash_of_real_lines`]).
-    async fn compute_line_hash(&self) -> Option<u64> {
-        let service = self.ai_service.lock().await;
-        let lines = &service.game_status.lock().await.line_list;
-        hash_of_real_lines(lines)
     }
 
     /// 解析自动存档写目标（方案 A）：已绑档优先——绑定档可安全写入时直接写用户
@@ -450,4 +430,39 @@ pub(crate) async fn with_generation_idle<Output>(
 ) -> Output {
     let _generation = generation_lock.lock().await;
     save.await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai_service::game_system::status_ops::PromptLine;
+    use crate::ai_service::types::{LineAttributeExt, LineBase};
+
+    #[test]
+    fn 后台旁白可更新已有对话的存档但不能单独建立首档() {
+        let prompt = |role, text| PromptLine::new(role, text).into_game_line(vec![1]);
+        let mut lines = vec![prompt(PromptRole::Narrator, "门外有脚步声")];
+        assert_eq!(autosave_line_hash(&lines), None);
+
+        lines.push(GameLine::from_base(
+            LineBase {
+                content: "有人来了？".into(),
+                sender_role_id: Some(1),
+                attribute: LineAttributeExt(LineAttribute::User),
+                ..Default::default()
+            },
+            vec![1],
+        ));
+        let before = autosave_line_hash(&lines).unwrap();
+        lines.push(prompt(PromptRole::Narrator, "脚步声停在门外"));
+        let after = autosave_line_hash(&lines).unwrap();
+        assert_ne!(before, after);
+        lines.push(prompt(PromptRole::System, "临时系统提示"));
+        assert_eq!(autosave_line_hash(&lines), Some(after));
+        let mut visible = prompt(PromptRole::Narrator, "窗帘被风吹开");
+        visible.base.sender_role_id = Some(0);
+        visible.base.round_id = Some("director:checked".into());
+        lines.push(visible);
+        assert_ne!(autosave_line_hash(&lines), Some(after));
+    }
 }

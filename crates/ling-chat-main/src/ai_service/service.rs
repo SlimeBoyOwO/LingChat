@@ -202,6 +202,9 @@ impl AIService {
         let mut gs = self.game_status.lock().await;
         gs.role_manager.invalidate_memory_history();
         gs.role_manager.reset_roles();
+        gs.director_clothes.clear();
+        gs.director_schedule = Default::default();
+        gs.present_pic.clear();
         gs.line_list.clear();
         gs.onstage_role_ids.clear();
         gs.present_role_ids.clear();
@@ -214,9 +217,6 @@ impl AIService {
         gs.letters.clear();
         // 好感度会话边界：存档全局变量里的 `affection.{role_id}` 是「上一个会话/存档」
         gs.global_variables.clear();
-        gs.auto_story_cancel.cancel();
-        gs.auto_story_cancel = tokio_util::sync::CancellationToken::new();
-        gs.auto_story = Default::default();
         gs.affection_eval_cursor = 0;
         gs.clear_pending_recent_memories();
         gs.clear_pending_temporary_memories();

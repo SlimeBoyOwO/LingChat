@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use crate::ai_service::game_system::role_manager::GameRoleManager;
 use crate::ai_service::game_system::status_ops::{Pending, PromptLine, RequestScoped};
-use crate::ai_service::god_agent::auto_story::model::AutoStoryState;
 use crate::ai_service::types::{GameLine, GameRole, LineBase, Player, ScriptStatus};
 use crate::db::entities::line::LineAttribute;
 use crate::db::managers::save_letter_repo::{SaveLetterRepo, copy_letters};
@@ -39,6 +38,8 @@ pub struct GameStatus {
 
     pub background: String,
     pub present_pic: String,
+    pub(crate) director_clothes: HashMap<i32, String>,
+    pub director_schedule: crate::ai_service::god_agent::director::schedule::Schedule,
     pub background_music: String,
     /// 氛围层粒子特效
     pub background_effect: String,
@@ -57,8 +58,6 @@ pub struct GameStatus {
     pub last_dialog_time: Option<DateTime<Local>>,
 
     pub script_status: Option<ScriptStatus>,
-    pub auto_story: AutoStoryState,
-    pub auto_story_cancel: tokio_util::sync::CancellationToken,
 
     /// 当前激活的存档 ID（用于 MemoryBank 持久化/载入/自动压缩）
     pub active_save_id: Option<i32>,
@@ -107,6 +106,8 @@ impl GameStatus {
             main_role_id: None,
             background: String::new(),
             present_pic: String::new(),
+            director_clothes: HashMap::new(),
+            director_schedule: Default::default(),
             background_music: String::new(),
             background_effect: String::new(),
             weather_effect: "None".into(),
@@ -117,8 +118,6 @@ impl GameStatus {
             completed_scripts: HashSet::new(),
             last_dialog_time: None,
             script_status: None,
-            auto_story: AutoStoryState::default(),
-            auto_story_cancel: tokio_util::sync::CancellationToken::new(),
             active_save_id: None,
             pending_save_notes: Vec::new(),
             save_notes: Vec::new(),
@@ -143,7 +142,11 @@ impl GameStatus {
             self.player.player_role_id,
         )
         .cloned();
+        let was_loaded = self.role_manager.get_loaded(role_id).is_some();
         let role = self.role_manager.get_role(db, role_id).await?;
+        if !was_loaded && let Some(clothes) = self.director_clothes.get(&role_id) {
+            role.current_clothes.clone_from(clothes);
+        }
         if let Some(state) = var
             .as_ref()
             .and_then(crate::ai_service::affection::state_from_value)
@@ -532,6 +535,20 @@ impl GameStatus {
         GameStatusSnapshot {
             present_role_ids: self.present_role_ids.iter().copied().collect(),
             current_role_id: self.current_role_id,
+            director_schedule: self.director_schedule,
+            director_clothes: self
+                .director_clothes
+                .iter()
+                .map(|(id, clothes)| {
+                    (
+                        *id,
+                        self.role_manager
+                            .get_loaded(*id)
+                            .map_or(clothes, |role| &role.current_clothes)
+                            .clone(),
+                    )
+                })
+                .collect(),
             background: self.background.clone(),
             background_music: self.background_music.clone(),
             background_effect: self.background_effect.clone(),
@@ -541,16 +558,18 @@ impl GameStatus {
             completed_scripts: self.completed_scripts.iter().cloned().collect(),
             last_dialog_time: self.last_dialog_time.map(|dt| dt.to_rfc3339()),
             scene_awareness_enabled: self.scene_awareness_enabled,
-            auto_story: self.auto_story.clone(),
         }
     }
 
     /// 从快照恢复场景状态
     pub fn apply_snapshot(&mut self, snapshot: &GameStatusSnapshot) {
-        self.auto_story_cancel.cancel();
-        self.auto_story_cancel = tokio_util::sync::CancellationToken::new();
-        self.auto_story = snapshot.auto_story.clone();
-        self.auto_story.recover();
+        self.director_schedule = snapshot.director_schedule;
+        self.director_clothes.clone_from(&snapshot.director_clothes);
+        for (id, clothes) in &self.director_clothes {
+            if let Some(role) = self.role_manager.get_loaded_mut(*id) {
+                role.current_clothes.clone_from(clothes);
+            }
+        }
         self.background = snapshot.background.clone();
         self.background_music = snapshot.background_music.clone();
         self.background_effect = snapshot.background_effect.clone();
@@ -565,12 +584,6 @@ impl GameStatus {
                 .map(|dt| dt.with_timezone(&Local))
         });
         self.current_role_id = snapshot.current_role_id;
-        if self.auto_story.phase
-            == crate::ai_service::god_agent::auto_story::model::StoryPhase::Interrupted
-            && let Some(role_id) = self.auto_story.previous_role_id
-        {
-            self.current_role_id = Some(role_id);
-        }
         self.present_role_ids = snapshot.present_role_ids.iter().copied().collect();
         self.onstage_role_ids = snapshot.present_role_ids.clone();
         self.scene_awareness_enabled = snapshot.scene_awareness_enabled;
@@ -583,10 +596,12 @@ impl GameStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct GameStatusSnapshot {
-    #[serde(default)]
-    pub auto_story: AutoStoryState,
     pub present_role_ids: Vec<i32>,
     pub current_role_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(crate) director_clothes: HashMap<i32, String>,
+    #[serde(default)]
+    pub director_schedule: crate::ai_service::god_agent::director::schedule::Schedule,
     #[serde(default)]
     pub background: String,
     #[serde(default = "default_background_music")]

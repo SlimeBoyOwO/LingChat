@@ -100,28 +100,18 @@ pub struct ScriptContext<'a> {
     /// 标记，前端据此丢弃中止后迟到的流式回复（见 `ReplyResponse.preview_gen`）。
     /// 正式游玩显式置 `false`。
     pub is_preview: bool,
-    pub generation_guard: Option<&'a tokio::sync::OwnedMutexGuard<()>>,
-    /// 导演独立环境更新的播放编号；普通剧本仍按原顺序播放。
+    /// 导演播放编号；普通剧本事件沿既有通道广播。
     pub immediate_environment: Option<&'a str>,
 }
 
 impl ScriptContext<'_> {
-    pub async fn lock_dialogue_generation(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
-        if self.generation_guard.is_some() {
-            return None;
-        }
-        use tauri::Manager;
-        Some(
-            self.app
-                .state::<crate::AppState>()
-                .generation_lock
-                .clone()
-                .lock_owned()
-                .await,
-        )
+    pub fn director_request_id(&self) -> Option<String> {
+        self.immediate_environment
+            .and_then(crate::ai_service::god_agent::director::request_tag)
+            .map(str::to_owned)
     }
 
-    pub fn emit_environment<T: serde::Serialize + Clone>(
+    pub fn emit_stage_event<T: serde::Serialize + Clone>(
         &self,
         event: &str,
         payload: &T,

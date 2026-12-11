@@ -13,11 +13,11 @@
     >
       <button
         v-for="(choice, index) in displayChoices"
-        :key="choice.text"
+        :key="choice.directorId ? choice.directorId + choice.text : choice.text"
         :data-index="index"
         :disabled="choice.disabled"
         :title="choice.disabled ? choice.reason || '该选项当前不可选' : ''"
-        @click="selectChoice(choice.text)"
+        @click="selectChoice(choice.text, choice.directorId)"
         :class="[
           `group shadow-glass relative w-full rounded-full border border-white/10 px-8 py-4 text-sm transition-all duration-200`,
           choice.disabled
@@ -100,18 +100,28 @@ import { computed } from "vue";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { invoke } from "@tauri-apps/api/core";
+import type { ScriptChoiceItem } from "@/types/script";
+
+const props = defineProps<{ directorChoices?: { id: string; options: string[] } | null }>();
+const emit = defineEmits<{ "director-choice": [id: string, choice: string] }>();
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 
 // 使用计算属性控制数组：如果打开设置，则喂给 transition-group 一个空数组以触发 leave 动画
-const displayChoices = computed(() => {
+const displayChoices = computed<(ScriptChoiceItem & { directorId?: string })[]>(() => {
   if (uiStore.showSettings) return [];
-  return gameStore.runningScript?.choices || [];
+  if (gameStore.runningScript) return gameStore.runningScript.choices;
+  const directorChoices = props.directorChoices;
+  return directorChoices?.options.map((text) => ({ text, disabled: false, directorId: directorChoices.id })) ?? [];
 });
 
 // 处理玩家选择
-function selectChoice(choice: string) {
+function selectChoice(choice: string, directorId?: string) {
+  if (directorId) {
+    emit("director-choice", directorId, choice);
+    return;
+  }
   // 1. 触发游戏引擎选择分支的逻辑
   gameStore.appendGameMessage({
     type: "message",

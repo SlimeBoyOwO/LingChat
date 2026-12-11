@@ -5,7 +5,10 @@
     <ChapterNameDisplay />
 
     <!-- 2. Galgame 选项显示区域 -->
-    <GameChoices />
+    <GameChoices
+      :director-choices="directorChoices"
+      @director-choice="(id, choice) => emit('director-choice', id, choice)"
+    />
 
     <!-- 3. 剧本完成提示动画 -->
     <ScriptCompleteDisplay />
@@ -36,4 +39,7 @@ import ScriptFreeDialogueDisplay from "./extra/ScriptFreeDialogueDisplay.vue";
 import SoundEffectPanel from "./extra/SoundEffectPanel.vue";
 import AffectionChangeFloat from "./extra/AffectionChangeFloat.vue";
 import SpectrumVisualizer from "./extra/SpectrumVisualizer.vue";
+
+defineProps<{ directorChoices?: { id: string; options: string[] } | null }>();
+const emit = defineEmits<{ "director-choice": [id: string, choice: string] }>();
 </script>

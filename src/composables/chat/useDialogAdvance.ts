@@ -47,7 +47,7 @@ export function useDialogAdvance(o: UseDialogAdvanceOptions): UseDialogAdvanceAp
       uiStore.showCharacterMotionText = "";
     }
 
-    const needWait = eventQueue.continue();
+    const needWait = eventQueue.continue(isPlayerTrigger);
     if (!needWait) {
       o.onProceed?.({ isPlayerTrigger, needWait });
     }

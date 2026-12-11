@@ -1,3 +1,4 @@
+import { eventQueue } from "@/core/events/event-queue";
 /**
  * 导演 Agent store（主聊天页右侧侧栏）。
  *
@@ -8,7 +9,6 @@
  */
 import { Channel } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
-import type { ToolRun } from "@/stores/modules/agent/state";
 import * as api from "@/api/services/director";
 import type {
   DirectorAgentEvent,
@@ -30,6 +30,16 @@ export interface DirectorStreaming {
   reasoning: string;
 }
 
+/** 一笔本轮工具调用，供「工具页」的「本轮进行中」段展示。 */
+export interface DirectorActiveCall {
+  callId: string;
+  tool: string;
+  args: unknown;
+  ok: boolean | null;
+  output: string;
+  error: string | null;
+}
+
 export interface DirectorStoreState {
   /** 界面偏好 */
   open: boolean;
@@ -45,14 +55,14 @@ export interface DirectorStoreState {
   running: boolean;
   messages: DirectorMessage[];
   streaming: DirectorStreaming | null;
-  activeCalls: ToolRun[];
+  activeCalls: DirectorActiveCall[];
+  schedule: api.DirectorSchedule;
   status: string;
   error: string;
   context: DirectorContext | null;
   loadingContext: boolean;
-  toolHistory: ToolRun[];
+  toolHistory: DirectorMessage[];
   loadingTools: boolean;
-  autoStory: api.AutoStoryState | null;
 
   /** 摄影：额外要求进 localStorage，其余为运行时状态 */
   photoExtra: string;
@@ -100,13 +110,13 @@ export const useDirectorStore = defineStore("director", {
     messages: [],
     streaming: null,
     activeCalls: [],
+    schedule: { mode: "manual" },
     status: "",
     error: "",
     context: null,
     loadingContext: false,
     toolHistory: [],
     loadingTools: false,
-    autoStory: null,
 
     photoExtra: "",
     photoTags: { scene: "", characters: [] },
@@ -138,8 +148,8 @@ export const useDirectorStore = defineStore("director", {
       "context",
       "loadingContext",
       "toolHistory",
+      "schedule",
       "loadingTools",
-      "autoStory",
       "photoTags",
       "photoSubjects",
       "photoSelected",
@@ -184,6 +194,7 @@ export const useDirectorStore = defineStore("director", {
           this.activeCalls = [];
           this.streaming = null;
         }
+        this.schedule = state.schedule;
         this.ready = true;
         this.available = state.available;
         this.saveBound = state.saveBound;
@@ -201,27 +212,6 @@ export const useDirectorStore = defineStore("director", {
         return;
       }
       await this.loadSaveTitle(opSeq);
-      await this.loadAutoStory();
-    },
-
-    async loadAutoStory() {
-      const seq = ++autoSeq;
-      const session = opSeq;
-      try {
-        const state = await api.getAutoStory();
-        if (seq === autoSeq && session === opSeq) this.autoStory = state;
-      } catch (error) {
-        if (seq === autoSeq && session === opSeq) this.error = String(error);
-      }
-    },
-
-    async configureAutoStory(enabled: boolean, interval: number) {
-      try {
-        await api.setAutoStory(enabled, interval);
-      } catch (error) {
-        this.error = String(error);
-      }
-      await this.loadAutoStory();
     },
 
     /** 存档标题只用于标题栏展示，查不到时由视图退回存档编号 */
@@ -245,6 +235,7 @@ export const useDirectorStore = defineStore("director", {
     async send(text: string) {
       const content = text.trim();
       if (!content || this.running) return;
+      eventQueue.discardDirectorChoice();
 
       this.error = "";
       this.status = "";
@@ -272,6 +263,23 @@ export const useDirectorStore = defineStore("director", {
       }
     },
 
+    async setSchedule(mode: api.DirectorSchedule["mode"], interval?: number) {
+      try {
+        this.schedule = await api.setDirectorSchedule(mode, interval);
+      } catch (error) {
+        this.error = String(error);
+      }
+    },
+
+    handleAutomaticEvent(event: DirectorAgentEvent) {
+      if (!this.streaming && event.type === "status") {
+        this.running = true;
+        this.activeCalls = [];
+        this.streaming = {content: "", reasoning: ""};
+      }
+      this.handleEvent(event);
+    },
+
     handleEvent(event: DirectorAgentEvent) {
       const s = this.streaming;
       switch (event.type) {
@@ -289,15 +297,17 @@ export const useDirectorStore = defineStore("director", {
             callId: event.call_id,
             tool: event.tool,
             args: event.args,
-            status: "running",
+            ok: null,
             output: "",
+            error: null,
           });
           break;
         case "tool_result": {
           const call = this.activeCalls.find((c) => c.callId === event.call_id);
           if (call) {
-            call.status = event.ok ? "done" : "error";
-            call.output = event.output || event.error || "";
+            call.ok = event.ok;
+            call.output = event.output;
+            call.error = event.error;
           }
           break;
         }
@@ -321,10 +331,7 @@ export const useDirectorStore = defineStore("director", {
       this.status = "";
       // 本轮工具调用并入历史，供工具页「历史」段展示
       if (calls.length > 0) {
-        this.toolHistory = [
-          ...new Map([...this.toolHistory, ...calls].map((call) => [call.callId, call])).values(),
-        ];
-        this.activeCalls = [];
+        this.toolHistory = [...this.toolHistory, ...calls.flatMap(callToMessages)];
       }
       opSeq++;
       if (!s) return;
@@ -343,12 +350,6 @@ export const useDirectorStore = defineStore("director", {
     fail(message: string) {
       const s = this.streaming;
       this.error = message;
-      for (const call of this.activeCalls) {
-        if (call.status === "running") {
-          call.status = "error";
-          call.output = message;
-        }
-      }
       this.streaming = null;
       this.running = false;
       this.status = "";
@@ -361,6 +362,7 @@ export const useDirectorStore = defineStore("director", {
     },
 
     async stop() {
+      eventQueue.discardDirectorChoice();
       if (!this.running) return;
       const gen = opSeq;
       this.status = "正在停止并保存回复…";
@@ -413,7 +415,7 @@ export const useDirectorStore = defineStore("director", {
       try {
         const history = await api.getDirectorToolHistory();
         if (gen !== opSeq) return;
-        this.toolHistory = historyCalls(history);
+        this.toolHistory = history;
       } catch (err) {
         if (gen !== opSeq) return;
         this.toolHistory = [];
@@ -505,36 +507,20 @@ export const useDirectorStore = defineStore("director", {
 
 /** 唯一一套防竞态代号：会话切换、停止、完成、出错都自增它。 */
 let opSeq = 0;
-let autoSeq = 0;
 
-/** 后端历史在读取时转换为工具卡片数据。 */
-function historyCalls(messages: DirectorMessage[]): ToolRun[] {
-  const results = new Map(
-    messages.filter((m) => m.role === "tool").map((m) => [m.toolCallId, m.content]),
-  );
-  return messages.flatMap((message) =>
-    (message.toolCalls ?? []).map((call): ToolRun => {
-      const output = results.get(call.id);
-      let args = {};
-      let status: ToolRun["status"] = output === undefined ? "error" : "done";
-      try {
-        args = JSON.parse(call.function.arguments);
-      } catch {
-        /* 原始参数供详情展示 */
-      }
-      try {
-        if (output && JSON.parse(output).ok === false) status = "error";
-      } catch {
-        /* 非 JSON 结果按正文展示 */
-      }
-      return {
-        callId: call.id,
-        tool: call.function.name.replace(/^director_/, ""),
-        args,
-        rawArgs: call.function.arguments,
-        status,
-        output: output ?? "未收到工具执行结果",
-      };
+/** 一笔本轮调用落成 assistant(tool_calls) + tool 结果两条，工具页按这个配对展示。 */
+function callToMessages(call: DirectorActiveCall): DirectorMessage[] {
+  const toolCallId = call.callId || `local-${call.tool}`;
+  return [
+    emptyMessage("assistant", "", {
+      toolCalls: [
+        {
+          id: toolCallId,
+          type: "function",
+          function: { name: `director_${call.tool}`, arguments: JSON.stringify(call.args ?? {}) },
+        },
+      ],
     }),
-  );
+    emptyMessage("tool", call.output, { toolCallId }),
+  ];
 }

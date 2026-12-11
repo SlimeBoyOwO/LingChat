@@ -27,7 +27,9 @@ export default class DialogueProcessor implements IEventProcessor {
     gameStore.currentStatus = "responding";
 
     // 针对剧本模式，获取角色
+    const roles = gameStore.gameRoles;
     const role = await gameStore.getOrCreateGameRole(event.roleId);
+    if (roles !== gameStore.gameRoles) return;
     if (!role) {
       console.warn("角色修改的角色似乎并没有被初始化");
       return;

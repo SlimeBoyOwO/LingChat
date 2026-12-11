@@ -355,12 +355,13 @@ pub async fn init_game(app: AppHandle) -> Result<WebInitData, String> {
 
 #[tauri::command]
 pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
+    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     // 1. 从 DB 加载角色设定
     let state = app.state::<AppState>();
 
     // 1b. 换角色是会话边界：旧剧本必须真正停掉。否则它会一直阻塞在输入通道上，
     super::script::abort_running_script(&app).await;
+    let _generation = state.generation_lock.clone().lock_owned().await;
 
     // 1c. 角色卡绑定了专属玩家身份时自动启用（只改当前身份指针，不生成旁白）。
     if let Err(e) =
@@ -414,7 +415,7 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
 
 #[tauri::command]
 pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
+    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
 
     // 清空对话同样是会话边界，先真正停掉在跑的剧本（与切换角色同款收尾）
@@ -670,6 +671,14 @@ pub(crate) async fn build_web_init_data(
 
 #[tauri::command]
 pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
+    add_role_to_scene_inner(app, role_id, true).await
+}
+
+pub(crate) async fn add_role_to_scene_inner(
+    app: AppHandle,
+    role_id: i32,
+    narrate: bool,
+) -> Result<JsonValue, String> {
     if role_id == 0 {
         return Err("无法添加玩家角色 (role_id=0)".to_string());
     }
@@ -773,8 +782,7 @@ pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue
         name
     }; // 释放 GameStatus 锁
 
-    // Phase 2: 添加旁白台词
-    {
+    if narrate {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
 
@@ -795,6 +803,14 @@ pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue
 
 #[tauri::command]
 pub async fn remove_role_from_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
+    remove_role_from_scene_inner(app, role_id, true).await
+}
+
+pub(crate) async fn remove_role_from_scene_inner(
+    app: AppHandle,
+    role_id: i32,
+    narrate: bool,
+) -> Result<JsonValue, String> {
     if role_id == 0 {
         return Err("无法移除玩家角色 (role_id=0)".to_string());
     }
@@ -876,8 +892,7 @@ pub async fn remove_role_from_scene(app: AppHandle, role_id: i32) -> Result<Json
         }
     }
 
-    // 添加退场旁白
-    {
+    if narrate {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
 

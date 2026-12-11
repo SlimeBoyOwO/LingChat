@@ -60,7 +60,7 @@ impl ScriptEvent for MusicEvent {
             playback_speed: self.playback_speed,
             duration: self.duration,
         };
-        ctx.emit_environment(SCRIPT_MUSIC, &payload)?;
+        ctx.emit_stage_event(SCRIPT_MUSIC, &payload)?;
 
         tracing::info!("[MusicEvent] BGM: {}", self.music_path);
         Ok(None)

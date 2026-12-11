@@ -9,31 +9,30 @@ use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 
+pub const STAGE_BUSY: &str = "stage_busy";
+
 type Receipt = Result<(), String>;
 
 struct Pending {
-    parallel: bool,
-    reply: Option<(&'static str, oneshot::Sender<Receipt>)>,
+    id: String,
+    reply: Option<(String, oneshot::Sender<Receipt>)>,
 }
 
 #[derive(Default)]
 pub struct Playback {
-    pending: Mutex<std::collections::HashMap<String, Pending>>,
+    pending: Mutex<Option<Pending>>,
 }
 
 impl Playback {
     pub fn is_active(&self) -> bool {
-        !self.pending.lock().unwrap().is_empty()
-    }
-
-    pub fn contains(&self, id: &str) -> bool {
-        self.pending.lock().unwrap().contains_key(id)
+        self.pending.lock().unwrap().is_some()
     }
 
     pub fn acknowledge(&self, id: &str, phase: &str, error: Option<String>) -> Result<(), String> {
         let mut pending = self.pending.lock().unwrap();
         let pending = pending
-            .get_mut(id)
+            .as_mut()
+            .filter(|p| p.id == id)
             .ok_or_else(|| "插播回执已经失效".to_string())?;
         if pending
             .reply
@@ -54,24 +53,20 @@ pub struct StageLease {
     id: String,
     playback: Arc<Playback>,
     parallel: bool,
-    handoff: bool,
+    release_choices: bool,
     _generation: Option<OwnedMutexGuard<()>>,
 }
 
 impl StageLease {
-    pub async fn acquire(app: &AppHandle, cancel: &CancellationToken) -> Result<Self, String> {
-        Self::prepare(app, cancel, false, false).await
+    pub async fn acquire(app: &AppHandle, cancel: &CancellationToken, request_id: &str) -> Result<Self, String> {
+        Self::prepare(app, cancel, false, Some(request_id)).await
     }
 
     pub async fn acquire_environment(
         app: &AppHandle,
         cancel: &CancellationToken,
     ) -> Result<Self, String> {
-        Self::prepare(app, cancel, true, false).await
-    }
-
-    pub async fn handoff(app: &AppHandle, cancel: &CancellationToken) -> Result<Self, String> {
-        Self::prepare(app, cancel, false, true).await
+        Self::prepare(app, cancel, true, None).await
     }
 
     pub fn id(&self) -> &str {
@@ -82,10 +77,13 @@ impl StageLease {
         app: &AppHandle,
         cancel: &CancellationToken,
         parallel: bool,
-        handoff: bool,
+        request_id: Option<&str>,
     ) -> Result<Self, String> {
+        if cancel.is_cancelled() {
+            return Err("已取消，事件未投递".into());
+        }
         let state = app.state::<AppState>();
-        let generation = if parallel || handoff {
+        let generation = if parallel {
             None
         } else {
             Some(
@@ -93,15 +91,10 @@ impl StageLease {
                     .generation_lock
                     .clone()
                     .try_lock_owned()
-                    .map_err(|_| "角色正在生成回复，请等本轮结束再插入台词".to_string())?,
+                    .map_err(|_| STAGE_BUSY.to_string())?,
             )
         };
-        let allowed = if parallel {
-            super::event_tools::environment_gate_allows(app).await
-        } else {
-            super::event_tools::gate_allows(app).await
-        };
-        if !allowed {
+        if !super::event_tools::gate_allows(app).await {
             return Err("固定剧本或编辑器试玩期间不能插播".to_string());
         }
         let playback = state
@@ -111,77 +104,100 @@ impl StageLease {
             .director
             .playback
             .clone();
-        let id = uuid::Uuid::new_v4().to_string();
+        let uuid = uuid::Uuid::new_v4();
+        let id = request_id.map_or_else(|| uuid.to_string(), |request_id| format!("{request_id}:{uuid}"));
         {
             let mut pending = playback.pending.lock().unwrap();
-            if !parallel && pending.values().any(|item| !item.parallel) {
+            if pending.is_some() {
                 return Err("已有导演插播正在播放".to_string());
             }
-            pending.insert(
-                id.clone(),
-                Pending {
-                    parallel,
-                    reply: None,
-                },
-            );
+            *pending = Some(Pending {
+                id: id.clone(),
+                reply: None,
+            });
         }
         let lease = Self {
             app: app.clone(),
             id,
             playback,
             parallel,
-            handoff,
+            release_choices: false,
             _generation: generation,
         };
         let reply = lease.request("ready")?;
-        lease.emit("prepare", false)?;
+        lease.emit("prepare", false, None)?;
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err("已取消，事件未投递".to_string()),
-            result = wait_receipt(reply, (!handoff).then_some(Duration::from_secs(5))) => result?,
+            result = wait_receipt(reply, Duration::from_secs(5)) => result?,
         }
         Ok(lease)
     }
 
-    fn request(&self, phase: &'static str) -> Result<oneshot::Receiver<Receipt>, String> {
+    fn request(&self, phase: &str) -> Result<oneshot::Receiver<Receipt>, String> {
         let (tx, rx) = oneshot::channel();
         let mut pending = self.playback.pending.lock().unwrap();
-        let pending = pending.get_mut(&self.id).ok_or("插播已经结束")?;
-        pending.reply = Some((phase, tx));
+        let pending = pending
+            .as_mut()
+            .filter(|p| p.id == self.id)
+            .ok_or("插播已经结束")?;
+        pending.reply = Some((phase.into(), tx));
         Ok(rx)
     }
 
-    fn emit(&self, phase: &str, cancelled: bool) -> Result<(), String> {
+    fn emit(&self, phase: &str, cancelled: bool, step: Option<usize>) -> Result<(), String> {
         self.app
             .emit_to(
                 "main",
                 "director:stage",
                 serde_json::json!({
                     "id": self.id, "phase": phase, "cancelled": cancelled,
-                    "parallel": self.parallel,
-                    "handoff": self.handoff,
+                    "parallel": self.parallel, "step": step,
                 }),
             )
             .map_err(|e| format!("发送插播信号失败：{e}"))
     }
 
-    pub async fn finish(self, cancel: &CancellationToken) -> Result<(), String> {
-        self.flush(cancel).await
-    }
-
-    pub async fn flush(&self, cancel: &CancellationToken) -> Result<(), String> {
-        let reply = self.request("finished")?;
-        self.emit("finish", cancel.is_cancelled())?;
-        let wait = wait_receipt(reply, self.parallel.then_some(Duration::from_secs(5)));
+    pub async fn finish(&self, cancel: &CancellationToken, step: usize) -> Result<(), String> {
+        let reply = self.request(&format!("finished:{step}"))?;
+        self.emit("finish", cancel.is_cancelled(), Some(step))?;
+        let wait = wait_receipt(
+            reply,
+            Duration::from_secs(if self.parallel { 5 } else { 600 }),
+        );
         tokio::pin!(wait);
+        if cancel.is_cancelled() {
+            return tokio::time::timeout(Duration::from_secs(5), &mut wait)
+                .await
+                .map_err(|_| "停止后未收到播放回执，请检查主窗口".to_string())?;
+        }
         tokio::select! {
-            biased;
+            result = &mut wait => result,
             _ = cancel.cancelled() => {
-                self.emit("cancel", true)?;
+                self.emit("cancel", true, None)?;
                 tokio::time::timeout(Duration::from_secs(5), &mut wait).await
                     .map_err(|_| "停止后未收到播放回执，请检查主窗口".to_string())?
             },
-            result = &mut wait => result,
+        }
+    }
+    pub async fn wait_for_choice(&self, cancel: &CancellationToken) -> Receipt {
+        let reply = self.request("choice")?;
+        self.emit("choice", false, None)?;
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err("选项已取消".into()),
+            result = reply => result.map_err(|_| "选项回执通道已关闭")?,
+        }
+    }
+
+    pub fn complete(&mut self, choice_answered: bool) {
+        self.release_choices = true;
+        if choice_answered && let Some(core) = &self.app.state::<AppState>().god_agent {
+            core.director.unit.send_if_modified(|unit| {
+                let Some(unit) = unit.as_mut().filter(|unit| unit.at_boundary) else { return false; };
+                unit.choice_answered = true;
+                true
+            });
         }
     }
 }
@@ -189,21 +205,38 @@ impl StageLease {
 impl Drop for StageLease {
     fn drop(&mut self) {
         let mut pending = self.playback.pending.lock().unwrap();
-        if pending.remove(&self.id).is_some() {
-            let _ = self.emit("release", true);
+        if pending.as_ref().is_some_and(|p| p.id == self.id) {
+            *pending = None;
+            let _ = self.emit("release", !self.release_choices, None);
         }
     }
 }
 
-pub(crate) async fn wait_receipt(
-    reply: oneshot::Receiver<Receipt>,
-    timeout: Option<Duration>,
-) -> Receipt {
-    match timeout {
-        Some(timeout) => tokio::time::timeout(timeout, reply)
-            .await
-            .map_err(|_| "主窗口未确认插播状态，不能视为播放成功".to_string())?,
-        None => reply.await,
+async fn wait_receipt(reply: oneshot::Receiver<Receipt>, timeout: Duration) -> Receipt {
+    tokio::time::timeout(timeout, reply)
+        .await
+        .map_err(|_| "主窗口未确认插播状态，不能视为播放成功".to_string())?
+        .map_err(|_| "插播回执通道已关闭".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn 迟到与错阶段回执不能结束当前插播() {
+        let playback = Playback::default();
+        let (tx, rx) = oneshot::channel();
+        *playback.pending.lock().unwrap() = Some(Pending {
+            id: "current".into(),
+            reply: Some(("finished:2".into(), tx)),
+        });
+        assert!(playback.acknowledge("old", "finished", None).is_err());
+        assert!(playback.acknowledge("current", "finished:1", None).is_err());
+        playback
+            .acknowledge("current", "finished:2", Some("素材加载失败".into()))
+            .unwrap();
+        assert_eq!(rx.await.unwrap(), Err("素材加载失败".into()));
+        assert!(playback.acknowledge("current", "finished:2", None).is_err());
     }
-    .map_err(|_| "插播回执通道已关闭".to_string())?
 }

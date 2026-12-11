@@ -74,7 +74,7 @@ impl ScriptEvent for BackgroundEffectEvent {
             effect: self.effect.clone(),
             duration: self.duration,
         };
-        ctx.emit_environment(SCRIPT_BACKGROUND_EFFECT, &payload)?;
+        ctx.emit_stage_event(SCRIPT_BACKGROUND_EFFECT, &payload)?;
 
         Ok(None)
     }

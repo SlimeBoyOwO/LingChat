@@ -10,7 +10,6 @@ use crate::ai_service::game_system::script_engine::events::{
 use crate::ai_service::game_system::script_engine::responses::{
     PlayerPayload, event_names::SCRIPT_PLAYER,
 };
-use crate::ai_service::message_system::events::emit;
 use crate::ai_service::types::{LineAttributeExt, LineBase};
 use crate::db::entities::line::LineAttribute;
 
@@ -48,10 +47,11 @@ impl ScriptEvent for PlayerEvent {
             display_name: Some(display_name.clone()),
             duration: self.duration,
         };
-        emit(ctx.app, SCRIPT_PLAYER, &payload)?;
+        ctx.emit_stage_event(SCRIPT_PLAYER, &payload)?;
 
         let line = LineBase {
             content: self.text.clone(),
+            round_id: ctx.director_request_id(),
             attribute: LineAttributeExt(LineAttribute::User),
             display_name: Some(display_name),
             sender_role_id: Some(0),

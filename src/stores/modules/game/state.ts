@@ -30,7 +30,6 @@ export interface FreeDialogueInfo {
 }
 
 export interface ScriptInfo {
-  directorPlaybackId?: string;
   scriptName: string;
   currentChapterName: string;
   choices: ScriptChoiceItem[];

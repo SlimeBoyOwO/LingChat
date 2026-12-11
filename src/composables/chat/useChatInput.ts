@@ -200,6 +200,7 @@ export function useVoiceRecording() {
 }
 
 export interface UseChatInputOptions {
+  trackDirectorUnit?: boolean;
   /** 未选择对话模型时的提示标题词条 key（两模式文案不同） */
   noModelTitleKey?: string;
   /** 未选择对话模型时的提示正文词条 key */
@@ -227,6 +228,7 @@ export interface UseChatInputApi {
   send: () => void;
   /** 停止本轮生成：整轮回滚台词表，并把本轮输入回填输入框 */
   stop: () => Promise<void>;
+  sendChoice: (id: string, option: string) => void;
 }
 
 export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
@@ -356,9 +358,19 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     },
   );
 
-  function send() {
-    const trimmed = text.value.trim();
-    const files = gameStore.runningScript ? [] : attachments.value;
+  function sendChoice(id: string, option: string) {
+    const choices = eventQueue.directorChoices.value;
+    if (choices?.id !== id || !choices.options.includes(option) || gameStore.runningScript) return;
+    send(option);
+  }
+
+  function send(override?: string, afterScene = false, screenshot = screenshotBase64.value, queuedFiles?: typeof attachments.value) {
+    const choices = eventQueue.directorChoices.value;
+    if (!gameStore.runningScript && (gameStore.currentStatus !== "input" ||
+        eventQueue.directorAnswer.value ||
+        (!choices?.inScene && (eventQueue.chatUnit.value || eventQueue.directorStage.value)))) return;
+    const trimmed = (override ?? text.value).trim();
+    const files = queuedFiles ?? (gameStore.runningScript || override !== undefined ? [] : attachments.value);
     if (!trimmed && files.length === 0) return;
 
     // 检查对话模型是否已选择
@@ -372,6 +384,44 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       return;
     }
 
+    if (choices?.inScene && trimmed && !trimmed.startsWith("/")) {
+      const { id } = choices;
+      const played = eventQueue.consumeDirectorChoice(id);
+      if (!played) return;
+      void invoke("director_stage_ack", { id, phase: "choice" })
+        .then(() => played)
+        .then(async (ok) => {
+          if (!ok || eventQueue.directorAnswer.value !== id) return;
+          if (eventQueue.chatUnit.value) {
+            await new Promise<void>((resolve) => {
+              const stop = watch([eventQueue.chatUnit, eventQueue.directorAnswer], ([unit, answer]) => {
+                if (!unit || answer !== id) { stop(); resolve(); }
+              });
+            });
+          }
+          if (eventQueue.directorAnswer.value !== id) return;
+          eventQueue.directorAnswer.value = null;
+          send(trimmed, true, screenshot, files);
+        })
+        .catch((error) => {
+          eventQueue.onChoiceAbort?.(id);
+          console.error("提交导演选项失败:", error);
+        })
+        .finally(() => {
+          if (eventQueue.directorAnswer.value === id) eventQueue.directorAnswer.value = null;
+        });
+      clearScreenshot();
+      if (files.length) attachments.value = [];
+      text.value = "";
+      return;
+    }
+    if (choices?.inScene) return;
+    const directorInteraction = afterScene || !!choices;
+    const unit = o?.trackDirectorUnit && !gameStore.runningScript && !trimmed.startsWith("/")
+      ? crypto.randomUUID()
+      : undefined;
+    if (unit) eventQueue.chatUnit.value = {id: unit, generated: false, closing: false};
+    eventQueue.directorChoices.value = null;
     gameStore.appendGameMessage({
       type: "message",
       displayName: gameStore.userName,
@@ -402,13 +452,24 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
           });
         });
     } else {
-      lastSent.value = { text: trimmed, screenshot: screenshotBase64.value, attachments: files };
+      lastSent.value = { text: trimmed, screenshot, attachments: files };
       hasActiveTurn.value = true;
       invoke("send_chat_message", {
         text: trimmed,
-        screenshotBase64: screenshotBase64.value,
+        directorUnit: unit,
+        directorInteraction,
+        screenshotBase64: screenshot,
         attachments: files.map((f) => f.path),
-      }).catch((error) => {
+      })
+        .then(() => {
+          if (unit && eventQueue.chatUnit.value?.id !== unit) eventQueue.onUnitAbort?.(unit);
+        })
+        .catch((error) => {
+          if (unit) {
+            if (eventQueue.chatUnit.value?.id !== unit) return;
+            eventQueue.chatUnit.value = null;
+            if (!eventQueue.directorChoices.value) eventQueue.directorChoices.value = choices;
+          }
         uiStore.showNotification({
           type: "warning",
           title: t("game.dialog.noModelTitle"),
@@ -535,7 +596,8 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     hasDraft,
     capsuleOpacity,
     stashDraft,
-    send,
+    send: () => send(),
+    sendChoice,
     stop,
   };
 }

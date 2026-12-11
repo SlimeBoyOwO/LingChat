@@ -20,6 +20,7 @@ use super::{DirectorAgentEvent, DirectorContext, DirectorMessage};
 
 pub struct TurnContext {
     pub user_id: i32,
+    pub request_id: String,
     pub conversation_id: Option<i32>,
     pub cancel: CancellationToken,
     /// 本轮编号，迟到结果凭它判断该不该改界面。
@@ -42,10 +43,13 @@ pub struct DirectorSession {
 }
 
 pub struct DirectorAgent {
+    /// 与中级上帝 Agent 共用同一槽位，热切换 LLM 自动生效。
     pub llm: LlmSlot,
     pub session: tokio::sync::Mutex<DirectorSession>,
     pub registry: Arc<ToolRegistry>,
     pub playback: Arc<super::playback::Playback>,
+    pub unit: tokio::sync::watch::Sender<Option<super::schedule::ChatUnit>>,
+    pub deferred_wake: std::sync::Mutex<Option<(u64, super::schedule::Schedule)>>,
     pub save_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -56,6 +60,8 @@ impl DirectorAgent {
             session: tokio::sync::Mutex::new(DirectorSession::default()),
             registry: Arc::new(super::tools::director_registry()),
             playback: Arc::new(super::playback::Playback::default()),
+            unit: tokio::sync::watch::channel(None).0,
+            deferred_wake: std::sync::Mutex::new(None),
             save_gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
@@ -131,6 +137,8 @@ impl DirectorAgent {
     }
 
     pub async fn reset_session(&self) {
+        self.unit.send_replace(None);
+        *self.deferred_wake.lock().unwrap() = None;
         let mut session = self.session.lock().await;
         let next = session.turn_id + 1;
         *session = DirectorSession {
@@ -183,6 +191,12 @@ impl DirectorAgent {
         }
     }
 
+    pub async fn signal_stop(&self) {
+        if let Some(cancel) = self.session.lock().await.cancel.as_ref() {
+            cancel.cancel();
+        }
+    }
+
     pub async fn take_control(
         &self,
     ) -> (
@@ -206,6 +220,9 @@ impl DirectorAgent {
         Self::sync_locked(&mut session, db, save_id).await?;
         Self::save_pending(&mut session, db).await?;
 
+        let request_id = format!("director:{}", uuid::Uuid::new_v4());
+        let mut user = LlmMessage::user(text);
+        user.tool_call_id = Some(request_id.clone());
         let (conversation_id, user_id) = match session.save_id {
             Some(active) => {
                 let id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(
@@ -213,7 +230,7 @@ impl DirectorAgent {
                 )
                 .await?;
                 session.conversation_id = Some(id);
-                let user_id = session::append(db, Some(id), &LlmMessage::user(text), None).await?;
+                let user_id = session::append(db, Some(id), &user, None).await?;
                 (Some(id), user_id)
             },
             None => (None, 0),
@@ -225,7 +242,7 @@ impl DirectorAgent {
             content: text.to_string(),
             reasoning: None,
             tool_calls: None,
-            tool_call_id: None,
+            tool_call_id: user.tool_call_id,
             created_at: Local::now().naive_local().to_string(),
         });
         session.turn_id += 1;
@@ -235,6 +252,7 @@ impl DirectorAgent {
         session.running = true;
         Ok(TurnContext {
             user_id,
+            request_id,
             conversation_id,
             cancel,
             turn_id: session.turn_id,
@@ -247,9 +265,10 @@ impl DirectorAgent {
         window: usize,
         provider: Option<String>,
         model: Option<String>,
+        automatic: bool,
     ) -> (Vec<LlmMessage>, DirectorContext) {
         let mut session = self.session.lock().await;
-        let assembled = assemble(gs, window, &recent_executions(&session.messages));
+        let assembled = assemble(gs, window, Some(automatic));
         let (request, context) =
             compose_request(&session.messages, assembled, "last_run", provider, model);
         session.last_context = Some(context.clone());
@@ -265,7 +284,7 @@ impl DirectorAgent {
         model: Option<String>,
     ) -> DirectorContext {
         let session = self.session.lock().await;
-        let assembled = assemble(gs, window, &recent_executions(&session.messages));
+        let assembled = assemble(gs, window, None);
         let (_request, context) =
             compose_request(&session.messages, assembled, "rebuilt", provider, model);
         context
@@ -301,6 +320,7 @@ impl DirectorAgent {
                 registry: Arc::clone(&self.registry),
                 channel: channel.clone(),
                 messages: request,
+                request_id: turn.request_id.clone(),
                 cancel: turn.cancel.clone(),
                 tools_enabled,
             },
@@ -386,39 +406,9 @@ impl DirectorAgent {
         session.pending_messages.extend(outcome.messages.clone());
         let result = Self::save_pending(&mut session, db).await;
         session.running = false;
+        self.unit.send_modify(|_| {});
         session.cancel = None;
         session.task = None;
         result
     }
-}
-fn recent_executions(messages: &[DirectorMessage]) -> Vec<LlmMessage> {
-    let mut results = Vec::new();
-    for result in messages.iter().rev().filter(|m| m.role == "tool") {
-        let Some(id) = &result.tool_call_id else {
-            continue;
-        };
-        let Some(call) = messages
-            .iter()
-            .rev()
-            .filter_map(|m| m.tool_calls.as_ref())
-            .flatten()
-            .find(|call| &call.id == id)
-        else {
-            continue;
-        };
-        if !super::event_tools::DIRECTOR_EVENT_TOOLS
-            .contains(&call.function.name.trim_start_matches("director_"))
-        {
-            continue;
-        }
-        results.push(LlmMessage::assistant(format!(
-            "事件 {}，参数 {}，执行结果 {}",
-            call.function.name, call.function.arguments, result.content
-        )));
-        if results.len() == 10 {
-            break;
-        }
-    }
-    results.reverse();
-    results
 }

@@ -237,6 +237,7 @@
 </template>
 
 <script setup lang="ts">
+import { eventQueue } from "@/core/events/event-queue";
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import Button from "../base/widget/Button.vue";
 import { useGameStore } from "../../stores/modules/game";
@@ -345,7 +346,7 @@ function sendUserPrompt(text: string) {
   const content = (text || "").trim();
   if (!content) return;
 
-  if (gameStore.currentStatus !== "input") {
+  if (gameStore.currentStatus !== "input" || eventQueue.chatUnit.value) {
     pendingPrompts.value.push(content);
     return;
   }
@@ -376,16 +377,14 @@ function sendUserPrompt(text: string) {
 
 function flushPendingPrompts() {
   if (pendingPrompts.value.length === 0) return;
-  if (gameStore.currentStatus !== "input") return;
+  if (gameStore.currentStatus !== "input" || eventQueue.chatUnit.value) return;
   const next = pendingPrompts.value.shift();
   if (next) sendUserPrompt(next);
 }
 
 watch(
-  () => gameStore.currentStatus,
-  (status) => {
-    if (status === "input") flushPendingPrompts();
-  },
+  [() => gameStore.currentStatus, eventQueue.chatUnit],
+  flushPendingPrompts,
 );
 
 watch(

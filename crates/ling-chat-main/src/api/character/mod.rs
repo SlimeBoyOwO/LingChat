@@ -405,6 +405,20 @@ pub async fn get_role_info(app: AppHandle, role_id: i32) -> Result<RoleInfoRespo
         .map_err(|e| format!("读取角色配置失败: {e}"))?
         .unwrap_or_else(|| read_character_settings(&folder));
 
+    let game_status = state.ai_service.lock().await.game_status.clone();
+    let game = game_status.lock().await;
+    let clothes_name = game
+        .director_clothes
+        .get(&role_id)
+        .map(|saved| {
+            game.role_manager
+                .get_loaded(role_id)
+                .map_or(saved, |role| &role.current_clothes)
+                .clone()
+        })
+        .or(settings.clothes_name.clone())
+        .unwrap_or_default();
+
     Ok(RoleInfoResponse {
         character_id: role.id,
         ai_name: settings.ai_name,
@@ -419,7 +433,7 @@ pub async fn get_role_info(app: AppHandle, role_id: i32) -> Result<RoleInfoRespo
         bubble_top: settings.bubble_top,
         bubble_left: settings.bubble_left,
         clothes: settings.clothes,
-        clothes_name: settings.clothes_name.unwrap_or_default(),
+        clothes_name,
         avatar_mode: settings.avatar_mode,
         body_part: settings.body_part,
         live2d: settings.live2d,

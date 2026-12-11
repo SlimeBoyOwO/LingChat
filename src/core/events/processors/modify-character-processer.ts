@@ -17,7 +17,9 @@ export default class ModifyCharacterProcessor implements IEventProcessor {
 
     if (event.characterId) {
       // 确保游戏初始化包含角色
+      const roles = gameStore.gameRoles;
       const role = await gameStore.getOrCreateGameRole(event.characterId);
+      if (roles !== gameStore.gameRoles) return;
 
       if (event.action) {
         switch (event.action) {

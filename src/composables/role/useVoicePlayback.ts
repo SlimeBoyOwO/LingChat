@@ -20,6 +20,7 @@ export interface UseVoicePlaybackOptions {
   audioRef: Ref<HTMLAudioElement | null>;
   /** play() 成功后触发 —— 组件在此 emit("audio-started") */
   onStarted?: () => void;
+  onBusy?: (busy: boolean) => void;
   /**
    * 本条语音「确定不会再播了」时触发一次 —— 组件在此 emit("audio-ended")。
    * 不只是 ended：被换源打断、收到 "None"、获取失败、play() 被拒、卸载都补报，
@@ -41,7 +42,9 @@ export interface UseVoicePlaybackApi {
 }
 
 export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlaybackApi {
-  const { audioRef, onStarted, onEnded } = options;
+  const { audioRef, onStarted, onEnded, onBusy } = options;
+  let request = 0;
+  let activeSrc = "";
   const respectPluginVoicePlayback = options.respectPluginVoicePlayback ?? true;
   const uiStore = useUIStore();
 
@@ -77,19 +80,26 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
   watch(
     () => uiStore.currentAvatarAudio,
     async (newAudio) => {
-      if (!audioRef.value) return;
+      const id = ++request;
+      activeSrc = "";
+      if (!audioRef.value) {
+        onBusy?.(false);
+        return;
+      }
 
       // 'None' 表示停止当前播放
       if (newAudio === "None" || !newAudio) {
         voiceDataUrl.value = "";
         mutedForPlugin.value = false;
         stopAudio();
+        onBusy?.(false);
         return;
       }
 
       // 前置播放锁（审查 M4）：watch 触发即占位 voicePlaying——getVoiceAudio
       // 网络等待（100-500ms）与 play() 微任务延迟期间 ASR 不得触发录音
       //（TTS 已传出但 voicePlaying 未置位 → 会录进 AI 自己的话）
+      onBusy?.(true);
       setVoicePlaying(true);
       // 换源会打断上一条但它是终态；这里只清标志不补报，新的一条马上就要 started
       playing = false;
@@ -102,9 +112,15 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
             ? isPluginVoicePlaybackActive().catch(() => false)
             : Promise.resolve(false),
         ]);
+        if (id !== request) return;
+        if (!audioRef.value) {
+          onBusy?.(false);
+          return;
+        }
         mutedForPlugin.value = takenOver;
         voiceDataUrl.value = dataUrl;
         audioRef.value.src = dataUrl;
+        activeSrc = audioRef.value.src;
         audioRef.value.load();
         audioRef.value.volume = takenOver ? 0 : uiStore.characterVolume / 100;
         // TTS 播放中 ASR 禁用（外放 TTS 进麦克风会误识别 AI 自己的话）
@@ -112,16 +128,21 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
           .play()
           .then(() => {
             // 与 onStarted 同时置位：提前到 watch 入口会把网络等待期的前置锁误当成在播
+            if (id !== request) return;
             playing = true;
             onStarted?.();
             if (!takenOver) unlockAchievement("first_voice").catch(console.error);
           })
           .catch((e) => {
+            if (id !== request) return;
+            onBusy?.(false);
             console.error("播放失败", e);
             setVoicePlaying(false);
             emitEndedOnce(); // 终态：本条不会再播完，必须放行下游
           });
       } catch (e) {
+        if (id !== request) return;
+        onBusy?.(false);
         console.error("获取语音文件失败:", e);
         // 获取失败：播放不会发生 → 解除前置锁，否则 ASR 门控永久卡死
         mutedForPlugin.value = false;
@@ -129,6 +150,7 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
         emitEndedOnce();
       }
     },
+    { flush: "sync" },
   );
 
   // 音量设置变化时，对正在播放的语音实时生效；插件接管播放期间保持静音
@@ -141,6 +163,12 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
 
   // 模板的 @ended / @error 都走同一个出口，否则两者先后触发会报两次
   const onAudioEnded = () => {
+    const audio = audioRef.value;
+    if (!audio || !activeSrc || (audio.currentSrc !== activeSrc && !(audio.error && audio.src === activeSrc))
+        || (!audio.ended && !audio.error)) return;
+    activeSrc = "";
+    request++;
+    onBusy?.(false);
     setVoicePlaying(false);
     emitEndedOnce();
   };
@@ -149,6 +177,8 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
   // 必须主动复位 voicePlaying，否则 ASR 第 12 项门控（TTS 播放中禁用）永久卡死，
   // PTT/mic/auto 全部静默失效直到下一次 TTS 自然播完。结束回报同理要补。
   onUnmounted(() => {
+    request++;
+    onBusy?.(false);
     setVoicePlaying(false);
     emitEndedOnce();
   });

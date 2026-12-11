@@ -33,9 +33,7 @@
           $t("game.director.title")
         }}</span>
         <span class="min-w-0 truncate text-[0.64rem] text-white/40">{{ saveLabel }}</span>
-        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45"
-          >手动导演 · {{ statusLabel }}</span
-        >
+        <span class="ml-auto shrink-0 text-[0.64rem] text-white/45">{{ statusLabel }}</span>
         <button
           class="ml-0.5 shrink-0 rounded-md p-1 text-white/40 transition-colors hover:bg-white/10 hover:text-white/85"
           @click="store.open = false"
@@ -43,6 +41,33 @@
           <X :size="14" />
         </button>
       </header>
+
+      <div v-if="store.available" class="flex flex-wrap items-center gap-2 px-3 pb-2 text-xs">
+        <select
+          :aria-label="$t('game.director.schedule.mode')"
+          :value="store.schedule.mode"
+          :disabled="store.running"
+          class="min-w-0 rounded bg-slate-800 px-2 py-1 text-white/90"
+          @change="changeMode"
+        >
+          <option value="manual">{{ $t("game.director.schedule.manual") }}</option>
+          <option value="fixed">{{ $t("game.director.schedule.fixed") }}</option>
+          <option value="self_scheduled">{{ $t("game.director.schedule.self") }}</option>
+        </select>
+        <input
+          v-if="store.schedule.mode === 'fixed'"
+          type="number" min="1" step="1"
+          :aria-label="$t('game.director.schedule.interval')"
+          :disabled="store.running"
+          :value="store.schedule.interval"
+          class="w-16 rounded bg-slate-800 px-2 py-1"
+          @change="changeInterval"
+        />
+        <span v-if="store.schedule.mode !== 'manual'" class="text-white/65">
+          {{ store.schedule.remaining === null ? $t("game.director.schedule.unscheduled") :
+            $t("game.director.schedule.remaining", { n: store.schedule.remaining }) }}
+        </span>
+      </div>
 
       <nav class="flex shrink-0 gap-1 px-3 pb-2">
         <button
@@ -61,13 +86,11 @@
         </button>
       </nav>
 
-      <DirectorAutoStory />
-
       <div class="min-h-0 flex-1">
         <DirectorChatTab v-if="store.activeTab === 'chat'" />
         <DirectorContextTab v-else-if="store.activeTab === 'context'" />
         <DirectorPhotoTab v-else-if="store.activeTab === 'photo'" />
-        <DirectorToolHistoryTab v-else />
+        <DirectorToolHistoryTab v-else-if="store.activeTab === 'tools'" />
       </div>
     </aside>
   </Transition>
@@ -86,7 +109,6 @@ import {
   type DirectorTab,
 } from "@/stores/modules/director";
 import DirectorChatTab from "./DirectorChatTab.vue";
-import DirectorAutoStory from "./DirectorAutoStory.vue";
 import DirectorContextTab from "./DirectorContextTab.vue";
 import DirectorPhotoTab from "./DirectorPhotoTab.vue";
 import DirectorToolHistoryTab from "./DirectorToolHistoryTab.vue";
@@ -95,6 +117,18 @@ const { t } = useI18n();
 const store = useDirectorStore();
 const uiStore = useUIStore();
 const gameStore = useGameStore();
+
+function changeMode(event: Event) {
+  const mode = (event.target as HTMLSelectElement).value;
+  if (mode === "manual" || mode === "fixed" || mode === "self_scheduled") {
+    void store.setSchedule(mode, mode === "fixed" ? 3 : undefined);
+  }
+}
+
+function changeInterval(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (input.checkValidity() && input.value !== "") void store.setSchedule("fixed", input.valueAsNumber);
+}
 
 const TABS: { key: DirectorTab; label: string; icon: Component }[] = [
   { key: "chat", label: "game.director.tabs.chat", icon: MessageSquare },

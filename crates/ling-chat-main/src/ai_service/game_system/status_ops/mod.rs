@@ -30,9 +30,6 @@ pub use request::{RequestScoped, TemporaryMemory, TemporaryPlacement, apply_temp
 use pending::{init_insert_index, recent_insert_index, resolve_recent_index};
 
 impl GameStatus {
-    pub fn remove_temporary_memory(&mut self, text: &str) {
-        self.request.remove_temporary(text);
-    }
     /// 攒一条插件旁白，等下一轮开头由 [`Self::flush_pending_prompt_lines`] 写进台词表。
     ///
     /// `ttl` 与 `key` 是给游戏事件用的：有有效期的条目不会立刻进台词表，等到真的

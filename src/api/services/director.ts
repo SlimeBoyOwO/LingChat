@@ -31,7 +31,16 @@ export interface DirectorMessage {
 }
 
 /** 侧栏打开 / 存档切换后拉取的整体状态。 */
+export type DirectorSchedule =
+  | { mode: "manual" }
+  | { mode: "fixed"; interval: number; remaining: number }
+  | { mode: "self_scheduled"; remaining: number | null };
+
+export const setDirectorSchedule = (mode: DirectorSchedule["mode"], interval?: number) =>
+  invoke<DirectorSchedule>("director_set_schedule", { mode, interval });
+
 export interface DirectorState {
+  schedule: DirectorSchedule;
   available: boolean;
   saveBound: boolean;
   saveId: number | null;
@@ -39,22 +48,6 @@ export interface DirectorState {
   messages: DirectorMessage[];
   persistenceError: string | null;
 }
-
-export interface AutoStoryState {
-  enabled: boolean;
-  interval: number;
-  completedRounds: number;
-  phase: "idle" | "generating" | "ready" | "transition" | "entering" | "playing" | "interrupted";
-  title: string | null;
-  opening: string | null;
-  outline: string | null;
-  notice: string | null;
-  lastError: string | null;
-}
-
-export const getAutoStory = () => invoke<AutoStoryState>("director_get_auto_story");
-export const setAutoStory = (enabled: boolean, interval: number) =>
-  invoke<AutoStoryState>("director_set_auto_story", { enabled, interval });
 
 /** 装配后的上下文统计。 */
 export interface DirectorContextStats {

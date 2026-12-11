@@ -76,15 +76,33 @@
           <!-- 本轮工具调用摘要：可展开，逐条列出参数与结果 -->
           <details
             v-if="store.activeCalls.length > 0"
-            open
             class="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5"
           >
             <summary class="cursor-pointer text-[0.68rem] text-white/40 select-none">
               {{ $t("game.director.toolsThisRound", { n: store.activeCalls.length }) }}
             </summary>
-            <div class="mt-1.5 space-y-1">
-              <AgentToolCard v-for="call in store.activeCalls" :key="call.callId" :run="call" />
-            </div>
+            <ul class="mt-1.5 space-y-1">
+              <li
+                v-for="call in store.activeCalls"
+                :key="call.callId"
+                class="flex items-start gap-1.5 text-[0.7rem] leading-relaxed"
+              >
+                <span
+                  class="mt-px shrink-0"
+                  :class="
+                    call.ok === null
+                      ? 'text-white/30'
+                      : call.ok
+                        ? 'text-emerald-300'
+                        : 'text-red-300'
+                  "
+                >
+                  {{ call.ok === null ? "…" : call.ok ? "✓" : "✕" }}
+                </span>
+                <span class="shrink-0 text-sky-200/75">{{ call.tool }}</span>
+                <span class="min-w-0 flex-1 truncate text-white/40">{{ callSummary(call) }}</span>
+              </li>
+            </ul>
           </details>
 
           <!-- 本轮流式输出 -->
@@ -137,6 +155,17 @@
       <span class="ml-auto truncate text-white/35">{{ store.status }}</span>
     </div>
 
+    <div v-if="canInteract && isEmpty" class="flex flex-wrap gap-2 px-3 pb-2">
+      <button
+        v-for="example in examples"
+        :key="example"
+        type="button"
+        class="rounded-md border border-white/15 px-2 py-1 text-left text-xs text-white/75 hover:bg-white/10"
+        @click="draft = example"
+      >
+        {{ example }}
+      </button>
+    </div>
     <!-- 输入区：服务未就绪时保留布局但禁用 -->
     <div class="shrink-0 px-3 pt-1 pb-3">
       <div
@@ -147,7 +176,7 @@
           v-model="draft"
           rows="1"
           :disabled="!canInteract"
-          class="field-sizing-content max-h-32 flex-1 resize-none bg-transparent text-[0.82rem] leading-relaxed text-white outline-none placeholder:text-white/30"
+          class="field-sizing-content max-h-32 min-w-0 flex-1 resize-none bg-transparent text-[0.82rem] leading-relaxed text-white outline-none placeholder:text-white/30"
           :placeholder="$t('game.director.inputPlaceholder')"
           @keydown.enter.exact.prevent="send"
           @compositionstart="composing = true"
@@ -175,18 +204,18 @@
 </template>
 
 <script setup lang="ts">
-import AgentToolCard from "@/components/script-editor/agent/AgentToolCard.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { Bot, CircleExclamationPoint, Send } from "@lucide/vue";
 import { MarkdownText } from "@/components/base";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
-import { useDirectorStore } from "@/stores/modules/director";
+import { useDirectorStore, type DirectorActiveCall } from "@/stores/modules/director";
 import { i18n } from "@/locales";
 
 const store = useDirectorStore();
 const dialogStore = useDialogStore();
 
 const draft = ref("");
+const examples = ["让心奈登场并打个招呼", "下雨，加一句旁白", "给我两个可以回答的选项"];
 const composing = ref(false);
 
 /** 服务就绪且空闲才能输入 / 清空 */
@@ -235,6 +264,13 @@ async function send() {
   if (composing.value || store.running || !text.trim()) return;
   draft.value = "";
   await store.send(text);
+}
+
+/** 一笔工具调用的一行摘要：参数优先，其次错误。 */
+function callSummary(call: DirectorActiveCall) {
+  if (call.error) return call.error;
+  const text = JSON.stringify(call.args ?? {});
+  return text.length > 70 ? `${text.slice(0, 70)}…` : text;
 }
 
 async function clearChat() {

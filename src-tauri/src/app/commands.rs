@@ -231,9 +231,9 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::script_editor::agent::editor_agent_resolve_approval,
         // ── 导演 Agent（上帝 Agent 的交互会话分支）──
         api::director::director_get_state,
-        api::director::director_get_auto_story,
-        api::director::director_set_auto_story,
         api::director::director_start_chat,
+        api::director::director_set_schedule,
+        api::director::director_complete_unit,
         api::director::director_stage_ack,
         api::director::director_stop_chat,
         api::director::director_clear,
