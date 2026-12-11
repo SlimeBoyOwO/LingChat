@@ -42,6 +42,11 @@ pub struct NovelAiSettings {
     pub reference_type: String,
     pub reference_strength: f64,
     pub reference_fidelity: f64,
+    pub cfg_rescale: f64,
+    pub skip_cfg_above_sigma: Option<f64>,
+    pub noise_schedule: String,
+    pub sm: bool,
+    pub sm_dyn: bool,
 }
 
 const DEFAULT_NEGATIVE_PROMPT: &str = "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, multiple views, logo, too many watermarks, negative space, blank page, bad anatomy, bad hands, extra limbs, extra arms, extra legs, malformed limbs, watermark, signature, text, username";
@@ -67,6 +72,11 @@ impl Default for NovelAiSettings {
             reference_type: "character&style".into(),
             reference_strength: 1.0,
             reference_fidelity: 1.0,
+            cfg_rescale: 0.0,
+            skip_cfg_above_sigma: None,
+            noise_schedule: String::new(),
+            sm: false,
+            sm_dyn: false,
         }
     }
 }
@@ -80,6 +90,7 @@ impl NovelAiSettings {
         self.sampler = self.sampler.trim().into();
         self.transport = self.transport.trim().into();
         self.reference_type = self.reference_type.trim().into();
+        self.noise_schedule = self.noise_schedule.trim().into();
         if self.reference_type.is_empty() {
             self.reference_type = "character&style".into();
         }
@@ -128,6 +139,24 @@ impl NovelAiSettings {
                 && (0.0..=1.0).contains(&self.reference_fidelity),
             "NovelAI 角色参考强度须为 0–5，保真度须为 0–1"
         );
+        ensure!(
+            self.cfg_rescale.is_finite() && (0.0..=1.0).contains(&self.cfg_rescale),
+            "NovelAI 引导重缩放须为 0–1"
+        );
+        ensure!(
+            self.skip_cfg_above_sigma
+                .is_none_or(|v| v.is_finite() && v > 0.0 && v <= 100.0),
+            "NovelAI CFG 延迟 sigma 须为大于 0 且不超过 100"
+        );
+        ensure!(
+            self.noise_schedule.is_empty()
+                || matches!(
+                    self.noise_schedule.as_str(),
+                    "native" | "karras" | "exponential" | "polyexponential"
+                ),
+            "NovelAI 噪声调度无效"
+        );
+        ensure!(!self.sm_dyn || self.sm, "NovelAI SMEA DYN 须先启用 SMEA");
         let extra: Value =
             serde_json::from_str(&self.parameters_json).context("NovelAI 附加参数不是有效 JSON")?;
         ensure!(extra.is_object(), "NovelAI 附加参数必须为 JSON 对象");
@@ -217,6 +246,29 @@ impl ImageProvider for NovelAiProvider {
             }
             if let Some(seed) = parameters.seed {
                 settings.seed = Some(seed);
+            }
+            if let Some(cfg_rescale) = parameters.cfg_rescale {
+                settings.cfg_rescale = cfg_rescale;
+            }
+            if let Some(sigma) = parameters.skip_cfg_above_sigma {
+                settings.skip_cfg_above_sigma = Some(sigma);
+            }
+            if let Some(schedule) = parameters.noise_schedule.as_deref()
+                && !schedule.trim().is_empty()
+            {
+                settings.noise_schedule = schedule.trim().into();
+            }
+            if let Some(sm) = parameters.sm {
+                settings.sm = sm;
+            }
+            if let Some(sm_dyn) = parameters.sm_dyn {
+                settings.sm_dyn = sm_dyn;
+            }
+            if let Some(strength) = parameters.strength {
+                settings.strength = strength;
+            }
+            if let Some(noise) = parameters.noise {
+                settings.noise = noise;
             }
         }
         settings.validate()?;
@@ -567,6 +619,29 @@ fn payload(
         };
         parameters["director_reference_secondary_strength_values"] =
             json!(vec![1.0 - fidelity; count]);
+    }
+    // 与官方前端一致：引导重缩放与噪声调度仅在启用时发送；V5 固定 karras。
+    if settings.cfg_rescale > 0.0 {
+        parameters["cfg_rescale"] = json!(settings.cfg_rescale);
+    }
+    if let Some(sigma) = settings.skip_cfg_above_sigma
+        && !model.starts_with("nai-diffusion-5")
+    {
+        parameters["skip_cfg_above_sigma"] = json!(sigma);
+    }
+    if model.starts_with("nai-diffusion-5") {
+        parameters["noise_schedule"] = json!("karras");
+    } else if !settings.noise_schedule.is_empty() {
+        parameters["noise_schedule"] = json!(settings.noise_schedule);
+    }
+    // SMEA 仅旧模型支持；img2img 与官方一致强制关闭，DYN 依赖 SMEA。
+    if reference.is_none()
+        && settings.sm
+        && !model.starts_with("nai-diffusion-4")
+        && !model.starts_with("nai-diffusion-5")
+    {
+        parameters["sm"] = json!(true);
+        parameters["sm_dyn"] = json!(settings.sm_dyn);
     }
     for (key, value) in serde_json::from_str::<Value>(&settings.parameters_json)?
         .as_object()

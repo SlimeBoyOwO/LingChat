@@ -186,6 +186,13 @@ pub struct NovelAiParameters {
     pub scale: Option<f64>,
     pub sampler: Option<String>,
     pub seed: Option<u32>,
+    pub cfg_rescale: Option<f64>,
+    pub skip_cfg_above_sigma: Option<f64>,
+    pub noise_schedule: Option<String>,
+    pub sm: Option<bool>,
+    pub sm_dyn: Option<bool>,
+    pub strength: Option<f64>,
+    pub noise: Option<f64>,
 }
 
 #[derive(Clone, Serialize)]

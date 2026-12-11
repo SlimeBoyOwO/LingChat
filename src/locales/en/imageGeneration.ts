@@ -36,6 +36,12 @@ export default {
   generationParameters: "Generation parameters",
   generationParametersHint:
     "Apply to this generation only; blank fields use the provider configuration defaults.",
+  cfgRescale: "Prompt Guidance Rescale (Decrisper)",
+  skipCfgAboveSigma: "Variety+ (CFG delay sigma)",
+  noiseSchedule: "Noise schedule",
+  noiseScheduleAuto: "Follow sampler (default)",
+  smeaMode: "SMEA mode",
+  smeaOff: "Off",
   providerUnavailable: "Please select an image generation provider",
   enterModel: "Enter a model ID manually",
   chooseModel: "Choose from the online list",

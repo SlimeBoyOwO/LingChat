@@ -72,6 +72,56 @@
         @input="updateSeed(fieldValue($event))"
       />
     </GlassRow>
+    <GlassRow :title="t('imageGeneration.cfgRescale')">
+      <input
+        :value="modelValue.cfg_rescale"
+        type="number"
+        min="0"
+        max="1"
+        step="0.02"
+        class="stage-field w-32 py-2"
+        :disabled="disabled"
+        @input="update('cfg_rescale', Number(fieldValue($event)))"
+      />
+    </GlassRow>
+    <GlassRow :title="t('imageGeneration.skipCfgAboveSigma')">
+      <input
+        :value="modelValue.skip_cfg_above_sigma ?? ''"
+        type="number"
+        min="0.1"
+        max="100"
+        step="0.1"
+        class="stage-field w-32 py-2"
+        :disabled="disabled"
+        @input="updateSigma(fieldValue($event))"
+      />
+    </GlassRow>
+    <GlassRow :title="t('imageGeneration.noiseSchedule')">
+      <select
+        :value="modelValue.noise_schedule"
+        class="stage-field w-44 cursor-pointer py-2"
+        :disabled="disabled"
+        @change="update('noise_schedule', fieldValue($event))"
+      >
+        <option value="">{{ t("imageGeneration.noiseScheduleAuto") }}</option>
+        <option value="native">native</option>
+        <option value="karras">karras</option>
+        <option value="exponential">exponential</option>
+        <option value="polyexponential">polyexponential</option>
+      </select>
+    </GlassRow>
+    <GlassRow :title="t('imageGeneration.smeaMode')">
+      <select
+        :value="modelValue.sm ? (modelValue.sm_dyn ? 'dyn' : 'smea') : 'off'"
+        class="stage-field w-44 cursor-pointer py-2"
+        :disabled="disabled"
+        @change="updateSmea(fieldValue($event))"
+      >
+        <option value="off">{{ t("imageGeneration.smeaOff") }}</option>
+        <option value="smea">SMEA</option>
+        <option value="dyn">SMEA DYN</option>
+      </select>
+    </GlassRow>
     <GlassRow :title="t('imageGeneration.transport')">
       <select
         :value="modelValue.transport"
@@ -149,5 +199,15 @@ function update<K extends keyof NovelAiSettings>(key: K, value: NovelAiSettings[
 }
 function updateSeed(value: string) {
   update("seed", value.trim() ? Number(value) : null);
+}
+function updateSigma(value: string) {
+  update("skip_cfg_above_sigma", value.trim() ? Number(value) : null);
+}
+function updateSmea(value: string) {
+  emit("update:modelValue", {
+    ...props.modelValue,
+    sm: value !== "off",
+    sm_dyn: value === "dyn",
+  });
 }
 </script>

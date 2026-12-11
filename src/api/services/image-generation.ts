@@ -40,6 +40,11 @@ export interface NovelAiSettings {
   reference_type: "character&style" | "character";
   reference_strength: number;
   reference_fidelity: number;
+  cfg_rescale: number;
+  skip_cfg_above_sigma: number | null;
+  noise_schedule: string;
+  sm: boolean;
+  sm_dyn: boolean;
 }
 /** 单次背景生成的 NovelAI 参数覆盖；省略的字段沿用供应商配置。 */
 export interface NovelAiGenerationParameters {
@@ -49,6 +54,13 @@ export interface NovelAiGenerationParameters {
   scale?: number | null;
   sampler?: string | null;
   seed?: number | null;
+  cfg_rescale?: number | null;
+  skip_cfg_above_sigma?: number | null;
+  noise_schedule?: string | null;
+  sm?: boolean | null;
+  sm_dyn?: boolean | null;
+  strength?: number | null;
+  noise?: number | null;
 }
 export interface ImageProviderInfo {
   id: string;

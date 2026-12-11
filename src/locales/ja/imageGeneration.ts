@@ -36,6 +36,12 @@ export default {
   generationParameters: "生成パラメーター",
   generationParametersHint:
     "今回の生成のみに適用されます。空欄はプロバイダー設定の既定値を使用します。",
+  cfgRescale: "ガイダンス再スケール（Decrisper）",
+  skipCfgAboveSigma: "Variety+（CFG 遅延 sigma）",
+  noiseSchedule: "ノイズスケジュール",
+  noiseScheduleAuto: "サンプラーに従う（既定）",
+  smeaMode: "SMEA モード",
+  smeaOff: "オフ",
   providerUnavailable: "画像生成プロバイダーを選択してください",
   enterModel: "モデル ID を手動入力",
   chooseModel: "オンライン一覧から選択",

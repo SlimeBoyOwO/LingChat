@@ -143,6 +143,74 @@
                     @update:model-value="setParam('seed', $event)"
                   />
                 </ToolField>
+                <ToolField :label="t('imageGeneration.cfgRescale')">
+                  <ToolInput
+                    :model-value="paramOverrides.cfg_rescale ?? ''"
+                    type="number"
+                    :min="0"
+                    :max="1"
+                    :step="0.02"
+                    :disabled="busy"
+                    @update:model-value="setParam('cfg_rescale', $event)"
+                  />
+                </ToolField>
+                <ToolField :label="t('imageGeneration.skipCfgAboveSigma')">
+                  <ToolInput
+                    :model-value="paramOverrides.skip_cfg_above_sigma ?? ''"
+                    type="number"
+                    :min="0.1"
+                    :max="100"
+                    :step="0.1"
+                    :disabled="busy"
+                    @update:model-value="setParam('skip_cfg_above_sigma', $event)"
+                  />
+                </ToolField>
+                <ToolField :label="t('imageGeneration.noiseSchedule')">
+                  <ToolSelect
+                    :model-value="paramOverrides.noise_schedule ?? ''"
+                    :disabled="busy"
+                    @update:model-value="setParam('noise_schedule', $event)"
+                  >
+                    <option value="">{{ t("imageGeneration.noiseScheduleAuto") }}</option>
+                    <option value="native">native</option>
+                    <option value="karras">karras</option>
+                    <option value="exponential">exponential</option>
+                    <option value="polyexponential">polyexponential</option>
+                  </ToolSelect>
+                </ToolField>
+                <ToolField :label="t('imageGeneration.smeaMode')">
+                  <ToolSelect
+                    :model-value="smeaMode"
+                    :disabled="busy"
+                    @update:model-value="setSmeaMode"
+                  >
+                    <option value="off">{{ t("imageGeneration.smeaOff") }}</option>
+                    <option value="smea">SMEA</option>
+                    <option value="dyn">SMEA DYN</option>
+                  </ToolSelect>
+                </ToolField>
+                <ToolField v-if="referenceImage" :label="t('imageGeneration.strength')">
+                  <ToolInput
+                    :model-value="paramOverrides.strength ?? ''"
+                    type="number"
+                    :min="0"
+                    :max="1"
+                    :step="0.05"
+                    :disabled="busy"
+                    @update:model-value="setParam('strength', $event)"
+                  />
+                </ToolField>
+                <ToolField v-if="referenceImage" :label="t('imageGeneration.noise')">
+                  <ToolInput
+                    :model-value="paramOverrides.noise ?? ''"
+                    type="number"
+                    :min="0"
+                    :max="1"
+                    :step="0.05"
+                    :disabled="busy"
+                    @update:model-value="setParam('noise', $event)"
+                  />
+                </ToolField>
               </div>
               <p class="mt-2 text-xs text-white/50">
                 {{ t("imageGeneration.generationParametersHint") }}
@@ -191,6 +259,7 @@ import { useI18n } from "vue-i18n";
 import SettingsModalLayout from "@/components/ui/SettingsModalLayout.vue";
 import ToolField from "@/components/settings/tools/fields/ToolField.vue";
 import ToolInput from "@/components/settings/tools/fields/ToolInput.vue";
+import ToolSelect from "@/components/settings/tools/fields/ToolSelect.vue";
 import ToolTextarea from "@/components/settings/tools/fields/ToolTextarea.vue";
 import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
 import ToolActionButton from "@/components/settings/tools/ToolActionButton.vue";
@@ -243,17 +312,57 @@ function setParam(key: keyof NovelAiGenerationParameters, value: string | number
     case "seed":
       paramOverrides.value.seed = numeric;
       break;
+    case "cfg_rescale":
+      paramOverrides.value.cfg_rescale = numeric;
+      break;
+    case "skip_cfg_above_sigma":
+      paramOverrides.value.skip_cfg_above_sigma = numeric;
+      break;
+    case "strength":
+      paramOverrides.value.strength = numeric;
+      break;
+    case "noise":
+      paramOverrides.value.noise = numeric;
+      break;
+    case "noise_schedule":
+      paramOverrides.value.noise_schedule =
+        typeof value === "string" && value.trim() ? value.trim() : null;
+      break;
   }
+}
+const smeaMode = computed(() => {
+  const { sm, sm_dyn } = paramOverrides.value;
+  if (sm == null) return "";
+  return sm ? (sm_dyn ? "dyn" : "smea") : "off";
+});
+function setSmeaMode(value: string) {
+  paramOverrides.value.sm = value ? value !== "off" : null;
+  paramOverrides.value.sm_dyn = value === "dyn" ? true : value ? false : null;
 }
 function generationParameters(): NovelAiGenerationParameters | undefined {
   if (!isNovelAi.value) return undefined;
   const parameters: NovelAiGenerationParameters = {};
-  for (const key of ["width", "height", "steps", "scale", "seed"] as const) {
+  for (const key of [
+    "width",
+    "height",
+    "steps",
+    "scale",
+    "seed",
+    "cfg_rescale",
+    "skip_cfg_above_sigma",
+    "strength",
+    "noise",
+  ] as const) {
     const value = paramOverrides.value[key];
     if (typeof value === "number") parameters[key] = value;
   }
   const sampler = paramOverrides.value.sampler?.trim();
   if (sampler) parameters.sampler = sampler;
+  const noiseSchedule = paramOverrides.value.noise_schedule?.trim();
+  if (noiseSchedule) parameters.noise_schedule = noiseSchedule;
+  if (typeof paramOverrides.value.sm === "boolean") parameters.sm = paramOverrides.value.sm;
+  if (typeof paramOverrides.value.sm_dyn === "boolean")
+    parameters.sm_dyn = paramOverrides.value.sm_dyn;
   return Object.keys(parameters).length ? parameters : undefined;
 }
 const name = ref("");
