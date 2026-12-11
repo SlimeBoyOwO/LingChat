@@ -43,6 +43,8 @@ export default {
   samplerCustom: "自訂編號…",
   samplerCustomPlaceholder: "填寫取樣器編號，如 k_dpmpp_2m",
   randomSeed: "隨機",
+  previewTitle: "生成預覽",
+  sectionBasic: "基礎設定",
   previewDesc: "生成結果與進度會顯示在這裡，可先調整左側參數再點擊「生成圖片」。",
   footerHint: "參數僅對本次生成生效，留空跟隨預設。",
   previewEmpty: "填寫左側參數後點擊「生成圖片」，預覽會顯示在這裡。",

@@ -47,6 +47,8 @@ export default {
   samplerCustom: "カスタム ID…",
   samplerCustomPlaceholder: "サンプラー ID を入力（例：k_dpmpp_2m）",
   randomSeed: "ランダム",
+  previewTitle: "生成プレビュー",
+  sectionBasic: "基本設定",
   previewDesc:
     "生成結果と進捗がここに表示されます。左側のパラメーターを調整してから生成してください。",
   footerHint: "パラメーターは今回の生成のみ有効。空欄は既定に従います。",
