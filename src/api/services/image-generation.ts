@@ -41,6 +41,15 @@ export interface NovelAiSettings {
   reference_strength: number;
   reference_fidelity: number;
 }
+/** 单次背景生成的 NovelAI 参数覆盖；省略的字段沿用供应商配置。 */
+export interface NovelAiGenerationParameters {
+  width?: number | null;
+  height?: number | null;
+  steps?: number | null;
+  scale?: number | null;
+  sampler?: string | null;
+  seed?: number | null;
+}
 export interface ImageProviderInfo {
   id: string;
   label: string;
@@ -94,6 +103,7 @@ export const generateImage = (
   referenceImage: string | null = null,
   negativePrompt: string | null = null,
   expectedProfileId?: string,
+  parameters?: NovelAiGenerationParameters,
 ) =>
   invoke<GeneratedImage>("generate_image", {
     expectedProfileId,
@@ -103,6 +113,7 @@ export const generateImage = (
       apply_background: applyBackground,
       reference_image: referenceImage,
       negative_prompt: negativePrompt,
+      parameters,
     },
   });
 export interface AlbumPhoto {

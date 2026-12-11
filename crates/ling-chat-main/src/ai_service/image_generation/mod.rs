@@ -165,12 +165,27 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
+    /// 单次生成参数覆盖；省略的字段沿用供应商配置，目前仅 NovelAI 生效。
+    #[serde(default)]
+    pub parameters: Option<NovelAiParameters>,
     /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
     #[serde(skip)]
     pub character_prompts: Vec<String>,
+}
+
+/// 单次生成参数覆盖；省略的字段沿用供应商配置。
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NovelAiParameters {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub steps: Option<u32>,
+    pub scale: Option<f64>,
+    pub sampler: Option<String>,
+    pub seed: Option<u32>,
 }
 
 #[derive(Clone, Serialize)]

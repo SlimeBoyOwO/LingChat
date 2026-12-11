@@ -33,6 +33,9 @@ export default {
     "Separate tags with English commas. Start with the subject and key features, then composition, setting, and style. Weight syntax is preserved.",
   negativeTagsHint:
     "Describe what to avoid. Each image request can override the provider’s default negative prompt.",
+  generationParameters: "Generation parameters",
+  generationParametersHint:
+    "Apply to this generation only; blank fields use the provider configuration defaults.",
   providerUnavailable: "Please select an image generation provider",
   enterModel: "Enter a model ID manually",
   chooseModel: "Choose from the online list",

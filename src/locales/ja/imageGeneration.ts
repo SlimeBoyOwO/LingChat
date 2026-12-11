@@ -33,6 +33,9 @@ export default {
     "英語のタグをカンマで区切り、被写体と重要な特徴から構図・背景・画風の順に記入します。重み構文はそのまま保持されます。",
   negativeTagsHint:
     "避けたい内容を入力します。既定のネガティブプロンプトは生成ごとに上書きできます。",
+  generationParameters: "生成パラメーター",
+  generationParametersHint:
+    "今回の生成のみに適用されます。空欄はプロバイダー設定の既定値を使用します。",
   providerUnavailable: "画像生成プロバイダーを選択してください",
   enterModel: "モデル ID を手動入力",
   chooseModel: "オンライン一覧から選択",

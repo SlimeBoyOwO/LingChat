@@ -197,6 +197,29 @@ impl ImageProvider for NovelAiProvider {
         if let Some(negative) = request.negative_prompt.as_deref() {
             settings.negative_prompt = negative.trim().into();
         }
+        if let Some(parameters) = &request.parameters {
+            if let Some(width) = parameters.width {
+                settings.width = width;
+            }
+            if let Some(height) = parameters.height {
+                settings.height = height;
+            }
+            if let Some(steps) = parameters.steps {
+                settings.steps = steps;
+            }
+            if let Some(scale) = parameters.scale {
+                settings.scale = scale;
+            }
+            if let Some(sampler) = parameters.sampler.as_deref()
+                && !sampler.trim().is_empty()
+            {
+                settings.sampler = sampler.trim().into();
+            }
+            if let Some(seed) = parameters.seed {
+                settings.seed = Some(seed);
+            }
+        }
+        settings.validate()?;
         generate(
             http,
             &settings,

@@ -30,6 +30,8 @@ export default {
   negativeTagsPlaceholder: "例如：blurry, lowres, text, watermark",
   tagsHint: "以英文逗号分隔 tags，先写主体和重要特征，再补充构图、背景与风格；权重语法会原样保留。",
   negativeTagsHint: "填写希望避免的内容。生成图片时可以单次覆盖供应商的默认负向提示词。",
+  generationParameters: "生成参数",
+  generationParametersHint: "仅对本次生成生效；留空沿用供应商配置中的默认值。",
   providerUnavailable: "请重新选择生图供应商",
   enterModel: "手动填写模型编号",
   chooseModel: "从在线列表选择",
