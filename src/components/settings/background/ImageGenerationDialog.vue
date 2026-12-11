@@ -159,7 +159,10 @@
                       :class="{ 'rotate-90': paramsOpen }"
                     />
                   </button>
-                  <div v-show="paramsOpen" class="mt-1 flex flex-col gap-3">
+                  <div
+                    v-show="paramsOpen"
+                    class="mt-1 grid grid-cols-2 gap-3 max-md:landscape:grid-cols-1"
+                  >
                     <ToolField
                       :label="t('imageGeneration.width')"
                       :hint="t('imageGeneration.widthHint')"
@@ -283,6 +286,7 @@
                       @update:model-value="setSigma"
                     />
                     <ToolField
+                      class="col-span-full"
                       :label="t('imageGeneration.noiseSchedule')"
                       :hint="t('imageGeneration.noiseScheduleHint')"
                     >
@@ -299,7 +303,7 @@
                         <option value="polyexponential">polyexponential</option>
                       </ToolSelect>
                     </ToolField>
-                    <div class="block">
+                    <div class="col-span-full block">
                       <span class="text-sm font-medium text-(--ink)">{{
                         t("imageGeneration.smeaMode")
                       }}</span>
@@ -345,7 +349,7 @@
                       :disabled="busy"
                       @update:model-value="paramOverrides.noise = $event"
                     />
-                    <p class="text-xs text-(--muted)">
+                    <p class="col-span-full text-xs text-(--muted)">
                       {{ t("imageGeneration.generationParametersHint") }}
                     </p>
                   </div>
@@ -665,6 +669,12 @@ async function generate() {
 }
 </script>
 <style scoped>
+/* 生图弹窗左索引加宽到约四成，容纳双列参数；其余手记面板不受影响 */
+@media (min-width: 48rem) {
+  .gen-dialog :deep(.journal-paper) {
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  }
+}
 /* 手记玻璃变量下的字段配色统一：标签、提示与开关文字 */
 .gen-dialog :deep(.text-brand) {
   color: var(--ink);
