@@ -35,7 +35,13 @@ impl CodexImageProvider {
 #[async_trait]
 impl ImageProvider for CodexImageProvider {
     fn validate(&self) -> Result<()> {
-        validate_background(&self.settings.model, self.settings.codex_background)
+        validate_background(&self.settings.model, self.settings.codex_background)?;
+        validate_output_options(
+            self.settings.codex_background,
+            &self.settings.codex_output_format,
+            &self.settings.codex_input_fidelity,
+            &self.settings.model,
+        )
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
@@ -103,6 +109,20 @@ impl ImageProvider for CodexImageProvider {
         if let Some(image) = reference {
             body["images"] = json!([{"image_url": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(image))}]);
         }
+        // GPT Image 文档的详细参数：输出格式/压缩、审核级别；输入保真度仅编辑请求可传。
+        let settings = &self.settings;
+        if !settings.codex_output_format.is_empty() {
+            body["output_format"] = json!(settings.codex_output_format);
+            if let Some(compression) = settings.codex_output_compression {
+                body["output_compression"] = json!(compression);
+            }
+        }
+        if !settings.codex_moderation.is_empty() {
+            body["moderation"] = json!(settings.codex_moderation);
+        }
+        if reference.is_some() && !settings.codex_input_fidelity.is_empty() {
+            body["input_fidelity"] = json!(settings.codex_input_fidelity);
+        }
         let response = http
             .post(format!("{CODEX_BASE}/{route}"))
             .bearer_auth(&credential.access)
@@ -153,6 +173,29 @@ fn validate_background(model: &str, background: CodexImageBackground) -> Result<
         background != CodexImageBackground::Transparent
             || !(model == "gpt-image-2" || model.starts_with("gpt-image-2-")),
         "当前 Codex 模型不支持透明背景，请选择自动或不透明"
+    );
+    Ok(())
+}
+
+fn validate_output_options(
+    background: CodexImageBackground,
+    output_format: &str,
+    input_fidelity: &str,
+    model: &str,
+) -> Result<()> {
+    ensure!(
+        background != CodexImageBackground::Transparent
+            || output_format.is_empty()
+            || matches!(output_format, "png" | "webp"),
+        "透明背景仅支持 PNG/WebP 输出格式，请调整输出格式或背景"
+    );
+    // gpt-image-2 及以上自动高保真处理输入图，接口不允许再传 input_fidelity。
+    let auto_fidelity = model == "gpt-image-2"
+        || model.starts_with("gpt-image-2-")
+        || model.starts_with("gpt-image-2.");
+    ensure!(
+        input_fidelity.is_empty() || !auto_fidelity,
+        "当前 Codex 模型自动以高保真处理输入图，无需设置输入保真度"
     );
     Ok(())
 }

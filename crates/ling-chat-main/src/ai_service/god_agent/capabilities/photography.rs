@@ -512,6 +512,8 @@ pub async fn shoot(
         name: String::new(),
         apply_background: false,
         reference_image: None,
+        parameters: None,
+        codex_parameters: None,
         character_references: references,
     };
     let (png, _model) = image_generation::render(settings, &request).await?;
