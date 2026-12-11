@@ -9,7 +9,7 @@
     <button
       ref="triggerRef"
       type="button"
-      class="flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/25 text-[11px] leading-none text-white/60 transition-colors duration-150 hover:border-white/50 hover:text-white"
+      class="shrink-0 cursor-help text-xs leading-none text-white/60 transition-colors duration-150 hover:text-white"
       :aria-label="$t('ui.toolCalls.expandHelp')"
       @click.stop="toggle"
     >

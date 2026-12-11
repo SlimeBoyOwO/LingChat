@@ -1,11 +1,11 @@
 <template>
   <div class="block">
     <div class="flex items-center justify-between gap-2">
-      <span class="flex items-center gap-1.5 text-sm font-medium text-(--ink)">
+      <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-(--ink)">
         <span>{{ label }}</span>
         <ToolHelpPopover v-if="hint" :text="hint" />
       </span>
-      <span class="flex items-center gap-2">
+      <span class="flex shrink-0 items-center gap-2 whitespace-nowrap">
         <span class="text-xs text-(--muted) tabular-nums">{{
           modelValue == null ? t("imageGeneration.followDefault") : displayValue
         }}</span>

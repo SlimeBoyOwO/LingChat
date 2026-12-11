@@ -101,7 +101,6 @@
                       :label="
                         t(isNovelAi ? 'imageGeneration.positiveTags' : 'imageGeneration.prompt')
                       "
-                      :hint="isNovelAi ? t('imageGeneration.tagsHint') : undefined"
                     >
                       <ToolTextarea
                         v-model="prompt"
@@ -117,11 +116,7 @@
                         "
                       />
                     </ToolField>
-                    <ToolField
-                      v-if="isNovelAi"
-                      :label="t('imageGeneration.negativeTags')"
-                      :hint="t('imageGeneration.negativeTagsHint')"
-                    >
+                    <ToolField v-if="isNovelAi" :label="t('imageGeneration.negativeTags')">
                       <ToolTextarea
                         v-model="negativePrompt"
                         class="stage-field"
@@ -170,10 +165,7 @@
                       </div>
                     </template>
                     <template v-else>
-                      <ToolField
-                        :label="t('imageGeneration.width')"
-                        :hint="t('imageGeneration.widthHint')"
-                      >
+                      <ToolField :label="t('imageGeneration.width')">
                         <ToolInput
                           :model-value="paramOverrides.width ?? ''"
                           class="stage-field"
@@ -185,10 +177,7 @@
                           @update:model-value="setParam('width', $event)"
                         />
                       </ToolField>
-                      <ToolField
-                        :label="t('imageGeneration.height')"
-                        :hint="t('imageGeneration.heightHint')"
-                      >
+                      <ToolField :label="t('imageGeneration.height')">
                         <ToolInput
                           :model-value="paramOverrides.height ?? ''"
                           class="stage-field"
@@ -201,31 +190,28 @@
                         />
                       </ToolField>
                       <ToolParamSlider
+                        class="col-span-full"
                         :label="t('imageGeneration.steps')"
                         :model-value="paramOverrides.steps ?? null"
                         :fallback="defaults.steps"
                         :min="1"
                         :max="50"
                         :step="1"
-                        :hint="t('imageGeneration.stepsHint')"
                         :disabled="busy"
                         @update:model-value="paramOverrides.steps = $event"
                       />
                       <ToolParamSlider
+                        class="col-span-full"
                         :label="t('imageGeneration.scale')"
                         :model-value="paramOverrides.scale ?? null"
                         :fallback="defaults.scale"
                         :min="1"
                         :max="20"
                         :step="0.5"
-                        :hint="t('imageGeneration.scaleHint')"
                         :disabled="busy"
                         @update:model-value="paramOverrides.scale = $event"
                       />
-                      <ToolField
-                        :label="t('imageGeneration.sampler')"
-                        :hint="t('imageGeneration.samplerHint')"
-                      >
+                      <ToolField :label="t('imageGeneration.sampler')">
                         <ToolSelect
                           :model-value="samplerSelect"
                           class="stage-field"
@@ -245,10 +231,7 @@
                           @update:model-value="setParam('sampler', $event)"
                         />
                       </ToolField>
-                      <ToolField
-                        :label="t('imageGeneration.seed')"
-                        :hint="t('imageGeneration.seedHint')"
-                      >
+                      <ToolField :label="t('imageGeneration.seed')">
                         <div class="mt-2 flex gap-2">
                           <ToolInput
                             class="stage-field min-w-0 flex-1"
@@ -271,6 +254,7 @@
                         </div>
                       </ToolField>
                       <ToolParamSlider
+                        class="col-span-full"
                         :label="t('imageGeneration.cfgRescale')"
                         :model-value="paramOverrides.cfg_rescale ?? null"
                         :fallback="defaults.cfg_rescale"
@@ -282,6 +266,7 @@
                         @update:model-value="paramOverrides.cfg_rescale = $event"
                       />
                       <ToolParamSlider
+                        class="col-span-full"
                         :label="t('imageGeneration.skipCfgAboveSigma')"
                         :model-value="paramOverrides.skip_cfg_above_sigma ?? null"
                         :fallback="0"
@@ -292,11 +277,7 @@
                         :disabled="busy"
                         @update:model-value="setSigma"
                       />
-                      <ToolField
-                        class="col-span-full"
-                        :label="t('imageGeneration.noiseSchedule')"
-                        :hint="t('imageGeneration.noiseScheduleHint')"
-                      >
+                      <ToolField class="col-span-full" :label="t('imageGeneration.noiseSchedule')">
                         <ToolSelect
                           :model-value="paramOverrides.noise_schedule ?? ''"
                           class="stage-field"
@@ -334,6 +315,7 @@
                       </div>
                       <ToolParamSlider
                         v-if="referenceImage"
+                        class="col-span-full"
                         :label="t('imageGeneration.strength')"
                         :model-value="paramOverrides.strength ?? null"
                         :fallback="defaults.strength"
@@ -346,6 +328,7 @@
                       />
                       <ToolParamSlider
                         v-if="referenceImage"
+                        class="col-span-full"
                         :label="t('imageGeneration.noise')"
                         :model-value="paramOverrides.noise ?? null"
                         :fallback="defaults.noise"
