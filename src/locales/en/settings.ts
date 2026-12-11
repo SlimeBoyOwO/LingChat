@@ -377,7 +377,7 @@ export default {
       features: {
         enable_emotion_classifier:
           "Enable the emotion classifier (ONNX model, auto-tags dialogue emotions)",
-        use_persistent_memory: "Auto-compress memory; restart after saving to apply",
+        use_persistent_memory: "Auto-compress memory; applies immediately after saving",
         memory_update_interval: "Visible lines that trigger a summary (1–10000; default 250)",
         memory_recent_window:
           "Recent role-visible lines kept after compression (0–10000; default 30)",

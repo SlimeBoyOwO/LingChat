@@ -364,7 +364,7 @@ export default {
       },
       features: {
         enable_emotion_classifier: "啟用情感分類器（ONNX 模型，用嚟自動標註對話嘅 emotion）",
-        use_persistent_memory: "自動壓縮記憶，儲存後要重啟先會生效",
+        use_persistent_memory: "自動壓縮記憶，儲存後即時生效",
         memory_update_interval: "觸發摘要嘅可見台詞數（1–10000，預設 250）",
         memory_recent_window: "壓縮後保留嘅角色可見台詞數（0–10000，預設 30）",
       },

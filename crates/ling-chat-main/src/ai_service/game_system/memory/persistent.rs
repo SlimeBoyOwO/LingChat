@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::Serialize;
@@ -117,11 +118,18 @@ pub struct PersistentMemorySystem {
     /// 连续失败次数（诊断日志用，成功后清零）。
     fail_count: Arc<AtomicU32>,
 
+    /// 可在运行时热更新的记忆压缩参数。用 Arc 共享，
+    /// 使已 spawn 的后台压缩任务也能读到最新设置。
+    runtime: Arc<RwLock<MemoryRuntimeConfig>>,
+}
+
+/// 记忆压缩的运行时参数，支持设置页保存后即时生效。
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryRuntimeConfig {
     pub enabled: bool,
-    update_interval: usize,
-    recent_window: usize,
-    /// 各记忆段的语义压缩目标；运行时注入保持完整内容，不做字符截断。
-    section_limits: MemorySectionLimits,
+    pub update_interval: usize,
+    pub recent_window: usize,
+    pub limits: MemorySectionLimits,
 }
 
 /// 无论后台任务成功、显式失败还是 panic 展开，都解除 updating 锁。
@@ -252,17 +260,36 @@ impl PersistentMemorySystem {
             idle_notify: Arc::new(Notify::new()),
             last_failure_at_ms: Arc::new(AtomicU64::new(0)),
             fail_count: Arc::new(AtomicU32::new(0)),
-            enabled,
-            update_interval,
-            recent_window,
-            section_limits: limits,
+            runtime: Arc::new(RwLock::new(MemoryRuntimeConfig {
+                enabled,
+                update_interval,
+                recent_window,
+                limits,
+            })),
         }
+    }
+
+    /// 读取当前运行时参数快照。读取时只短暂持锁，不跨 await。
+    fn runtime(&self) -> MemoryRuntimeConfig {
+        *self
+            .runtime
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// 热更新运行时参数：设置页保存后调用，已存在的后台压缩任务也会读到新值。
+    pub fn apply_runtime_config(&self, config: MemoryRuntimeConfig) {
+        let mut guard = self
+            .runtime
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        *guard = config;
     }
 
     // ── 公开只读方法 ──
 
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        self.runtime().enabled
     }
 
     /// 在台词历史发生追加、撤回、清空或读档时使进行中的后台摘要立即过期。
@@ -427,7 +454,8 @@ impl PersistentMemorySystem {
     }
 
     fn schedule_compression(&self, all_lines: &[GameLine], completed_turn: bool) {
-        if !self.enabled {
+        let runtime = self.runtime();
+        if !runtime.enabled {
             return;
         }
         let history_revision = self.history_revision.load(Ordering::Acquire);
@@ -459,7 +487,7 @@ impl PersistentMemorySystem {
             return;
         }
         scheduler.compression_due |=
-            visible_count.is_some_and(|count| count >= self.update_interval);
+            visible_count.is_some_and(|count| count >= runtime.update_interval);
         if completed_turn {
             scheduler.completed_end = all_lines.len();
         }
@@ -513,7 +541,7 @@ impl PersistentMemorySystem {
             if self.history_revision.load(Ordering::Acquire) != request.history_revision {
                 return;
             }
-            scheduler.compression_due |= visible_count >= self.update_interval;
+            scheduler.compression_due |= visible_count >= self.runtime().update_interval;
             scheduler.compression_due
         };
         let Some(plan) = self.plan_compression(
@@ -561,7 +589,7 @@ impl PersistentMemorySystem {
             .unwrap_or_else(|error| error.into_inner());
         if self.history_revision.load(Ordering::Acquire) == history_revision
             && scheduler.pending.is_none()
-            && retained_count <= self.recent_window.max(1)
+            && retained_count <= self.runtime().recent_window.max(1)
         {
             scheduler.compression_due = false;
         }
@@ -575,7 +603,7 @@ impl PersistentMemorySystem {
     ///
     /// 会 `await` 若干次 LLM 调用，**不要在持有 `game_status` 锁时调用**。
     pub async fn compress_if_needed(&self, all_lines: &[GameLine]) -> bool {
-        if !self.enabled {
+        if !self.runtime().enabled {
             return false;
         }
         let history_revision = self.history_revision.load(Ordering::Acquire);
@@ -615,7 +643,11 @@ impl PersistentMemorySystem {
 
         // 即使 recent_window=0，也至少保留当前最后一个完整对话单元，避免在用户刚发言、
         // AI 尚未回复时把这一轮从中间切开。
-        let keep_visible = self.recent_window.max(1).min(visible_indices.len());
+        let keep_visible = self
+            .runtime()
+            .recent_window
+            .max(1)
+            .min(visible_indices.len());
         let provisional_pos = visible_indices.len() - keep_visible;
         let mut archive_end = safe_tail_start(all_lines, &visible_indices, provisional_pos);
 
@@ -684,7 +716,7 @@ impl PersistentMemorySystem {
         let fail_count = self.fail_count.clone();
         let role_id = self.role_id;
         let ai_name = self.ai_name.clone();
-        let limits = self.section_limits;
+        let limits = self.runtime().limits;
 
         async move {
             // 仅当前历史版本的失败才进入冷却；过期任务不能污染新会话的重试状态。
@@ -905,7 +937,7 @@ impl PersistentMemorySystem {
             .filter(|line| line_visible_to_role(line, self.role_id))
             .count();
 
-        let limits = self.section_limits;
+        let limits = self.runtime().limits;
         let sections = [
             ("short_term", &bank.data.short_term, limits.short_term),
             ("long_term", &bank.data.long_term, limits.long_term),
@@ -933,15 +965,16 @@ impl PersistentMemorySystem {
                 .saturating_sub(current_time_ms())
         };
 
+        let runtime = self.runtime();
         MemorySystemSnapshot {
             injected_system_text: render_memory_context_text(&bank, &self.ai_name),
             injected_short_term_text: String::new(),
             bank,
             sections,
-            enabled: self.enabled,
+            enabled: runtime.enabled,
             ai_name: self.ai_name.clone(),
-            update_interval: self.update_interval,
-            recent_window: self.recent_window,
+            update_interval: runtime.update_interval,
+            recent_window: runtime.recent_window,
             pointer_raw,
             pointer_effective,
             pointer_out_of_range,

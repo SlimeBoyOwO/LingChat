@@ -563,7 +563,7 @@ export default {
       },
       features: {
         enable_emotion_classifier: "启用情感分类器（ONNX 模型，用于自动标注对话 emotion）",
-        use_persistent_memory: "开启后记忆会自动压缩，保存后需重启生效",
+        use_persistent_memory: "开启后记忆会自动压缩，保存后即时生效",
         memory_update_interval: "触发摘要的可见台词数（1–10000，默认 250）",
         memory_recent_window: "压缩后保留的角色可见台词数（0–10000，默认 30）",
         memory_inject_continue_user:

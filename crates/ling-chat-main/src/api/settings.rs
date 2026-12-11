@@ -59,7 +59,7 @@ pub fn get_settings_tree(app: AppHandle) -> ConfigTree {
 
 // 钦灵：TODO，这里的逻辑不应该放在API模块中
 #[tauri::command]
-pub fn save_settings(
+pub async fn save_settings(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     values: BTreeMap<String, String>,
@@ -122,6 +122,7 @@ pub fn save_settings(
             keys::USE_PERSISTENT_MEMORY
                 | keys::MEMORY_UPDATE_INTERVAL
                 | keys::MEMORY_RECENT_WINDOW
+                | keys::MEMORY_INJECT_CONTINUE_USER
                 | keys::MEMORY_SHORT_TERM_MAX_CHARS
                 | keys::MEMORY_LONG_TERM_MAX_CHARS
                 | keys::MEMORY_USER_INFO_MAX_CHARS
@@ -185,10 +186,25 @@ pub fn save_settings(
     }
 
     if memory_settings_changed {
-        Ok("配置已成功保存；记忆压缩相关设置将在重启 LingChat 后生效。".to_string())
-    } else {
-        Ok("配置已成功保存并已生效！".to_string())
+        // 配置已落盘，热更新到运行中的角色管理器，无需重启
+        let config = crate::config::app_config::AppConfig::load(&app).unwrap_or_default();
+        let service = state.ai_service.lock().await;
+        let mut gs = service.game_status.lock().await;
+        gs.role_manager.apply_memory_settings(
+            config.use_persistent_memory,
+            config.memory_update_interval,
+            config.memory_recent_window,
+            crate::ai_service::game_system::memory::persistent::MemorySectionLimits {
+                short_term: config.memory_short_term_max_chars as usize,
+                long_term: config.memory_long_term_max_chars as usize,
+                user_info: config.memory_user_info_max_chars as usize,
+                promises: config.memory_promises_max_chars as usize,
+            },
+            config.memory_inject_continue_user,
+        );
     }
+
+    Ok("配置已成功保存并已生效！".to_string())
 }
 
 #[tauri::command]

@@ -368,7 +368,7 @@ export default {
       },
       features: {
         enable_emotion_classifier: "感情分類器を有効化（ONNX モデル、会話 emotion の自動タグ付け）",
-        use_persistent_memory: "記憶を自動圧縮します。保存後の再起動で反映されます",
+        use_persistent_memory: "記憶を自動圧縮します。保存後すぐに反映されます",
         memory_update_interval: "要約を開始する可視台詞数（1–10000、既定 250）",
         memory_recent_window: "圧縮後に保持する役割可視台詞数（0–10000、既定 30）",
       },

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Result, anyhow};
 use sea_orm::DatabaseConnection;
@@ -8,7 +9,7 @@ use sea_orm::DatabaseConnection;
 use crate::ai_service::game_system::memory::builder::MemoryBuilder;
 use crate::ai_service::game_system::memory::notes::{self, RuntimeNote};
 use crate::ai_service::game_system::memory::persistent::{
-    MemorySectionLimits, MemorySystemSnapshot, PersistentMemorySystem,
+    MemoryRuntimeConfig, MemorySectionLimits, MemorySystemSnapshot, PersistentMemorySystem,
 };
 use crate::ai_service::game_system::player_identity::effective_user_alias;
 use crate::ai_service::llm::LlmSlot;
@@ -61,6 +62,13 @@ pub struct GameRoleManager {
     relation_affections: HashMap<i32, HashMap<i32, i32>>,
     /// 全部玩家角色 id；用于把玩家从 AI 角色链路里排除。 TODO：这里判断玩家逻辑比较唐，可以优化
     player_role_ids: HashSet<i32>,
+
+    /// 台词历史失效代数：编辑/回滚/读档等原地改动时递增，
+    /// 使下一次 `sync_memories` 退化为全量重建。
+    history_epoch: Arc<AtomicU64>,
+    /// 上次同步时的失效代数与台词条数，用于判断本次能否只重建新增台词涉及的角色。
+    synced_epoch: u64,
+    synced_line_count: usize,
 }
 
 impl GameRoleManager {
@@ -94,12 +102,41 @@ impl GameRoleManager {
             relations: HashMap::new(),
             relation_affections: HashMap::new(),
             player_role_ids: HashSet::new(),
+            history_epoch: Arc::new(AtomicU64::new(0)),
+            synced_epoch: 0,
+            synced_line_count: 0,
         }
     }
 
     /// 设置角色服装覆盖（来自 session store，优先于 settings.yml 的默认值）。
     pub fn set_clothes_overrides(&mut self, overrides: HashMap<i32, String>) {
         self.clothes_overrides = overrides;
+    }
+
+    /// 热更新记忆压缩设置（设置页保存后调用）。
+    /// 已创建的压缩系统共享同一份运行时参数，正在运行的后台任务也会读到新值。
+    pub fn apply_memory_settings(
+        &mut self,
+        use_persistent_memory: bool,
+        memory_update_interval: u32,
+        memory_recent_window: u32,
+        memory_limits: MemorySectionLimits,
+        memory_inject_continue_user: bool,
+    ) {
+        self.use_persistent_memory = use_persistent_memory;
+        self.memory_update_interval = memory_update_interval;
+        self.memory_recent_window = memory_recent_window;
+        self.memory_limits = memory_limits;
+        self.memory_inject_continue_user = memory_inject_continue_user;
+        let config = MemoryRuntimeConfig {
+            enabled: use_persistent_memory,
+            update_interval: memory_update_interval as usize,
+            recent_window: memory_recent_window as usize,
+            limits: memory_limits,
+        };
+        for system in self.memory_bank_systems.values() {
+            system.apply_runtime_config(config);
+        }
     }
 
     pub fn set_character_clothes_override(&mut self, role_id: i32, clothes: String) {
@@ -155,6 +192,8 @@ impl GameRoleManager {
         self.memory_bank_systems.clear();
         self.relations.clear();
         self.relation_affections.clear();
+        // 角色全部卸载，下次同步从头全量重建
+        self.synced_line_count = 0;
     }
 
     /// 该角色作为 subject 的认知；未加载时返回 None。
@@ -417,6 +456,20 @@ impl GameRoleManager {
         self.get_role(db, role.id).await
     }
 
+    /// 把一条台词涉及的 AI 角色加入集合；玩家角色不参与记忆同步。
+    fn collect_involved_role_ids(&self, line: &GameLine, out: &mut HashSet<i32>) {
+        if let Some(sid) = line.sender_role_id()
+            && !self.is_player_sender(Some(sid))
+        {
+            out.insert(sid);
+        }
+        for rid in &line.perceived_role_ids {
+            if !self.is_player_role(*rid) {
+                out.insert(*rid);
+            }
+        }
+    }
+
     /// 根据台词同步角色的状态和记忆。
     ///
     /// 若用户开启了永久记忆（`use_persistent_memory`），则会：
@@ -438,16 +491,22 @@ impl GameRoleManager {
         // 收集涉及到的角色 ID；玩家角色（含历史 0 哨兵）不参与记忆同步。
         let mut involved_ids: HashSet<i32> = HashSet::new();
         for line in source_lines {
-            if let Some(sid) = line.sender_role_id()
-                && !self.is_player_sender(Some(sid))
-            {
-                involved_ids.insert(sid);
-            }
-            for rid in &line.perceived_role_ids {
-                if !self.is_player_role(*rid) {
-                    involved_ids.insert(*rid);
-                }
-            }
+            self.collect_involved_role_ids(line, &mut involved_ids);
+        }
+
+        // 增量：只重建新增台词涉及的角色；历史被原地改动（编辑/回滚/读档）
+        // 或回合收尾（压缩归档可能推进窗口）时全量。
+        let epoch = self.history_epoch.load(Ordering::Acquire);
+        let incremental =
+            !completed_turn && epoch == self.synced_epoch && lines.len() >= self.synced_line_count;
+        let scan_start = if incremental {
+            self.synced_line_count
+        } else {
+            0
+        };
+        let mut fresh_ids: HashSet<i32> = HashSet::new();
+        for line in &lines[scan_start..] {
+            self.collect_involved_role_ids(line, &mut fresh_ids);
         }
 
         for rid in involved_ids {
@@ -497,6 +556,11 @@ impl GameRoleManager {
                 }
             };
 
+            // 增量时无新台词涉及的角色无需重建上下文（MemoryBank 同步仍照常执行）
+            if incremental && !fresh_ids.contains(&rid) {
+                continue;
+            }
+
             // 阶段 3: 裁剪 + 构建角色记忆
             let sliced: Vec<GameLine> = if slice_start > 0 && slice_start <= source_lines.len() {
                 source_lines[slice_start..].to_vec()
@@ -508,10 +572,14 @@ impl GameRoleManager {
             let has_prompt = Self::find_first_system_prompt(&sliced, rid).is_some();
             let mut final_sliced = sliced;
             if !has_prompt {
-                if let Some(sp) = Self::find_first_system_prompt(source_lines, rid) {
-                    final_sliced.insert(0, sp.clone());
-                } else {
-                    tracing::warn!("role_id={} 没有找到 SYSTEM 属性的台词，可能人设丢失", rid);
+                match Self::find_first_system_prompt(source_lines, rid) {
+                    Some(sp) => final_sliced.insert(0, sp.clone()),
+                    None => {
+                        // 剧本场景 NPC 本来就没有人设行，也不会触发 LLM 请求，
+                        // 跳过上下文构建；只有当前角色缺人设才值得关注。
+                        tracing::debug!("role_id={rid} 没有 SYSTEM 属性的台词，跳过记忆构建");
+                        continue;
+                    },
                 }
             }
 
@@ -536,13 +604,17 @@ impl GameRoleManager {
             }
         }
 
+        self.synced_epoch = epoch;
+        self.synced_line_count = lines.len();
         Ok(())
     }
 
     // ── MemoryBank 集成方法 ──
 
-    /// 台词历史即将重建；让所有进行中的摘要任务在提交时自动作废。
+    /// 台词历史即将重建；让所有进行中的摘要任务在提交时自动作废，
+    /// 并让下一次 `sync_memories` 退化为全量重建。
     pub fn invalidate_memory_history(&self) {
+        self.history_epoch.fetch_add(1, Ordering::AcqRel);
         for system in self.memory_bank_systems.values() {
             system.invalidate_history();
         }
