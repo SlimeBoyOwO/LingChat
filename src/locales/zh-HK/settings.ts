@@ -1103,10 +1103,6 @@ export default {
       title: "輸入框常駐模式",
       desc: "AI 思考同回覆時輸入框會緩動變成膠囊貼喺對話框底部，可以提早輸入下一句而且唔會再失焦；關閉就用返輸入同回覆互斥切換嘅舊佈局",
     },
-    memory: {
-      title: "啟用永久記憶",
-      desc: "開咗之後記憶會自動壓縮，儲存後要重啟 LingChat 先會生效",
-    },
     voiceSound: {
       title: "對話音效開關",
       desc: "角色講嘢時播放隨機對話音效（設定語音則唔播放）",
@@ -1116,6 +1112,7 @@ export default {
       button: "返去主菜單",
       refreshTts: "刷新TTS服務",
       clearHistory: "清走歷史對話",
+      exitScript: "退出當前劇本",
     },
     ttsCache: {
       title: "語音緩存",
@@ -1178,6 +1175,14 @@ export default {
       errorTitle: "清除失敗",
       errorMessage: "清走歷史對話失敗",
       desc: "清空目前自由對話的全部記錄，建議先存檔",
+    },
+    exitScript: {
+      confirm: "退出當前劇本會中斷正在進行嘅劇情，建議先存個檔。\n\n確定要退出嗎？",
+      successTitle: "已退出劇本",
+      successMessage: "已返回自由對話模式",
+      errorTitle: "退出失敗",
+      errorMessage: "退出劇本時發生錯誤",
+      desc: "中斷當前劇本並返回自由對話模式",
     },
     refreshTts: {
       success: "刷新TTS搞掂，TTS 用得返嗰陣會自動調用",

@@ -1142,10 +1142,6 @@ export default {
       title: "Docked Input Box",
       desc: "While AI is thinking or replying, the input box smoothly shrinks into a capsule pinned to the dialog bottom, letting you pre-type the next line without losing focus; turn off to keep the old mutually-exclusive input/reply layout",
     },
-    memory: {
-      title: "Enable Persistent Memory",
-      desc: "When on, memory is automatically compressed; restart LingChat after saving to apply",
-    },
     voiceSound: {
       title: "Dialogue Sound Effects",
       desc: "Play random dialogue sound effects while the character speaks (suppressed when a voice is configured)",
@@ -1155,6 +1151,7 @@ export default {
       button: "Back to Main Menu",
       refreshTts: "Refresh TTS Service",
       clearHistory: "Clear Chat History",
+      exitScript: "Exit Current Script",
     },
     ttsCache: {
       title: "Voice Cache",
@@ -1217,6 +1214,15 @@ export default {
       errorTitle: "Clear Failed",
       errorMessage: "Failed to clear chat history",
       desc: "Clears every message in the current free chat. Save first if you want to keep it",
+    },
+    exitScript: {
+      confirm:
+        "Exiting the current script will interrupt the ongoing story. It's recommended to save first.\n\nAre you sure you want to exit?",
+      successTitle: "Script Exited",
+      successMessage: "Returned to free dialogue mode",
+      errorTitle: "Exit Failed",
+      errorMessage: "An error occurred while exiting the script",
+      desc: "Interrupt the current script and return to free dialogue mode",
     },
     refreshTts: {
       success: "TTS refreshed successfully; it will be called automatically once available",

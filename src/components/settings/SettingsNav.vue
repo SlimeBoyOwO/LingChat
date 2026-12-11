@@ -146,6 +146,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch, type ComponentPublicInstance } from "vue";
 import { useUIStore } from "../../stores/modules/ui/ui";
+import { useGameStore } from "../../stores/modules/game";
 import { isMobile } from "../../utils/platform";
 import { Button } from "../base";
 import Icon, { type IconType } from "../base/widget/Icon.vue";
@@ -155,20 +156,36 @@ const props = defineProps<{
   placement?: "left" | "top" | "bottom";
 }>();
 
-/** 标签顺序须与 SettingsPanel 的滑动切换顺序一致 */
-const TABS: { id: string; icon: IconType; label: string }[] = [
-  { id: "character", icon: "character", label: "nav.character" },
-  { id: "adventure", icon: "camera", label: "nav.album" },
-  { id: "text", icon: "text", label: "nav.text" },
-  { id: "background", icon: "background", label: "nav.background" },
-  { id: "sound", icon: "sound", label: "nav.sound" },
-  { id: "history", icon: "history", label: "nav.history" },
-  { id: "save", icon: "save", label: "nav.save" },
-  { id: "advance", icon: "advance", label: "nav.advance" },
-  { id: "log", icon: "log", label: "nav.log" },
-  { id: "plugins", icon: "package", label: "nav.plugins" },
-  { id: "workshop", icon: "cloud", label: "settings.workshop.title" },
-];
+/** 剧本模式下临时隐藏的设置分区：只保留通用/历史/存档/日志/高级设置，恢复时删掉本集合与下方 filter */
+const HIDDEN_SETTINGS_TABS: ReadonlySet<string> = new Set([
+  "character",
+  "adventure",
+  "background",
+  "sound",
+  "plugins",
+  "workshop",
+]);
+
+const gameStore = useGameStore();
+
+/** 标签顺序须与 SettingsPanel 的滑动切换顺序一致；剧本模式下临时隐藏部分分区 */
+const TABS = computed<{ id: string; icon: IconType; label: string }[]>(() =>
+  (
+    [
+      { id: "character", icon: "character", label: "nav.character" },
+      { id: "adventure", icon: "camera", label: "nav.album" },
+      { id: "text", icon: "text", label: "nav.text" },
+      { id: "background", icon: "background", label: "nav.background" },
+      { id: "sound", icon: "sound", label: "nav.sound" },
+      { id: "history", icon: "history", label: "nav.history" },
+      { id: "save", icon: "save", label: "nav.save" },
+      { id: "advance", icon: "advance", label: "nav.advance" },
+      { id: "log", icon: "log", label: "nav.log" },
+      { id: "plugins", icon: "package", label: "nav.plugins" },
+      { id: "workshop", icon: "cloud", label: "settings.workshop.title" },
+    ] as const
+  ).filter((tab) => !(gameStore.runningScript && HIDDEN_SETTINGS_TABS.has(tab.id))),
+);
 
 const uiStore = useUIStore();
 const isRail = computed(() => props.placement === "left");

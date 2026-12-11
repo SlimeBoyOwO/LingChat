@@ -257,18 +257,6 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                 description: "设定永久记忆效果；以下设置保存后即时生效".to_string(),
                 settings: vec![
                     ConfigSetting {
-                        key: keys::MEMORY_RAG_ENABLED.to_string(),
-                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
-                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
-                        setting_type: "bool".to_string(),
-                    },
-                    ConfigSetting {
-                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
-                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
-                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
-                        setting_type: "text".to_string(),
-                    },
-                    ConfigSetting {
                         key: keys::USE_PERSISTENT_MEMORY.to_string(),
                         value: read_setting(
                             app,
@@ -279,6 +267,18 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                             "开启后记忆会自动压缩，减少 token 消耗"
                                 .to_string(),
                         setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_ENABLED.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
+                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
+                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
+                        setting_type: "text".to_string(),
                     },
                     ConfigSetting {
                         key: keys::MEMORY_UPDATE_INTERVAL.to_string(),
@@ -581,7 +581,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         key: keys::LOG_LLM_CALL_LOG.to_string(),
                         value: read_setting(app, keys::LOG_LLM_CALL_LOG, "false"),
                         description:
-                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）"
+                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（超过一天的自动清理）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },
@@ -589,7 +589,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         key: keys::LOG_GENAI_DEBUG.to_string(),
                         value: read_setting(app, keys::LOG_GENAI_DEBUG, "false"),
                         description:
-                            "开启 genai SDK 的调试日志（含请求/响应细节，保存后即时生效，默认关闭）"
+                            "开启 genai SDK 的调试日志（含请求/响应细节）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },

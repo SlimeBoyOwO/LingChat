@@ -68,52 +68,6 @@
       <!-- 基础设置 -->
       <div v-if="section === 'basic'" class="space-y-7">
         <section>
-          <h3 class="stage-caption">{{ $t("settings.sound.groups.output") }}</h3>
-          <div class="stage-list">
-            <GlassRow
-              :title="$t('settings.sound.device.title')"
-              :desc="
-                audioOutputSupported ? currentDeviceLabel : $t('settings.sound.device.unsupported')
-              "
-              stack
-            >
-              <div v-if="audioOutputSupported" class="space-y-2">
-                <div class="flex flex-wrap items-stretch gap-2">
-                  <select
-                    :value="currentDeviceId"
-                    class="stage-field max-w-96 min-w-48 flex-1 cursor-pointer py-2"
-                    :title="$t('settings.sound.device.selectTitle')"
-                    @change="onOutputDeviceChange"
-                  >
-                    <option value="">{{ $t("settings.sound.device.systemDefault") }}</option>
-                    <option v-for="d in outputDevices" :key="d.deviceId" :value="d.deviceId">
-                      {{ d.label
-                      }}{{ d.isDefault ? $t("settings.sound.device.currentDefault") : "" }}
-                    </option>
-                  </select>
-                  <button
-                    v-if="!labelsAvailable"
-                    type="button"
-                    class="stage-btn"
-                    @click="requestDeviceLabelsAndRefresh"
-                  >
-                    <ScanLine :size="15" />
-                    {{
-                      permissionDenied
-                        ? $t("settings.sound.device.retryLabels")
-                        : $t("settings.sound.device.getLabels")
-                    }}
-                  </button>
-                </div>
-                <p v-if="!labelsAvailable && permissionDenied" class="text-xs text-(--earned)">
-                  {{ $t("settings.sound.device.labelsDenied") }}
-                </p>
-              </div>
-            </GlassRow>
-          </div>
-        </section>
-
-        <section>
           <h3 class="stage-caption">{{ $t("settings.sound.groups.volume") }}</h3>
           <div class="stage-list">
             <GlassRow :title="$t('settings.sound.volume.character')" stack>
@@ -168,6 +122,52 @@
             />
           </GlassRow>
         </div>
+
+        <section>
+          <h3 class="stage-caption">{{ $t("settings.sound.groups.output") }}</h3>
+          <div class="stage-list">
+            <GlassRow
+              :title="$t('settings.sound.device.title')"
+              :desc="
+                audioOutputSupported ? currentDeviceLabel : $t('settings.sound.device.unsupported')
+              "
+              stack
+            >
+              <div v-if="audioOutputSupported" class="space-y-2">
+                <div class="flex flex-wrap items-stretch gap-2">
+                  <select
+                    :value="currentDeviceId"
+                    class="stage-field max-w-96 min-w-48 flex-1 cursor-pointer py-2"
+                    :title="$t('settings.sound.device.selectTitle')"
+                    @change="onOutputDeviceChange"
+                  >
+                    <option value="">{{ $t("settings.sound.device.systemDefault") }}</option>
+                    <option v-for="d in outputDevices" :key="d.deviceId" :value="d.deviceId">
+                      {{ d.label
+                      }}{{ d.isDefault ? $t("settings.sound.device.currentDefault") : "" }}
+                    </option>
+                  </select>
+                  <button
+                    v-if="!labelsAvailable"
+                    type="button"
+                    class="stage-btn"
+                    @click="requestDeviceLabelsAndRefresh"
+                  >
+                    <ScanLine :size="15" />
+                    {{
+                      permissionDenied
+                        ? $t("settings.sound.device.retryLabels")
+                        : $t("settings.sound.device.getLabels")
+                    }}
+                  </button>
+                </div>
+                <p v-if="!labelsAvailable && permissionDenied" class="text-xs text-(--earned)">
+                  {{ $t("settings.sound.device.labelsDenied") }}
+                </p>
+              </div>
+            </GlassRow>
+          </div>
+        </section>
       </div>
 
       <!-- 音乐与环境音 -->

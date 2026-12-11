@@ -94,6 +94,8 @@ export interface GameRole {
 
 export interface GameState {
   runningScript: ScriptInfo | null;
+  /** 剧本静默退出标记：设为 true 时剧本完成动画不触发（退出当前剧本时抑制） */
+  suppressScriptComplete: boolean;
 
   gameRoles: Record<number, GameRole>;
   presentRoleIds: number[];
@@ -147,6 +149,7 @@ export interface GameState {
 
 export const state: GameState = {
   runningScript: null,
+  suppressScriptComplete: false,
 
   gameRoles: {},
   presentRoleIds: [],

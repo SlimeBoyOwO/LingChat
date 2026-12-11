@@ -12,6 +12,8 @@ export class EventQueue {
   private paused = true;
   private currentEvent: ScriptEventType | null = null;
   private currentResolve: (() => void) | null = null;
+  /** 不应期截止时间戳，期间忽略新事件 */
+  private immuneUntil = 0;
   /**
    * 队列状态的版本号：收下事件、处理完一轮时递增。
    *
@@ -22,6 +24,11 @@ export class EventQueue {
   public readonly version = ref(0);
 
   addEvent(event: ScriptEventType) {
+    // 不应期内忽略新事件
+    if (Date.now() < this.immuneUntil) {
+      return;
+    }
+
     if ((event.type === "error" || event.type === "status_reset") && this.currentResolve) {
       this.currentResolve();
       this.currentResolve = null;
@@ -177,6 +184,11 @@ export class EventQueue {
     if (this.queue.length > 0 && !this.isProcessing) {
       this.processQueue();
     }
+  }
+
+  /** 设置不应期，期间忽略后端推送的事件 */
+  setImmunePeriod(durationMs: number) {
+    this.immuneUntil = Date.now() + durationMs;
   }
 
   private resetToInputState() {

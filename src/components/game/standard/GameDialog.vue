@@ -185,9 +185,10 @@
         </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
-             背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。 -->
+             背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。
+             剧本模式下隐藏（剧本由作者编排，不需要玩家补认知）。 -->
         <button
-          v-if="!relationGuardReady"
+          v-if="!relationGuardReady && !gameStore.runningScript"
           class="relative z-10 mx-auto my-1.5 block max-w-[92%] cursor-pointer rounded-full border border-amber-300/50 bg-amber-950 px-4 py-1.5 text-center text-xs font-medium text-amber-50 shadow-lg shadow-black/40 transition-colors hover:bg-amber-900"
           @click="openRelationModal"
         >
@@ -372,7 +373,8 @@ const settingsStore = useSettingsStore();
 
 // 输入框常驻模式（设置-文本）：思考/回复/展示等非输入态都收缩成底部胶囊，
 // 「正在思考中」的提示改由上方输出框承载，避免输入区塌成一条后无从可输入
-const dockMode = computed(() => settingsStore.text.inputDock);
+// 剧本模式下临时使用旧版对话框样式，不受玩家设置影响
+const dockMode = computed(() => settingsStore.text.inputDock && !gameStore.runningScript);
 const isDocked = computed(() => dockMode.value && gameStore.currentStatus !== "input");
 // 回复区是否展开：回应态展开；常驻模式下思考态也展开，用思考提示占位
 const showDisplay = computed(

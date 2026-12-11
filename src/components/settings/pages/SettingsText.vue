@@ -35,6 +35,15 @@
 
         <div class="mt-auto grid gap-2 pt-8">
           <button
+            v-if="!isFreeDialogMode"
+            type="button"
+            class="stage-btn w-full justify-start border-red-300/40 text-red-200 hover:bg-red-400/15 hover:text-red-100"
+            @click="handleExitScript"
+          >
+            <LogOut :size="16" class="shrink-0" />
+            {{ $t("settings.text.back.exitScript") }}
+          </button>
+          <button
             type="button"
             class="stage-btn w-full justify-start"
             :title="$t('settings.text.docs.desc')"
@@ -202,17 +211,6 @@
                   {{ $t(opt.labelKey) }}
                 </button>
               </div>
-            </GlassRow>
-            <GlassRow
-              v-for="setting in envSettings"
-              :key="setting.key"
-              :title="$t('settings.text.memory.title')"
-              :desc="$t('settings.text.memory.desc')"
-            >
-              <Toggle
-                :checked="setting.value.toLowerCase() === 'true'"
-                @change="handleMemorySettingChange($event, setting)"
-              />
             </GlassRow>
           </div>
         </section>
@@ -584,8 +582,6 @@ import {
   type CodexUsage,
   type QuotaWindow,
 } from "@/api/services/codex";
-import type { ConfigItem } from "@/api/services/config";
-import { getEnvConfigByKey, saveEnvConfigSettings } from "@/api/services/config";
 import { unlockAchievement } from "@/api/services/achievement";
 import {
   clearImportedFontsCache,
@@ -616,6 +612,7 @@ import {
   ChevronLeft,
   House,
   Import,
+  LogOut,
   MessageSquareText,
   Palette,
   Pipette,
@@ -657,7 +654,6 @@ const roleStore = useRoleArchiveStore();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
 const dialogStore = useDialogStore();
-const envSettings = ref<Record<string, ConfigItem>>({});
 const ttsCacheSize = ref("0 B");
 const ttsCacheFiles = ref(0);
 const ttsOrphanFiles = ref(0);
@@ -1030,6 +1026,66 @@ const handleClearHistory = async () => {
   }
 };
 
+/** 退出当前剧本：复用清理历史对话链路，停止剧本、重置角色/背景、进入不应期 */
+const handleExitScript = async () => {
+  const confirmed = await dialogStore.confirm(t("settings.text.exitScript.confirm"));
+  if (!confirmed) return;
+
+  // 静默退出：runningScript 置空时不触发剧本完成动画
+  gameStore.suppressScriptComplete = true;
+
+  // 清空事件队列（会暂停），待状态落地后再 resume，避免残留事件播进新会话
+  eventQueue.clear();
+
+  try {
+    // 复用 clear_conversation：内部已停剧本引擎、串行化等 LLM 生成完成、
+    // 重置角色为初始角色并重建场景/背景 init 数据
+    const data = await invoke<WebInitData>("clear_conversation");
+    applyWebInitData(gameStore.$state, data);
+    eventQueue.resume();
+
+    // 重置前端输入状态
+    gameStore.currentStatus = "input";
+    gameStore.currentLine = "";
+
+    // 重置 UI 状态：音乐、角色语音、环境音
+    uiStore.currentBackgroundMusic = "None";
+    uiStore.currentAvatarAudio = "None";
+    uiStore.bgMusicPaused = false;
+    uiStore.bgMusicStoped = true;
+    uiStore.clearAmbientTracks();
+
+    // 清除运行中的剧本状态（applyWebInitData 已置空，这里兜底）
+    gameStore.exitStoryMode();
+
+    // 进入 3 秒不应期，忽略后端推送的台词
+    eventQueue.setImmunePeriod(3000);
+    eventQueue.resume();
+
+    // 剧本完成动画的 watch 已在 applyWebInitData 后触发，恢复标记
+    await nextTick();
+    gameStore.suppressScriptComplete = false;
+
+    uiStore.showNotification({
+      type: "success",
+      title: t("settings.text.exitScript.successTitle"),
+      message: t("settings.text.exitScript.successMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  } catch (error: any) {
+    eventQueue.resume();
+    gameStore.suppressScriptComplete = false;
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.exitScript.errorTitle"),
+      message: error.message || t("settings.text.exitScript.errorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  }
+};
+
 onMounted(async () => {
   // 先挂档位事件：本页被 KeepAlive 缓存，插件连上 MC 改档位时 onMounted 不会再跑，
   // 只能靠后端广播把显示同步过来。
@@ -1040,7 +1096,8 @@ onMounted(async () => {
       replyLengthMode.value = mode;
     }
   });
-  loadConfig();
+  // 回复台词数量档位是运行时状态，单独走命令读取
+  void loadReplyLengthMode();
   checkTtsCache();
   loadLastTtsCleanup();
   // 系统字体列表改为展开下拉时再加载：几百个 option 在页面首次布局时会明显拖慢
@@ -1111,15 +1168,6 @@ function loadLastTtsCleanup() {
     console.error("读取 TTS 清理记录失败:", error);
   }
 }
-
-const loadConfig = async () => {
-  const configKeys = ["features.use_persistent_memory"];
-  for (const key of configKeys) {
-    envSettings.value[key] = await getEnvConfigByKey(key);
-  }
-  // 回复台词数量档位是运行时状态，单独走命令读取
-  void loadReplyLengthMode();
-};
 
 // 使用 settings store 的文字速度
 const textSpeed = computed({
@@ -1308,17 +1356,6 @@ const toggleSedentaryReminder = (data: boolean) => {
 
 const toggleInputDock = (data: boolean) => {
   settingsStore.update("text.inputDock", data);
-};
-
-const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {
-  const newValue = checked ? "true" : "false";
-  setting.value = newValue;
-
-  const formData: Record<string, string> = {};
-  Object.entries(envSettings.value).forEach(([key, config]) => {
-    formData[key] = config.value;
-  });
-  saveEnvConfigSettings(formData);
 };
 
 const openWebsite = (url: string) => {
