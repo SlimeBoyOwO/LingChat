@@ -43,6 +43,8 @@ export default {
   samplerCustom: "自定义编号…",
   samplerCustomPlaceholder: "填写采样器编号，如 k_dpmpp_2m",
   randomSeed: "随机",
+  previewDesc: "生成结果与进度会显示在这里，可先调整左侧参数再点击「生成图片」。",
+  footerHint: "参数仅对本次生成生效，留空跟随默认。",
   previewEmpty: "填写左侧参数后点击「生成图片」，预览会显示在这里。",
   progressHint: "正在生成，复杂画面可能需要几十秒，请稍候…",
   referenceHint: "上传后按参考图重绘（img2img），强度与噪声滑条会出现。",

@@ -3,7 +3,7 @@
     <Transition name="modal" appear>
       <div
         v-if="ui.currentSettingsTab === 'background' && ui.showSettings"
-        class="fixed inset-0 z-9999 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+        class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl"
         @click.self="close"
         @keydown.esc.stop.prevent="close"
       >
@@ -12,14 +12,14 @@
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
-          class="journal-paper gen-dialog flex h-[85dvh] w-full max-w-6xl flex-col overflow-hidden text-(--ink)"
+          class="journal-paper gen-dialog flex h-[85dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl text-(--ink) shadow-2xl shadow-black/50"
           data-mode="glass"
           :style="accentStyle"
           @click.stop
         >
           <div class="flex min-h-0 flex-1 flex-col sm:flex-row">
             <aside
-              class="journal-grid min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] space-y-4 overflow-y-auto border-b border-(--rule) p-4 sm:w-[55%] sm:border-r sm:border-b-0 sm:p-6"
+              class="gen-index min-h-0 flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] space-y-4 overflow-y-auto border-b border-(--rule) p-4 sm:w-[46%] sm:border-r sm:border-b-0 sm:p-6"
             >
               <div
                 class="flex flex-wrap items-center justify-between gap-3 border-b border-(--rule) pb-4"
@@ -302,7 +302,9 @@
                 @change="applyBackground = $event"
               />
             </aside>
-            <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
+            <div
+              class="gen-main relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6"
+            >
               <header
                 class="relative flex items-center gap-3 border-b border-(--rule) pb-2 after:absolute after:-bottom-px after:left-0 after:w-[42px] after:border-b-2 after:border-(--stage-accent)"
               >
@@ -320,41 +322,41 @@
                   <X :size="18" />
                 </button>
               </header>
-              <div class="mt-4 flex min-h-64 flex-1 flex-col">
-                <div
-                  class="stage-card flex min-h-64 flex-1 flex-col items-center justify-center p-4"
-                >
-                  <template v-if="busy">
-                    <div
-                      class="h-10 w-10 animate-spin rounded-full border-2 border-(--track) border-t-(--stage-accent)"
-                    ></div>
-                    <p class="mt-3 text-sm text-(--muted)">{{ t("imageGeneration.generating") }}</p>
-                    <p class="mt-1 text-xs text-(--muted)">
-                      {{ t("imageGeneration.progressHint") }}
-                    </p>
-                  </template>
-                  <img
-                    v-else-if="result"
-                    :src="convertFileSrc(result.path)"
-                    :alt="result.scene.scene_name"
-                    class="max-h-[52dvh] w-full rounded-lg object-contain"
-                  />
-                  <template v-else>
-                    <ImagePlus :size="40" class="text-(--pencil)" />
-                    <p class="mt-3 text-center text-xs text-(--muted)">
-                      {{ t("imageGeneration.previewEmpty") }}
-                    </p>
-                  </template>
-                </div>
-                <p v-if="result" class="mt-3 text-sm text-(--improved)">
-                  {{ t("imageGeneration.saved", { name: result.scene.scene_name }) }}
-                </p>
-                <p v-if="error" role="alert" class="mt-3 text-sm text-(--troubled)">{{ error }}</p>
+              <p class="mt-3 text-sm leading-relaxed text-(--muted)">
+                {{ t("imageGeneration.previewDesc") }}
+              </p>
+              <div class="mt-4 flex min-h-0 flex-1 flex-col items-center justify-center">
+                <template v-if="busy">
+                  <div
+                    class="h-10 w-10 animate-spin rounded-full border-2 border-(--track) border-t-(--stage-accent)"
+                  ></div>
+                  <p class="mt-3 text-sm text-(--muted)">{{ t("imageGeneration.generating") }}</p>
+                  <p class="mt-1 text-xs text-(--muted)">
+                    {{ t("imageGeneration.progressHint") }}
+                  </p>
+                </template>
+                <img
+                  v-else-if="result"
+                  :src="convertFileSrc(result.path)"
+                  :alt="result.scene.scene_name"
+                  class="max-h-[56dvh] w-full rounded-xl object-contain shadow-xl shadow-black/40"
+                />
+                <template v-else>
+                  <ImagePlus :size="36" class="text-(--pencil)" />
+                  <p class="mt-3 max-w-64 text-center text-xs leading-relaxed text-(--muted)">
+                    {{ t("imageGeneration.previewEmpty") }}
+                  </p>
+                </template>
               </div>
+              <p v-if="result" class="mt-3 text-sm text-(--improved)">
+                {{ t("imageGeneration.saved", { name: result.scene.scene_name }) }}
+              </p>
+              <p v-if="error" role="alert" class="mt-3 text-sm text-(--troubled)">{{ error }}</p>
             </div>
           </div>
           <footer class="shrink-0 border-t border-(--rule) p-4">
-            <div class="flex flex-wrap justify-end gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <p class="text-xs text-(--muted)">{{ t("imageGeneration.footerHint") }}</p>
               <button
                 type="button"
                 class="stage-btn-primary"
@@ -615,6 +617,15 @@ async function generate() {
 }
 </script>
 <style scoped>
+/* 左栏索引纸：半透明深色底加自身磨砂，避免背后界面亮块穿透 */
+.gen-index {
+  background: rgba(13, 16, 24, 0.55);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+.gen-main {
+  background: rgba(13, 16, 24, 0.3);
+}
 /* 手记玻璃变量下的字段配色统一：标签、提示与开关文字 */
 .gen-dialog :deep(.text-brand) {
   color: var(--ink);

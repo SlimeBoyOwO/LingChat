@@ -47,6 +47,9 @@ export default {
   samplerCustom: "Custom ID…",
   samplerCustomPlaceholder: "Enter a sampler ID, e.g. k_dpmpp_2m",
   randomSeed: "Random",
+  previewDesc:
+    "Results and progress appear here; tune the parameters on the left, then press Generate.",
+  footerHint: "Parameters apply to this generation only; blanks follow defaults.",
   previewEmpty: "Set parameters on the left and press Generate; the preview appears here.",
   progressHint: "Generating; complex scenes may take tens of seconds…",
   referenceHint:

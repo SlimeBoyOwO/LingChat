@@ -47,6 +47,9 @@ export default {
   samplerCustom: "カスタム ID…",
   samplerCustomPlaceholder: "サンプラー ID を入力（例：k_dpmpp_2m）",
   randomSeed: "ランダム",
+  previewDesc:
+    "生成結果と進捗がここに表示されます。左側のパラメーターを調整してから生成してください。",
+  footerHint: "パラメーターは今回の生成のみ有効。空欄は既定に従います。",
   previewEmpty: "左側でパラメーターを設定して生成すると、ここにプレビューが表示されます。",
   progressHint: "生成中です。複雑な画面は数十秒かかることがあります…",
   referenceHint:
