@@ -137,6 +137,7 @@ export default {
     photo: {
       subjects: "入镜角色",
       subjectsHint: "勾选的角色会写进构图，立绘作为角色参考",
+      descriptionSubjectsHint: "勾选的角色会写进画面描述",
       noSubjects: "当前没有在场角色",
       extra: "拍摄要求（可选）",
       extraPlaceholder: "例如：从背后拍，黄昏逆光",
@@ -168,9 +169,14 @@ export default {
         small: "小",
       },
       useReferences: "使用角色立绘作为准确参考",
+      useCodexReferences: "拍摄时参考角色立绘，保留外观和画风",
+      noSelectedPortrait: "入镜角色没有可用的立绘，本次使用画面描述。",
       useScreenshot: "构图时附带当前画面截图（模型支持识图时）",
       settingsHint:
-        "摄影目前仅支持 NovelAI；负向 tags、模型与令牌沿用生图设置。未收藏的照片不会保存。",
+        "负向 tags、模型与令牌沿用 NovelAI 生图设置。未收藏的照片不会保存。",
+      descriptionSettingsHint:
+        "ChatGPT Image 使用自然语言描述，尺寸和质量沿用生图供应商的设置。未收藏的照片不会保存。",
+      unsupportedProvider: "请在大模型管理中选择 NovelAI、Codex 订阅或配置了 GPT Image 的兼容供应商。",
     },
     empty: {
       chat: "还没有对话。告诉导演你想看到什么，它会据此安排接下来的剧情。",

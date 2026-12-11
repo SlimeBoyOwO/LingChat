@@ -3,8 +3,10 @@
 
 pub mod album;
 mod catalog;
+mod codex_photography;
 mod factory;
 mod http;
+pub mod photography;
 pub mod profiles;
 mod provider;
 mod providers;
@@ -23,7 +25,9 @@ use crate::ai_service::game_system::world_actions;
 use crate::ai_service::tools::atomic_replace;
 use crate::api::scene::{CreateSceneRequest, SceneInfo, create_scene};
 use crate::utils::proxy::build_proxied_client;
+use provider::ImageProvider;
 
+pub use codex_photography::CodexPhotographySettings;
 pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
 pub use providers::NovelAiSettings;
@@ -63,6 +67,8 @@ pub struct PhotographySettings {
     pub width: u32,
     pub height: u32,
     pub use_references: bool,
+    pub use_codex_references: bool,
+    pub codex: CodexPhotographySettings,
     /// 摄影 Agent 模型支持识图时，构图附带当前主窗口截图。
     pub use_screenshot: bool,
 }
@@ -77,6 +83,8 @@ impl Default for PhotographySettings {
             width: 832,
             height: 1216,
             use_references: true,
+            use_codex_references: true,
+            codex: CodexPhotographySettings::default(),
             use_screenshot: true,
         }
     }
@@ -86,6 +94,7 @@ impl PhotographySettings {
     fn normalize(&mut self) {
         self.prefix_tags = self.prefix_tags.trim().into();
         self.recent_window = self.recent_window.clamp(5, 100);
+        self.codex.normalize();
     }
 }
 
@@ -153,7 +162,7 @@ pub async fn list_models(
     provider.list_models(&http, refresh).await
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerateImageRequest {
     pub prompt: String,
@@ -165,7 +174,7 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
-    /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
+    /// 摄影使用的角色立绘；由宿主准备为供应商所需的参考图。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
@@ -233,16 +242,31 @@ pub async fn render(
     settings: ImageGenerationSettings,
     request: &GenerateImageRequest,
 ) -> Result<(Vec<u8>, String)> {
+    let provider = factory::create_image_provider(&settings)?;
+    render_with_provider(
+        provider.as_ref(),
+        &settings.model,
+        settings.timeout_secs,
+        request,
+    )
+    .await
+}
+
+async fn render_with_provider(
+    provider: &dyn ImageProvider,
+    model: &str,
+    timeout_secs: u64,
+    request: &GenerateImageRequest,
+) -> Result<(Vec<u8>, String)> {
     ensure!(!request.prompt.trim().is_empty(), "请输入图片描述");
     ensure!(request.prompt.chars().count() <= 32_000, "图片描述过长");
     ensure!(
-        request.character_references.is_empty() || settings.provider == "novelai",
+        request.character_references.is_empty() || provider.supports_character_references(),
         "当前图片供应商不支持角色参考"
     );
     let _guard = GENERATION
         .try_lock()
         .map_err(|_| anyhow::anyhow!("已有图片正在生成，请稍后重试"))?;
-    let provider = factory::create_image_provider(&settings)?;
     provider.validate()?;
     if let Some(negative) = request.negative_prompt.as_deref() {
         ensure!(
@@ -261,8 +285,8 @@ pub async fn render(
     } else {
         None
     };
-    let http = build_proxied_client(settings.timeout_secs).await?;
-    let model = if settings.model.is_empty() {
+    let http = build_proxied_client(timeout_secs).await?;
+    let model = if model.is_empty() {
         let catalog = provider
             .list_models(&http, false)
             .await
@@ -277,10 +301,10 @@ pub async fn render(
             .next()
             .context("供应商未返回图片模型，请刷新模型列表或手动填写")?
     } else {
-        settings.model.clone()
+        model.to_owned()
     };
     let payload = tokio::time::timeout(
-        std::time::Duration::from_secs(settings.timeout_secs),
+        std::time::Duration::from_secs(timeout_secs),
         provider.generate(&http, &model, request, reference.as_deref()),
     )
     .await
@@ -314,6 +338,10 @@ fn decode_image(encoded: &str) -> Result<Vec<u8>> {
 }
 
 fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
+    encode_png(&decode_image_pixels(bytes)?)
+}
+
+fn decode_image_pixels(bytes: &[u8]) -> Result<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
@@ -325,8 +353,12 @@ fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
         u64::from(decoded.width()) * u64::from(decoded.height()) <= 32_000_000,
         "图片分辨率过大"
     );
+    Ok(decoded)
+}
+
+fn encode_png(image: &image::DynamicImage) -> Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
-    decoded.write_to(&mut output, image::ImageFormat::Png)?;
+    image.write_to(&mut output, image::ImageFormat::Png)?;
     ensure!(
         output.get_ref().len() <= http::MAX_RESPONSE_BYTES,
         "图片数据超过大小限制"

@@ -53,6 +53,7 @@ export interface DirectorStoreState {
   /** 摄影：额外要求进 localStorage，其余为运行时状态 */
   photoExtra: string;
   photoTags: api.PhotoTags;
+  photoDescription: string;
   photoSubjects: PhotoSubject[];
   photoSelected: number[];
   photoPreview: string;
@@ -107,6 +108,7 @@ export const useDirectorStore = defineStore("director", {
 
     photoExtra: "",
     photoTags: { scene: "", characters: [] },
+    photoDescription: "",
     photoSubjects: [],
     photoSelected: [],
     photoPreview: "",
@@ -136,6 +138,7 @@ export const useDirectorStore = defineStore("director", {
       "toolHistory",
       "loadingTools",
       "photoTags",
+      "photoDescription",
       "photoSubjects",
       "photoSelected",
       "photoPreview",
@@ -363,26 +366,38 @@ export const useDirectorStore = defineStore("director", {
     },
 
     /** `screenshot` 为前端隐藏界面后拍下的主窗口截图路径。 */
-    async composePhoto(screenshot: string | null = null) {
-      if (this.photoBusy) return;
+    async composePhoto(expectedProfileId: string, screenshot: string | null) {
+      if (this.photoBusy) return false;
       this.photoBusy = "compose";
       this.photoError = "";
       try {
-        this.photoTags = await api.composePhoto(this.photoExtra, this.photoSelected, screenshot);
+        const prompt = await api.composePhoto(
+          this.photoExtra,
+          this.photoSelected,
+          screenshot,
+          expectedProfileId,
+        );
+        if (prompt.format === "tags") {
+          this.photoTags = { scene: prompt.scene, characters: prompt.characters };
+        } else {
+          this.photoDescription = prompt.description;
+        }
+        return true;
       } catch (err) {
         this.photoError = String(err);
+        return false;
       } finally {
         this.photoBusy = "";
       }
     },
 
-    async shootPhoto() {
-      if (this.photoBusy || !this.hasPhotoTags) return;
+    async shootPhoto(prompt: api.PhotoPrompt, expectedProfileId: string) {
+      if (this.photoBusy) return;
       this.photoBusy = "shoot";
       this.photoError = "";
       this.photoSaved = false;
       try {
-        this.photoPreview = await api.shootPhoto(this.photoTags, this.photoSelected);
+        this.photoPreview = await api.shootPhoto(prompt, this.photoSelected, expectedProfileId);
         this.photoTitle = "";
       } catch (err) {
         this.photoError = String(err);
@@ -417,6 +432,7 @@ export const useDirectorStore = defineStore("director", {
     async resetPhoto() {
       this.photoExtra = "";
       this.photoTags = { scene: "", characters: [] };
+      this.photoDescription = "";
       this.photoSubjects = [];
       this.photoSelected = [];
       this.photoError = "";

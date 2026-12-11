@@ -1,14 +1,15 @@
 //! OpenAI 兼容图片适配器，支持目录查询、JSON 生成和 multipart 参考图编辑。
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde_json::json;
 
 use super::super::catalog::{cache_key, cached_catalog, fetch_api_catalog};
 use super::super::http::{read_openai_image, validate_base_url, validate_url};
+use super::super::photography::{PhotoPrompt, PhotoPromptFormat, PhotoSubject, PreparedPhoto};
 use super::super::provider::{ImageModelCatalog, ImageProvider};
-use super::super::{GenerateImageRequest, ImageGenerationSettings};
+use super::super::{GenerateImageRequest, ImageGenerationSettings, PhotographySettings};
 
 pub struct OpenAiImageProvider {
     settings: ImageGenerationSettings,
@@ -26,6 +27,25 @@ impl OpenAiImageProvider {
 impl ImageProvider for OpenAiImageProvider {
     fn validate(&self) -> Result<()> {
         validate_base_url(&self.settings.base_url)
+    }
+
+    fn photography_prompt_format(&self) -> Result<PhotoPromptFormat> {
+        let model = &self.settings.model;
+        ensure!(
+            model.starts_with("gpt-image-") || model.starts_with("chatgpt-image-"),
+            "摄影需要 NovelAI、Codex 订阅或已选择 GPT Image 模型的兼容供应商"
+        );
+        Ok(PhotoPromptFormat::Description)
+    }
+
+    async fn prepare_photo(
+        &mut self,
+        _settings: &PhotographySettings,
+        prompt: &PhotoPrompt,
+        _subjects: &[PhotoSubject],
+    ) -> Result<PreparedPhoto> {
+        self.photography_prompt_format()?;
+        PreparedPhoto::from_description(prompt)
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {

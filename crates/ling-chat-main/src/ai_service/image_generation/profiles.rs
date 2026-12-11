@@ -6,7 +6,7 @@ use serde_json::Value as JsonValue;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use super::{ImageGenerationSettings, PhotographySettings};
+use super::{CodexPhotographySettings, ImageGenerationSettings, PhotographySettings};
 use crate::ai_service::llm::provider_config::{load_role_assignment, save_role_assignment};
 use crate::config::{self, keys};
 
@@ -148,8 +148,18 @@ impl ImageProfiles {
                 }
             },
             ProfileChange::Photography { mut settings } => {
+                settings.codex = self.photography.codex.clone();
                 settings.normalize();
                 self.photography = settings;
+            },
+            ProfileChange::CodexPhotography { id, mut settings } => {
+                let profile = self
+                    .active()
+                    .filter(|profile| profile.id == id && profile.settings.provider == "codex")
+                    .ok_or_else(|| anyhow!("摄影供应商已更改，请重新打开拍摄设置"))?;
+                settings.normalize();
+                settings.validate(&profile.settings.model)?;
+                self.photography.codex = settings;
             },
             ProfileChange::PhotoReferences {
                 id,
@@ -200,6 +210,10 @@ pub enum ProfileChange {
     },
     Photography {
         settings: PhotographySettings,
+    },
+    CodexPhotography {
+        id: String,
+        settings: CodexPhotographySettings,
     },
     PhotoReferences {
         id: String,
