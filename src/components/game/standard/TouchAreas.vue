@@ -2,14 +2,15 @@
   <div ref="rootRef" class="pointer-events-none absolute inset-0 z-30 overflow-hidden">
     <!-- viewBox 取 1×1 且 preserveAspectRatio 为 none：SVG 自己的盒子已经被摆成立绘的
          绘制矩形，于是 user 坐标就是图片归一化坐标，取点只需按元素矩形做一次除法 -->
+    <TouchParticles ref="particlesRef" />
     <svg
       v-if="rect"
       ref="svgRef"
-      class="pointer-events-auto absolute"
+      class="pointer-events-auto absolute touch-none"
       :style="rectStyle"
       viewBox="0 0 1 1"
       preserveAspectRatio="none"
-      @click="handleClick"
+      @pointerdown="handleDown"
     >
       <template v-for="(polygon, index) in polygons" :key="index">
         <polygon
@@ -34,6 +35,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 
 import { loadImageAspect } from "@/composables/role/useRoleAvatar";
+import {
+  createPetSound,
+  PARTICLE_TRAIL_DISTANCE,
+  PET_SOUND_INTERVAL_MS,
+} from "@/composables/usePetSound";
 import { useGameStore } from "@/stores/modules/game";
 import { unlockAchievement } from "@/api/services/achievement";
 import type { GameRole } from "@/stores/modules/game/state";
@@ -48,6 +54,8 @@ import {
   type LegacyFrame,
   type TouchPolygon,
 } from "./touch-regions";
+import { createStrokeTracker } from "../live2d/live2d-touch";
+import TouchParticles from "../live2d/TouchParticles.vue";
 
 const props = defineProps<{
   role: GameRole;
@@ -64,6 +72,7 @@ const CLICK_DEBOUNCE_MS = 300;
 
 const rootRef = ref<HTMLDivElement | null>(null);
 const svgRef = ref<SVGSVGElement | null>(null);
+const particlesRef = ref<InstanceType<typeof TouchParticles> | null>(null);
 const boxAspect = ref(0);
 const imageAspect = ref(0);
 
@@ -72,6 +81,16 @@ let glowTimeout: ReturnType<typeof setTimeout> | null = null;
 let lastClickAt = 0;
 let observer: ResizeObserver | null = null;
 let imageToken = 0;
+
+// 手势判定与 Live2D 共用同一套：累计路径够长算抚摸，否则算戳
+const stroke = createStrokeTracker();
+const petSound = createPetSound();
+let soundElapsed = 0;
+let frameAt = 0;
+let frameId = 0;
+let trailX = 0;
+let trailY = 0;
+let trailDistance = 0;
 
 const fit = computed(() => fitFromObjectFit(props.objectFit));
 
@@ -124,27 +143,115 @@ async function measureImage(url: string) {
   imageAspect.value = aspect;
 }
 
-function handleClick(event: MouseEvent) {
-  if (gameStore.currentStatus !== "input") return;
+/** 视口坐标换到图片归一化坐标再查部位，出了立绘矩形自然落空 */
+function partAt(clientX: number, clientY: number): string | null {
   const svgRect = svgRef.value?.getBoundingClientRect();
-  if (!svgRect?.width || !svgRect.height || !regions.value) return;
-  const part = hitRegion(
+  if (!svgRect?.width || !svgRect.height || !regions.value) return null;
+  return hitRegion(
     regions.value,
-    (event.clientX - svgRect.left) / svgRect.width,
-    (event.clientY - svgRect.top) / svgRect.height,
+    (clientX - svgRect.left) / svgRect.width,
+    (clientY - svgRect.top) / svgRect.height,
   );
-  if (!part) return;
+}
+
+function handleDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  if (gameStore.currentStatus !== "input") return;
+  const part = partAt(event.clientX, event.clientY);
+  if (!stroke.begin(part, event.clientX, event.clientY, performance.now())) return;
+  trailX = event.clientX;
+  trailY = event.clientY;
+  trailDistance = 0;
+  petSound.reset(); // 每次摸都从根音起，听感一致
+  soundElapsed = 0;
+  petSound.play();
+  frameAt = performance.now();
+  startLoop();
+  // 监听挂 window：拖出立绘矩形也要继续收移动与抬手
+  window.addEventListener("pointermove", handleMove, { passive: true });
+  window.addEventListener("pointerup", handleUp, { passive: true });
+  window.addEventListener("pointercancel", handleCancel, { passive: true });
+  window.addEventListener("blur", handleCancel);
+}
+
+function handleMove(event: PointerEvent) {
+  if (!stroke.active) return;
+  const part = partAt(event.clientX, event.clientY);
+  trailDistance += Math.hypot(event.clientX - trailX, event.clientY - trailY);
+  trailX = event.clientX;
+  trailY = event.clientY;
+  if (part && trailDistance >= PARTICLE_TRAIL_DISTANCE) {
+    trailDistance = 0;
+    particlesRef.value?.spawn(event.clientX, event.clientY);
+  }
+  stroke.move(part, event.clientX, event.clientY, performance.now());
+}
+
+/** 抬手结算：够得上抚摸发抚摸的话，否则按原来的戳处理 */
+function handleUp() {
+  if (!stroke.active) return;
+  const { part, stroked } = stroke.end();
+  stopGesture();
+  if (!part || gameStore.currentStatus !== "input") return;
   const now = Date.now();
   if (now - lastClickAt < CLICK_DEBOUNCE_MS) return;
   lastClickAt = now;
   unlockAchievement("first_touch").catch(console.error);
 
-  const message = touchRegionMessage(regions.value[part]?.message, gameStore.userName);
+  const message = touchRegionMessage(regions.value?.[part]?.message, gameStore.userName, stroked);
   gameStore.currentStatus = "thinking";
   invoke("send_system_message", { text: message }).catch((error) => {
     console.error("发送消息失败:", error);
     gameStore.currentStatus = "input";
   });
+}
+
+/** 指针被收走或窗口失焦：放弃这次手势，不发消息 */
+function handleCancel() {
+  if (!stroke.active) return;
+  stroke.cancel();
+  stopGesture();
+}
+
+function stopGesture() {
+  stopLoop();
+  window.removeEventListener("pointermove", handleMove);
+  window.removeEventListener("pointerup", handleUp);
+  window.removeEventListener("pointercancel", handleCancel);
+  window.removeEventListener("blur", handleCancel);
+}
+
+/** 按住期间每帧推进音效节拍，与 Live2D 同一套间隔 */
+function tick() {
+  if (!stroke.active) {
+    frameId = 0;
+    return;
+  }
+  const now = performance.now();
+  // 夹住 dt：掉帧之后一次积分过头会连播好几声
+  const dt = Math.min(64, Math.max(0, now - frameAt));
+  frameAt = now;
+  stroke.update(now);
+  if (stroke.part !== null) {
+    soundElapsed += dt;
+    if (soundElapsed >= PET_SOUND_INTERVAL_MS) {
+      soundElapsed -= PET_SOUND_INTERVAL_MS;
+      petSound.play();
+    }
+  } else {
+    soundElapsed = 0;
+  }
+  frameId = requestAnimationFrame(tick);
+}
+
+function startLoop() {
+  if (frameId) return;
+  frameId = requestAnimationFrame(tick);
+}
+
+function stopLoop() {
+  if (frameId) cancelAnimationFrame(frameId);
+  frameId = 0;
 }
 
 watch(() => props.src, measureImage, { immediate: true });
@@ -158,6 +265,7 @@ watch(
     }
     if (command !== "touch") {
       isGlowing.value = false;
+      handleCancel(); // 退出触摸模式时放弃进行中的手势
       return;
     }
     // 进触摸模式时脉冲三秒，提示哪些地方能摸
@@ -177,6 +285,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  handleCancel();
   observer?.disconnect();
   observer = null;
   if (glowTimeout) clearTimeout(glowTimeout);

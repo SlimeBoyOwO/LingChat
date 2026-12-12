@@ -226,7 +226,11 @@ export function hitRegions(regions: CostumeRegions, x: number, y: number): strin
     .map(([part]) => part);
 }
 
-/** 编辑器与运行时共用触摸消息的空值回退。 */
-export function touchRegionMessage(message: string | undefined, userName: string): string {
-  return message || `${userName}戳了一下你`;
+/** 编辑器与运行时共用触摸消息的空值回退。抚摸与戳用不同措辞，配置了提示词时两者共用。 */
+export function touchRegionMessage(
+  message: string | undefined,
+  userName: string,
+  stroked = false,
+): string {
+  return message || `${userName}${stroked ? "摸了摸你" : "戳了一下你"}`;
 }
