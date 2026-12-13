@@ -416,6 +416,13 @@ const reportSolidRegions = () => {
   });
 };
 
+/** 把当前历史整份推给桌宠设置窗口（各窗口 store 独立，需主动同步）。 */
+const emitDialogHistory = () => {
+  appWindow.emit("dialog-history-changed", {
+    dialogHistory: JSON.parse(JSON.stringify(gameStore.dialogHistory)),
+  });
+};
+
 const unlisteners: (() => void)[] = [];
 let hitTestInterval: number | undefined;
 
@@ -425,6 +432,8 @@ onMounted(async () => {
   document.documentElement.style.backgroundColor = "transparent";
 
   unlisteners.push(
+    // 设置窗口打开时主动请求一次当前历史，只监听长度变化会漏掉初始数据
+    await appWindow.listen("request-dialog-history", emitDialogHistory),
     await appWindow.listen(PET_BUBBLE_REQUEST, emitMirror),
     await appWindow.listen<{ scale: number }>("pet-scale-changed", (event) => {
       const next = Number(event.payload?.scale);
@@ -599,14 +608,7 @@ const handleExitPetMode = async () => {
   router.push("/chat");
 };
 
-watch(
-  () => gameStore.dialogHistory.length,
-  () => {
-    appWindow.emit("dialog-history-changed", {
-      dialogHistory: JSON.parse(JSON.stringify(gameStore.dialogHistory)),
-    });
-  },
-);
+watch(() => gameStore.dialogHistory.length, emitDialogHistory);
 </script>
 
 <style scoped>
