@@ -94,6 +94,7 @@ export default {
     editAction: "動作（空欄可）",
     editAddLine: "キャラクターのセリフを追加",
     editDeleteLine: "このセリフを削除",
+    editRestoreLine: "このセリフを復元",
     editSave: "保存",
     editCancel: "キャンセル",
     editFailed: "保存に失敗しました：{error}",
