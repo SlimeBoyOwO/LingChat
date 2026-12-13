@@ -1,9 +1,8 @@
-# ⚠️ 本文件与 src-tauri/.cargo/config.toml 必须保持一致（除本段说明文字外，
-# 两份的配置项应逐项相同）。
-# Cargo 是「从 cwd 向上查找」配置，不是从 manifest 向上：
-#   在 src-tauri/ 下直接跑 cargo            → 先读 src-tauri/.cargo/config.toml，再读本文件
-#   在仓库根跑 cargo --manifest-path src-tauri/Cargo.toml → 只读本文件
-# 越靠近 cwd 的配置优先级越高。两份都在实际生效。
+# Cargo 是「从 cwd 向上查找」配置，不是从 manifest 向上，且 target 级 rustflags
+# 在多份配置间是拼接而不是覆盖。因此本文件是这些 profile / target 配置的唯一声明处：
+# 一旦再出现 src-tauri/.cargo/config.toml，从 src-tauri 目录跑的 cargo（安卓构建里
+# Gradle 的 rustBuild 任务正是这个 cwd）会把两遍 rustflags 拼起来，指纹与根目录跑的
+# cargo 不一致，安卓构建因此多出一整轮无意义的 Rust 重编。
 # 注意：新增的 [profile.dev.package."*"] 之类的 package 覆盖放在
 # 仓库根 Cargo.toml 里（workspace 成员里的 profile 会被静默忽略）。
 
