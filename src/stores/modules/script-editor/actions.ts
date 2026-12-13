@@ -119,6 +119,8 @@ function capturePreviewSceneState() {
     backgroundTransition: uiStore.currentBackgroundTransition,
     backgroundMusic: uiStore.currentBackgroundMusic,
     bgMusicPlaybackRate: uiStore.bgMusicPlaybackRate,
+    bgMusicPaused: uiStore.bgMusicPaused,
+    bgMusicStoped: uiStore.bgMusicStoped,
     presentPic: uiStore.currentPresentPic,
     presentPicScale: uiStore.currentPresentPicScale,
     // 角色标题/副标题：试玩期间脚本对话会把它们改成剧本 NPC 的名字，
@@ -169,6 +171,8 @@ function restorePreviewSceneState(s: PreviewSceneSnapshot) {
   uiStore.currentBackgroundTransition = s.backgroundTransition;
   uiStore.currentBackgroundMusic = s.backgroundMusic;
   uiStore.bgMusicPlaybackRate = s.bgMusicPlaybackRate;
+  uiStore.bgMusicPaused = s.bgMusicPaused;
+  uiStore.bgMusicStoped = s.bgMusicStoped;
   uiStore.currentPresentPic = s.presentPic;
   uiStore.currentPresentPicScale = s.presentPicScale;
   uiStore.showCharacterTitle = s.showCharacterTitle;

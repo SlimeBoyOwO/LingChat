@@ -418,6 +418,20 @@ impl GameStatus {
 
     // ============ 存档状态快照 ============
 
+    /// 台词和画面都写入成功后再绑定档位，信纸复制需要原档号。
+    pub(crate) async fn bind_saved_lines(
+        &mut self,
+        db: &DatabaseConnection,
+        save_id: i32,
+        ids: &[i32],
+    ) {
+        if let Err(e) = self.rebind_letters(db, save_id).await {
+            tracing::warn!("存档信纸同步失败: {e}");
+        }
+        self.active_save_id = Some(save_id);
+        crate::db::managers::save_repo::SaveRepo::bind_line_ids(&mut self.line_list, ids);
+    }
+
     /// 将当前 GameStatus 中需要持久化的字段导出为可序列化的快照
     pub fn to_snapshot(&self) -> GameStatusSnapshot {
         GameStatusSnapshot {
@@ -479,6 +493,21 @@ pub struct PlayerReadAnchor {
 }
 
 impl PlayerReadAnchor {
+    /// 剧本可能已经预生成下一幕。台词、背景和在场人物一起还原到玩家看到的位置。
+    pub(crate) fn apply_to_save(
+        &mut self,
+        lines: &mut Vec<GameLine>,
+        snapshot: &mut GameStatusSnapshot,
+    ) {
+        self.truncate_to_read_position(lines);
+        if let Some(bg) = &self.background {
+            snapshot.background.clone_from(bg);
+        }
+        if let Some(ids) = &self.present_role_ids {
+            snapshot.present_role_ids.clone_from(ids);
+        }
+    }
+
     /// 把台词表截到玩家实际读到的位置，并让锚点的 `line_count` 与截断结果同步
     /// （进度广播的 line_count 指向当前句之前，直接用会把正在读的那句截掉）。
     /// 优先按 `current_line` 原文从后往前定位（正好包含玩家正在读的这句）；
@@ -575,4 +604,43 @@ fn default_background_effect() -> String {
 }
 fn default_weather_effect() -> String {
     "None".into()
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+
+    #[test]
+    fn 保存画面和台词停在同一阅读位置() {
+        let mut lines: Vec<_> = ["站在车站等车", "列车已经开走"]
+            .into_iter()
+            .map(|text| {
+                GameLine::from_base(
+                    LineBase {
+                        content: text.into(),
+                        ..Default::default()
+                    },
+                    vec![],
+                )
+            })
+            .collect();
+        let mut snapshot = GameStatusSnapshot {
+            background: "车厢".into(),
+            present_role_ids: vec![2],
+            ..Default::default()
+        };
+        let mut anchor = PlayerReadAnchor {
+            current_line: Some("站在车站等车".into()),
+            background: Some("站台".into()),
+            present_role_ids: Some(vec![1, 2]),
+            ..Default::default()
+        };
+        anchor.apply_to_save(&mut lines, &mut snapshot);
+        assert_eq!(
+            (lines.len(), anchor.line_count, anchor.event_index),
+            (1, 1, 1)
+        );
+        assert_eq!(snapshot.background, "站台");
+        assert_eq!(snapshot.present_role_ids, [1, 2]);
+    }
 }

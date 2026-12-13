@@ -1,10 +1,14 @@
 // stores/ui.ts
 import { defineStore } from "pinia";
+import { useScriptEditorStore } from "../script-editor";
 import { useSettingsStore } from "../settings";
 import { saveBgmState } from "../../../api/services/music";
 import { saveAmbientState } from "../../../api/services/ambient";
 import { i18n } from "@/locales";
 import { isWeatherEffect } from "@/components/game/standard/particles";
+
+// 导入和剧本可能使用不同路径，添加与停止按同一个完整文件名匹配。
+const audioFileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 // 通知类型
 export type NotificationType = "error" | "success" | "info" | "warning";
@@ -565,15 +569,10 @@ export const useUIStore = defineStore("ui", {
       fade?: boolean;
     }) {
       const MAX_AMBIENT_TRACKS = 8;
-      // 提取文件名用于去重（剧本 Assets 和手动导入可能路径不同但文件相同）
-      const getFileName = (src: string) => {
-        const parts = src.replace(/\\/g, "/").split("/");
-        return parts.pop() || src;
-      };
-      const newFileName = getFileName(track.src);
+      const newFileName = audioFileName(track.src);
       // 按完整路径或文件名去重，剧本指令优先覆盖手动导入
       this.ambientTracks = this.ambientTracks.filter(
-        (t) => t.src !== track.src && getFileName(t.src) !== newFileName,
+        (t) => t.src !== track.src && audioFileName(t.src) !== newFileName,
       );
       // 超出上限时移除最早的
       if (this.ambientTracks.length >= MAX_AMBIENT_TRACKS) {
@@ -617,10 +616,8 @@ export const useUIStore = defineStore("ui", {
      */
     clearAmbientTracks(targetSrc?: string) {
       if (targetSrc) {
-        // 按文件名匹配清除指定轨道
-        this.ambientTracks = this.ambientTracks.filter(
-          (t) => !t.src.endsWith(targetSrc) && !t.src.includes(targetSrc),
-        );
+        const name = audioFileName(targetSrc);
+        this.ambientTracks = this.ambientTracks.filter((t) => audioFileName(t.src) !== name);
       } else {
         this.ambientTracks = [];
       }
@@ -631,16 +628,18 @@ export const useUIStore = defineStore("ui", {
     /** 持久化 BGM 状态（防抖 500ms），由 $subscribe 自动触发 */
     persistBgmState() {
       if (bgmSaveTimer) clearTimeout(bgmSaveTimer);
+      // 试玩可能在防抖期间启动，只保存设置变更时的曲目。
+      const { currentBackgroundMusic, bgMusicPaused, bgMusicMode } = this;
       bgmSaveTimer = setTimeout(() => {
-        saveBgmState(this.currentBackgroundMusic, this.bgMusicPaused, this.bgMusicMode);
+        saveBgmState(currentBackgroundMusic, bgMusicPaused, bgMusicMode);
       }, 500);
     },
 
     /** 持久化环境音轨道（防抖 500ms），由 $subscribe 自动触发 */
-    persistAmbientState() {
+    persistAmbientState(tracks: string) {
       if (ambientSaveTimer) clearTimeout(ambientSaveTimer);
       ambientSaveTimer = setTimeout(() => {
-        saveAmbientState(JSON.stringify(this.ambientTracks));
+        saveAmbientState(tracks);
       }, 500);
     },
   },
@@ -692,6 +691,7 @@ export function initUIStore() {
   let prevAmbientJson = JSON.stringify(store.ambientTracks);
 
   store.$subscribe((_mutation, state) => {
+    if (useScriptEditorStore().previewing) return;
     if (
       state.currentBackgroundMusic !== prevBgmTrack ||
       state.bgMusicPaused !== prevBgmPaused ||
@@ -704,7 +704,7 @@ export function initUIStore() {
     }
     const curAmbientJson = JSON.stringify(state.ambientTracks);
     if (curAmbientJson !== prevAmbientJson) {
-      store.persistAmbientState();
+      store.persistAmbientState(curAmbientJson);
       prevAmbientJson = curAmbientJson;
     }
   });

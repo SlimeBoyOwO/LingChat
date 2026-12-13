@@ -358,6 +358,12 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
     // 1. 从 DB 加载角色设定
     let state = app.state::<AppState>();
 
+    crate::db::managers::role_repo::RoleRepo::get_role_by_id(&state.db, character_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|role| role.role_type == crate::db::entities::role::RoleType::Main)
+        .ok_or("找不到可用的角色")?;
+
     // 1b. 换角色是会话边界：旧剧本必须真正停掉。否则它会一直阻塞在输入通道上，
     super::script::abort_running_script(&app).await;
 
