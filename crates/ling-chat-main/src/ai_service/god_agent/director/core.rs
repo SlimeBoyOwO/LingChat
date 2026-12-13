@@ -4,90 +4,96 @@ use std::sync::Arc;
 
 use chrono::Local;
 use sea_orm::DatabaseConnection;
-use tauri::AppHandle;
-use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::llm::LlmSlot;
+use crate::ai_service::llm::{LlmClient, LlmSlot};
+use crate::ai_service::skill_agent::db as history;
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::types::LlmMessage;
 
-use super::context::{assemble, compose_request};
-use super::run::{RunOutcome, RunRequest, run};
-use super::session::{self, conversation_of, load_messages};
+use super::run::{RunRequest, run};
+use super::session::{conversation_of, load_messages, write_messages};
 use super::{DirectorAgentEvent, DirectorContext, DirectorMessage};
 
-pub struct TurnContext {
-    pub user_id: i32,
-    pub request_id: String,
-    pub conversation_id: Option<i32>,
-    pub cancel: CancellationToken,
-    /// 本轮编号，迟到结果凭它判断该不该改界面。
-    pub turn_id: u64,
-}
-
-/// 导演会话状态。与 GameStatus.active_save_id 不一致时懒重载。
-#[derive(Default)]
-pub struct DirectorSession {
-    pub save_id: Option<i32>,
-    pub conversation_id: Option<i32>,
-    pub messages: Vec<DirectorMessage>,
-    pub last_context: Option<DirectorContext>,
-    pub running: bool,
-    pub cancel: Option<CancellationToken>,
-    pub task: Option<tauri::async_runtime::JoinHandle<()>>,
-    /// 本轮编号；新请求自增，旧请求回来时对不上就丢弃。
-    pub turn_id: u64,
-    pub pending_messages: Vec<(LlmMessage, Option<String>)>,
-}
-
 pub struct DirectorAgent {
-    /// 与中级上帝 Agent 共用同一槽位，热切换 LLM 自动生效。
     pub llm: LlmSlot,
-    pub session: tokio::sync::Mutex<DirectorSession>,
     pub registry: Arc<ToolRegistry>,
-    pub playback: Arc<super::playback::Playback>,
-    pub unit: tokio::sync::watch::Sender<Option<super::schedule::ChatUnit>>,
-    pub deferred_wake: std::sync::Mutex<Option<(u64, super::schedule::Schedule)>>,
-    pub save_gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl DirectorAgent {
     pub fn new(llm: LlmSlot) -> Self {
         Self {
             llm,
-            session: tokio::sync::Mutex::new(DirectorSession::default()),
             registry: Arc::new(super::tools::director_registry()),
-            playback: Arc::new(super::playback::Playback::default()),
-            unit: tokio::sync::watch::channel(None).0,
-            deferred_wake: std::sync::Mutex::new(None),
-            save_gate: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+}
+
+/// 接纳和登记任务在同一次状态更新内完成。仅相同请求可提交收尾结果。
+pub struct ActiveTurn {
+    pub id: String,
+    pub cancel: CancellationToken,
+    pub task: Option<tauri::async_runtime::JoinHandle<()>>,
+    /// 同一时刻只等待当前步骤。零表示等待普通聊天空闲。
+    pub pending: Option<(usize, tokio::sync::oneshot::Sender<Result<(), String>>)>,
+}
+
+#[derive(Default)]
+pub struct DirectorSession {
+    save_id: Option<i32>,
+    conversation_id: Option<i32>,
+    /// 另存失败时保留完整历史，重试必须覆盖目标档，不能把新回复追加回原档。
+    replace_history: bool,
+    pub messages: Vec<DirectorMessage>,
+    pub last_context: Option<DirectorContext>,
+    pub active: Option<ActiveTurn>,
+    /// 到期后保留至下一次成功接纳，取消或重新配置时清除。
+    pub deferred_wake: bool,
+    receipts: std::collections::VecDeque<String>,
+}
+
+impl DirectorSession {
+    /// 同一播放完成通知可在断线后重送，调度只消费一次。
+    pub fn confirm_playback(&mut self, id: String) -> bool {
+        if self.receipts.contains(&id) {
+            return false;
+        }
+        if self.receipts.len() == 32 {
+            self.receipts.pop_front();
+        }
+        self.receipts.push_back(id);
+        true
+    }
+
+    pub fn invalidate(&mut self) {
+        self.receipts.clear();
+        if let Some(turn) = self.active.take() {
+            turn.cancel.cancel();
+        }
+        self.deferred_wake = false;
+        self.last_context = None;
+    }
+
+    pub fn detach(&mut self) {
+        self.replace_history = false;
+        self.save_id = None;
+        self.conversation_id = None;
+        for message in &mut self.messages {
+            message.id = 0;
         }
     }
 
     /// 把会话同步到当前存档。None 到 Some 是常态路径：自动存档会在自由对话里建档。
     pub async fn sync_save(
-        &self,
+        &mut self,
         db: &DatabaseConnection,
         save_id: Option<i32>,
     ) -> Result<(), String> {
-        let mut session = self.session.lock().await;
-        Self::sync_locked(&mut session, db, save_id).await
-    }
-
-    async fn sync_locked(
-        session: &mut DirectorSession,
-        db: &DatabaseConnection,
-        save_id: Option<i32>,
-    ) -> Result<(), String> {
-        if session.save_id == save_id {
+        if self.save_id == save_id {
             return Ok(());
         }
-        if session.running {
-            return Err("导演正在运行，请先停止再切换会话".to_string());
-        }
-        Self::save_pending(session, db).await?;
+        self.save_pending(db).await?;
         let conversation_id = match save_id {
             Some(id) => conversation_of(db, id).await?,
             None => None,
@@ -96,239 +102,115 @@ impl DirectorAgent {
             Some(id) => load_messages(db, id).await?,
             None => Vec::new(),
         };
-        session.last_context = None;
-        session.save_id = save_id;
-        session.conversation_id = conversation_id;
-        session.messages = messages;
+        self.last_context = None;
+        self.save_id = save_id;
+        self.conversation_id = conversation_id;
+        self.messages = messages;
         Ok(())
     }
 
     /// 保存到另一个档位时复制当前导演会话，覆盖目标档的旧导演线。
     pub async fn copy_to_save(
-        &self,
+        &mut self,
         db: &DatabaseConnection,
         source: Option<i32>,
         save_id: i32,
     ) -> Result<(), String> {
-        let mut session = self.session.lock().await;
-        if source == Some(save_id) {
+        if source != Some(save_id) {
+            self.sync_save(db, source).await?;
+            self.save_id = Some(save_id);
+            self.conversation_id = None;
+            self.replace_history = true;
+        }
+        self.save_pending(db).await.map(|_| ())
+    }
+
+    async fn replace_messages(
+        &mut self,
+        db: &DatabaseConnection,
+        save_id: i32,
+    ) -> Result<(), String> {
+        if self.messages.is_empty() {
+            if let Some(id) = conversation_of(db, save_id).await? {
+                history::clear_messages(db, id).await?;
+            }
             return Ok(());
         }
-        if session.running {
-            return Err("导演正在运行，请稍后保存".to_string());
-        }
-        Self::sync_locked(&mut session, db, source).await?;
-        let id =
-            crate::ai_service::skill_agent::db::get_or_create_director_conversation(db, save_id)
-                .await?;
-        let records: Vec<_> = session
-            .messages
-            .iter()
-            .map(|m| (m.to_llm(), m.reasoning.clone()))
-            .collect();
-        let ids =
-            crate::ai_service::skill_agent::db::replace_director_messages(db, id, &records).await?;
-        for (message, id) in session.messages.iter_mut().zip(ids) {
-            message.id = id;
-        }
-        session.save_id = Some(save_id);
-        session.conversation_id = Some(id);
+        let id = history::get_or_create_director_conversation(db, save_id).await?;
+        write_messages(db, id, &mut self.messages, true).await?;
+        self.conversation_id = Some(id);
         Ok(())
     }
 
-    pub async fn reset_session(&self) {
-        self.unit.send_replace(None);
-        *self.deferred_wake.lock().unwrap() = None;
-        let mut session = self.session.lock().await;
-        let next = session.turn_id + 1;
-        *session = DirectorSession {
-            turn_id: next,
-            ..Default::default()
-        };
-    }
-
-    pub async fn state_snapshot(&self) -> (Option<i32>, bool, Vec<DirectorMessage>) {
-        let session = self.session.lock().await;
-        (session.save_id, session.running, session.messages.clone())
-    }
-
-    pub async fn persistence_error(&self) -> Option<String> {
-        (!self.session.lock().await.pending_messages.is_empty())
-            .then(|| "导演回复尚未保存，内容暂留内存，下次发送时重试；请暂勿关闭应用".to_string())
-    }
-
-    pub async fn assert_can_switch_save(&self) -> Result<(), String> {
-        let session = self.session.lock().await;
-        if session.running || !session.pending_messages.is_empty() {
-            return Err("导演正在运行或回复尚未保存，请先停止并完成保存再切档".to_string());
-        }
-        Ok(())
-    }
-
-    pub async fn last_context(&self) -> Option<DirectorContext> {
-        self.session.lock().await.last_context.clone()
-    }
-
-    pub async fn is_running(&self) -> bool {
-        self.session.lock().await.running
-    }
-
-    /// 工具调用历史：带 tool_calls 的 assistant 消息与 tool 结果消息。
-    pub async fn tool_history(&self) -> Vec<DirectorMessage> {
-        let session = self.session.lock().await;
-        session
-            .messages
-            .iter()
-            .filter(|m| m.role == "tool" || m.tool_calls.is_some())
-            .cloned()
-            .collect()
-    }
-
-    pub async fn set_task(&self, turn_id: u64, task: tauri::async_runtime::JoinHandle<()>) {
-        let mut session = self.session.lock().await;
-        if session.turn_id == turn_id && session.running {
-            session.task = Some(task);
-        }
-    }
-
-    pub async fn signal_stop(&self) {
-        if let Some(cancel) = self.session.lock().await.cancel.as_ref() {
-            cancel.cancel();
-        }
-    }
-
-    pub async fn take_control(
-        &self,
-    ) -> (
-        Option<CancellationToken>,
-        Option<tauri::async_runtime::JoinHandle<()>>,
-    ) {
-        let mut session = self.session.lock().await;
-        (session.cancel.take(), session.task.take())
+    pub fn persistence_error(&self) -> Option<String> {
+        (self.replace_history
+            || self.conversation_id.is_some() && self.messages.last().is_some_and(|m| m.id == 0))
+        .then(|| "导演回复尚未保存，内容暂留内存，下次发送时重试，请暂勿关闭应用".into())
     }
 
     pub async fn begin_turn(
-        &self,
+        &mut self,
         db: &DatabaseConnection,
         save_id: Option<i32>,
         text: &str,
-    ) -> Result<TurnContext, String> {
-        let mut session = self.session.lock().await;
-        if session.running {
-            return Err("导演正在生成回复，请稍候".to_string());
+    ) -> Result<(String, i32), String> {
+        if self.active.is_some() {
+            return Err("导演正在生成回复，请稍候".into());
         }
-        Self::sync_locked(&mut session, db, save_id).await?;
-        Self::save_pending(&mut session, db).await?;
-
-        let request_id = format!("director:{}", uuid::Uuid::new_v4());
-        let mut user = LlmMessage::user(text);
-        user.tool_call_id = Some(request_id.clone());
-        let (conversation_id, user_id) = match session.save_id {
-            Some(active) => {
-                let id = crate::ai_service::skill_agent::db::get_or_create_director_conversation(
-                    db, active,
-                )
-                .await?;
-                session.conversation_id = Some(id);
-                let user_id = session::append(db, Some(id), &user, None).await?;
-                (Some(id), user_id)
-            },
-            None => (None, 0),
-        };
-
-        session.messages.push(DirectorMessage {
-            id: user_id,
-            role: "user".to_string(),
-            content: text.to_string(),
+        self.sync_save(db, save_id).await?;
+        self.save_pending(db).await?;
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let mut user = DirectorMessage {
+            id: 0,
+            role: "user".to_owned(),
+            content: text.to_owned(),
             reasoning: None,
             tool_calls: None,
-            tool_call_id: user.tool_call_id,
+            tool_call_id: None,
             created_at: Local::now().naive_local().to_string(),
-        });
-        session.turn_id += 1;
-
-        let cancel = CancellationToken::new();
-        session.cancel = Some(cancel.clone());
-        session.running = true;
-        Ok(TurnContext {
-            user_id,
-            request_id,
-            conversation_id,
-            cancel,
-            turn_id: session.turn_id,
-        })
-    }
-
-    pub async fn build_request(
-        &self,
-        gs: &GameStatus,
-        window: usize,
-        provider: Option<String>,
-        model: Option<String>,
-        automatic: bool,
-    ) -> (Vec<LlmMessage>, DirectorContext) {
-        let mut session = self.session.lock().await;
-        let assembled = assemble(gs, window, Some(automatic));
-        let (request, context) =
-            compose_request(&session.messages, assembled, "last_run", provider, model);
-        session.last_context = Some(context.clone());
-        (request, context)
-    }
-
-    /// 按当前现场重新装配一份快照，不覆盖上次实际请求的那份。
-    pub async fn rebuild_context(
-        &self,
-        gs: &GameStatus,
-        window: usize,
-        provider: Option<String>,
-        model: Option<String>,
-    ) -> DirectorContext {
-        let session = self.session.lock().await;
-        let assembled = assemble(gs, window, None);
-        let (_request, context) =
-            compose_request(&session.messages, assembled, "rebuilt", provider, model);
-        context
-    }
-
-    pub async fn clear(&self, db: &DatabaseConnection, save_id: Option<i32>) -> Result<(), String> {
-        let mut session = self.session.lock().await;
-        if session.running {
-            return Err("导演正在生成回复，请稍候".to_string());
+        };
+        if let Some(active) = self.save_id {
+            let id = history::get_or_create_director_conversation(db, active).await?;
+            write_messages(db, id, std::slice::from_mut(&mut user), false).await?;
+            self.conversation_id = Some(id);
         }
-        Self::sync_locked(&mut session, db, save_id).await?;
-        session::clear(db, session.conversation_id).await?;
-        session.messages.clear();
-        session.pending_messages.clear();
-        session.last_context = None;
+        let user_id = user.id;
+        self.messages.push(user);
+        self.deferred_wake = false;
+        Ok((request_id, user_id))
+    }
+
+    pub async fn clear(&mut self, db: &DatabaseConnection) -> Result<(), String> {
+        if self.active.is_some() {
+            return Err("导演正在生成回复，请稍候".into());
+        }
+        if let Some(id) = self.conversation_id {
+            history::clear_messages(db, id).await?;
+        }
+        self.messages.clear();
+        self.save_pending(db).await?;
+        self.last_context = None;
+        self.deferred_wake = false;
         Ok(())
     }
 
-    /// 跑一轮对话。正文边流边推，结束、停止、出错都把已产出的内容落库。
     pub async fn run_chat(
-        &self,
+        gs: Arc<tokio::sync::Mutex<GameStatus>>,
         db: DatabaseConnection,
-        app: AppHandle,
-        channel: Channel<DirectorAgentEvent>,
-        request: Vec<LlmMessage>,
-        turn: TurnContext,
-        tools_enabled: bool,
+        llm: Arc<LlmClient>,
+        request: RunRequest,
     ) {
-        let outcome = run(
-            &self.llm,
-            RunRequest {
-                app,
-                registry: Arc::clone(&self.registry),
-                channel: channel.clone(),
-                messages: request,
-                request_id: turn.request_id.clone(),
-                cancel: turn.cancel.clone(),
-                tools_enabled,
-            },
-        )
-        .await;
-
-        // 终态通知前清除运行状态，允许立即发送下一轮。
-        let message_id = self.finish_turn(&db, &turn, &outcome).await;
+        let channel = request.channel.clone();
+        let id = request.request_id.clone();
+        let outcome = run(&llm, request).await;
+        let mut gs = gs.lock().await;
+        if gs.director.active.as_ref().is_none_or(|turn| turn.id != id) {
+            return;
+        }
+        if let Some(turn) = gs.director.active.take() {
+            turn.cancel.cancel();
+        }
+        let message_id = gs.director.finish_turn(&db, outcome.messages).await;
         if outcome.cancelled {
             let _ = channel.send(DirectorAgentEvent::Status {
                 content: "已停止生成".to_string(),
@@ -354,61 +236,120 @@ impl DirectorAgent {
         }
     }
 
-    async fn save_pending(
-        session: &mut DirectorSession,
-        db: &DatabaseConnection,
-    ) -> Result<i32, String> {
-        if session.pending_messages.is_empty() {
+    pub async fn save_pending(&mut self, db: &DatabaseConnection) -> Result<i32, String> {
+        if self.replace_history
+            && let Some(save_id) = self.save_id
+        {
+            self.replace_messages(db, save_id).await?;
+            self.replace_history = false;
+            return Ok(self.messages.last().map_or(0, |m| m.id));
+        }
+        let Some(id) = self.conversation_id else {
+            return Ok(0);
+        };
+        // 未提交的消息仅存在于末尾，事务成功后才回填数据库编号。
+        let start = self
+            .messages
+            .iter()
+            .rposition(|m| m.id != 0)
+            .map_or(0, |i| i + 1);
+        if start == self.messages.len() {
             return Ok(0);
         }
-        let ids = match session.conversation_id {
-            Some(id) => crate::ai_service::skill_agent::db::append_director_messages(
-                db,
-                id,
-                &session.pending_messages,
-            )
+        write_messages(db, id, &mut self.messages[start..], false)
             .await
-            .map_err(|e| format!("导演回复尚未保存，内容保留在当前会话，下次发送时重试：{e}"))?,
-            None => vec![0; session.pending_messages.len()],
-        };
-        let start = session.messages.len() - ids.len();
-        for (message, id) in session.messages[start..].iter_mut().zip(ids.iter()) {
-            message.id = *id;
-        }
-        session.pending_messages.clear();
-        Ok(ids.last().copied().unwrap_or(0))
+            .map_err(|e| format!("导演回复尚未保存，内容保留在当前会话，下次发送时重试：{e}"))?;
+        Ok(self.messages.last().unwrap().id)
     }
 
     async fn finish_turn(
-        &self,
+        &mut self,
         db: &DatabaseConnection,
-        turn: &TurnContext,
-        outcome: &RunOutcome,
+        messages: Vec<(LlmMessage, Option<String>)>,
     ) -> Result<i32, String> {
-        let mut session = self.session.lock().await;
-        if session.turn_id != turn.turn_id
-            || !session.running
-            || session.conversation_id != turn.conversation_id
-        {
-            return Err("导演请求已经失效".to_string());
-        }
-        for (message, reasoning) in &outcome.messages {
-            session.messages.push(DirectorMessage {
+        for (message, reasoning) in messages {
+            self.messages.push(DirectorMessage {
                 id: 0,
-                role: message.role.clone(),
-                content: message.content.clone(),
-                reasoning: reasoning.clone(),
-                tool_calls: message.tool_calls.clone(),
-                tool_call_id: message.tool_call_id.clone(),
+                role: message.role,
+                content: message.content,
+                reasoning,
+                tool_calls: message.tool_calls,
+                tool_call_id: message.tool_call_id,
                 created_at: Local::now().naive_local().to_string(),
             });
         }
-        session.pending_messages.extend(outcome.messages.clone());
-        let result = Self::save_pending(&mut session, db).await;
-        session.running = false;
-        self.unit.send_modify(|_| {});
-        session.cancel = None;
-        session.task = None;
-        result
+        self.save_pending(db).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::managers::save_repo::SaveRepo;
+    use crate::migration::Migrator;
+    use sea_orm::Database;
+    use sea_orm_migration::MigratorTrait;
+
+    #[tokio::test]
+    async fn 首存及另存重绑后回复只写入当前档() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("director_copy.db");
+        let db = Database::connect(format!("sqlite:{}?mode=rwc", path.display()))
+            .await
+            .unwrap();
+        Migrator::up(&db, None).await.unwrap();
+        let save = SaveRepo::create_save(&db, "副本").await.unwrap();
+        use crate::ai_service::game_system::role_manager::GameRoleManager;
+        let mut gs = GameStatus::new(GameRoleManager::new(
+            dir.path().into(),
+            db.clone(),
+            Default::default(),
+            Default::default(),
+            None,
+            false,
+            10,
+            20,
+            Default::default(),
+            false,
+        ));
+        gs.director
+            .begin_turn(&db, None, "保留的对话")
+            .await
+            .unwrap();
+        assert!(gs.director.confirm_playback("first".into()));
+        gs.bind_save(&db, save.id).await;
+        let copy = SaveRepo::create_save(&db, "另存").await.unwrap();
+        gs.director.deferred_wake = true;
+        let invalid = Database::connect("sqlite::memory:").await.unwrap();
+        gs.bind_save(&invalid, copy.id).await;
+        assert_eq!(gs.active_save_id, Some(copy.id));
+        assert!(gs.director.persistence_error().is_some());
+        assert!(!gs.director.confirm_playback("first".into()));
+        let director = &mut gs.director;
+        assert!(director.deferred_wake);
+        assert!(
+            director
+                .finish_turn(
+                    &invalid,
+                    vec![(LlmMessage::assistant("回复".to_owned()), None)]
+                )
+                .await
+                .is_err()
+        );
+        assert!(director.persistence_error().is_some());
+        director.save_pending(&db).await.unwrap();
+        director.save_pending(&db).await.unwrap();
+        let mut loaded = DirectorSession::default();
+        loaded.sync_save(&db, Some(save.id)).await.unwrap();
+        assert_eq!(loaded.messages.len(), 1);
+        loaded.sync_save(&db, Some(copy.id)).await.unwrap();
+        assert_eq!(loaded.messages.len(), 2);
+        assert!(loaded.messages[0].tool_call_id.is_none());
+        assert!(!loaded.deferred_wake && loaded.active.is_none());
+        gs.unbind_save();
+        assert!(gs.active_save_id.is_none());
+        assert_eq!(gs.director.messages.len(), 2);
+        gs.advance_context();
+        assert!(gs.director.receipts.is_empty() && !gs.director.deferred_wake);
     }
 }

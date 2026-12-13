@@ -430,12 +430,15 @@ pub async fn delete_music(app: AppHandle, url: String) -> Result<Vec<MusicItemIn
 
 /// 持久化背景音乐播放状态到 settings.json，下次启动时自动恢复。
 #[tauri::command]
-pub fn save_bgm_state(
+pub async fn save_bgm_state(
     app: tauri::AppHandle,
     track: String,
     paused: bool,
     mode: String,
 ) -> Result<(), String> {
+    // 台词上下文和设置页使用同一首当前曲目。
+    let status = crate::ai_service::tools::game_status_handle(&app).await;
+    status.lock().await.background_music.clone_from(&track);
     let store = app
         .store(crate::config::STORE_FILE)
         .map_err(|e| format!("打开存储失败: {e}"))?;

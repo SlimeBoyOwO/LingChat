@@ -40,7 +40,7 @@ export interface UseAutoAdvanceApi {
   /** 绑定到 GameRolesStage 的 @audio-started */
   onAudioStarted: () => void;
   /** 绑定到 GameRolesStage 的 @audio-ended */
-  onAudioFinished: () => void;
+  onAudioFinished: (failed?: boolean) => void;
   /** 绑定到 GameDialog/DialogueBox 的 @player-continued */
   manualTriggerContinue: () => void;
   cancelAdvance: () => void;
@@ -116,7 +116,8 @@ export function useAutoAdvance(o: UseAutoAdvanceOptions): UseAutoAdvanceApi {
   };
 
   // 音频播放结束：可推进（armed 则合并续打，否则 AUTO）
-  const onAudioFinished = () => {
+  const onAudioFinished = (failed = false) => {
+    if (failed) eventQueue.failPlayback();
     audioFinished.value = true;
     if (mergeEnabled) dialogueMerge.isAudioPlaying = false;
     scheduleAdvance();
@@ -147,7 +148,6 @@ export function useAutoAdvance(o: UseAutoAdvanceOptions): UseAutoAdvanceApi {
     (status) => {
       if (status === "responding") {
         typingFinished.value = !(o.dialog()?.isTyping ?? false);
-        audioFinished.value = true; // 新台词初始无音频
         scheduleAdvance();
       } else {
         cancelAdvance();

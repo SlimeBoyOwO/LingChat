@@ -96,30 +96,43 @@ pub async fn apply_effect(
     effect: &str,
     duration: Option<f64>,
 ) {
-    {
-        let gs = game_status_handle(app).await;
-        let mut gs = gs.lock().await;
-        if is_weather_effect(effect) {
-            gs.weather_effect = effect.to_string();
-        } else if is_clearing_effect(effect) {
-            match origin {
-                // 前端收到 AI 的清空会同时清两层，后端保持一致
-                EffectOrigin::Ai => {
-                    gs.background_effect = "none".to_string();
-                    gs.weather_effect = "None".to_string();
-                },
-                // 设置页的「无特效」只作用于各自的层
-                EffectOrigin::Manual => gs.background_effect = effect.to_string(),
-                EffectOrigin::ManualWeather | EffectOrigin::Weather => {
-                    gs.weather_effect = effect.to_string()
-                },
-            }
-        } else {
-            gs.background_effect = effect.to_string();
+    let gs = game_status_handle(app).await;
+    let mut gs = gs.lock().await;
+    if let Err(e) = set_effect(app, &mut gs, origin, effect, duration) {
+        tracing::warn!("emit ambient effect 失败: {e}");
+    }
+}
+
+pub(crate) fn set_effect(
+    app: &AppHandle,
+    gs: &mut GameStatus,
+    origin: EffectOrigin,
+    effect: &str,
+    duration: Option<f64>,
+) -> tauri::Result<()> {
+    let effect = if is_clearing_effect(effect) {
+        "None"
+    } else {
+        effect
+    };
+    if is_weather_effect(effect) {
+        gs.weather_effect = effect.to_owned();
+    } else if effect == "None" {
+        match origin {
+            EffectOrigin::Ai => {
+                gs.background_effect = effect.to_owned();
+                gs.weather_effect = effect.to_owned();
+            },
+            EffectOrigin::Manual => gs.background_effect = effect.to_owned(),
+            EffectOrigin::ManualWeather | EffectOrigin::Weather => {
+                gs.weather_effect = effect.to_owned()
+            },
         }
+    } else {
+        gs.background_effect = effect.to_owned();
     }
 
-    let payload = match origin {
+    let mut payload = match origin {
         EffectOrigin::Manual => serde_json::json!({
             "type": "ambient_effect",
             "effect": effect,
@@ -143,7 +156,6 @@ pub async fn apply_effect(
             "layer": "weather",
         }),
     };
-    if let Err(e) = app.emit(EVENT_AMBIENT_EFFECT, &payload) {
-        tracing::warn!("emit ambient effect 失败: {e}");
-    }
+    payload["generation"] = gs.preview_generation.into();
+    app.emit(EVENT_AMBIENT_EFFECT, payload)
 }

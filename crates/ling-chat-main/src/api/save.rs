@@ -99,6 +99,46 @@ fn resolve_script_progress(
     )
 }
 
+pub(crate) async fn public_previews(
+    db: &sea_orm::DatabaseConnection,
+    mut tails: std::collections::HashMap<i32, i32>,
+) -> Result<std::collections::HashMap<i32, String>, String> {
+    // 沿真实历史链回找最后一条公开台词。每层批量取回，避免逐档扫描全部记录。
+    use crate::db::entities::line::{self, LineAttribute};
+    use sea_orm::entity::prelude::*;
+    let mut previews = std::collections::HashMap::new();
+    let mut visited = std::collections::HashSet::new();
+    while !tails.is_empty() {
+        let rows = line::Entity::find()
+            .filter(line::Column::Id.is_in(tails.values().copied()))
+            .all(db)
+            .await
+            .map_err(|e| format!("读取存档预览失败: {e}"))?;
+        let current = std::mem::take(&mut tails);
+        for row in rows {
+            if current.get(&row.save_id) != Some(&row.id) || !visited.insert(row.id) {
+                continue;
+            }
+            if matches!(
+                row.attribute,
+                LineAttribute::User | LineAttribute::Assistant
+            ) && let Some(content) = super::game::public_content(
+                &row.attribute,
+                row.sender_role_id,
+                row.round_id.as_deref(),
+                &row.content,
+            ) && !content.trim().is_empty()
+            {
+                previews.insert(row.save_id, content.to_owned());
+            } else if let Some(parent) = row.parent_line_id {
+                tails.insert(row.save_id, parent);
+            }
+        }
+    }
+
+    Ok(previews)
+}
+
 // ========== Tauri 命令 ==========
 
 #[tauri::command]
@@ -120,22 +160,14 @@ pub async fn list_saves(
         .await
         .map_err(|e| format!("查询存档列表失败: {}", e))?;
 
-    // 1. 获取所有 last_message_id 并批量查询内容
-    let last_msg_ids: Vec<i32> = saves.iter().filter_map(|s| s.last_message_id).collect();
-    let mut lines_map = std::collections::HashMap::new();
-    if !last_msg_ids.is_empty() {
-        use crate::db::entities::line;
-        use sea_orm::entity::prelude::*;
-        if let Ok(lines) = line::Entity::find()
-            .filter(line::Column::Id.is_in(last_msg_ids))
-            .all(db)
-            .await
-        {
-            for l in lines {
-                lines_map.insert(l.id, l.content);
-            }
-        }
-    }
+    let mut previews = public_previews(
+        db,
+        saves
+            .iter()
+            .filter_map(|s| s.last_message_id.map(|id| (s.id, id)))
+            .collect(),
+    )
+    .await?;
 
     let data_dir = super::data_dir();
     let screenshots_dir = data_dir.join("screenshots");
@@ -155,7 +187,7 @@ pub async fn list_saves(
     let items: Vec<SaveListItem> = saves
         .into_iter()
         .map(|s| {
-            let last_message = s.last_message_id.and_then(|id| lines_map.get(&id).cloned());
+            let last_message = previews.remove(&s.id);
             let screenshot_path = screenshots_dir.join(format!("{}.png", s.id));
             let screenshot = if screenshot_path.exists() {
                 Some(screenshot_path.to_string_lossy().to_string())
@@ -194,7 +226,6 @@ pub async fn create_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<CreateSaveResponse, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -254,12 +285,7 @@ pub async fn create_save(
         if let Err(e) = gs.rebind_letters(db, save_id).await {
             tracing::warn!("存档信纸同步失败: {e}");
         }
-        if let Some(core) = &state.god_agent {
-            core.director
-                .copy_to_save(db, gs.active_save_id, save_id)
-                .await?;
-        }
-        gs.active_save_id = Some(save_id);
+        gs.bind_save(db, save_id).await;
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
     }
 
@@ -299,13 +325,13 @@ pub async fn create_save(
         },
     }
 
-    let baseline_hash = auto_save::autosave_line_hash(&lines);
+    let baseline_hash = auto_save::hash_of_real_lines(&lines);
     drop(service);
     state
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash, snapshot.director_schedule);
+        .set_baseline(baseline_hash);
 
     Ok(CreateSaveResponse {
         save_id,
@@ -315,9 +341,7 @@ pub async fn create_save(
 
 #[tauri::command]
 pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
-    let _generation = state.generation_lock.clone().lock_owned().await;
     let db = &state.db;
 
     crate::api::script::abort_running_script(&app).await;
@@ -460,7 +484,8 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .await
         .map_err(|e| eprintln!("[SAVE_WARN] 恢复记忆库失败: {}", e));
 
-    let baseline_hash = auto_save::autosave_line_hash(&line_list);
+    let baseline_hash = auto_save::hash_of_real_lines(&line_list);
+
     service
         .load_lines(line_list, main_role_id, Some(save_id))
         .await
@@ -497,9 +522,6 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         tracing::warn!("回写旧档身份键失败: {e}");
     }
     service.game_status.lock().await.apply_snapshot(&snapshot);
-    if let Some(core) = state.god_agent.as_ref() {
-        core.director.unit.send_replace(None);
-    }
 
     service.game_status.lock().await.script_status = resume_script.clone();
 
@@ -514,7 +536,7 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash, snapshot.director_schedule);
+        .set_baseline(baseline_hash);
     Ok(result)
 }
 
@@ -528,7 +550,6 @@ pub async fn update_save(
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
 ) -> Result<(), String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -552,6 +573,14 @@ pub async fn update_save(
         .await
         .map_err(|e| format!("同步台词失败: {}", e))?;
 
+    // 4. 更新 GameStatus 快照
+    let snapshot = service.game_status.lock().await.to_snapshot();
+    let snapshot_json =
+        serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
+    SaveRepo::update_save_status(db, save_id, &snapshot_json)
+        .await
+        .map_err(|e| format!("保存状态失败: {}", e))?;
+
     {
         let mut gs = service.game_status.lock().await;
         // 存档是快照：先按当前会话同步笔记，再切换归属
@@ -561,22 +590,9 @@ pub async fn update_save(
         if let Err(e) = gs.rebind_letters(db, save_id).await {
             tracing::warn!("存档信纸同步失败: {e}");
         }
-        if let Some(core) = &state.god_agent {
-            core.director
-                .copy_to_save(db, gs.active_save_id, save_id)
-                .await?;
-        }
-        gs.active_save_id = Some(save_id);
+        gs.bind_save(db, save_id).await;
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
     }
-
-    // 4. 更新 GameStatus 快照
-    let snapshot = service.game_status.lock().await.to_snapshot();
-    let snapshot_json =
-        serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
-    SaveRepo::update_save_status(db, save_id, &snapshot_json)
-        .await
-        .map_err(|e| format!("保存状态失败: {}", e))?;
 
     // 5. 持久化 MemoryBank
     service
@@ -614,20 +630,19 @@ pub async fn update_save(
         },
     }
 
-    let baseline_hash = auto_save::autosave_line_hash(&lines);
+    let baseline_hash = auto_save::hash_of_real_lines(&lines);
     drop(service);
     state
         .auto_save_manager
         .lock()
         .await
-        .set_baseline(baseline_hash, snapshot.director_schedule);
+        .set_baseline(baseline_hash);
 
     Ok(())
 }
 
 #[tauri::command]
 pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let state = app.state::<AppState>();
     let db = &state.db;
 
@@ -653,6 +668,7 @@ pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
         let _ = std::fs::remove_file(screenshot_path);
     }
 
+    let mut gs = service.game_status.lock().await;
     // 3. 删除存档（级联删除关联的 line / line_perception）
     let deleted = SaveRepo::delete_save(db, save_id)
         .await
@@ -662,15 +678,11 @@ pub async fn delete_save(app: AppHandle, save_id: i32) -> Result<(), String> {
         return Err(format!("存档 {} 不存在", save_id));
     }
 
-    // 4. 若当前活跃存档是被删除的，清除标记与内存副本
-    {
-        let mut gs = service.game_status.lock().await;
-        if gs.active_save_id == Some(save_id) {
-            gs.active_save_id = None;
-            gs.save_notes.clear();
-            gs.letters.clear();
-        }
+    if gs.active_save_id == Some(save_id) {
+        gs.unbind_save();
     }
+    drop(gs);
+    drop(service);
 
     // 5. 清理该档的笔记向量索引（best effort；索引可重建）
     let save_index = NotesVectorIndex::for_save_notes(super::data_dir());

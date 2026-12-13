@@ -1,4 +1,4 @@
-//! Narration event — displays narrator text line by line and adds one ASSISTANT line per line.
+//! 显式旁白逐行展示，每行写入一条可感知的旁白记录。
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -11,6 +11,8 @@ use crate::ai_service::game_system::script_engine::responses::{
     NarrationPayload, event_names::SCRIPT_NARRATION,
 };
 use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::message_system::events::emit;
+use crate::ai_service::types::LineBase;
 use crate::utils::prompt::PromptRole;
 
 pub struct NarrationEvent {
@@ -36,6 +38,16 @@ impl NarrationEvent {
     }
 }
 
+impl NarrationPayload {
+    pub(crate) fn into_line(self) -> LineBase {
+        let mut line = PromptLine::new(PromptRole::Narrator, self.text).sender(Some(0));
+        if let Some(name) = self.display_name {
+            line = line.display_name(name);
+        }
+        line.into_base()
+    }
+}
+
 #[async_trait]
 impl ScriptEvent for NarrationEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
@@ -45,19 +57,12 @@ impl ScriptEvent for NarrationEvent {
                 display_name: self.display_name.clone(),
                 duration: self.duration,
             };
-            ctx.emit_stage_event(SCRIPT_NARRATION, &payload)?;
+            let _ = emit(ctx.app, SCRIPT_NARRATION, &payload);
 
-            // 逐行写入台词表，否则历史记录与读档后整段旁白会并成一句
-            let mut prompt_line = PromptLine::new(PromptRole::Narrator, line).sender(Some(0));
-            if let Some(name) = self.display_name.clone() {
-                prompt_line = prompt_line.display_name(name);
-            }
-            let mut line = prompt_line.into_base();
-            line.round_id = ctx.director_request_id();
             ctx.game_status
                 .lock()
                 .await
-                .add_line(ctx.db, line)
+                .add_line(ctx.db, payload.into_line())
                 .await?;
         }
 

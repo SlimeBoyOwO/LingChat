@@ -386,7 +386,9 @@ const handleLoadSave = async (saveId: number) => {
   const confirmed = await dialogStore.confirm(t("settings.save.msg.loadConfirm"));
   if (!confirmed) return;
   actionLoading.value = saveId;
-  eventQueue.clear();
+  // 等待还原剧本状态后再消费引擎在读档期间发出的首批事件。
+  const wasPaused = eventQueue.getState().paused;
+  eventQueue.pause();
   try {
     const gameInfo = await invoke<WebInitData>("load_save", { saveId });
     applyWebInitData(gameStore.$state, gameInfo);
@@ -400,8 +402,6 @@ const handleLoadSave = async (saveId: number) => {
     } else {
       gameStore.exitStoryMode();
     }
-    eventQueue.clear();
-    eventQueue.resume();
     uiStore.showSuccess({
       title: t("settings.save.msg.loadSuccessTitle"),
       message: t("settings.save.msg.loadSuccessMsg"),
@@ -418,7 +418,7 @@ const handleLoadSave = async (saveId: number) => {
       message: typeof e === "string" ? e : e.message || t("settings.save.msg.unknownError"),
     });
   } finally {
-    eventQueue.resume();
+    if (!wasPaused) eventQueue.resume();
     actionLoading.value = null;
   }
 };

@@ -1,6 +1,8 @@
 /** 输入框的文本、发送与 ASR 接线 —— 主界面 GameDialog 与桌宠 ChatInput 共用 */
 import {
   computed,
+  inject,
+  type InjectionKey,
   nextTick,
   onMounted,
   onUnmounted,
@@ -199,8 +201,14 @@ export function useVoiceRecording() {
   return { recording: voiceRecording, elapsed: voiceElapsed, start, stop };
 }
 
+/** 主聊天页注入的快捷输入与播放观察点，桌宠、试玩和投屏无需提供。 */
+export const chatInputKey: InjectionKey<{
+  submit: (text: string) => void;
+  claim: () => (() => void) | undefined;
+  played: (historySize: number) => void;
+}> = Symbol();
+
 export interface UseChatInputOptions {
-  trackDirectorUnit?: boolean;
   /** 未选择对话模型时的提示标题词条 key（两模式文案不同） */
   noModelTitleKey?: string;
   /** 未选择对话模型时的提示正文词条 key */
@@ -226,9 +234,9 @@ export interface UseChatInputApi {
   /** 常驻模式暂存的预输入草稿：异常终止时保存，下一轮胶囊收缩到位后恢复；手动停止则不保存 */
   stashDraft: Ref<string | null>;
   send: () => void;
+  submit: (text: string) => void;
   /** 停止本轮生成：整轮回滚台词表，并把本轮输入回填输入框 */
   stop: () => Promise<void>;
-  sendChoice: (id: string, option: string) => void;
 }
 
 export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
@@ -238,23 +246,25 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   const llmStore = useLlmProvidersStore();
   const { hasScreenshot, screenshotBase64, clear: clearScreenshot } = useScreenshot();
 
+  const hooks = inject(chatInputKey, null);
   const text = ref("");
   const isComposing = ref(false);
 
   /** 本轮发出的内容，停止或生成失败后原样回填，便于改一个字重发 */
   const lastSent = ref<{
+    historySize: number;
+    restore?: () => void;
+    stopping?: Promise<void>;
     text: string;
     screenshot: string | null;
     attachments: ChatAttachment[];
   } | null>(null);
   /** 回填期间屏蔽「回到 input 态就清空输入框」的 watch */
   const suppressClear = ref(false);
-  /** 是否正有一个用户发起的回合在跑（把用户回合与主动消息区分开，停止只对前者显示） */
-  const hasActiveTurn = ref(false);
-  /** 停止请求进行中：防止连点重复触发 chat_stop */
-  const isStopping = ref(false);
 
-  const isSending = computed(() => gameStore.currentStatus === "thinking" && hasActiveTurn.value);
+  const isSending = computed(
+    () => gameStore.currentStatus === "thinking" && lastSent.value !== null,
+  );
   const hasDraft = () => text.value.trim() !== "" || isComposing.value;
 
   // --- 常驻模式（dock）草稿淡入淡出 ---
@@ -270,16 +280,16 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
-  /** 用后端回滚后的台词表替换本地历史，并复位展示状态 */
-  function applyRolledBackLines(lines: GameLineInit[]) {
-    gameStore.setGameMessages(convertInitLines(lines));
-    // clear() 会把队列置为暂停并复位到 input，主界面常驻，必须恢复消费
-    eventQueue.clear();
-    eventQueue.resume();
-    uiStore.showCharacterLine = "";
-    uiStore.currentAvatarAudio = "None";
-    gameStore.thinkingLength = 0;
-  }
+  watch(
+    eventQueue.epoch,
+    () => {
+      restoreSeq++;
+      capsuleOpacity.value = 1;
+      stashDraft.value = null;
+      lastSent.value = null;
+    },
+    { flush: "sync" },
+  );
 
   /**
    * 把本轮发送的文字与截图写回输入框。
@@ -289,9 +299,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
    *   动画结束后淡入本轮原文；用户重发、下一轮胶囊收缩到位后再淡入恢复这份预输入。
    *   发送请求秒失败时框已被 send() 清空，无预输入可暂存，仅淡入回填原文。
    */
-  function restoreLastSent() {
-    const sent = lastSent.value;
-    if (!sent) return;
+  function restoreLastSent(sent: NonNullable<typeof lastSent.value>) {
     if (!toValue(o?.keepDraft)) {
       text.value = sent.text;
       screenshotBase64.value = sent.screenshot;
@@ -325,8 +333,6 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   watch(
     [() => uiStore.showCharacterLine, () => gameStore.currentStatus],
     ([newLine, newStatus], [oldLine, oldStatus]) => {
-      // 回合结束即释放「用户回合」标记（成功/失败/停止都走这里）
-      if (newStatus === "input") hasActiveTurn.value = false;
       if (suppressClear.value) return;
       // 常驻模式下整段跳过清空，预输入内容跨回合保留
       if (toValue(o?.keepDraft)) return;
@@ -358,19 +364,10 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     },
   );
 
-  function sendChoice(id: string, option: string) {
-    const choices = eventQueue.directorChoices.value;
-    if (choices?.id !== id || !choices.options.includes(option) || gameStore.runningScript) return;
-    send(option);
-  }
-
-  function send(override?: string, afterScene = false, screenshot = screenshotBase64.value, queuedFiles?: typeof attachments.value) {
-    const choices = eventQueue.directorChoices.value;
-    if (!gameStore.runningScript && (gameStore.currentStatus !== "input" ||
-        eventQueue.directorAnswer.value ||
-        (!choices?.inScene && (eventQueue.chatUnit.value || eventQueue.directorStage.value)))) return;
+  function send(override?: string) {
+    if (gameStore.currentStatus !== "input" || lastSent.value) return;
     const trimmed = (override ?? text.value).trim();
-    const files = queuedFiles ?? (gameStore.runningScript || override !== undefined ? [] : attachments.value);
+    const files = gameStore.runningScript || override !== undefined ? [] : attachments.value;
     if (!trimmed && files.length === 0) return;
 
     // 检查对话模型是否已选择
@@ -384,44 +381,11 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       return;
     }
 
-    if (choices?.inScene && trimmed && !trimmed.startsWith("/")) {
-      const { id } = choices;
-      const played = eventQueue.consumeDirectorChoice(id);
-      if (!played) return;
-      void invoke("director_stage_ack", { id, phase: "choice" })
-        .then(() => played)
-        .then(async (ok) => {
-          if (!ok || eventQueue.directorAnswer.value !== id) return;
-          if (eventQueue.chatUnit.value) {
-            await new Promise<void>((resolve) => {
-              const stop = watch([eventQueue.chatUnit, eventQueue.directorAnswer], ([unit, answer]) => {
-                if (!unit || answer !== id) { stop(); resolve(); }
-              });
-            });
-          }
-          if (eventQueue.directorAnswer.value !== id) return;
-          eventQueue.directorAnswer.value = null;
-          send(trimmed, true, screenshot, files);
-        })
-        .catch((error) => {
-          eventQueue.onChoiceAbort?.(id);
-          console.error("提交导演选项失败:", error);
-        })
-        .finally(() => {
-          if (eventQueue.directorAnswer.value === id) eventQueue.directorAnswer.value = null;
-        });
-      clearScreenshot();
-      if (files.length) attachments.value = [];
-      text.value = "";
-      return;
-    }
-    if (choices?.inScene) return;
-    const directorInteraction = afterScene || !!choices;
-    const unit = o?.trackDirectorUnit && !gameStore.runningScript && !trimmed.startsWith("/")
-      ? crypto.randomUUID()
-      : undefined;
-    if (unit) eventQueue.chatUnit.value = {id: unit, generated: false, closing: false};
-    eventQueue.directorChoices.value = null;
+    const script = gameStore.runningScript;
+    const release = script ? undefined : eventQueue.beginPlayback();
+    if (!script && !release) return;
+
+    const historySize = gameStore.dialogHistory.length;
     gameStore.appendGameMessage({
       type: "message",
       displayName: gameStore.userName,
@@ -430,9 +394,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     });
 
     // 剧本模式提交给引擎，否则走自由对话
-    if (gameStore.runningScript) {
-      lastSent.value = null;
-      const script = gameStore.runningScript;
+    if (script) {
       const wasChoice = script.choices.length > 0;
       invoke("script_submit_input", { input: trimmed })
         .then(() => {
@@ -442,6 +404,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
           }
         })
         .catch((error) => {
+          if (script !== gameStore.runningScript) return;
           console.error("发送脚本输入失败:", error);
           gameStore.currentStatus = "input";
           uiStore.showNotification({
@@ -452,41 +415,42 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
           });
         });
     } else {
-      lastSent.value = { text: trimmed, screenshot, attachments: files };
-      hasActiveTurn.value = true;
-      invoke("send_chat_message", {
+      lastSent.value = {
         text: trimmed,
-        directorUnit: unit,
-        directorInteraction,
-        screenshotBase64: screenshot,
+        screenshot: screenshotBase64.value,
+        attachments: files,
+        historySize,
+        restore: hooks?.claim(),
+      };
+      const sent = lastSent.value;
+      invoke<"complete" | "partial" | "failed">("send_chat_turn", {
+        text: trimmed,
+        screenshotBase64: screenshotBase64.value,
         attachments: files.map((f) => f.path),
       })
-        .then(() => {
-          if (unit && eventQueue.chatUnit.value?.id !== unit) eventQueue.onUnitAbort?.(unit);
+        .then(async (generated) => {
+          // 停止可能与生成同时完成，先让停止操作恢复草稿。
+          await sent.stopping;
+          if (sent !== lastSent.value) return;
+          if (generated === "failed") return handleTurnFailed();
+          // 多人对话中每位角色都有结束标记，整轮生成完再等最后一句播完。
+          const result = await eventQueue.waitForPlayback();
+          if (sent !== lastSent.value) return;
+          lastSent.value = null;
+          if (generated === "complete" && result === "complete") hooks?.played(historySize);
         })
         .catch((error) => {
-          if (unit) {
-            if (eventQueue.chatUnit.value?.id !== unit) return;
-            eventQueue.chatUnit.value = null;
-            if (!eventQueue.directorChoices.value) eventQueue.directorChoices.value = choices;
-          }
-        uiStore.showNotification({
-          type: "warning",
-          title: t("game.dialog.noModelTitle"),
-          message: String(error),
-          skipTipsCheck: true,
-        });
-        console.error("发送消息失败:", error);
-        // 请求没进入生成就失败：把文字与截图还回输入框，便于直接重试
-        hasActiveTurn.value = false;
-        suppressClear.value = true;
-        restoreLastSent();
-        lastSent.value = null;
-        gameStore.currentStatus = "input";
-        void nextTick(() => {
-          suppressClear.value = false;
-        });
-      });
+          if (sent !== lastSent.value) return;
+          uiStore.showNotification({
+            type: "warning",
+            title: t("game.dialog.noModelTitle"),
+            message: String(error),
+            skipTipsCheck: true,
+          });
+          console.error("发送消息失败:", error);
+          handleTurnFailed();
+        })
+        .finally(release);
     }
 
     clearScreenshot();
@@ -498,52 +462,38 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   /** 停止本轮生成：后端取消并回滚整轮台词，这里同步前端历史与输入框。 */
   async function stop() {
-    // 连点防护：首次停止完成前忽略重复点击
-    if (isStopping.value) return;
-    isStopping.value = true;
-    suppressClear.value = true;
-    try {
-      const lines = await invoke<GameLineInit[]>("chat_stop");
-      applyRolledBackLines(lines);
-      restoreLastSent();
-      await nextTick();
-    } catch (error) {
-      console.error("停止生成失败:", error);
-    } finally {
-      lastSent.value = null;
-      hasActiveTurn.value = false;
-      suppressClear.value = false;
-      isStopping.value = false;
-    }
+    const sent = lastSent.value;
+    if (!sent || sent.stopping || !isSending.value) return;
+    // 连点停止只回滚一次。
+    sent.stopping = invoke<GameLineInit[]>("chat_stop")
+      .then((lines) => {
+        if (sent === lastSent.value) handleTurnFailed(lines);
+      })
+      .catch((error) => {
+        sent.stopping = undefined;
+        console.error("停止生成失败:", error);
+      });
+    await sent.stopping;
   }
 
-  /**
-   * 后端判定本轮失败并已回滚台词表：同步历史、复位状态并把本轮输入写回。
-   *
-   * 回填保护只覆盖状态复位那一次 watch；之后同类状态再赋值不会再清空，
-   * 因此 nextTick 后即可安全恢复。
-   */
-  async function handleTurnFailed(lines: GameLineInit[]) {
-    // 本轮已由停止入口处理过：只同步历史，不再复位状态或清空回填的输入
-    if (lastSent.value === null) {
-      gameStore.setGameMessages(convertInitLines(lines));
-      hasActiveTurn.value = false;
+  // 生成失败通知带权威台词表。通知未到时按本轮发送前的历史边界回退。
+  function handleTurnFailed(lines?: GameLineInit[]) {
+    const sent = lastSent.value;
+    if (!sent) {
+      if (lines) gameStore.setGameMessages(convertInitLines(lines));
       return;
     }
     suppressClear.value = true;
-    try {
-      applyRolledBackLines(lines);
-      restoreLastSent();
-      await nextTick();
-    } finally {
-      lastSent.value = null;
-      hasActiveTurn.value = false;
-      // 状态切换的 watch 在 nextTick 内已跑过（被抑制），此后同类赋值不会再清空，
-      // 这里即可安全恢复，不必拖到下一次发送。
-      void nextTick(() => {
-        suppressClear.value = false;
-      });
-    }
+    if (lines) gameStore.setGameMessages(convertInitLines(lines));
+    else gameStore.dialogHistory.splice(sent.historySize);
+    eventQueue.clear(eventQueue.getState().paused);
+    uiStore.showCharacterLine = "";
+    gameStore.thinkingLength = 0;
+    sent.restore?.();
+    restoreLastSent(sent);
+    void nextTick(() => {
+      suppressClear.value = false;
+    });
   }
 
   let unlistenTurnFailed: UnlistenFn | null = null;
@@ -576,14 +526,15 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     });
     window.addEventListener("asr-text", onAsrText);
     window.addEventListener("asr-send", onAsrAutoSend);
-    listen<{ lines: GameLineInit[] }>("chat:turn_failed", (e) => {
-      void handleTurnFailed(e.payload?.lines ?? []);
+    listen<{ lines: GameLineInit[] }>("chat:turn_failed", ({ payload }) => {
+      handleTurnFailed(payload.lines);
     }).then((fn) => {
       unlistenTurnFailed = fn;
     });
   });
 
   onUnmounted(() => {
+    restoreSeq++;
     window.removeEventListener("asr-text", onAsrText);
     window.removeEventListener("asr-send", onAsrAutoSend);
     unlistenTurnFailed?.();
@@ -597,7 +548,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     capsuleOpacity,
     stashDraft,
     send: () => send(),
-    sendChoice,
+    submit: send,
     stop,
   };
 }

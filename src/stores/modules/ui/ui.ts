@@ -1,5 +1,7 @@
 // stores/ui.ts
 import { defineStore } from "pinia";
+import { watch } from "vue";
+import type { ScriptAmbientEvent } from "@/types";
 import { useSettingsStore } from "../settings";
 import { saveBgmState } from "../../../api/services/music";
 import { saveAmbientState } from "../../../api/services/ambient";
@@ -45,7 +47,7 @@ interface UIState {
   bgMusicMode: "loop-list" | "loop-single" | "random";
   bgMusicPaused: boolean;
   bgMusicStoped: boolean;
-  /** 背景音乐播放速度倍率（1.0 原速），由剧本 music 事件的 playbackSpeed 设置 */
+  /** 背景音乐播放速度倍率（1.0 原速） */
   bgMusicPlaybackRate: number;
 
   currentSoundEffect: string;
@@ -87,6 +89,8 @@ interface UIState {
   // 「有游戏画面」的场景（/chat、剧本编辑器试玩覆盖层），决定是否允许出声
   gameLayerCount: number;
 }
+
+const audioFileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 // 默认 avatar
 const DEFAULT_AVATAR = "/characters/诺一钦灵/头像.webp";
@@ -546,9 +550,22 @@ export const useUIStore = defineStore("ui", {
 
     // ========== 环境音轨道管理 ==========
 
+    applyAmbientTrack(event: Omit<ScriptAmbientEvent, "type" | "duration">) {
+      if (event.stop) {
+        this.clearAmbientTracks(event.ambientPath, event.fade);
+      } else if (event.ambientPath) {
+        this.addAmbientTrack({
+          src: event.ambientPath,
+          volume: event.volume ?? 100,
+          loop: event.loop ?? true,
+          fade: event.fade ?? true,
+        });
+      }
+    },
+
     /**
      * 添加环境音轨道
-     * 如果已存在相同 src 的轨道则替换，超出上限时移除最早的
+     * 剧本与手动导入的路径可能不同，按文件名替换同一轨道，超出上限时移除最早的
      */
     addAmbientTrack(track: {
       src: string;
@@ -559,16 +576,8 @@ export const useUIStore = defineStore("ui", {
       fade?: boolean;
     }) {
       const MAX_AMBIENT_TRACKS = 8;
-      // 提取文件名用于去重（剧本 Assets 和手动导入可能路径不同但文件相同）
-      const getFileName = (src: string) => {
-        const parts = src.replace(/\\/g, "/").split("/");
-        return parts.pop() || src;
-      };
-      const newFileName = getFileName(track.src);
-      // 按完整路径或文件名去重，剧本指令优先覆盖手动导入
-      this.ambientTracks = this.ambientTracks.filter(
-        (t) => t.src !== track.src && getFileName(t.src) !== newFileName,
-      );
+      const name = audioFileName(track.src);
+      this.ambientTracks = this.ambientTracks.filter((t) => audioFileName(t.src) !== name);
       // 超出上限时移除最早的
       if (this.ambientTracks.length >= MAX_AMBIENT_TRACKS) {
         this.ambientTracks.shift();
@@ -607,17 +616,20 @@ export const useUIStore = defineStore("ui", {
 
     /**
      * 清除环境音轨道
-     * 传入 targetSrc 时按文件名匹配清除指定轨道，否则清除全部
+     * 完整文件名优先，剧本也可以传未解析的路径片段。不指定目标时清除全部。
      */
-    clearAmbientTracks(targetSrc?: string) {
-      if (targetSrc) {
-        // 按文件名匹配清除指定轨道
-        this.ambientTracks = this.ambientTracks.filter(
-          (t) => !t.src.endsWith(targetSrc) && !t.src.includes(targetSrc),
-        );
-      } else {
-        this.ambientTracks = [];
-      }
+    clearAmbientTracks(targetSrc?: string, fade?: boolean) {
+      const name = targetSrc && audioFileName(targetSrc);
+      const exact = name && this.ambientTracks.some((track) => audioFileName(track.src) === name);
+      this.ambientTracks = this.ambientTracks.filter((track) => {
+        if (
+          targetSrc &&
+          (exact ? audioFileName(track.src) !== name : !track.src.includes(targetSrc))
+        )
+          return true;
+        if (fade != null) track.fade = fade;
+        return false;
+      });
     },
 
     // ========== 会话状态持久化 ==========
@@ -672,7 +684,13 @@ export function initUIStore() {
     syncSafeArea();
   });
 
-  const settingsStore = useSettingsStore();
+  watch(
+    () => store.currentBackgroundMusic,
+    () => {
+      store.bgMusicPlaybackRate = 1;
+    },
+    { flush: "sync" },
+  );
   // 使用 getter 获取角色文件夹
   store.loadCharacterTips(store.currentCharacterFolder);
 

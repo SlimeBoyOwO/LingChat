@@ -1,9 +1,8 @@
 //! 按存档读写导演会话。
 
-use sea_orm::DatabaseConnection;
+use sea_orm::{DatabaseConnection, TransactionTrait};
 
 use crate::ai_service::skill_agent::db;
-use crate::ai_service::types::LlmMessage;
 
 use super::DirectorMessage;
 
@@ -35,27 +34,41 @@ pub fn model_to_message(m: &crate::db::entities::agent_message::Model) -> Direct
             .tool_calls
             .as_ref()
             .and_then(|s| serde_json::from_str(s).ok()),
-        tool_call_id: m.tool_call_id.clone(),
+        tool_call_id: if m.role == "tool" {
+            m.tool_call_id.clone()
+        } else {
+            None
+        },
         created_at: m.created_at.to_string(),
     }
 }
 
-/// 落一条导演消息并返回 id；自由对话（没有会话）直接返回 0。
-pub async fn append(
+/// 私聊、成组工具结果和存档副本共用一个事务，提交成功后再更新内存编号。
+pub(super) async fn write_messages(
     db: &DatabaseConnection,
-    conversation_id: Option<i32>,
-    message: &LlmMessage,
-    reasoning: Option<&str>,
-) -> Result<i32, String> {
-    let Some(conversation_id) = conversation_id else {
-        return Ok(0);
-    };
-    db::append_director_message(db, conversation_id, message, reasoning, None).await
-}
-
-pub async fn clear(db: &DatabaseConnection, conversation_id: Option<i32>) -> Result<(), String> {
-    match conversation_id {
-        Some(id) => db::clear_messages(db, id).await,
-        None => Ok(()),
+    id: i32,
+    messages: &mut [DirectorMessage],
+    replace: bool,
+) -> Result<(), String> {
+    let txn = db
+        .begin()
+        .await
+        .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
+    if replace {
+        db::clear_messages(&txn, id).await?;
     }
+    let mut ids = Vec::with_capacity(messages.len());
+    for row in messages.iter() {
+        ids.push(
+            db::insert_message(&txn, id, &row.to_llm(), row.reasoning.as_deref(), None).await?,
+        );
+    }
+    db::touch_conversation(&txn, id).await?;
+    txn.commit()
+        .await
+        .map_err(|e| format!("提交导演消息失败: {e}"))?;
+    for (row, id) in messages.iter_mut().zip(ids) {
+        row.id = id;
+    }
+    Ok(())
 }

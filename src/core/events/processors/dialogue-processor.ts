@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { eventQueue } from "../event-queue";
 import type { IEventProcessor } from "../event-processor";
 import type { ScriptDialogueEvent } from "../../../types";
 import { useGameStore } from "../../../stores/modules/game";
@@ -26,14 +27,11 @@ export default class DialogueProcessor implements IEventProcessor {
     // 更新游戏状态显示对话
     gameStore.currentStatus = "responding";
 
-    // 针对剧本模式，获取角色
-    const roles = gameStore.gameRoles;
+    // 等待角色资料期间可能已读档，旧角色不能再更新画面和历史。
+    const epoch = eventQueue.epoch.value;
     const role = await gameStore.getOrCreateGameRole(event.roleId);
-    if (roles !== gameStore.gameRoles) return;
-    if (!role) {
-      console.warn("角色修改的角色似乎并没有被初始化");
+    if (!role || epoch !== eventQueue.epoch.value || gameStore.gameRoles[event.roleId] !== role)
       return;
-    }
 
     // 用实际展示的历史边界区分回复，不依赖可能被队列跳过的 thinking 事件。
     // 玩家新消息、历史被替换、上一轮结束或消息序号变化，都重新计算情绪次数。

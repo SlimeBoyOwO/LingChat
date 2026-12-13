@@ -247,6 +247,7 @@ async function applyRoles(roleIds: number[], currentRoleId: number | null) {
 async function applyRoleEmotion(roleId: number, emotion: string, originalEmotion: string) {
   try {
     const role = await gameStore.getOrCreateGameRole(roleId);
+    if (!role) return;
     const next = emotion || "正常";
     const nextOrig = originalEmotion || "正常";
     // 仅在变化时写，避免反复触发 Live2D 表情重放 / 立绘重新解析

@@ -67,6 +67,7 @@ pub struct WebInitData {
     pub player_identity: PlayerIdentityInit,
     /// 本局绑定的存档 id（`None` = 还没开存档），前端据此锁定身份切换 UI。
     pub active_save_id: Option<i32>,
+    pub generation: u64,
     /// 当前活跃剧本名（读档/进入剧本模式时非空），供前端还原剧本模式 UI
     pub active_script: Option<String>,
 }
@@ -355,13 +356,11 @@ pub async fn init_game(app: AppHandle) -> Result<WebInitData, String> {
 
 #[tauri::command]
 pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     // 1. 从 DB 加载角色设定
     let state = app.state::<AppState>();
 
     // 1b. 换角色是会话边界：旧剧本必须真正停掉。否则它会一直阻塞在输入通道上，
     super::script::abort_running_script(&app).await;
-    let _generation = state.generation_lock.clone().lock_owned().await;
 
     // 1c. 角色卡绑定了专属玩家身份时自动启用（只改当前身份指针，不生成旁白）。
     if let Err(e) =
@@ -385,9 +384,6 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
             .seed_initial_affection(character_id)
             .await
             .map_err(|e| format!("初始化初始好感度失败: {}", e))?;
-    }
-    if let Some(core) = &state.god_agent {
-        core.director.reset_session().await;
     }
 
     // 3b. 换角色等于开新一局：起算自动存档冷却（此刻不持 ai_service 锁）
@@ -415,7 +411,6 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
 
 #[tauri::command]
 pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
 
     // 清空对话同样是会话边界，先真正停掉在跑的剧本（与切换角色同款收尾）
@@ -433,10 +428,6 @@ pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
             .map_err(|e| format!("重置对话失败: {}", e))?;
     }
 
-    if let Some(core) = &state.god_agent {
-        core.director.reset_session().await;
-    }
-
     // 清空对话等于开新一局：起算自动存档冷却（此刻不持 ai_service 锁）
     state.auto_save_manager.lock().await.arm_grace();
 
@@ -445,6 +436,58 @@ pub async fn clear_conversation(app: AppHandle) -> Result<WebInitData, String> {
         build_web_init_data(&service, &app).await?
     };
     Ok(init)
+}
+
+pub(crate) fn public_content<'a>(
+    attribute: &LineAttribute,
+    sender: Option<i32>,
+    round_id: Option<&str>,
+    content: &'a str,
+) -> Option<&'a str> {
+    if *attribute == LineAttribute::User
+        && let Some(text) = content
+            .strip_prefix(crate::utils::prompt::NARRATION_TAG)
+            .and_then(|s| s.strip_suffix('}'))
+    {
+        match sender {
+            None => return None,
+            // 玩家也可能输入完整的旁白格式，只还原演出明确标记的上屏旁白。
+            Some(0) if round_id == Some("director:narration") => return Some(text.trim()),
+            _ => {},
+        }
+    }
+    Some(content)
+}
+
+/// 台词表转成前端初始化格式（带玩家消息序号）。
+pub(crate) fn to_init_lines(lines: &[GameLine]) -> Vec<GameLineInit> {
+    let seqs = compute_user_message_seqs(lines);
+    lines
+        .iter()
+        .zip(seqs.iter())
+        .filter_map(|(gl, &seq)| {
+            Some(GameLineInit {
+                content: public_content(
+                    gl.attribute(),
+                    gl.sender_role_id(),
+                    gl.base.round_id.as_deref(),
+                    gl.content(),
+                )?
+                .to_owned(),
+                attribute: gl.base.attribute.as_str().to_string(),
+                sender_role_id: gl.base.sender_role_id,
+                display_name: gl.base.display_name.clone(),
+                original_emotion: gl.base.original_emotion.clone(),
+                predicted_emotion: gl.base.predicted_emotion.clone(),
+                action_content: gl.base.action_content.clone(),
+                audio_file: gl.base.audio_file.clone(),
+                perceived_role_ids: gl.perceived_role_ids.clone(),
+                user_message_seq: seq,
+                thinking: gl.base.thinking.clone(),
+                tts_content: gl.base.tts_content.clone(),
+            })
+        })
+        .collect()
 }
 
 /// 为台词列表计算玩家消息序号（1-indexed）。
@@ -478,10 +521,34 @@ pub(crate) async fn build_web_init_data(
         // get_role_settings_by_id 经由 role_manager.get_role 加载角色，好感度随之就绪
         let loaded = service.game_status.lock().await;
         if let Some(role) = loaded.role_manager.get_loaded(cid) {
+            init.clothes_name.clone_from(&role.current_clothes);
             init.affection = Some(role.affection);
             init.negative = Some(role.negative);
         }
         init
+    };
+
+    // 从 session store 恢复上次会话状态（服装、音乐、环境音）
+    let (last_bgm_track, last_bgm_paused, last_bgm_mode, last_ambient_tracks) = {
+        let store = app.store(config::STORE_FILE).ok();
+        let read_str = |key: &str| -> Option<String> {
+            store
+                .as_ref()
+                .and_then(|s| s.get(key))
+                .and_then(|v| v.as_str().map(String::from))
+        };
+        let read_bool = |key: &str| -> Option<bool> {
+            store
+                .as_ref()
+                .and_then(|s| s.get(key))
+                .and_then(|v| v.as_bool())
+        };
+        (
+            read_str(config::session::LAST_BGM_TRACK),
+            read_bool(config::session::LAST_BGM_PAUSED),
+            read_str(config::session::LAST_BGM_MODE),
+            read_str(config::session::LAST_AMBIENT_TRACKS),
+        )
     };
 
     let (
@@ -499,29 +566,11 @@ pub(crate) async fn build_web_init_data(
         player_role_id,
         player_identity,
         active_save_id,
+        generation,
         active_script,
     ) = {
         let mut gs = service.game_status.lock().await;
-        let seqs = compute_user_message_seqs(&gs.line_list);
-        let lines: Vec<GameLineInit> = gs
-            .line_list
-            .iter()
-            .zip(seqs.iter())
-            .map(|(gl, &seq)| GameLineInit {
-                content: gl.base.content.clone(),
-                attribute: gl.base.attribute.as_str().to_string(),
-                sender_role_id: gl.base.sender_role_id,
-                display_name: gl.base.display_name.clone(),
-                original_emotion: gl.base.original_emotion.clone(),
-                predicted_emotion: gl.base.predicted_emotion.clone(),
-                action_content: gl.base.action_content.clone(),
-                audio_file: gl.base.audio_file.clone(),
-                perceived_role_ids: gl.perceived_role_ids.clone(),
-                user_message_seq: seq,
-                thinking: gl.base.thinking.clone(),
-                tts_content: gl.base.tts_content.clone(),
-            })
-            .collect();
+        let lines = to_init_lines(&gs.line_list);
 
         let mut sid = gs.current_scene_id.clone();
 
@@ -564,6 +613,11 @@ pub(crate) async fn build_web_init_data(
                 .as_ref()
                 .and_then(|scene| scene.background.clone()),
         );
+
+        // 全局播放设置优先，旧版存档的曲目仅在首次没有播放记录时使用。
+        if let Some(track) = &last_bgm_track {
+            gs.background_music.clone_from(track);
+        }
 
         // 从 store 恢复场景感知开关
         if let Ok(store) = app.store(config::STORE_FILE)
@@ -613,30 +667,8 @@ pub(crate) async fn build_web_init_data(
             player_role_id,
             player_identity,
             gs.active_save_id,
+            gs.preview_generation,
             active_script,
-        )
-    };
-
-    // 从 session store 恢复上次会话状态（服装、音乐、环境音）
-    let (last_bgm_track, last_bgm_paused, last_bgm_mode, last_ambient_tracks) = {
-        let store = app.store(config::STORE_FILE).ok();
-        let read_str = |key: &str| -> Option<String> {
-            store
-                .as_ref()
-                .and_then(|s| s.get(key))
-                .and_then(|v| v.as_str().map(String::from))
-        };
-        let read_bool = |key: &str| -> Option<bool> {
-            store
-                .as_ref()
-                .and_then(|s| s.get(key))
-                .and_then(|v| v.as_bool())
-        };
-        (
-            read_str(config::session::LAST_BGM_TRACK),
-            read_bool(config::session::LAST_BGM_PAUSED),
-            read_str(config::session::LAST_BGM_MODE),
-            read_str(config::session::LAST_AMBIENT_TRACKS),
         )
     };
 
@@ -660,6 +692,7 @@ pub(crate) async fn build_web_init_data(
         player_role_id,
         player_identity,
         active_save_id,
+        generation,
         active_script,
     };
     Ok(result)
@@ -671,14 +704,6 @@ pub(crate) async fn build_web_init_data(
 
 #[tauri::command]
 pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
-    add_role_to_scene_inner(app, role_id, true).await
-}
-
-pub(crate) async fn add_role_to_scene_inner(
-    app: AppHandle,
-    role_id: i32,
-    narrate: bool,
-) -> Result<JsonValue, String> {
     if role_id == 0 {
         return Err("无法添加玩家角色 (role_id=0)".to_string());
     }
@@ -782,7 +807,8 @@ pub(crate) async fn add_role_to_scene_inner(
         name
     }; // 释放 GameStatus 锁
 
-    if narrate {
+    // Phase 2: 添加旁白台词
+    {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
 
@@ -803,14 +829,6 @@ pub(crate) async fn add_role_to_scene_inner(
 
 #[tauri::command]
 pub async fn remove_role_from_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
-    remove_role_from_scene_inner(app, role_id, true).await
-}
-
-pub(crate) async fn remove_role_from_scene_inner(
-    app: AppHandle,
-    role_id: i32,
-    narrate: bool,
-) -> Result<JsonValue, String> {
     if role_id == 0 {
         return Err("无法移除玩家角色 (role_id=0)".to_string());
     }
@@ -892,7 +910,8 @@ pub(crate) async fn remove_role_from_scene_inner(
         }
     }
 
-    if narrate {
+    // 添加退场旁白
+    {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
 
@@ -1025,4 +1044,21 @@ pub async fn notify_player_entry(app: AppHandle) -> Result<(), String> {
     });
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 旁白格式的玩家原文与演出旁白分别还原() {
+        let text = "{旁白: 保留原文}";
+        let visible = |sender, id| public_content(&LineAttribute::User, sender, id, text);
+        assert_eq!(visible(Some(0), None), Some(text));
+        assert_eq!(
+            visible(Some(0), Some("director:narration")),
+            Some("保留原文")
+        );
+        assert_eq!(visible(None, Some("director:narration")), None);
+    }
 }

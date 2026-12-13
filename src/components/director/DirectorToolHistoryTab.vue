@@ -6,16 +6,19 @@
       </span>
       <button
         class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-white/12 px-2 py-1 text-white/60 transition-colors hover:bg-white/8 hover:text-white/85 disabled:cursor-not-allowed disabled:opacity-40"
-        :disabled="store.loadingTools || !store.available"
+        :disabled="refreshing || !store.available"
         @click="reload"
       >
-        <RefreshCw :size="11" :class="{ 'animate-spin': store.loadingTools }" />
+        <RefreshCw :size="11" :class="{ 'animate-spin': refreshing }" />
         {{ $t("game.director.context.refresh") }}
       </button>
     </div>
 
     <!-- 本轮进行中：流式过程里逐条追加，不落库也能看见 -->
-    <section v-if="store.activeCalls.length > 0" class="shrink-0 px-3 pb-2">
+    <section
+      v-if="store.activeCalls.length > 0"
+      class="max-h-1/2 shrink-0 overflow-y-auto px-3 pb-2"
+    >
       <p class="mb-1 text-[0.64rem] text-white/35">{{ $t("game.director.tools.currentRound") }}</p>
       <ul class="space-y-1">
         <li
@@ -35,18 +38,22 @@
                     : 'border-red-400/40 text-red-300'
               "
             >
-              {{ call.ok === null ? $t("game.director.tools.running") : call.ok ? $t("game.director.tools.ok") : $t("game.director.tools.failed") }}
+              {{
+                call.ok === null
+                  ? $t("game.director.tools.running")
+                  : call.ok
+                    ? $t("game.director.tools.ok")
+                    : $t("game.director.tools.failed")
+              }}
             </span>
           </div>
           <pre
             class="mt-1 max-h-24 overflow-y-auto font-mono text-[0.6rem] break-all whitespace-pre-wrap text-white/45"
-            >{{ prettyJson(JSON.stringify(call.args)) }}</pre
-          >
+            >{{ prettyJson(JSON.stringify(call.args)) }}</pre>
           <pre
             v-if="call.output"
             class="mt-0.5 max-h-28 overflow-y-auto font-mono text-[0.6rem] break-all whitespace-pre-wrap text-white/50"
-            >{{ call.output }}</pre
-          >
+            >{{ call.output }}</pre>
         </li>
       </ul>
     </section>
@@ -56,12 +63,15 @@
         {{ $t("game.director.unavailable.title") }}
       </p>
       <p
-        v-else-if="store.loadingTools && pairs.length === 0"
+        v-else-if="refreshing && pairs.length === 0"
         class="px-2 py-8 text-center text-[0.78rem] text-white/35"
       >
         {{ $t("game.director.context.loading") }}
       </p>
-      <div v-else-if="pairs.length === 0 && store.activeCalls.length === 0" class="px-4 py-10 text-center">
+      <div
+        v-else-if="pairs.length === 0 && store.activeCalls.length === 0"
+        class="px-4 py-10 text-center"
+      >
         <Wrench :size="24" class="mx-auto mb-2 text-white/20" />
         <p class="text-[0.78rem] text-white/45">{{ $t("game.director.empty.tools") }}</p>
         <p class="mt-1 text-[0.68rem] leading-relaxed text-white/30">
@@ -116,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue";
+import { computed, ref } from "vue";
 import { RefreshCw, Wrench } from "@lucide/vue";
 import { useDirectorStore } from "@/stores/modules/director";
 import type { DirectorMessage, DirectorToolCall } from "@/api/services/director";
@@ -125,14 +135,20 @@ const store = useDirectorStore();
 
 /** 工具调用与结果的配对：assistant.tool_calls + 紧随其后的 role=tool 消息 */
 const pairs = computed(() => {
-  const results = new Map<string, DirectorMessage>();
-  for (const m of store.toolHistory) {
-    if (m.role === "tool" && m.toolCallId) results.set(m.toolCallId, m);
-  }
-  const out: { call: DirectorToolCall; result: DirectorMessage | undefined }[] = [];
-  for (const m of store.toolHistory) {
-    if (m.role !== "assistant" || !m.toolCalls) continue;
-    for (const call of m.toolCalls) out.push({ call, result: results.get(call.id) });
+  const out: { call: DirectorToolCall; result?: DirectorMessage }[] = [];
+  const pending = new Map<string, (typeof out)[number]>();
+  for (const message of store.messages) {
+    if (message.role === "tool" && message.toolCallId) {
+      const pair = pending.get(message.toolCallId);
+      if (pair) pair.result = message;
+      continue;
+    }
+    pending.clear();
+    for (const call of message.toolCalls ?? []) {
+      const pair = { call };
+      pending.set(call.id, pair);
+      out.push(pair);
+    }
   }
   return out;
 });
@@ -157,17 +173,13 @@ const prettyJson = (raw: string) => {
   }
 };
 
-function reload() {
-  void store.loadToolHistory();
+const refreshing = ref(false);
+async function reload() {
+  refreshing.value = true;
+  try {
+    await store.loadState();
+  } finally {
+    refreshing.value = false;
+  }
 }
-
-onMounted(() => {
-  if (store.ready && store.available) reload();
-});
-watch(
-  () => store.ready,
-  (ready) => {
-    if (ready && store.available) reload();
-  },
-);
 </script>

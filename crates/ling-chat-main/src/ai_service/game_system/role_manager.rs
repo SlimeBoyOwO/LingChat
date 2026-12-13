@@ -51,14 +51,26 @@ pub struct GameRoleManager {
     /// 记忆窗口内没有 user 消息时，是否在裁切后的首条 assistant 前注入一条 user「继续」
     /// （来自 `AppConfig::memory_inject_continue_user`）。
     memory_inject_continue_user: bool,
-    /// 角色服装覆盖（session store → register_role_by_id 时优先读取）
+    /// 新会话使用的全局服装偏好。
     clothes_overrides: HashMap<i32, String>,
+    /// 仍未载入的角色服装，注册成功时移交给角色。
+    pending_clothes: HashMap<i32, String>,
     /// 角色对另一个角色的认知镜像（subject role id → target role id → 文本）。
     relations: HashMap<i32, HashMap<i32, String>>,
     /// 角色对各目标的初始好感度覆写（同一张关系表）。
     relation_affections: HashMap<i32, HashMap<i32, i32>>,
     /// 全部玩家角色 id；用于把玩家从 AI 角色链路里排除。 TODO：这里判断玩家逻辑比较唐，可以优化
     player_role_ids: HashSet<i32>,
+}
+
+impl GameRole {
+    pub fn change_clothes(&mut self, clothes: &str) -> bool {
+        if self.current_clothes == clothes {
+            return false;
+        }
+        self.current_clothes = clothes.to_owned();
+        true
+    }
 }
 
 impl GameRoleManager {
@@ -89,6 +101,7 @@ impl GameRoleManager {
             memory_limits,
             memory_inject_continue_user,
             clothes_overrides: HashMap::new(),
+            pending_clothes: HashMap::new(),
             relations: HashMap::new(),
             relation_affections: HashMap::new(),
             player_role_ids: HashSet::new(),
@@ -105,17 +118,55 @@ impl GameRoleManager {
     }
 
     pub fn remap_character_costume(&mut self, role_id: i32, old: &str, new: &str) {
-        if self
-            .clothes_overrides
-            .get(&role_id)
-            .is_some_and(|name| name == old)
+        for clothes in [
+            self.clothes_overrides.get_mut(&role_id),
+            self.pending_clothes.get_mut(&role_id),
+            self.loaded_roles
+                .get_mut(&role_id)
+                .map(|role| &mut role.current_clothes),
+        ]
+        .into_iter()
+        .flatten()
         {
-            self.clothes_overrides.insert(role_id, new.into());
+            if clothes == old {
+                *clothes = new.to_owned();
+            }
         }
-        if let Some(role) = self.loaded_roles.get_mut(&role_id)
-            && role.current_clothes == old
-        {
-            role.current_clothes = new.into();
+    }
+
+    pub fn clothes_for(&self, role_id: i32, settings: &CharacterSettings) -> String {
+        if let Some(role) = self.get_loaded(role_id) {
+            return role.current_clothes.clone();
+        }
+        self.pending_clothes
+            .get(&role_id)
+            .or_else(|| self.clothes_overrides.get(&role_id))
+            .or(settings.clothes_name.as_ref())
+            .cloned()
+            .unwrap_or_else(|| "default".into())
+    }
+
+    pub(super) fn snapshot_clothes(&self) -> HashMap<i32, String> {
+        self.loaded_roles
+            .iter()
+            .map(|(id, role)| (*id, role.current_clothes.clone()))
+            .chain(
+                self.pending_clothes
+                    .iter()
+                    .map(|(id, name)| (*id, name.clone())),
+            )
+            .collect()
+    }
+
+    pub(super) fn restore_clothes(&mut self, saved: &HashMap<i32, String>) {
+        self.pending_clothes.clone_from(saved);
+        for (id, role) in &mut self.loaded_roles {
+            role.current_clothes = self
+                .pending_clothes
+                .remove(id)
+                .or_else(|| self.clothes_overrides.get(id).cloned())
+                .or_else(|| role.settings.clothes_name.clone())
+                .unwrap_or_else(|| "default".into());
         }
     }
 
@@ -150,6 +201,7 @@ impl GameRoleManager {
 
     pub fn reset_roles(&mut self) {
         self.loaded_roles.clear();
+        self.pending_clothes.clear();
         self.memory_bank_systems.clear();
         self.relations.clear();
         self.relation_affections.clear();
@@ -283,26 +335,6 @@ impl GameRoleManager {
             self.local_tts.as_ref(),
         );
 
-        tracing::info!(
-            "角色的服装各个优先级的设置如下：{}, {}, {}",
-            self.clothes_overrides
-                .get(&role.id)
-                .map(|s| s.as_str())
-                .unwrap_or("None"),
-            settings.clothes_name.as_deref().unwrap_or("None"),
-            "default"
-        );
-
-        // 服装优先级：session store 覆盖 → settings.yml 默认 → "default"
-        let clothes = self
-            .clothes_overrides
-            .get(&role.id)
-            .cloned()
-            .or_else(|| settings.clothes_name.clone())
-            .unwrap_or_else(|| "default".into());
-
-        tracing::info!("角色 {} 的服装设置为：{}", role.id, clothes);
-
         // 角色认知与初始好感度覆写都存数据库，加载角色时一并取回会话镜像。
         let relation_rows = RoleRepo::load_relations(db, role.id).await?;
         let relations = relation_rows
@@ -321,6 +353,8 @@ impl GameRoleManager {
         self.relations.insert(role.id, relations);
         self.relation_affections.insert(role.id, affections);
 
+        let clothes = self.clothes_for(role.id, &settings);
+        self.pending_clothes.remove(&role.id);
         let new_role = GameRole {
             role_id: Some(role.id),
             worldbook,

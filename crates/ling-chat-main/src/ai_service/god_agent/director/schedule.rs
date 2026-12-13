@@ -1,12 +1,20 @@
+//! 导演唤醒模式与自然聊天单元的完成判定。
+//! 计数只随已生成且播放完的玩家输入推进。
+
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Hash, PartialEq, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Schedule {
     #[default]
     Manual,
-    Fixed { interval: u32, remaining: u32 },
-    SelfScheduled { remaining: Option<u32> },
+    Fixed {
+        interval: u32,
+        remaining: u32,
+    },
+    SelfScheduled {
+        remaining: Option<u32>,
+    },
 }
 
 impl Schedule {
@@ -15,7 +23,10 @@ impl Schedule {
             "manual" => Ok(Self::Manual),
             "fixed" => {
                 let interval = interval.filter(|n| *n > 0).ok_or("固定间隔必须是正整数")?;
-                Ok(Self::Fixed { interval, remaining: interval })
+                Ok(Self::Fixed {
+                    interval,
+                    remaining: interval,
+                })
             },
             "self_scheduled" => Ok(Self::SelfScheduled { remaining: None }),
             _ => Err("未知的导演模式".into()),
@@ -35,7 +46,10 @@ impl Schedule {
 
     pub fn complete_unit(&mut self) -> bool {
         match self {
-            Self::Fixed { interval, remaining } if *interval > 0 => {
+            Self::Fixed {
+                interval,
+                remaining,
+            } if *interval > 0 => {
                 *remaining = remaining.saturating_sub(1);
                 if *remaining == 0 {
                     *remaining = *interval;
@@ -53,61 +67,9 @@ impl Schedule {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ChatUnit {
-    pub id: String,
-    pub generation: u64,
-    pub director_interaction: bool,
-    pub generated: Option<bool>,
-    pub at_boundary: bool,
-    pub choice_answered: bool,
-    pub cancelled: bool,
-}
-
-impl ChatUnit {
-    pub fn claim_boundary(&mut self, id: &str) -> bool {
-        if self.id != id || self.generated.is_none() || self.cancelled || self.at_boundary {
-            return false;
-        }
-        self.at_boundary = true;
-        true
-    }
-
-    pub fn counts_for_schedule(&self) -> bool {
-        self.generated == Some(true) && !self.director_interaction
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn 仅匹配且未取消的完成单元能领取一次边界() {
-        let mut unit = ChatUnit {
-            id: "当前档".into(),
-            generation: 2,
-            director_interaction: false,
-            generated: None,
-            at_boundary: false,
-            choice_answered: false,
-            cancelled: false,
-        };
-        assert!(!unit.claim_boundary("当前档"));
-        unit.generated = Some(true);
-        assert!(!unit.claim_boundary("旧档"));
-        unit.cancelled = true;
-        assert!(!unit.claim_boundary("当前档"));
-        unit.cancelled = false;
-        assert!(unit.claim_boundary("当前档"));
-        assert!(!unit.claim_boundary("当前档"));
-        assert!(unit.counts_for_schedule());
-        unit.director_interaction = true;
-        assert!(!unit.counts_for_schedule());
-        unit.director_interaction = false;
-        unit.generated = Some(false);
-        assert!(!unit.counts_for_schedule());
-    }
 
     #[test]
     fn 固定间隔到期后恢复用户间隔() {

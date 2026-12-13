@@ -35,12 +35,16 @@ export const actions = {
     }
   },
 
-  async getOrCreateGameRole(this: GameState, role_id: number): Promise<GameRole> {
-    const roles = this.gameRoles;
-    if (roles[role_id]) return roles[role_id];
+  async getOrCreateGameRole(this: GameState, role_id: number): Promise<GameRole | undefined> {
+    if (this.gameRoles[role_id]) {
+      return this.gameRoles[role_id];
+    }
     try {
+      const { gameRoles, generation } = this;
       const roleInfo = await getRoleInfo(role_id);
-      roles[role_id] = {
+      if (gameRoles !== this.gameRoles || generation !== this.generation) return;
+      if (roleInfo.character_id !== role_id) throw new Error("加载的角色 ID 与请求不匹配");
+      this.gameRoles[role_id] ??= {
         roleId: roleInfo.character_id,
         roleName: roleInfo.ai_name,
         roleSubTitle: roleInfo.ai_subtitle,
@@ -65,7 +69,7 @@ export const actions = {
         originalEmotion: "正常",
         show: true,
       };
-      return roles[role_id];
+      return this.gameRoles[role_id];
     } catch (error) {
       console.error("游戏角色信息获取失败:", error);
       throw error;
@@ -244,6 +248,7 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   state.playerPrompt = gameInfo.player_identity?.prompt ?? "";
   state.userName = gameInfo.player_identity?.name || characterInfo.user_name;
   state.userSubtitle = gameInfo.player_identity?.subtitle ?? characterInfo.user_subtitle;
+  state.generation = gameInfo.generation;
   state.activeSaveId = gameInfo.active_save_id ?? null;
 
   uiStore.currentPresentPic = "";
@@ -334,10 +339,7 @@ export function convertInitLines(lines: GameLineInit[]): GameMessage[] {
     (line) =>
       line.attribute !== "system" &&
       line.attribute !== "tool" &&
-      !(line.attribute === "assistant" && line.content.trim() === "") &&
-      !(line.attribute === "user" &&
-        line.sender_role_id == null &&
-        /^\{旁白:[^}]*\}$/.test(line.content.trim())),
+      !(line.attribute === "assistant" && line.content.trim() === ""),
   );
 
   return filtered.map((line, index, array) => {

@@ -20,7 +20,7 @@ use crate::ai_service::types::ToolDefinition;
 
 pub const SEARCH_MUSIC: &str = "search_music";
 pub const SWITCH_MUSIC: &str = "switch_music";
-const AGENT_PICK_EVENT: &str = "smart-music:agent-pick";
+pub(crate) const AGENT_PICK_EVENT: &str = "smart-music:agent-pick";
 
 /// 有描述的曲目超过这个数时改走向量检索，否则直接全部给出。
 pub const DEFAULT_RAG_THRESHOLD: usize = 10;

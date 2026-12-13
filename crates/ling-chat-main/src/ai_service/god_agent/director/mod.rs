@@ -1,17 +1,17 @@
 //! 导演 Agent：上帝 Agent 的交互会话分支。
 //!
 //! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向，导演可调用剧本事件工具改动舞台。
-//! 与上帝 Agent 共用同一个 LLM 槽位，会话绑定当前存档（自由对话只在内存）。
+//! 与上帝 Agent 共用同一个 LLM 槽位，私聊在首次保存前暂存于内存，之后随存档读写。
 //!
 //! 层间单向依赖：界面 → 接口 → 状态/工具 → 循环 → 拼接。
 
 mod chat_events;
-pub mod schedule;
-mod context;
+pub(crate) mod context;
 pub mod core;
 pub mod event_tools;
 pub mod playback;
 pub mod run;
+pub mod schedule;
 pub mod session;
 pub mod tools;
 
@@ -20,13 +20,25 @@ use serde::Serialize;
 use crate::ai_service::types::ToolCall;
 
 pub use context::AssembledSystem;
-pub use core::{DirectorAgent, DirectorSession, TurnContext};
+pub use core::{DirectorAgent, DirectorSession};
 pub use tools::director_registry;
 
 /// 一次导演对话请求的事件流，经 tauri::ipc::Channel 推送前端。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DirectorAgentEvent {
+    Schedule {
+        schedule: schedule::Schedule,
+    },
+    /// 插播指令与工具结果共用当前私聊的有序消息流。
+    Stage {
+        id: String,
+        generation: u64,
+        phase: &'static str,
+        step: usize,
+        events: Vec<serde_json::Value>,
+        cancelled: bool,
+    },
     Status {
         content: String,
     },
@@ -61,6 +73,7 @@ pub enum DirectorAgentEvent {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorMessage {
+    /// 自由聊天未落库时为 0，绑定存档后使用数据库编号。
     pub id: i32,
     pub role: String,
     pub content: String,
@@ -82,14 +95,15 @@ impl DirectorMessage {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorState {
+    /// 当前是否有可用模型。
     pub available: bool,
-    /// 是否绑定存档（false 表示消息只在内存）。
-    pub save_bound: bool,
+    pub save_title: Option<String>,
     pub save_id: Option<i32>,
     pub running: bool,
+    pub active_id: Option<String>,
     pub messages: Vec<DirectorMessage>,
     pub persistence_error: Option<String>,
     pub schedule: schedule::Schedule,
@@ -97,6 +111,7 @@ pub struct DirectorState {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ContextSection {
+    /// 提示词分段标识，供侧栏按来源展示。
     pub key: String,
     pub title: String,
     pub content: String,
@@ -105,6 +120,7 @@ pub struct ContextSection {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextMessage {
+    /// 实际提交给模型的消息角色。
     pub role: String,
     pub content: Option<String>,
     #[serde(rename = "tool_calls")]
@@ -116,6 +132,7 @@ pub struct ContextMessage {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextStats {
+    /// 系统提示词长度，用于查看上下文裁剪结果。
     pub system_chars: usize,
     pub history_chars: usize,
     pub message_count: usize,
@@ -133,12 +150,7 @@ pub struct DirectorContext {
     pub model: Option<String>,
     pub system_prompt: String,
     pub sections: Vec<ContextSection>,
+    /// 实际请求中的历史消息及工具消息。
     pub messages: Vec<ContextMessage>,
     pub stats: ContextStats,
-}
-
-
-pub(crate) fn request_tag(id: &str) -> Option<&str> {
-    id.strip_prefix("director:")?;
-    Some(id.match_indices(':').nth(1).map_or(id, |(at, _)| &id[..at]))
 }

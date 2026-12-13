@@ -45,6 +45,7 @@ pub struct ScreenshotCaptureState {
 /// `token` 让 `chat_stop` 协作式中止生成；`snapshot_len` 是回滚 `line_list` 的目标长度，
 /// 由生成任务在写入本轮第一条台词之前填入，`usize::MAX` 表示尚未取到（只取消不回滚）。
 pub struct ChatCancelHandle {
+    pub generation: u64,
     pub token: tokio_util::sync::CancellationToken,
     pub snapshot_len: Arc<std::sync::atomic::AtomicUsize>,
 }

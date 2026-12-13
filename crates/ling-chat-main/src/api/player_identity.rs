@@ -313,6 +313,7 @@ pub async fn delete_player_identity(app: AppHandle, role_id: i32) -> Result<(), 
                 gs.persist_lines_if_bound(&state.db).await;
             },
             None => {
+                gs.advance_context();
                 gs.player.player_role_id = None;
                 gs.player.relations.clear();
             },
@@ -496,9 +497,7 @@ pub async fn start_new_game_with_identity(
     app: AppHandle,
     role_id: i32,
 ) -> Result<WebInitData, String> {
-    let _director_guard = crate::api::director::lock_session_replacement(&app).await?;
     let state = app.state::<AppState>();
-    let _generation = state.generation_lock.clone().lock_owned().await;
     let (_, card) = player_role_and_card(&state, role_id).await?;
 
     let app_config = AppConfig::load(&app).unwrap_or_default();
@@ -532,9 +531,6 @@ pub async fn start_new_game_with_identity(
         .init_game_status(character_id, prompt_options)
         .await
         .map_err(|e| format!("开始新对话失败: {e}"))?;
-    if let Some(core) = &state.god_agent {
-        core.director.reset_session().await;
-    }
     if let Some(cid) = character_id {
         service
             .seed_initial_affection(cid)

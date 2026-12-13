@@ -3,7 +3,7 @@ import { initializeDirectorPlayback } from "./director-playback";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { eventQueue } from "../core/events/event-queue";
-import type { ScriptEventType } from "../types";
+import type { ScriptAmbientEvent, ScriptEventType } from "../types";
 import { useAdventureStore } from "../stores/modules/adventure";
 import { useUIStore } from "../stores/modules/ui/ui";
 import { useGameStore } from "../stores/modules/game";
@@ -53,10 +53,71 @@ function isStalePreviewReply(payload: Record<string, unknown>): boolean {
   return !store.previewing || store.previewGeneration !== gen;
 }
 
+function listenRoleChanges(refreshAffection: boolean) {
+  const stale = (generation?: number) =>
+    generation != null && generation < useGameStore().generation;
+  listen<{ roleId: number; clothesName: string; generation?: number }>(
+    "character:clothes-changed",
+    ({ payload }) => {
+      if (stale(payload.generation)) return;
+      const role = useGameStore().gameRoles[payload.roleId];
+      if (role) role.clothesName = payload.clothesName;
+    },
+  );
+
+  listen("character:switch", async (event) => {
+    const payload = event.payload as { roleId: number; generation?: number };
+    if (stale(payload.generation)) return;
+    const gameStore = useGameStore();
+    const uiStore = useUIStore();
+    // 先确保角色数据已加载（立绘/名字都从这里取）
+    const generation = gameStore.generation;
+    const role = await gameStore.getOrCreateGameRole(payload.roleId);
+    if (
+      !role ||
+      generation !== gameStore.generation ||
+      gameStore.gameRoles[payload.roleId] !== role
+    )
+      return;
+    gameStore.currentInteractRoleId = payload.roleId;
+    if (!gameStore.presentRoleIds.includes(payload.roleId)) {
+      gameStore.presentRoleIds = [payload.roleId];
+    }
+    // 同步主界面/桌宠标题（对话中名字由 currentInteractRole 驱动，已覆盖）
+    uiStore.showCharacterTitle = role.roleName;
+    uiStore.showCharacterSubtitle = role.roleSubTitle;
+    if (!refreshAffection) return;
+    try {
+      const all = await getAffection();
+      if (generation !== gameStore.generation || gameStore.gameRoles[payload.roleId] !== role)
+        return;
+      for (const [roleId, values] of Object.entries(all)) {
+        const r = gameStore.gameRoles[Number(roleId)];
+        if (r) {
+          r.affection = values;
+          r.negative = values.negative;
+        }
+      }
+    } catch (e) {
+      console.warn("[Affection] 切换角色后刷新好感度失败:", e);
+    }
+  });
+}
+
 export function initializeTauriEventListeners() {
-  initializeDirectorPlayback();
+  // 主入口在注册事件后安装 Pinia。
+  queueMicrotask(initializeDirectorPlayback);
   const currentWindow = getCurrentWindow();
   const mainWindow = currentWindow.label === "main" ? currentWindow : null;
+
+  listen<number>("game:runtime-replaced", ({ payload: generation }) => {
+    const game = useGameStore();
+    if (generation <= game.generation) return;
+    game.generation = generation;
+    const paused = eventQueue.getState().paused;
+    eventQueue.clear();
+    if (!paused) eventQueue.resume();
+  });
 
   listen("ai:reply", (event) => {
     const payload = event.payload as Record<string, unknown>;
@@ -440,6 +501,8 @@ export function initializeTauriEventListeners() {
   });
 
   listen("script:modify-character", (event) => {
+    const { generation } = event.payload as { generation?: number };
+    if (generation != null && generation !== useGameStore().generation) return;
     eventQueue.addEvent(asEvent(event.payload, { type: "modify_character", defaultDuration: 0 }));
   });
 
@@ -466,35 +529,7 @@ export function initializeTauriEventListeners() {
     eventQueue.addEvent(asEvent(event.payload, { type: "free_dialogue", defaultDuration: 0 }));
   });
 
-  // === God Agent multi-dialogue event ===
-
-  listen("character:switch", async (event) => {
-    const payload = event.payload as { type: string; roleId: number; characterName: string };
-    console.log("[Tauri] 收到 character:switch", payload);
-    const gameStore = useGameStore();
-    const uiStore = useUIStore();
-    // 先确保角色数据已加载（立绘/名字都从这里取）
-    const role = await gameStore.getOrCreateGameRole(payload.roleId);
-    gameStore.currentInteractRoleId = payload.roleId;
-    if (!gameStore.presentRoleIds.includes(payload.roleId)) {
-      gameStore.presentRoleIds = [payload.roleId];
-    }
-    // 同步主界面/桌宠标题（对话中名字由 currentInteractRole 驱动，已覆盖）
-    uiStore.showCharacterTitle = role.roleName;
-    uiStore.showCharacterSubtitle = role.roleSubTitle;
-    try {
-      const all = await getAffection();
-      for (const [roleId, values] of Object.entries(all)) {
-        const r = gameStore.gameRoles[Number(roleId)];
-        if (r) {
-          r.affection = values;
-          r.negative = values.negative;
-        }
-      }
-    } catch (e) {
-      console.warn("[Affection] 切换角色后刷新好感度失败:", e);
-    }
-  });
+  listenRoleChanges(true);
 
   // === LLM 工具事件（场景 / 换装 / 信纸） ===
 
@@ -512,11 +547,12 @@ export function initializeTauriEventListeners() {
     const payload = event.payload as {
       type: string;
       effect: string;
+      generation?: number;
       duration?: number;
       layer?: string;
       source?: string;
     };
-    console.log("[Tauri] 收到 ambient:effect", payload);
+    if (payload.generation != null && payload.generation !== useGameStore().generation) return;
     const settings = useSettingsStore();
     if (payload.source === "manual") {
       if (isWeatherEffect(payload.effect)) {
@@ -544,6 +580,28 @@ export function initializeTauriEventListeners() {
     }
   });
 
+  listen<{ imagePath: string; transition?: number; generation: number }>(
+    "scene:background",
+    ({ payload }) => {
+      if (payload.generation !== useGameStore().generation) return;
+      const ui = useUIStore();
+      ui.currentBackgroundTransition = (payload.transition ?? 1) * 1000;
+      ui.setCurrentBackground(payload.imagePath);
+    },
+  );
+
+  listen<{ soundPath: string; generation: number }>("sound:play", ({ payload }) => {
+    if (payload.generation === useGameStore().generation)
+      useUIStore().currentSoundEffect = payload.soundPath;
+  });
+
+  listen<Omit<ScriptAmbientEvent, "type" | "duration"> & { generation: number }>(
+    "ambient:track",
+    ({ payload }) => {
+      if (payload.generation === useGameStore().generation) useUIStore().applyAmbientTrack(payload);
+    },
+  );
+
   listen("scene:switch", (event) => {
     const payload = event.payload as { type: string; scene: SceneInfo };
     console.log("[Tauri] 收到 scene:switch", payload);
@@ -551,13 +609,6 @@ export function initializeTauriEventListeners() {
     const uiStore = useUIStore();
     gameStore.setCurrentScene(payload.scene);
     uiStore.setCurrentBackground(payload.scene.background ?? "");
-  });
-
-  listen("character:clothes-changed", (event) => {
-    const payload = event.payload as { roleId: number; clothesName: string };
-    console.log("[Tauri] 收到 character:clothes-changed", payload);
-    const role = useGameStore().gameRoles[payload.roleId];
-    if (role) role.clothesName = payload.clothesName;
   });
 
   listen("character:full-switch", (event) => {
@@ -597,25 +648,11 @@ export function initializeTauriEventListeners() {
 }
 
 export function initializeCastWindowListeners() {
-  listen("character:switch", async (event) => {
-    const payload = event.payload as { type: string; roleId: number; characterName: string };
-    const gameStore = useGameStore();
-    const uiStore = useUIStore();
-    const role = await gameStore.getOrCreateGameRole(payload.roleId);
-    gameStore.currentInteractRoleId = payload.roleId;
-    if (!gameStore.presentRoleIds.includes(payload.roleId)) {
-      gameStore.presentRoleIds = [payload.roleId];
-    }
-    uiStore.showCharacterTitle = role.roleName;
-    uiStore.showCharacterSubtitle = role.roleSubTitle;
+  listen<number>("game:runtime-replaced", ({ payload }) => {
+    const game = useGameStore();
+    game.generation = Math.max(game.generation, payload);
   });
-
-  // 与主窗口同一份处理：投屏窗口的 store 是独立实例，必须自己接一次
-  listen("character:clothes-changed", (event) => {
-    const payload = event.payload as { roleId: number; clothesName: string };
-    const role = useGameStore().gameRoles[payload.roleId];
-    if (role) role.clothesName = payload.clothesName;
-  });
+  listenRoleChanges(false);
 
   listen("scene:switch", (event) => {
     const payload = event.payload as { type: string; scene: SceneInfo };

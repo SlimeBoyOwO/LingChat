@@ -221,20 +221,27 @@ const onStarfieldReady = (instance: any): void => {
 // currentSoundEffect 存原始路径（与 music/ambient 同一约定），在此统一转换
 watch(
   () => uiStore.currentSoundEffect,
-  (rawPath: string | null | undefined) => {
+  (rawPath, _, onCleanup) => {
     if (soundEffectPlayer.value && rawPath && rawPath !== "None") {
-      // 重置 src 确保相同路径的重复事件也能触发播放
+      const generation = gameStore.generation;
+      let stale = false;
+      onCleanup(() => {
+        stale = true;
+      });
       soundEffectPlayer.value.pause();
       soundEffectPlayer.value.currentTime = 0;
       soundEffectPlayer.value.src = "";
       void toPlayableMediaUrl(rawPath)
         .then((url) => {
-          if (!soundEffectPlayer.value) return;
+          if (stale || generation !== gameStore.generation || !soundEffectPlayer.value) return;
           soundEffectPlayer.value.src = url;
           soundEffectPlayer.value.load();
           soundEffectPlayer.value.play().catch(() => {});
         })
-        .catch((e) => console.warn("音效加载失败:", rawPath, e));
+        .catch((e) => console.warn("音效加载失败:", rawPath, e))
+        .finally(() => {
+          if (!stale) uiStore.currentSoundEffect = "None";
+        });
     }
   },
 );
@@ -272,7 +279,7 @@ const srcOf = (d: { src: string; id: string }) =>
 // 同步 store 轨道到 displayTracks：新增则挂载，移除则标记离场触发淡出
 watch(
   () => uiStore.ambientTracks,
-  (newTracks) => {
+  (newTracks, oldTracks) => {
     const storeIds = new Set(newTracks.map((t) => t.id));
     // 新增或同步已有（非离场）
     for (const t of newTracks) {
@@ -300,7 +307,10 @@ watch(
     }
     // store 中已移除的标记离场，由组件淡出后回调清理
     for (const d of displayTracks.value) {
-      if (!storeIds.has(d.id) && !d.stopped) d.stopped = true;
+      if (!storeIds.has(d.id) && !d.stopped) {
+        d.fade = oldTracks?.find((t) => t.id === d.id)?.fade ?? d.fade;
+        d.stopped = true;
+      }
     }
   },
   // immediate：挂载前已在 store 里的轨道（启动恢复、从桌宠或主菜单回来）也要接上

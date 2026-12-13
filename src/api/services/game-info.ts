@@ -87,6 +87,7 @@ export interface WebInitData {
   /** 当前「我的身份」对应的玩家角色 id（null = 未选择，使用合成默认身份） */
   player_role_id?: number | null;
   player_identity?: PlayerIdentityInit;
+  generation: number;
   /** 本局绑定的存档 id（null = 还没开存档） */
   active_save_id?: number | null;
   /** 读档恢复时后端续跑的剧本显示名（null = 存档无剧本进度） */

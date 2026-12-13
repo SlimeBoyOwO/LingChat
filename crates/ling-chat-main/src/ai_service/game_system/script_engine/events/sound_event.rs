@@ -13,6 +13,7 @@ use crate::ai_service::game_system::script_engine::responses::{
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
+use crate::ai_service::message_system::events::emit;
 
 pub struct SoundEvent {
     sound_path: String,
@@ -55,7 +56,7 @@ impl ScriptEvent for SoundEvent {
             sound_path: resolved,
             duration: self.duration,
         };
-        ctx.emit_stage_event(SCRIPT_SOUND, &payload)?;
+        let _ = emit(ctx.app, SCRIPT_SOUND, &payload);
 
         tracing::info!("[SoundEvent] SFX: {}", self.sound_path);
         Ok(None)

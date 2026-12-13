@@ -39,6 +39,7 @@ use crate::ai_service::message_system::responses::{ReplyResponse, event_names};
 use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::tools::tool_loop::stream_with_tool_loop;
 use crate::ai_service::translator::Translator;
+use crate::ai_service::tts::VoiceMaker;
 use crate::ai_service::types::{LineAttributeExt, LineBase, LlmMessage};
 use crate::api::data_dir;
 use crate::config::AppConfig;
@@ -120,6 +121,15 @@ impl MessageGenerator {
     ///
     /// 在多人自由对话模式下（God Agent 激活），会自动循环生成多轮 NPC 对话。
     pub async fn process_message(&self, user_message: Option<String>) -> Result<String> {
+        self.process_message_with_handoff(user_message, || {}).await
+    }
+
+    /// 最后一位角色已发出收尾句且选角交还玩家时，允许输入框结束本轮等待。
+    pub(crate) async fn process_message_with_handoff(
+        &self,
+        user_message: Option<String>,
+        on_handoff: impl FnOnce(),
+    ) -> Result<String> {
         // 1. 处理用户消息
         let user_ctx = self.handle_user_message(user_message.as_deref()).await?;
 
@@ -200,7 +210,7 @@ impl MessageGenerator {
                 let gs = self.deps.game_status.lock().await;
                 gs.line_list.len()
             };
-            let round_acc = self
+            let (round_acc, published_final) = self
                 .execute_pipeline(
                     context,
                     original_msg,
@@ -239,6 +249,14 @@ impl MessageGenerator {
             let (should_continue, _next_role) =
                 self.god_agent_post_select(consecutive_npc_rounds).await?;
             if !should_continue {
+                if published_final
+                    && landed_lines > 0
+                    && !round_acc.trim().is_empty()
+                    && !self.deps.cancel_token.is_cancelled()
+                    && self.deps.game_status.lock().await.preview_generation == self.deps.generation
+                {
+                    on_handoff();
+                }
                 break;
             }
         }
@@ -281,7 +299,9 @@ impl MessageGenerator {
         let message = LlmMessage::user(notification);
         recall.append_context(message.clone());
         context.push(message);
-        self.execute_pipeline(context, "", None, None, recall).await
+        self.execute_pipeline(context, "", None, None, recall)
+            .await
+            .map(|(text, _)| text)
     }
 
     // ============================================================
@@ -296,7 +316,7 @@ impl MessageGenerator {
         user_msg_seq: Option<u32>,
         tool_hint: Option<&god_tool_hint::ToolHint>,
         recall: Arc<RecallSession>,
-    ) -> Result<String> {
+    ) -> Result<(String, bool)> {
         if !self.deps.suppress_thinking {
             events::emit_thinking(&self.deps.app, true);
         }
@@ -334,7 +354,7 @@ impl MessageGenerator {
         user_message_seq: Option<u32>,
         tool_hint: Option<&god_tool_hint::ToolHint>,
         recall: Arc<RecallSession>,
-    ) -> Result<String> {
+    ) -> Result<(String, bool)> {
         let role_name = {
             let mut gs = self.deps.game_status.lock().await;
             anyhow::ensure!(recall.matches(&gs), "当前会话已变化，取消旧请求");
@@ -554,7 +574,7 @@ impl MessageGenerator {
 
         // 取消的回合：消费端已收口，跳过工具回填与记忆刷新，交给 chat_stop 统一回滚。
         if self.deps.cancel_token.is_cancelled() {
-            return Ok(acc);
+            return Ok((acc, false));
         }
 
         // 流已消费完毕：每轮工具消息与前导组都完整了，按组回填。
@@ -621,7 +641,7 @@ impl MessageGenerator {
             events::emit_status_reset(&self.deps.app);
         }
 
-        Ok(acc)
+        Ok((acc, published_final))
     }
 }
 
@@ -845,18 +865,22 @@ async fn prepare_sentence(
     }
 
     // 2. 富化：翻译 + 语音
-    enrich_segments(deps, &mut segments).await?;
+    let speaker = {
+        let gs = deps.game_status.lock().await;
+        Speaker::capture(&gs, gs.current_role_id)
+    };
+    enrich_segments(&deps.translator, &speaker, &mut segments).await?;
 
     // 3. 构建前端响应
     let mut response = build_reply_response(
-        deps,
+        speaker,
         &segments,
         user_message,
         is_final,
         user_message_seq,
         overrides,
-    )
-    .await?;
+    );
+    response.preview_gen = deps.is_preview.then_some(deps.generation);
 
     // 3.5 最终句：快照本轮思考链，挂载到响应与台词行（供历史对话展示思考过程）
     if is_final {
@@ -919,34 +943,54 @@ fn needs_japanese_translation(segments: &[EmotionSegment]) -> bool {
     })
 }
 
-/// Step B: 翻译与语音生成。
-async fn enrich_segments(deps: &SentenceDeps, segments: &mut [EmotionSegment]) -> Result<()> {
-    let (voice_maker, tts_type, voice_lang) = {
-        let gs = deps.game_status.lock().await;
-        gs.current_role_id
-            .and_then(|rid| {
-                gs.role_manager.get_loaded(rid).map(|role| {
-                    (
-                        role.voice_maker.clone(),
-                        role.settings.tts_type.clone().unwrap_or_default(),
-                        role.settings.voice_lang.clone().unwrap_or_default(),
-                    )
-                })
-            })
-            .unwrap_or_default()
-    };
+/// 同一句的显示身份和语音配置在翻译前一起捕获，允许其他角色随后接话。
+pub(crate) struct Speaker {
+    role_id: Option<i32>,
+    name: Option<String>,
+    voice: Option<VoiceMaker>,
+    tts_type: String,
+    language: String,
+}
 
-    let translation_language = tts_translation_language(&tts_type, &voice_lang).or_else(|| {
-        if voice_lang == "ja" && needs_japanese_translation(segments) {
-            Some("ja")
-        } else {
-            None
+impl Speaker {
+    pub(crate) fn capture(gs: &GameStatus, role_id: Option<i32>) -> Self {
+        let role = role_id.and_then(|id| gs.role_manager.get_loaded(id));
+        Self {
+            role_id,
+            name: role.and_then(|r| r.display_name.clone()),
+            voice: role.and_then(|r| r.voice_maker.clone()),
+            tts_type: role
+                .and_then(|r| r.settings.tts_type.clone())
+                .unwrap_or_default(),
+            language: role
+                .and_then(|r| r.settings.voice_lang.clone())
+                .unwrap_or_default(),
         }
-    });
+    }
+
+    pub(crate) fn has_voice(&self) -> bool {
+        self.voice.is_some()
+    }
+}
+
+/// Step B: 翻译与语音生成。
+pub(crate) async fn enrich_segments(
+    translator: &Translator,
+    speaker: &Speaker,
+    segments: &mut [EmotionSegment],
+) -> Result<()> {
+    let voice_lang = speaker.language.as_str();
+    let translation_language =
+        tts_translation_language(&speaker.tts_type, voice_lang).or_else(|| {
+            if voice_lang == "ja" && needs_japanese_translation(segments) {
+                Some("ja")
+            } else {
+                None
+            }
+        });
 
     if let Some(target_lang) = translation_language {
-        let translated = deps
-            .translator
+        let translated = translator
             .translate_segments_to(segments, true, target_lang)
             .await?;
         if !translated {
@@ -957,7 +1001,7 @@ async fn enrich_segments(deps: &SentenceDeps, segments: &mut [EmotionSegment]) -
         }
     }
 
-    if let Some(vm) = voice_maker {
+    if let Some(vm) = &speaker.voice {
         vm.generate_voice_files(segments).await;
     }
 
@@ -965,33 +1009,18 @@ async fn enrich_segments(deps: &SentenceDeps, segments: &mut [EmotionSegment]) -
 }
 
 /// Step C: 构建 ReplyResponse（含角色信息填充）。
-async fn build_reply_response(
-    deps: &SentenceDeps,
+pub(crate) fn build_reply_response(
+    speaker: Speaker,
     segments: &[EmotionSegment],
     user_message: &str,
     is_final: bool,
     user_message_seq: Option<u32>,
     overrides: &ReplyOverrides,
-) -> Result<ReplyResponse> {
-    // 从 GameStatus 取当前角色信息
-    let role_info: Option<(Option<String>, Option<i32>)> = {
-        let gs = deps.game_status.lock().await;
-        gs.current_role_id.map(|rid| {
-            // 角色未加载（如工具刚切换）时也保留 rid，
-            // 让前端能按 role_id 自行加载，而不是丢成 None 被丢弃
-            let name = gs
-                .role_manager
-                .get_loaded(rid)
-                .and_then(|role| role.display_name.clone());
-            (name, Some(rid))
-        })
-    };
-
+) -> ReplyResponse {
     let first = &segments[0];
-    let (character, role_id) = match role_info {
-        Some((name, rid)) => (name.or(first.character.clone()), rid),
-        None => (first.character.clone(), first.role_id),
-    };
+    // 工具刚切换角色时即使资料尚未载入，也要保留角色编号供前端加载。
+    let character = speaker.name.or_else(|| first.character.clone());
+    let role_id = speaker.role_id.or(first.role_id);
 
     let mut response = ReplyResponse::new_reply();
     response.character = character;
@@ -1026,13 +1055,6 @@ async fn build_reply_response(
     response.original_message = user_message.to_string();
     response.is_final = is_final;
     response.user_message_seq = user_message_seq;
-    // 试玩标记：前端据此丢弃中止后迟到的流式回复（非试玩为 None，不序列化）
-    response.preview_gen = if deps.is_preview {
-        Some(deps.generation)
-    } else {
-        None
-    };
-
     // 固定台词覆盖：dialogue 事件传入显示名/副标题/时长，生成路径全为默认值
     if let Some(dn) = &overrides.display_name {
         response.display_name = Some(dn.clone());
@@ -1042,7 +1064,24 @@ async fn build_reply_response(
     }
     response.duration = overrides.duration.unwrap_or(-1.0);
 
-    Ok(response)
+    response
+}
+
+pub(crate) fn assistant_line(response: &ReplyResponse) -> LineBase {
+    LineBase {
+        content: response.message.clone(),
+        sender_role_id: response.role_id,
+        original_emotion: Some(response.original_tag.clone()),
+        predicted_emotion: Some(response.emotion.clone()),
+        tts_content: response.tts_text.clone(),
+        action_content: response.motion_text.clone(),
+        audio_file: response.audio_file.clone(),
+        thinking: response.thinking.clone(),
+        // 优先使用覆盖的显示名（dialogue 事件），生成路径 display_name 为 None 时回退角色名
+        display_name: response.display_name.clone().or(response.character.clone()),
+        attribute: LineAttributeExt(LineAttribute::Assistant),
+        ..Default::default()
+    }
 }
 
 /// Step D: 将 assistant LINE 写入 GameStatus；返回 false 表示会话已过期，没有写入。
@@ -1056,21 +1095,7 @@ async fn add_assistant_line(
     if !sentence_is_current(deps, &gs) {
         return Ok(false);
     }
-    let line = LineBase {
-        content: response.message.clone(),
-        sender_role_id: response.role_id,
-        original_emotion: Some(response.original_tag.clone()),
-        predicted_emotion: Some(response.emotion.clone()),
-        tts_content: response.tts_text.clone(),
-        action_content: response.motion_text.clone(),
-        audio_file: response.audio_file.clone(),
-        thinking: response.thinking.clone(),
-        // 优先使用覆盖的显示名（dialogue 事件），生成路径 display_name 为 None 时回退角色名
-        display_name: response.display_name.clone().or(response.character.clone()),
-        attribute: LineAttributeExt(LineAttribute::Assistant),
-        ..Default::default()
-    };
-    gs.add_line(&deps.db, line).await?;
+    gs.add_line(&deps.db, assistant_line(response)).await?;
     // 台账：这一句落成了哪一行。提交阶段串行写入，行下标单调递增，不会错位。
     if let (Some(ledger), Some(index)) = (&deps.sentence_lines, sentence_index) {
         ledger.lock().await.push((index, gs.line_list.len() - 1));

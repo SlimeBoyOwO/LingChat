@@ -1,3 +1,4 @@
+import type { ScriptEventType } from "@/types";
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import type { AlbumPhoto } from "./image-generation";
 
@@ -42,8 +43,9 @@ export const setDirectorSchedule = (mode: DirectorSchedule["mode"], interval?: n
 export interface DirectorState {
   schedule: DirectorSchedule;
   available: boolean;
-  saveBound: boolean;
+  saveTitle: string | null;
   saveId: number | null;
+  activeId: string | null;
   running: boolean;
   messages: DirectorMessage[];
   persistenceError: string | null;
@@ -85,6 +87,16 @@ export interface DirectorContext {
 
 /** 后端流式事件（serde tag="type"，snake_case）。 */
 export type DirectorAgentEvent =
+  | {
+      type: "stage";
+      id: string;
+      generation: number;
+      phase: "prepare" | "play" | "release";
+      step: number;
+      events: (ScriptEventType | { type: "director_choices"; options: string[] })[];
+      cancelled: boolean;
+    }
+  | { type: "schedule"; schedule: DirectorSchedule }
   | { type: "status"; content: string }
   | { type: "message_delta"; content: string }
   | { type: "reasoning"; content: string }
@@ -116,8 +128,6 @@ export const clearDirector = () => invoke<void>("director_clear");
 
 export const getDirectorContext = (rebuild = false) =>
   invoke<DirectorContext>("director_get_context", { rebuild });
-
-export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
 
 // ============================================================
 // 摄影 Agent

@@ -46,6 +46,10 @@ impl MessageGenerator {
         let UserMessageOutcome { main, temp } = self.deps.processor.append_user_message(raw).await;
 
         let mut gs = self.deps.game_status.lock().await;
+        anyhow::ensure!(
+            gs.preview_generation == self.deps.generation,
+            "生成任务已过期"
+        );
         let user_name = gs.player.user_name.clone();
         let line = LineBase {
             content: main.clone(),
@@ -74,6 +78,10 @@ impl MessageGenerator {
     /// Step 1.5: 检测场景变化，若场景切换则添加系统旁白台词。
     pub(super) async fn detect_scene_change(&self) -> Result<()> {
         let mut gs = self.deps.game_status.lock().await;
+        anyhow::ensure!(
+            gs.preview_generation == self.deps.generation,
+            "生成任务已过期"
+        );
         if !gs.scene_awareness_enabled
             || gs.current_scene_id.is_none()
             || gs.current_scene_id == gs.last_processed_scene_id
@@ -105,6 +113,10 @@ impl MessageGenerator {
     /// 会刷屏。统一等到下一轮对话再与上次对话时的天气比对，有变化才补一句。
     pub(super) async fn detect_weather_change(&self) -> Result<()> {
         let mut gs = self.deps.game_status.lock().await;
+        anyhow::ensure!(
+            gs.preview_generation == self.deps.generation,
+            "生成任务已过期"
+        );
         // 剧本自己安排演出，试玩不落台词表：只对齐基线，不补旁白
         if gs.script_status.is_some() || self.deps.is_preview {
             gs.last_processed_weather_effect = gs.weather_effect.clone();

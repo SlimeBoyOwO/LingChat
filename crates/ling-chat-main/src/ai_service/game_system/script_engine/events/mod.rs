@@ -33,7 +33,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::sync::Mutex;
 
 use crate::ai_service::config::AIServiceConfig;
@@ -100,35 +100,6 @@ pub struct ScriptContext<'a> {
     /// 标记，前端据此丢弃中止后迟到的流式回复（见 `ReplyResponse.preview_gen`）。
     /// 正式游玩显式置 `false`。
     pub is_preview: bool,
-    /// 导演播放编号；普通剧本事件沿既有通道广播。
-    pub immediate_environment: Option<&'a str>,
-}
-
-impl ScriptContext<'_> {
-    pub fn director_request_id(&self) -> Option<String> {
-        self.immediate_environment
-            .and_then(crate::ai_service::god_agent::director::request_tag)
-            .map(str::to_owned)
-    }
-
-    pub fn emit_stage_event<T: serde::Serialize + Clone>(
-        &self,
-        event: &str,
-        payload: &T,
-    ) -> Result<()> {
-        if let Some(id) = self.immediate_environment {
-            let mut value = serde_json::to_value(payload)?;
-            value["type"] = event.trim_start_matches("script:").replace('-', "_").into();
-            self.app.emit_to(
-                "main",
-                "director:environment",
-                serde_json::json!({ "id": id, "event": value }),
-            )?;
-            Ok(())
-        } else {
-            crate::ai_service::message_system::events::emit(self.app, event, payload)
-        }
-    }
 }
 
 // ============================================================

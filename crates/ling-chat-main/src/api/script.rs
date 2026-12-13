@@ -137,6 +137,15 @@ pub(crate) async fn spawn_script_execution(
         )
     };
 
+    {
+        let mut gs = game_status.lock().await;
+        if gs.script_status.is_none() {
+            gs.advance_context();
+        }
+        gs.script_status = Some(script.clone());
+        is_running.store(true, Ordering::SeqCst);
+    }
+
     // `app` 仍需被 `state` 借用（登记任务句柄要用），后台任务持有一份克隆
     let task_app = app.clone();
     let handle = tokio::spawn(async move {
@@ -149,7 +158,6 @@ pub(crate) async fn spawn_script_execution(
             llm: llm.as_ref(),
             channels,
             is_preview: false,
-            immediate_environment: None,
         };
 
         match ScriptManager::execute_script(&script, &mut ctx, &is_running).await {
@@ -178,7 +186,6 @@ pub(crate) async fn spawn_script_execution(
 
 #[tauri::command]
 pub async fn start_script(app: AppHandle, script_name: String) -> Result<(), String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     let script = {
         let state = app.state::<AppState>();
         let service = state.ai_service.lock().await;

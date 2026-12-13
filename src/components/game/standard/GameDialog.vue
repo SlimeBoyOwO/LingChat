@@ -204,7 +204,6 @@
           <!-- AI 回复显示区：常驻模式铺满固定容器并用透明度过渡显隐；旧布局保持流式互斥显隐。
                两子容器：台词区白字 + 动作区灰字，颜色由容器决定，字符只负责动画 span。 -->
           <div
-            v-show="dockMode || showResponse"
             ref="inlineDisplayRef"
             tabindex="0"
             class="response-display resize-none border-none bg-transparent font-[inherit] text-xl font-bold break-all whitespace-pre-line outline-none text-shadow-[inherit]"
@@ -238,7 +237,7 @@
           <!-- 旧分支：输入/回复互斥切换（输入框常驻模式关闭时） -->
           <textarea
             v-if="!dockMode"
-            v-show="!showResponse"
+            v-show="currentStatus !== 'responding'"
             id="inputMessage"
             ref="textareaRef"
             class="my-1.25 max-h-[50dvh] min-h-30 flex-1 resize-none border-none bg-transparent font-[inherit] text-[max(1.25rem,16px)] font-bold transition-all duration-300 outline-none text-shadow-[inherit] placeholder:text-white/50 placeholder:shadow-none"
@@ -397,19 +396,7 @@ const showMobileMenu = ref(false);
 watch(showMobileMenu, (open) => setMobileMenuOpen(open));
 
 // 当前游戏状态（模板 v-show 判定回复显示区 / 输入框）
-const directorChoices = eventQueue.directorChoices;
-watch(
-  [() => gameStore.currentSaveId, () => gameStore.runningScript, () => gameStore.gameRoles],
-  () => {
-    eventQueue.discardDirectorChoice();
-  },
-  { flush: "sync" },
-);
 const currentStatus = computed(() => gameStore.currentStatus);
-const showResponse = computed(() =>
-  currentStatus.value === "responding" ||
-  ((eventQueue.directorStage.value || eventQueue.directorAnswer.value) && !directorChoices.value?.inScene),
-);
 
 // 标题栏（角色名 + 副标题）切换 key：任一变化时整体一起滑出/滑入
 const titleSubtitleKey = computed(
@@ -650,9 +637,8 @@ const {
   stop,
   capsuleOpacity,
   stashDraft,
-  sendChoice,
+  submit,
 } = useChatInput({
-  trackDirectorUnit: true,
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
   keepDraft: dockMode,
@@ -919,14 +905,14 @@ watch(isTyping, (t) => {
 
 // 回复 div 可见时自动聚焦，确保 Enter 键能推进对话（textarea 隐藏后这是唯一 Enter 入口）。
 // 常驻模式下不抢焦点：输入框常驻可一直打字，回 input 态时把焦点还给输入框
-watch([currentStatus, showResponse], ([status, visible]) => {
+watch(currentStatus, (status) => {
   if (dockMode.value) {
     if (status === "input" && !isHidden.value && document.activeElement !== textareaRef.value) {
       nextTick(() => textareaRef.value?.focus());
     }
     return;
   }
-  if (visible) {
+  if (status === "responding") {
     // setTimeout 确保 v-show 已生效、DOM 已渲染
     setTimeout(() => inlineDisplayRef.value?.focus(), 0);
   }
@@ -989,7 +975,9 @@ function onPasteImage(event: ClipboardEvent) {
 }
 
 function sendOrContinue() {
-  if (showResponse.value) {
+  if (gameStore.currentStatus === "input") {
+    send();
+  } else if (gameStore.currentStatus === "responding") {
     continueDialog(true);
   } else if (isSending.value) {
     stop();
@@ -1012,7 +1000,7 @@ function removeDialog() {
 }
 
 defineExpose({
-  sendChoice,
+  submit,
   continueDialog,
   isTyping,
 });

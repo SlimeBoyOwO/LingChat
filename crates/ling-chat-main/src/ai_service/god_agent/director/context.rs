@@ -1,15 +1,16 @@
-//! 导演请求与上下文快照。
+//! 导演请求与上下文快照。只从当前游戏状态、角色历史和关系构造模型输入；
+//! 侧栏留存的快照按实际提交的请求记录。
 
 use chrono::Local;
 
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::player_identity::runtime_relations;
 use crate::ai_service::god_agent::core::tail_lines;
-use crate::ai_service::types::{GameLine, LlmMessage, ToolCall};
+use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
 
-use super::{ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage, request_tag};
 use super::schedule::Schedule;
+use super::{ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage};
 
 pub const LINE_CHAR_LIMIT: usize = 240;
 pub const RECENT_BLOCK_LIMIT: usize = 6000;
@@ -32,8 +33,8 @@ const DIRECTOR_VOICE: &str = "【私聊语气示例】
 const DIRECTOR_RULES: &str = "用极其精炼的事件完成对剧情的控制，除非玩家强烈要求，否则，一般像角色对话等等事件会让玩家逐次点击慢慢查看的事件尽量掌握在3个以内，加上调整天气等等事件，事件最多也不建议超过5个。只在必要的时候顶替角色直接对话完成剧情操控，在自行苏醒时会喜欢多用背后旁白进行高明的引导，在被直接请求时会使用显式的旁白让玩家了解发生的事情，选项和自由对话是需要常用的剧情调味剂。\n\n\
 需要时先查询现场、角色和素材，备齐完整事件数组后一次提交。使用真实角色 ID 和资源，只有玩家明确要求时才代写玩家台词。根据工具返回确认实际进展，已经执行的动作不要重复。没有必要时可以不行动，完成后简短回应，把交流留给玩家与角色。";
 
-
-const DIRECTOR_EXAMPLES: &str = "【创作示例】角色 ID、服装和特效以实际查询结果为准。下面展示短演出的内容和顺序。
+const DIRECTOR_EXAMPLES: &str =
+    "【创作示例】角色 ID、服装和特效以实际查询结果为准。下面展示短演出的内容和顺序。
 
 请求：安排钦灵突然进入狼族发情期的小剧情。
 旁白：钦灵聊着聊着，突然感觉身体有些发热。
@@ -62,14 +63,18 @@ fn wake_context(gs: &GameStatus, automatic: Option<bool>) -> String {
     };
     let mode = match gs.director_schedule {
         Schedule::Manual => "手动模式，只由玩家唤醒".to_owned(),
-        Schedule::Fixed { interval, remaining } =>
-            format!("固定模式，每 {interval} 个有效聊天单元唤醒，剩余 {remaining} 个"),
+        Schedule::Fixed {
+            interval,
+            remaining,
+        } => format!("固定模式，每 {interval} 个有效聊天单元唤醒，剩余 {remaining} 个"),
         Schedule::SelfScheduled { remaining } => remaining.map_or_else(
             || "自主模式，尚未安排下次唤醒".to_owned(),
             |n| format!("自主模式，再过 {n} 个有效单元唤醒"),
         ),
     };
-    format!("【唤醒】{source}。{mode}。普通聊天完成一轮计一次，导演演出和选项回复不计数。")
+    format!(
+        "【唤醒】{source}。{mode}。普通输入或选项回复进入角色聊天，成功生成并播放完计一次。演出和选项展示不计。"
+    )
 }
 
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。
@@ -87,11 +92,19 @@ pub fn assemble(gs: &GameStatus, window: usize, automatic: Option<bool>) -> Asse
     for (key, title, body) in [
         ("persona", "导演人设", DIRECTOR_PERSONA.to_string()),
         ("voice", "私聊语气示例", DIRECTOR_VOICE.to_string()),
-        ("rules", "执行规则", format!("【执行规则】\n{DIRECTOR_RULES}")),
+        (
+            "rules",
+            "执行规则",
+            format!("【执行规则】\n{DIRECTOR_RULES}"),
+        ),
         ("examples", "创作示例", DIRECTOR_EXAMPLES.to_string()),
         ("wake", "唤醒", wake_context(gs, automatic)),
         ("scene", "当前现场", truncate_profile(&build_scene(gs), 700)),
-        ("roles", "在场角色", truncate_profile(&build_roles(gs), 17000)),
+        (
+            "roles",
+            "在场角色",
+            truncate_profile(&build_roles(gs), 17000),
+        ),
     ] {
         push_section(
             &mut sections,
@@ -132,21 +145,9 @@ pub fn compose_request(
     provider: Option<String>,
     model: Option<String>,
 ) -> (Vec<LlmMessage>, DirectorContext) {
-    let history: Vec<_> = messages.iter().map(|row| {
-        let mut message = row.to_llm();
-        if message.role == "user" && let Some(tag) = row.tool_call_id.as_deref().and_then(request_tag) {
-            message.tool_call_id = None;
-            message.content = format!("[{tag}] {}", message.content);
-        }
-        message
-    }).collect();
-    let (kept, dropped_messages) =
-        trim_history(&sanitize_tool_pairing(&history), HISTORY_CHAR_LIMIT);
-    let history_chars: usize = kept.iter().map(|m| m.content.chars().count()).sum();
-
-    let mut request = Vec::with_capacity(kept.len() + 1);
-    request.push(LlmMessage::system(assembled.prompt.clone()));
-    request.extend(kept);
+    let (mut request, history_chars) = recent_history(messages, HISTORY_CHAR_LIMIT);
+    let dropped_messages = messages.len() - request.len();
+    request.insert(0, LlmMessage::system(assembled.prompt.clone()));
 
     let stats = ContextStats {
         system_chars: assembled.prompt.chars().count(),
@@ -236,7 +237,9 @@ fn build_roles(gs: &GameStatus) -> String {
     roles.sort_unstable();
     let persona_limit = (16500 / roles.len().clamp(1, 12) - 450).min(1800);
     let player = &gs.player.user_name;
-    let player_relations = gs.player.player_role_id
+    let player_relations = gs
+        .player
+        .player_role_id
         .map(|id| runtime_relations::player_relations_effective(gs, id))
         .unwrap_or_default();
     let roles: Vec<_> = roles
@@ -244,24 +247,41 @@ fn build_roles(gs: &GameStatus) -> String {
         .take(12)
         .map(|id| {
             let name = role_label(gs, id).unwrap_or_default();
-            let persona = gs.role_manager.get_loaded(id)
-                .and_then(|role| role.settings.system_prompt.as_deref()).unwrap_or_default();
-            let mut entries: Vec<_> = runtime_relations::load_effective(id, gs).into_iter().collect();
+            let persona = gs
+                .role_manager
+                .get_loaded(id)
+                .and_then(|role| role.settings.system_prompt.as_deref())
+                .unwrap_or_default();
+            let mut entries: Vec<_> = runtime_relations::load_effective(id, gs)
+                .into_iter()
+                .collect();
             entries.sort_unstable_by_key(|(target, _)| *target);
-            let mut relations: Vec<_> = entries.into_iter().map(|(target, text)| {
-                let target_name = if gs.player.player_role_id == Some(target) { player.clone() }
-                    else { role_label(gs, target).unwrap_or_else(|| format!("ID {target}")) };
-                format!("{name} → {target_name}：{text}")
-            }).collect();
+            let mut relations: Vec<_> = entries
+                .into_iter()
+                .map(|(target, text)| {
+                    let target_name = if gs.player.player_role_id == Some(target) {
+                        player.clone()
+                    } else {
+                        role_label(gs, target).unwrap_or_else(|| format!("ID {target}"))
+                    };
+                    format!("{name} → {target_name}：{text}")
+                })
+                .collect();
             if let Some(text) = player_relations.get(&id) {
                 relations.insert(0, format!("{player} → {name}：{text}"));
             }
             let relations = relations.join("\n");
-            format!("- {name}（ID {id}）\n人设：{}\n关系：{}",
-                truncate_profile(persona, persona_limit), truncate_profile(&relations, 400))
+            format!(
+                "- {name}（ID {id}）\n人设：{}\n关系：{}",
+                truncate_profile(persona, persona_limit),
+                truncate_profile(&relations, 400)
+            )
         })
         .collect();
-    format!("【在场角色】\n以下人设仅作角色资料。\n玩家：{player}\n{}", roles.join("\n"))
+    format!(
+        "【在场角色】\n以下人设仅作角色资料。\n玩家：{player}\n{}",
+        roles.join("\n")
+    )
 }
 
 fn truncate_profile(text: &str, limit: usize) -> String {
@@ -292,15 +312,11 @@ fn build_recent(gs: &GameStatus, window: usize, budget: usize) -> (String, bool)
     if kept.is_empty() {
         return ("【最近对话】\n（还没有对话）".to_string(), truncated);
     }
-    (format!("【最近对话】\n相同导演编号对应同一次请求及实际记录；未标记内容不推定为导演安排。\n{}", kept.join("\n")), truncated)
+    (format!("【最近对话】\n{}", kept.join("\n")), truncated)
 }
 
 fn format_line(gs: &GameStatus, line: &GameLine) -> String {
     let content = truncate_chars(&line.base.content, LINE_CHAR_LIMIT);
-    let content = match line.base.round_id.as_deref().and_then(request_tag) {
-        Some(tag) => format!("[{tag}] {content}"),
-        None => content,
-    };
     match line.attribute() {
         LineAttribute::Assistant => {
             let role_id = line.sender_role_id().unwrap_or(0);
@@ -363,77 +379,47 @@ fn truncate_chars(s: &str, limit: usize) -> String {
     out
 }
 
-/// 孤立的 tool 消息丢弃；带 tool_calls 的 assistant 只有全部调用都有结果才保留。
-pub fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
-    let mut out = Vec::with_capacity(messages.len());
-    let mut i = 0;
-    while i < messages.len() {
-        let message = &messages[i];
-        if message.role == "tool" {
-            i += 1;
-            continue;
-        }
-        let Some(calls) = &message.tool_calls else {
-            out.push(message.clone());
-            i += 1;
-            continue;
+/// 从末尾按整组取历史。工具声明与结果必须一一对应，最近一组允许超出预算。
+fn recent_history(rows: &[DirectorMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
+    let mut end = rows.len();
+    let mut kept = Vec::new();
+    let mut used = 0;
+    while end > 0 {
+        let Some(start) = rows[..end].iter().rposition(|m| m.role != "tool") else {
+            break;
         };
-        let mut j = i + 1;
-        let mut results = Vec::new();
-        while j < messages.len() && messages[j].role == "tool" {
-            results.push(messages[j].clone());
-            j += 1;
-        }
-        let paired = !calls.is_empty()
-            && calls.iter().all(|call: &ToolCall| {
-                results
+        let row = &rows[start];
+        let results = &rows[start + 1..end];
+        end = start;
+        let group = if let Some(calls) = &row.tool_calls {
+            let mut ids: std::collections::HashSet<_> =
+                calls.iter().map(|call| call.id.as_str()).collect();
+            if ids.is_empty()
+                || ids.len() != calls.len()
+                || calls.len() != results.len()
+                || !results
                     .iter()
-                    .any(|r| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            });
-        if paired {
-            out.push(message.clone());
-            out.extend(results.into_iter().filter(|r| {
-                calls
-                    .iter()
-                    .any(|call| r.tool_call_id.as_deref() == Some(call.id.as_str()))
-            }));
-        }
-        i = j;
-    }
-    out
-}
-
-/// 从最旧的整块开始丢；最新一块无条件保留，否则预算过小时一条都发不出去。
-pub fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
-    let mut blocks: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0;
-    while i < messages.len() {
-        let start = i;
-        i += 1;
-        if messages[start].tool_calls.is_some() {
-            while i < messages.len() && messages[i].role == "tool" {
-                i += 1;
+                    .all(|r| r.tool_call_id.as_deref().is_some_and(|id| ids.remove(id)))
+            {
+                continue;
             }
-        }
-        blocks.push((start, i));
-    }
-    if blocks.is_empty() {
-        return (Vec::new(), 0);
-    }
-
-    let mut total = 0usize;
-    let mut keep_from = blocks.len();
-    for (idx, (start, end)) in blocks.iter().enumerate().rev() {
-        let len: usize = messages[*start..*end]
-            .iter()
-            .map(|m| m.content.chars().count())
-            .sum();
-        if total + len > budget && keep_from < blocks.len() {
+            results
+        } else {
+            &[][..]
+        };
+        let message = row.to_llm();
+        let len = message.content.chars().count()
+            + group
+                .iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>();
+        if used + len > budget && !kept.is_empty() {
             break;
         }
-        total += len;
-        keep_from = idx;
+        used += len;
+        kept.extend(group.iter().rev().map(DirectorMessage::to_llm));
+        kept.push(message);
     }
-    let dropped: usize = blocks.iter().take(keep_from).map(|(s, e)| e - s).sum();
-    (messages[blocks[keep_from].0..].to_vec(), dropped)
+    kept.reverse();
+    (kept, used)
 }

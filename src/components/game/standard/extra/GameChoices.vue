@@ -1,12 +1,17 @@
 <template>
   <div
-    class="pointer-events-none fixed inset-0 mt-[-15dvh] flex flex-col items-center justify-center"
+    class="pointer-events-none fixed inset-x-0 flex flex-col items-center justify-center"
+    :class="gameStore.runningScript ? 'inset-y-0 mt-[-15dvh]' : 'top-[10dvh] bottom-[42dvh]'"
   >
     <transition-group
       appear
       :css="false"
       tag="div"
       class="pointer-events-auto flex w-full max-w-2xl flex-col gap-10 px-4"
+      :class="{
+        'max-h-full overflow-y-auto py-4 max-md:gap-3':
+          !gameStore.runningScript && displayChoices.length,
+      }"
       @before-enter="choiceBeforeEnter"
       @enter="choiceEnter"
       @leave="choiceLeave"
@@ -86,7 +91,7 @@
           ></div>
         </div>
         <span
-          class="block text-center text-lg font-medium tracking-widest text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] group-hover:text-white"
+          class="block text-center text-lg font-medium tracking-widest wrap-anywhere text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] group-hover:text-white"
         >
           {{ choice.text }}
         </span>
@@ -96,32 +101,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { invoke } from "@tauri-apps/api/core";
 import type { ScriptChoiceItem } from "@/types/script";
-
-const props = defineProps<{ directorChoices?: { id: string; options: string[] } | null }>();
-const emit = defineEmits<{ "director-choice": [id: string, choice: string] }>();
+import { useDirectorStore } from "@/stores/modules/director";
+import { chatInputKey } from "@/composables/chat/useChatInput";
 
 const gameStore = useGameStore();
 const uiStore = useUIStore();
+const director = useDirectorStore();
+const input = inject(chatInputKey, null);
 
 // 使用计算属性控制数组：如果打开设置，则喂给 transition-group 一个空数组以触发 leave 动画
 const displayChoices = computed<(ScriptChoiceItem & { directorId?: string })[]>(() => {
   if (uiStore.showSettings) return [];
   if (gameStore.runningScript) return gameStore.runningScript.choices;
-  const directorChoices = props.directorChoices;
-  return directorChoices?.options.map((text) => ({ text, disabled: false, directorId: directorChoices.id })) ?? [];
+  const directorChoices = input && gameStore.currentStatus === "input" ? director.choice : null;
+  return (
+    directorChoices?.options.map((text) => ({
+      text,
+      disabled: false,
+      directorId: directorChoices.id,
+    })) ?? []
+  );
 });
 
 // 处理玩家选择
 function selectChoice(choice: string, directorId?: string) {
   if (directorId) {
-    emit("director-choice", directorId, choice);
+    if (
+      !gameStore.runningScript &&
+      director.choice?.id === directorId &&
+      director.choice.options.includes(choice)
+    )
+      input?.submit(choice);
     return;
   }
+  if (!gameStore.runningScript?.choices.some((item) => item.text === choice && !item.disabled))
+    return;
   // 1. 触发游戏引擎选择分支的逻辑
   gameStore.appendGameMessage({
     type: "message",

@@ -106,6 +106,12 @@ pub(super) fn build_service_graph(
         app_config.memory_inject_continue_user,
     ));
 
+    let handle = app.handle().clone();
+    rt.block_on(ai_service.game_status.lock()).on_context_change =
+        Some(Box::new(move |generation| {
+            let _ = tauri::Emitter::emit(&handle, "game:runtime-replaced", generation);
+        }));
+
     // 加载默认角色：上次游玩的角色 → DB 中第一个主角色 → 默认空设定
     let settings = rt.block_on(load_default_character(app, &db, &data_dir))?;
     let character_id = settings.character_id;

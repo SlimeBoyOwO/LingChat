@@ -407,17 +407,7 @@ pub async fn get_role_info(app: AppHandle, role_id: i32) -> Result<RoleInfoRespo
 
     let game_status = state.ai_service.lock().await.game_status.clone();
     let game = game_status.lock().await;
-    let clothes_name = game
-        .director_clothes
-        .get(&role_id)
-        .map(|saved| {
-            game.role_manager
-                .get_loaded(role_id)
-                .map_or(saved, |role| &role.current_clothes)
-                .clone()
-        })
-        .or(settings.clothes_name.clone())
-        .unwrap_or_default();
+    let clothes_name = game.role_manager.clothes_for(role_id, &settings);
 
     Ok(RoleInfoResponse {
         character_id: role.id,
@@ -602,43 +592,54 @@ pub fn get_avatar_file(
 
 /// 选装的内部实现：写入角色服装、生成换装旁白。供手动命令与 AI 工具共用。
 pub async fn select_clothes_inner(
-    app: AppHandle,
+    app: &AppHandle,
     role_id: i32,
     clothes_name: String,
+    expected_generation: Option<u64>,
 ) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
-    let service = state.ai_service.lock().await;
+    let game = state.ai_service.lock().await.game_status.clone();
+    let mut gs = game.lock().await;
+    if expected_generation.is_some_and(|generation| generation != gs.preview_generation) {
+        return Err("换装时游戏会话已切换".into());
+    }
+    let switched = gs
+        .on_character_change_clothes(&state.db, role_id, &clothes_name)
+        .await
+        .map_err(|e| format!("切换服装失败: {e}"))?;
 
-    let db = &state.db;
-
-    // 持久化该角色的服装选择（按角色 ID 存储）
+    notify_clothes_changed(app, role_id, &clothes_name, gs.preview_generation);
+    // 手动与普通聊天选装设为新会话的默认值。
+    gs.role_manager
+        .set_character_clothes_override(role_id, clothes_name.clone());
     if let Ok(store) = app.store(config::STORE_FILE) {
-        let key = config::session::last_clothes_key(role_id);
-        store.set(key, JsonValue::String(clothes_name.clone()));
+        store.set(
+            config::session::last_clothes_key(role_id),
+            JsonValue::String(clothes_name),
+        );
         let _ = store.save();
     }
-
-    // 在游戏内记录服装方便复原
-    service
-        .game_status
-        .lock()
-        .await
-        .role_manager
-        .set_character_clothes_override(role_id, clothes_name.clone());
-
-    // 委托给 GameStatus 统一处理换装逻辑（去重 + 旁白生成）
-    let switched = service
-        .game_status
-        .lock()
-        .await
-        .on_character_change_clothes(db, role_id, &clothes_name)
-        .await
-        .map_err(|e| format!("切换服装失败: {}", e))?;
 
     if switched {
         Ok(serde_json::json!({"success": true, "message": "衣服更换成功"}))
     } else {
         Ok(serde_json::json!({"success": true, "message": "当前衣服已经是选中状态"}))
+    }
+}
+
+pub(crate) fn notify_clothes_changed(
+    app: &AppHandle,
+    role_id: i32,
+    clothes: &str,
+    generation: u64,
+) {
+    let payload =
+        serde_json::json!({"roleId": role_id, "clothesName": clothes, "generation": generation});
+    if let Err(e) = app.emit(
+        crate::ai_service::game_system::world_actions::EVENT_CLOTHES_CHANGED,
+        &payload,
+    ) {
+        tracing::warn!("emit character:clothes-changed 失败: {e}");
     }
 }
 
@@ -648,18 +649,7 @@ pub async fn select_clothes(
     role_id: i32,
     clothes_name: String,
 ) -> Result<serde_json::Value, String> {
-    let result = select_clothes_inner(app.clone(), role_id, clothes_name.clone()).await?;
-    // 与 AI 换装走同一事件，让投屏窗口等其它窗口同步；重复收到是无害的赋值
-    let payload = serde_json::json!({
-        "roleId": role_id,
-        "clothesName": clothes_name,
-    });
-    if let Err(e) = app.emit(
-        crate::ai_service::game_system::world_actions::EVENT_CLOTHES_CHANGED,
-        &payload,
-    ) {
-        tracing::warn!("emit character:clothes-changed 失败: {e}");
-    }
+    let result = select_clothes_inner(&app, role_id, clothes_name, None).await?;
     crate::achievements::unlock_by_id(&app, "first_costume").await;
     Ok(result)
 }

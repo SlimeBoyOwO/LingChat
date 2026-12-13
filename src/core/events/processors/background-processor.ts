@@ -13,7 +13,7 @@ export default class BackgroundProcessor implements IEventProcessor {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
 
-    if (!event.immediate) gameStore.currentStatus = "presenting";
+    gameStore.currentStatus = "presenting";
 
     let url = "";
 

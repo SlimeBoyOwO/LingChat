@@ -182,6 +182,9 @@ pub async fn apply_player_role(
     } else {
         prompt
     };
+    if gs.player.player_role_id != Some(player_role_id) {
+        gs.advance_context();
+    }
     gs.player.player_role_id = Some(player_role_id);
     gs.player.relations = load_player_relations(db, player_role_id).await;
     if !identity_id.is_empty()

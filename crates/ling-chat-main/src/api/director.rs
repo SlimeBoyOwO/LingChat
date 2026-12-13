@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
@@ -14,53 +14,53 @@ use crate::ai_service::god_agent::capabilities::photography::{
     self, PhotoSubject, PhotoTags, PhotoView,
 };
 use crate::ai_service::god_agent::director::event_tools::gate_allows;
-use crate::ai_service::god_agent::director::schedule::Schedule;
+use crate::ai_service::god_agent::director::{DirectorAgentEvent, DirectorContext, DirectorState};
 use crate::ai_service::god_agent::director::{
-    DirectorAgentEvent, DirectorContext, DirectorMessage, DirectorState,
+    DirectorSession,
+    context::{assemble, compose_request},
+    core::ActiveTurn,
+    run::RunRequest,
+    schedule::Schedule,
 };
 use crate::ai_service::image_generation::album::AlbumPhoto;
 use crate::ai_service::llm::slot_snapshot;
-
-/// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
-async fn current_save_id(state: &AppState) -> Option<i32> {
-    game_status_handle(state).await.lock().await.active_save_id
-}
+use tokio_util::sync::CancellationToken;
 
 async fn game_status_handle(state: &AppState) -> Arc<tokio::sync::Mutex<GameStatus>> {
     let service = state.ai_service.lock().await;
     service.game_status.clone()
 }
 
-fn unavailable() -> DirectorState {
-    DirectorState {
-        available: false,
-        save_bound: false,
-        save_id: None,
-        running: false,
-        messages: Vec::new(),
-        persistence_error: None,
-        schedule: Schedule::Manual,
-    }
-}
-
 #[tauri::command]
 pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorState, String> {
     let Some(core) = state.god_agent.clone() else {
-        return Ok(unavailable());
+        return Ok(DirectorState::default());
     };
-    let _save_guard = core.director.save_gate.clone().lock_owned().await;
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
-    let (save_id, running, messages) = core.director.state_snapshot().await;
-    Ok(DirectorState {
-        available: slot_snapshot(&core.director.llm).await.is_some(),
-        save_bound: save_id.is_some(),
+    let available = slot_snapshot(&core.director.llm).await.is_some();
+    let handle = game_status_handle(&state).await;
+    let mut gs = handle.lock().await;
+    let save_id = gs.active_save_id;
+    gs.director.sync_save(&state.db, save_id).await?;
+    let mut snapshot = DirectorState {
+        available,
+        save_title: None,
         save_id,
-        running,
-        messages,
-        persistence_error: core.director.persistence_error().await,
-        schedule: game_status_handle(&state).await.lock().await.director_schedule,
-    })
+        running: gs.director.active.is_some(),
+        active_id: gs.director.active.as_ref().map(|turn| turn.id.clone()),
+        messages: gs.director.messages.clone(),
+        persistence_error: gs.director.persistence_error(),
+        schedule: gs.director_schedule,
+    };
+    drop(gs);
+    if let Some(id) = save_id {
+        snapshot.save_title =
+            crate::db::managers::save_repo::SaveRepo::get_save_by_id(&state.db, id)
+                .await
+                .ok()
+                .flatten()
+                .map(|save| save.title);
+    }
+    Ok(snapshot)
 }
 
 /// 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。
@@ -75,91 +75,95 @@ pub async fn director_start_chat(
     if message.is_empty() {
         return Err("消息不能为空".to_string());
     }
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let _save_guard = core
-        .director
-        .save_gate
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| "正在切换会话，请稍候".to_string())?;
-    if core.director.unit.borrow().as_ref().is_some_and(|unit| unit.at_boundary) {
-        return Err("导演正在处理聊天边界，请稍候".into());
-    }
-    *core.director.deferred_wake.lock().unwrap() = None;
-    start_director(&state, &app, &core, message, channel, false).await
+    start_director(&state, &app, message, channel, None).await
 }
 
 async fn start_director(
     state: &AppState,
-    app: &tauri::AppHandle,
-    core: &Arc<crate::ai_service::god_agent::GodAgentCore>,
+    app: &AppHandle,
     message: &str,
     channel: Channel<DirectorAgentEvent>,
-    automatic: bool,
+    automatic_generation: Option<u64>,
 ) -> Result<i32, String> {
+    let core = state.god_agent.as_ref().ok_or("导演服务不可用")?;
+    let handle = game_status_handle(state).await;
+    let generation = handle.lock().await.preview_generation;
     let llm = slot_snapshot(&core.director.llm)
         .await
-        .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let provider = Some(llm.config().provider.clone());
-    let model = Some(llm.config().model.clone());
-
-    let save_id = current_save_id(state).await;
-    let turn = core
-        .director
-        .begin_turn(&state.db, save_id, message)
-        .await?;
-    let user_id = turn.user_id;
-    let turn_id = turn.turn_id;
-
-    let window = core.config_snapshot().recent_window;
-    let (request, _context) = {
-        let gs = game_status_handle(state).await;
-        let guard = gs.lock().await;
-        core.director
-            .build_request(&guard, window, provider, model, automatic)
-            .await
-    };
-
-    // 按当前模式供给工具，实际执行时再次检查。
-    let tools_enabled = gate_allows(app).await;
-    if automatic {
-        let _ = channel.send(DirectorAgentEvent::Status { content: "导演已自动唤醒".into() });
+        .ok_or("导演没有可用的对话模型")?;
+    if !gate_allows(app).await {
+        return Err("导演仅在自由聊天中可用".into());
     }
-    let db = state.db.clone();
-    let core_for_task = core.clone();
-    let app_for_task = app.clone();
-    let handle = tauri::async_runtime::spawn(async move {
-        core_for_task
-            .director
-            .run_chat(db, app_for_task, channel, request, turn, tools_enabled)
-            .await;
+    let mut gs = handle.lock().await;
+    if gs.preview_generation != generation || gs.script_status.is_some() {
+        return Err("游戏上下文已切换".into());
+    }
+    if let Some(expected) = automatic_generation
+        && (expected != generation || !gs.director.deferred_wake)
+    {
+        return Ok(0);
+    }
+    let save_id = gs.active_save_id;
+    let (id, user_id) = gs.director.begin_turn(&state.db, save_id, message).await?;
+    let automatic = automatic_generation.is_some();
+    let assembled = assemble(&gs, core.config_snapshot().recent_window, Some(automatic));
+    let (messages, context) = compose_request(
+        &gs.director.messages,
+        assembled,
+        "last_run",
+        Some(llm.config().provider.clone()),
+        Some(llm.config().model.clone()),
+    );
+    gs.director.last_context = Some(context);
+    if automatic {
+        let _ = channel.send(DirectorAgentEvent::Status {
+            content: "导演已自动唤醒".into(),
+        });
+    }
+    let cancel = CancellationToken::new();
+    let request = RunRequest {
+        app: app.clone(),
+        channel,
+        messages,
+        request_id: id.clone(),
+        generation,
+        registry: core.director.registry.clone(),
+        cancel: cancel.clone(),
+    };
+    let task = tauri::async_runtime::spawn(DirectorSession::run_chat(
+        handle.clone(),
+        state.db.clone(),
+        llm,
+        request,
+    ));
+    gs.director.active = Some(ActiveTurn {
+        id,
+        cancel,
+        task: Some(task),
+        pending: None,
     });
-    core.director.set_task(turn_id, handle).await;
-
     Ok(user_id)
 }
 
 #[tauri::command]
 pub async fn director_set_schedule(
-    app: tauri::AppHandle,
+    app: AppHandle,
     state: State<'_, AppState>,
     mode: String,
     interval: Option<u32>,
 ) -> Result<Schedule, String> {
     let schedule = Schedule::configure(&mode, interval)?;
-    let _gate = match state.god_agent.as_ref() {
-        Some(core) => Some(core.director.save_gate.clone().lock_owned().await),
-        None => None,
-    };
     let handle = game_status_handle(&state).await;
-    if !gate_allows(&app).await { return Err("仅自由聊天可设置导演调度".into()); }
-    handle.lock().await.director_schedule = schedule;
-    if let Some(core) = state.god_agent.as_ref() {
-        *core.director.deferred_wake.lock().unwrap() = None;
+    let generation = handle.lock().await.preview_generation;
+    if !gate_allows(&app).await {
+        return Err("仅自由聊天可设置导演调度".into());
     }
+    let mut gs = handle.lock().await;
+    if generation != gs.preview_generation {
+        return Err("游戏上下文已切换".into());
+    }
+    gs.director_schedule = schedule;
+    gs.director.deferred_wake = false;
     Ok(schedule)
 }
 
@@ -168,95 +172,47 @@ pub async fn director_complete_unit(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     id: String,
-    cancelled: bool,
+    generation: u64,
     channel: Channel<DirectorAgentEvent>,
 ) -> Result<(), String> {
-    if window.label() != "main" { return Err("仅主窗口可以确认聊天边界".into()); }
-    let Some(core) = state.god_agent.as_ref() else { return Ok(()); };
-    if cancelled {
-        let mut stop_director = false;
-        let mut discard_deferred_wake = false;
-        core.director.unit.send_if_modified(|unit| {
-            let Some(active) = unit.as_mut().filter(|u| u.id == id) else { return false; };
-            stop_director = active.at_boundary;
-            discard_deferred_wake = active.director_interaction;
-            if active.generated.is_some() && !stop_director {
-                *unit = None;
-            } else {
-                active.cancelled = true;
-            }
-            true
-        });
-        if discard_deferred_wake {
-            *core.director.deferred_wake.lock().unwrap() = None;
-        }
-        if stop_director {
-            let _gate = core.director.save_gate.clone().lock_owned().await;
-            let current = core.director.unit.borrow().as_ref().is_some_and(|unit| unit.id == id);
-            if current {
-                core.director.signal_stop().await;
-            }
-        }
-        return Ok(());
+    if window.label() != "main" {
+        return Err("仅主窗口可以确认聊天完成".into());
     }
-    let app = window.app_handle();
-    let _gate = core.director.save_gate.clone().lock_owned().await;
     let handle = game_status_handle(&state).await;
-    let mut unit = core.director.unit.subscribe();
-    let Some(active) = unit.borrow_and_update().clone().filter(|u| u.id == id && !u.at_boundary && !u.cancelled && u.generated.is_some()) else { return Ok(()); };
-    let (due, next_schedule) = {
+    let busy = {
         let mut gs = handle.lock().await;
-        if active.generation != gs.preview_generation || gs.script_status.is_some() {
-            core.director.unit.send_if_modified(|unit| {
-                if unit.as_ref().is_some_and(|u| u.id == id) { *unit = None; true } else { false }
-            });
+        if gs.preview_generation != generation
+            || gs.script_status.is_some()
+            || !gs.director.confirm_playback(id)
+        {
             return Ok(());
         }
-        let claimed = core.director.unit.send_if_modified(|unit| {
-            unit.as_mut().is_some_and(|unit| unit.claim_boundary(&id))
-        });
-        if !claimed { return Ok(()); }
-        let pending = core.director.deferred_wake.lock().unwrap().take();
-        let deferred = active.director_interaction && active.generated == Some(true)
-            && pending == Some((gs.preview_generation, gs.director_schedule));
-        let due = (active.counts_for_schedule() && gs.director_schedule.complete_unit()) || deferred;
-        (due, gs.director_schedule)
-    };
-    drop(_gate);
-    while core.director.is_running().await {
-        let _ = unit.changed().await;
-    }
-    let gate = core.director.save_gate.clone().lock_owned().await;
-    let (current, choice_answered) = {
-        let gs = handle.lock().await;
-        let unit = core.director.unit.borrow();
-        (
-            gs.preview_generation == active.generation && gs.director_schedule == next_schedule
-                && unit.as_ref().is_some_and(|u| u.id == id && !u.cancelled),
-            unit.as_ref().is_some_and(|u| u.id == id && u.choice_answered),
-        )
-    };
-    if current && due && choice_answered {
-        *core.director.deferred_wake.lock().unwrap() = Some((active.generation, next_schedule));
-    }
-    let wake = current && due && !choice_answered && gate_allows(app).await;
-    let result = if wake {
-        start_director(&state, app, core, "当前聊天单元已结束。根据最新对话和现场决定现在是否安排事件。可以不采取动作。", channel, true).await.map(|_| ())
-    } else { Ok(()) };
-    drop(gate);
-    if wake && result.is_ok() {
-        while core.director.is_running().await {
-            let _ = unit.changed().await;
+        let already_waiting = gs.director.deferred_wake && gs.director.active.is_some();
+        if gs.director_schedule.complete_unit() {
+            gs.director.deferred_wake = true;
         }
+        if gs.director_schedule != Schedule::Manual {
+            let _ = channel.send(DirectorAgentEvent::Schedule {
+                schedule: gs.director_schedule,
+            });
+        }
+        if already_waiting || !gs.director.deferred_wake {
+            return Ok(());
+        }
+        gs.director.active.as_ref().map(|turn| turn.cancel.clone())
+    };
+    if let Some(busy) = busy {
+        busy.cancelled().await;
     }
-    core.director.unit.send_if_modified(|unit| {
-        if unit.as_ref().is_some_and(|u| u.id == id) {
-            *unit = None;
-            true
-        } else { false }
-    });
-    let _ = app.emit_to("main", "director:schedule-changed", ());
-    result
+    start_director(
+        &state,
+        window.app_handle(),
+        "当前聊天单元已结束。根据最新对话和现场决定现在是否安排事件。可以不采取动作。",
+        channel,
+        Some(generation),
+    )
+    .await
+    .map(|_| ())
 }
 
 #[tauri::command]
@@ -264,105 +220,47 @@ pub async fn director_stage_ack(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     id: String,
-    phase: String,
+    step: usize,
     error: Option<String>,
 ) -> Result<(), String> {
     if window.label() != "main" {
         return Err("仅主窗口可以确认插播".to_string());
     }
-    state
-        .god_agent
-        .as_ref()
-        .ok_or("导演服务不可用")?
-        .director
-        .playback
-        .acknowledge(&id, &phase, error)
-}
-
-pub(crate) async fn lock_session_change(
-    app: &tauri::AppHandle,
-) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, String> {
-    lock_director_session(app, false).await
-}
-
-pub(crate) async fn lock_session_replacement(
-    app: &tauri::AppHandle,
-) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, String> {
-    lock_director_session(app, true).await
-}
-
-async fn lock_director_session(
-    app: &tauri::AppHandle,
-    replacing: bool,
-) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, String> {
-    let state = app.state::<AppState>();
-    let Some(core) = state.god_agent.as_ref() else {
-        return Ok(None);
-    };
-    let gate = core.director.save_gate.clone();
-    let guard = if replacing {
-        gate.lock_owned().await
-    } else {
-        gate.try_lock_owned()
-            .map_err(|_| "正在切换会话，请稍候".to_string())?
-    };
-    if replacing {
-        stop_running_director(core).await;
-    }
-    core.director.assert_can_switch_save().await?;
-    Ok(Some(guard))
+    let handle = game_status_handle(&state).await;
+    let mut gs = handle.lock().await;
+    gs.director
+        .active
+        .as_mut()
+        .ok_or("演出已结束")?
+        .acknowledge(&id, step, error)
 }
 
 /// 请求停止：取消令牌在 chunk 之间中断，等已产出的正文落库后返回。
 #[tauri::command]
 pub async fn director_stop_chat(state: State<'_, AppState>) -> Result<(), String> {
-    let Some(core) = state.god_agent.clone() else {
-        return Ok(());
+    let handle = game_status_handle(&state).await;
+    let task = {
+        let mut gs = handle.lock().await;
+        gs.director.deferred_wake = false;
+        let Some(turn) = gs.director.active.as_mut() else {
+            return Ok(());
+        };
+        turn.cancel.cancel();
+        turn.task.take()
     };
-    let _gate = core.director.save_gate.clone().lock_owned().await;
-    stop_running_director(&core).await;
+    if let Some(task) = task {
+        task.await.map_err(|e| e.to_string())?;
+    }
     Ok(())
-}
-
-async fn stop_running_director(core: &crate::ai_service::god_agent::GodAgentCore) {
-    *core.director.deferred_wake.lock().unwrap() = None;
-    core.director.unit.send_if_modified(|unit| {
-        let Some(unit) = unit.as_mut().filter(|unit| unit.at_boundary) else { return false; };
-        unit.cancelled = true;
-        true
-    });
-    let (cancel, task) = core.director.take_control().await;
-    let had_token = cancel.is_some();
-    if let Some(token) = cancel {
-        token.cancel();
-    }
-
-    match task {
-        Some(handle) => {
-            let _ = handle.await;
-        },
-        // 句柄尚未交给会话：等运行位清掉即可
-        None if had_token => {
-            for _ in 0..60 {
-                if !core.director.is_running().await {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-        },
-        None => {},
-    }
 }
 
 #[tauri::command]
 pub async fn director_clear(state: State<'_, AppState>) -> Result<(), String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用".to_string())?;
-    let _save_guard = core.director.save_gate.clone().lock_owned().await;
-    let save_id = current_save_id(&state).await;
-    core.director.clear(&state.db, save_id).await
+    let handle = game_status_handle(&state).await;
+    let mut gs = handle.lock().await;
+    let save_id = gs.active_save_id;
+    gs.director.sync_save(&state.db, save_id).await?;
+    gs.director.clear(&state.db).await
 }
 
 /// 上下文快照：默认返回上次实际请求的那份，rebuild=true 时按当前现场重算。
@@ -375,16 +273,15 @@ pub async fn director_get_context(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let _save_guard = core.director.save_gate.clone().lock_owned().await;
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
-
+    let handle = game_status_handle(&state).await;
+    let mut gs = handle.lock().await;
+    let save_id = gs.active_save_id;
+    gs.director.sync_save(&state.db, save_id).await?;
     if !rebuild.unwrap_or(false)
-        && let Some(context) = core.director.last_context().await
+        && let Some(context) = &gs.director.last_context
     {
-        return Ok(context);
+        return Ok(context.clone());
     }
-
     let window = core.config_snapshot().recent_window;
     let (provider, model) = match slot_snapshot(&core.director.llm).await {
         Some(llm) => (
@@ -393,26 +290,8 @@ pub async fn director_get_context(
         ),
         None => (None, None),
     };
-    let gs = game_status_handle(&state).await;
-    let guard = gs.lock().await;
-    Ok(core
-        .director
-        .rebuild_context(&guard, window, provider, model)
-        .await)
-}
-
-#[tauri::command]
-pub async fn director_get_tool_history(
-    state: State<'_, AppState>,
-) -> Result<Vec<DirectorMessage>, String> {
-    let core = state
-        .god_agent
-        .clone()
-        .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let _save_guard = core.director.save_gate.clone().lock_owned().await;
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
-    Ok(core.director.tool_history().await)
+    let assembled = assemble(&gs, window, None);
+    Ok(compose_request(&gs.director.messages, assembled, "rebuilt", provider, model).1)
 }
 
 // 摄影 Agent

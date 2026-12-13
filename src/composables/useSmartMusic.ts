@@ -223,6 +223,7 @@ export function startSmartMusic() {
   let envSeq = 0;
   async function evaluateEnv() {
     const seq = ++envSeq;
+    const generation = gameStore.generation;
     if (!active() || !config.value.ambience.enabled) {
       releaseAmbients();
       lastEnvMusic = "";
@@ -236,11 +237,17 @@ export function startSmartMusic() {
       bindingKey("particle", settingsStore.backgroundEffect),
     ];
     const matched = keys.map((k) => bindings[k]).filter((b): b is AudioBinding => Boolean(b));
+    const { currentBackgroundMusic, ambientTracks } = uiStore;
     const [musics, ambients] = await Promise.all([
       musicGetAll().catch(() => []),
       ambientGetAll().catch(() => []),
     ]);
-    if (seq !== envSeq) return;
+    if (
+      seq !== envSeq ||
+      generation !== gameStore.generation ||
+      ambientTracks !== uiStore.ambientTracks
+    )
+      return;
 
     const ambientItems = new Map(ambients.map((a) => [a.url, a]));
     const desired = resolveRefs(
@@ -274,7 +281,8 @@ export function startSmartMusic() {
       musics.map((m) => m.url),
     );
     const signature = music.join("|");
-    if (signature === lastEnvMusic) return;
+    if (signature === lastEnvMusic || currentBackgroundMusic !== uiStore.currentBackgroundMusic)
+      return;
     lastEnvMusic = signature;
     if (music.length) applyMusic("scene", music);
     else if (musicSource === "scene") releaseMusicSource();
@@ -296,7 +304,15 @@ export function startSmartMusic() {
       if (musicSource === "time") releaseMusicSource();
       return;
     }
+    const generation = gameStore.generation;
+    const track = uiStore.currentBackgroundMusic;
     const musics = await musicGetAll().catch(() => []);
+    if (
+      generation !== gameStore.generation ||
+      key !== lastSlotKey ||
+      track !== uiStore.currentBackgroundMusic
+    )
+      return;
     applyMusic(
       "time",
       resolveRefs(
@@ -305,6 +321,24 @@ export function startSmartMusic() {
       ),
     );
   }
+
+  // 自动选曲保留玩家暂停状态，明确点播时恢复播放。
+  void listen<{ url: string; resume: boolean; playbackSpeed?: number; generation?: number }>(
+    "smart-music:agent-pick",
+    ({ payload }) => {
+      const { url, resume, playbackSpeed, generation } = payload;
+      if (generation != null && generation !== gameStore.generation) return;
+      if (url && active()) {
+        applyMusic("agent", [url]);
+      } else {
+        releaseMusicSource();
+        uiStore.currentBackgroundMusic = url || "None";
+      }
+      uiStore.bgMusicStoped = !url;
+      uiStore.bgMusicPlaybackRate = playbackSpeed ?? 1;
+      if (resume) uiStore.bgMusicPaused = false;
+    },
+  );
 
   void loadSmartMusicConfig().then(() => {
     watch(
@@ -329,15 +363,6 @@ export function startSmartMusic() {
       { deep: true, immediate: true },
     );
     window.setInterval(() => void evaluateTime(), 30_000);
-    // 选曲 Agent 与聊天角色的 switch_music 工具；智能音乐不工作时直接切换
-    void listen<{ url: string; resume: boolean }>("smart-music:agent-pick", ({ payload }) => {
-      if (active()) applyMusic("agent", [payload.url]);
-      else {
-        uiStore.currentBackgroundMusic = payload.url;
-        uiStore.bgMusicStoped = false;
-      }
-      if (payload.resume) uiStore.bgMusicPaused = false;
-    });
     window.addEventListener("smart-music:resync", () => {
       lastEnvMusic = "";
       lastSlotKey = "";

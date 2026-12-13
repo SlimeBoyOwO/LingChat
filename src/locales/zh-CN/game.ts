@@ -176,7 +176,6 @@ export default {
       useScreenshot: "构图时附带当前画面截图（模型支持识图时）",
       settingsHint:
         "摄影目前仅支持 NovelAI；负向 tags、模型与令牌沿用生图设置。未收藏的照片不会保存。",
-      draft: "小剧本",
     },
     empty: {
       chat: "还没有对话。告诉导演你想看到什么，它会据此安排接下来的剧情。",
@@ -224,32 +223,6 @@ export default {
       running: "进行中",
     },
     toolsThisRound: "本轮调用了 {n} 次工具",
-    draft: {
-      enable: "自动生成小剧本",
-      interval: "每",
-      rounds: "轮主对话生成一段",
-      count: "{n} 条事件",
-      confirm: "确认投放",
-      discard: "丢弃",
-      empty: "还没有草案。开启上面的开关，聊够轮数就会在这里出现一份待确认的小剧本。",
-      state: {
-        idle: "空闲：没有待确认的草案",
-        generating: "正在生成草案…",
-        pending: "草案已就绪，点确认才会投放到舞台",
-        applying: "正在投放…",
-        failed: "生成失败，可丢弃后重来",
-      },
-      event: {
-        narration: "旁白",
-        player: "玩家台词",
-        background: "背景",
-        background_effect: "氛围特效",
-        present_pic: "插图",
-        music: "背景音乐",
-        sound: "音效",
-        ambient: "环境音",
-      },
-    },
   },
   freeDialogue: {
     banner: "进入自由对话",

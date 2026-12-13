@@ -104,6 +104,7 @@ export interface GameState {
   userSubtitle: string;
   playerRoleId: number | null;
   playerPrompt: string;
+  generation: number;
   /** 本局绑定的存档 id（null = 还没开存档） */
   activeSaveId: number | null;
 
@@ -157,6 +158,7 @@ export const state: GameState = {
   userSubtitle: "",
   playerRoleId: null,
   playerPrompt: "",
+  generation: 0,
   activeSaveId: null,
 
   currentLine: "",

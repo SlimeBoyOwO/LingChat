@@ -8,7 +8,7 @@ use crate::ChatCancelHandle;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::message_system::events;
 use crate::ai_service::types::GameLine;
-use crate::api::game::{GameLineInit, compute_user_message_seqs};
+use crate::api::game::{GameLineInit, to_init_lines};
 use crate::db::entities::line::LineAttribute;
 use crate::db::managers::save_repo::SaveRepo;
 
@@ -39,14 +39,16 @@ pub async fn chat_stop(app: AppHandle) -> Result<Vec<GameLineInit>, String> {
         let svc = state.ai_service.lock().await;
         let mut gs = svc.game_status.lock().await;
         let snapshot = handle.snapshot_len.load(Ordering::SeqCst);
-        if snapshot != usize::MAX && snapshot < gs.line_list.len() {
+        if handle.generation != gs.preview_generation {
+            return Ok(to_init_lines(&gs.line_list));
+        }
+        if snapshot < gs.line_list.len() {
             rollback_to_snapshot(&mut gs, &db, snapshot).await?;
         }
+        events::emit_thinking(&app, false);
+        events::emit_status_reset(&app);
         gs.line_list.clone()
     };
-
-    events::emit_thinking(&app, false);
-    events::emit_status_reset(&app);
     tracing::info!("停止生成：本轮已回滚，剩余台词 {} 条", remaining.len());
 
     Ok(to_init_lines(&remaining))
@@ -83,6 +85,7 @@ pub async fn rollback_conversation(
             })
             .ok_or_else(|| format!("未找到序号为 {message_seq} 的用户消息"))?;
 
+        gs.line_list.truncate(idx);
         rollback_to_snapshot(&mut gs, &db, idx).await?;
         gs.line_list.clone()
     };
@@ -120,7 +123,15 @@ pub(super) async fn rollback_to_snapshot(
     snapshot: usize,
 ) -> Result<(), String> {
     gs.role_manager.invalidate_memory_history();
-    gs.line_list.truncate(snapshot);
+    // 停止一轮生成只撤回本轮内容，独立写入的后台提示保留原感知范围。
+    if snapshot < gs.line_list.len() {
+        let prompts: Vec<_> = gs
+            .line_list
+            .drain(snapshot..)
+            .filter(GameLine::is_independent_narration)
+            .collect();
+        gs.line_list.extend(prompts);
+    }
     gs.role_manager.rewind_memory_pointers(snapshot).await;
     gs.refresh_memories(db)
         .await
@@ -149,27 +160,4 @@ pub(super) async fn round_left_no_reply(
     !gs.line_list[snapshot..].iter().any(|l| {
         matches!(l.attribute(), LineAttribute::Assistant) && l.base.sender_role_id.is_some()
     })
-}
-
-/// 台词表转成前端初始化格式（带玩家消息序号）。
-pub(super) fn to_init_lines(lines: &[GameLine]) -> Vec<GameLineInit> {
-    let seqs = compute_user_message_seqs(lines);
-    lines
-        .iter()
-        .zip(seqs.iter())
-        .map(|(gl, &seq)| GameLineInit {
-            content: gl.base.content.clone(),
-            attribute: gl.base.attribute.as_str().to_string(),
-            sender_role_id: gl.base.sender_role_id,
-            display_name: gl.base.display_name.clone(),
-            original_emotion: gl.base.original_emotion.clone(),
-            predicted_emotion: gl.base.predicted_emotion.clone(),
-            action_content: gl.base.action_content.clone(),
-            audio_file: gl.base.audio_file.clone(),
-            perceived_role_ids: gl.perceived_role_ids.clone(),
-            user_message_seq: seq,
-            thinking: gl.base.thinking.clone(),
-            tts_content: gl.base.tts_content.clone(),
-        })
-        .collect()
 }

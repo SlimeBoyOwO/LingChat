@@ -200,17 +200,15 @@ impl AIService {
 
     async fn clear_game_status(&mut self) {
         let mut gs = self.game_status.lock().await;
+        gs.reset_session(&self.db).await;
         gs.role_manager.invalidate_memory_history();
         gs.role_manager.reset_roles();
-        gs.director_clothes.clear();
-        gs.director_schedule = Default::default();
         gs.present_pic.clear();
         gs.line_list.clear();
         gs.onstage_role_ids.clear();
         gs.present_role_ids.clear();
         gs.entry_greeting_done = false;
         gs.player = Default::default();
-        gs.active_save_id = None;
         // 会话边界：上一段未存档会话的暂存笔记不跨档带入
         gs.pending_save_notes.clear();
         gs.save_notes.clear();
@@ -221,8 +219,6 @@ impl AIService {
         gs.clear_pending_recent_memories();
         gs.clear_pending_temporary_memories();
         gs.clear_pending_tool_hint();
-        // 会话边界代号：切换角色 / 读档 / 清空对话都会清空 GameStatus 并重建，
-        gs.preview_generation = gs.preview_generation.wrapping_add(1);
     }
 
     /// 载入存档台词并恢复 MemoryBank。
@@ -239,7 +235,7 @@ impl AIService {
             gs.clear_pending_temporary_memories();
             gs.clear_pending_tool_hint();
             gs.line_list = lines;
-            gs.preview_generation = gs.preview_generation.wrapping_add(1);
+            gs.advance_context();
             if let Some(sid) = save_id {
                 gs.active_save_id = Some(sid);
                 // 读档即预加载笔记，后续检索直接读内存

@@ -221,7 +221,7 @@ async fn resolve_target_role(app: &AppHandle, arguments: &Value) -> Result<i32, 
 async fn load_clothes_view(
     app: &AppHandle,
     role_id: i32,
-) -> Result<(String, String, Vec<ClothesItem>), ToolError> {
+) -> Result<(String, String, Vec<ClothesItem>, u64), ToolError> {
     let state = app.state::<AppState>();
     let exists = RoleRepo::get_role_by_id(&state.db, role_id)
         .await
@@ -243,10 +243,11 @@ async fn load_clothes_view(
         .resource_path
         .clone()
         .ok_or_else(|| ToolError::Execution(format!("角色 {role_id} 缺少资源目录")))?;
+    let generation = gs.preview_generation;
     // 扫描要读目录，别占着 game_status 锁
     drop(gs);
 
-    Ok((name, current, scan_clothes(&folder)))
+    Ok((name, current, scan_clothes(&folder), generation))
 }
 
 /// character_get_clothes：查询角色当前服装与可更换的服装列表。
@@ -282,7 +283,7 @@ impl Tool for CharacterGetClothes {
     ) -> Result<ToolResult, ToolError> {
         let app = context.require_app()?;
         let role_id = resolve_target_role(&app, &arguments).await?;
-        let (name, current, available) = load_clothes_view(&app, role_id).await?;
+        let (name, current, available, _) = load_clothes_view(&app, role_id).await?;
 
         let clothes_name =
             canonical_clothes(&available, &current).unwrap_or_else(|| current.clone());
@@ -342,7 +343,7 @@ impl Tool for CharacterSetClothes {
             })?;
 
         let role_id = resolve_target_role(&app, &arguments).await?;
-        let (name, current, available) = load_clothes_view(&app, role_id).await?;
+        let (name, current, available, generation) = load_clothes_view(&app, role_id).await?;
         let target = canonical_clothes(&available, raw).ok_or_else(|| {
             let names: Vec<&str> = available.iter().map(|item| item.title.as_str()).collect();
             ToolError::Execution(format!(
@@ -353,19 +354,16 @@ impl Tool for CharacterSetClothes {
 
         let switched = canonical_clothes(&available, &current).as_deref() != Some(target.as_str());
         if switched {
-            // 走不落锁的内部实现：落锁只发生在"用户手动"的 select_clothes 命令里
-            crate::api::character::select_clothes_inner(app.clone(), role_id, target.clone())
-                .await
-                .map_err(|e| ToolError::Execution(format!("更换服装失败: {e}")))?;
-        }
-
-        // 事件无条件发：即使后端判定「已经是这套」，重发一次也能纠正前端可能的陈旧状态
-        let payload = json!({"roleId": role_id, "clothesName": target});
-        if let Err(e) = app.emit(
-            crate::ai_service::game_system::world_actions::EVENT_CLOTHES_CHANGED,
-            &payload,
-        ) {
-            tracing::warn!("emit character:clothes-changed 失败: {e}");
+            crate::api::character::select_clothes_inner(
+                &app,
+                role_id,
+                target.clone(),
+                Some(generation),
+            )
+            .await
+            .map_err(|e| ToolError::Execution(format!("更换服装失败: {e}")))?;
+        } else {
+            crate::api::character::notify_clothes_changed(&app, role_id, &target, generation);
         }
 
         Ok(json!({

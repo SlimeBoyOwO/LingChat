@@ -22,7 +22,6 @@
       :class="{ 'translate-x-[max(-20vw,-300px)] max-md:translate-x-0': letterStore.visible }"
       @audio-ended="handleAudioFinished"
       @audio-started="handleAudioStarted"
-      @audio-busy="eventQueue.voiceBusy.value = $event"
     />
     <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
       <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
@@ -73,10 +72,7 @@
           <h3 class="hidden xl:block">{{ $t("views.mainChat.menu") }}</h3>
         </Button>
       </div>
-      <GameExtraUI
-        :director-choices="visibleDirectorChoices"
-        @director-choice="(id, choice) => gameDialogRef?.sendChoice(id, choice)"
-      />
+      <GameExtraUI />
 
       <!-- 导演 Agent 侧栏：右边缘把手 / 可拖拽面板，自由对话与剧本模式都可用 -->
       <DirectorSidebar />
@@ -110,6 +106,7 @@ import ImageSourcePicker from "@/components/ui/ImageSourcePicker.vue";
 import RelationGuardModal from "@/components/ui/RelationGuardModal.vue";
 import { isMobile, isWindows } from "@/utils/platform";
 import { useAutoAdvance } from "@/composables/chat/useAutoAdvance";
+import { provideDirectorInput } from "@/api/director-playback";
 import { useRelationGuard } from "@/composables/chat/useRelationGuard";
 import GameExtraUI from "../game/standard/GameExtraUI.vue";
 import DirectorSidebar from "../director/DirectorSidebar.vue";
@@ -161,11 +158,7 @@ const goToPetMode = () => {
 };
 
 const gameDialogRef = ref<InstanceType<typeof GameDialog> | null>(null);
-const visibleDirectorChoices = computed(() =>
-  !gameStore.runningScript && gameStore.currentStatus === "input"
-    ? eventQueue.directorChoices.value
-    : null,
-);
+provideDirectorInput((text) => gameDialogRef.value?.submit(text));
 const menuPanelRef = ref<HTMLElement | null>(null);
 
 const openSettings = async () => {

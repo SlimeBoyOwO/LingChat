@@ -83,7 +83,7 @@ impl GameStatus {
         .await
     }
 
-    /// 把角色当前服装改成 `clothes_name`，并补一条换装旁白。
+    /// 将当前服装和对应描述写入旁白。
     pub async fn add_character_clothes_change_line(
         &mut self,
         db: &DatabaseConnection,
@@ -92,12 +92,9 @@ impl GameStatus {
     ) -> Result<()> {
         let role = self
             .role_manager
-            .get_loaded_mut(role_id)
-            .ok_or_else(|| anyhow::anyhow!("角色 {} 未加载", role_id))?;
-
-        role.current_clothes = clothes_name.to_string();
-
-        let ai_name = role.settings.ai_name.clone();
+            .get_loaded(role_id)
+            .ok_or_else(|| anyhow::anyhow!("角色 {role_id} 未加载"))?;
+        let ai_name = &role.settings.ai_name;
         let clothes_prompt = role
             .settings
             .clothes
@@ -113,10 +110,7 @@ impl GameStatus {
             })
             .unwrap_or_default();
 
-        let prompt = format!(
-            "{}换上了新服装：{}，{}",
-            ai_name, clothes_name, clothes_prompt
-        );
+        let prompt = format!("{ai_name}换上了新服装：{clothes_name}，{clothes_prompt}");
 
         self.add_line(
             db,
@@ -139,9 +133,9 @@ impl GameStatus {
         let role = self
             .role_manager
             .get_loaded_mut(role_id)
-            .ok_or_else(|| anyhow::anyhow!("角色 {} 未加载", role_id))?;
+            .ok_or_else(|| anyhow::anyhow!("角色 {role_id} 未加载"))?;
 
-        if role.current_clothes == clothes_name {
+        if !role.change_clothes(clothes_name) {
             return Ok(false);
         }
 

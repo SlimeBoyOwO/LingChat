@@ -1,3 +1,4 @@
+import { eventQueue } from "../event-queue";
 import type { IEventProcessor } from "../event-processor";
 import type { ScriptModifyCharacterEvent } from "../../../types";
 import { useGameStore } from "../../../stores/modules/game";
@@ -17,9 +18,14 @@ export default class ModifyCharacterProcessor implements IEventProcessor {
 
     if (event.characterId) {
       // 确保游戏初始化包含角色
-      const roles = gameStore.gameRoles;
+      const epoch = eventQueue.epoch.value;
       const role = await gameStore.getOrCreateGameRole(event.characterId);
-      if (roles !== gameStore.gameRoles) return;
+      if (
+        !role ||
+        epoch !== eventQueue.epoch.value ||
+        gameStore.gameRoles[event.characterId] !== role
+      )
+        return;
 
       if (event.action) {
         switch (event.action) {
@@ -34,6 +40,13 @@ export default class ModifyCharacterProcessor implements IEventProcessor {
             role.show = false;
             if (delay > 0) {
               setTimeout(() => {
+                // 延迟退场期间可能已经重新登场，或切到了另一局。
+                if (
+                  role.show ||
+                  epoch !== eventQueue.epoch.value ||
+                  gameStore.gameRoles[role.roleId] !== role
+                )
+                  return;
                 gameStore.presentRoleIds = gameStore.presentRoleIds.filter(
                   (id) => id !== event.characterId,
                 );

@@ -10,6 +10,7 @@ use crate::ai_service::game_system::script_engine::events::{
 use crate::ai_service::game_system::script_engine::responses::{
     PlayerPayload, event_names::SCRIPT_PLAYER,
 };
+use crate::ai_service::message_system::events::emit;
 use crate::ai_service::types::{LineAttributeExt, LineBase};
 use crate::db::entities::line::LineAttribute;
 
@@ -36,6 +37,18 @@ impl PlayerEvent {
     }
 }
 
+impl PlayerPayload {
+    pub(crate) fn into_line(self) -> LineBase {
+        LineBase {
+            content: self.text,
+            attribute: LineAttributeExt(LineAttribute::User),
+            display_name: self.display_name,
+            sender_role_id: Some(0),
+            ..Default::default()
+        }
+    }
+}
+
 #[async_trait]
 impl ScriptEvent for PlayerEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
@@ -44,19 +57,12 @@ impl ScriptEvent for PlayerEvent {
 
         let payload = PlayerPayload {
             text: self.text.clone(),
-            display_name: Some(display_name.clone()),
+            display_name: Some(display_name),
             duration: self.duration,
         };
-        ctx.emit_stage_event(SCRIPT_PLAYER, &payload)?;
+        let _ = emit(ctx.app, SCRIPT_PLAYER, &payload);
 
-        let line = LineBase {
-            content: self.text.clone(),
-            round_id: ctx.director_request_id(),
-            attribute: LineAttributeExt(LineAttribute::User),
-            display_name: Some(display_name),
-            sender_role_id: Some(0),
-            ..Default::default()
-        };
+        let line = payload.into_line();
         ctx.game_status.lock().await.add_line(ctx.db, line).await?;
 
         Ok(None)

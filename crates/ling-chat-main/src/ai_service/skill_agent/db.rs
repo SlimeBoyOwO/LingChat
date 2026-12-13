@@ -5,7 +5,7 @@
 use chrono::Local;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    QueryOrder, Set, TransactionTrait,
+    QueryOrder, Set,
 };
 
 use crate::ai_service::skill_agent::events::Usage;
@@ -216,67 +216,6 @@ pub async fn insert_message<C: ConnectionTrait>(
         .await
         .map_err(|e| format!("保存消息失败: {}", e))?;
     Ok(res.id)
-}
-
-/// 往导演会话追加一条消息，并刷新会话的更新时间。
-pub async fn append_director_message(
-    db: &DatabaseConnection,
-    conversation_id: i32,
-    msg: &LlmMessage,
-    reasoning: Option<&str>,
-    usage: Option<&Usage>,
-) -> Result<i32, String> {
-    let txn = db
-        .begin()
-        .await
-        .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
-    let id = insert_message(&txn, conversation_id, msg, reasoning, usage).await?;
-    touch_conversation(&txn, conversation_id).await?;
-    txn.commit()
-        .await
-        .map_err(|e| format!("提交导演消息失败: {e}"))?;
-    Ok(id)
-}
-
-/// 在一个事务中保存导演本轮消息和工具结果。
-pub async fn append_director_messages(
-    db: &DatabaseConnection,
-    conversation_id: i32,
-    messages: &[(LlmMessage, Option<String>)],
-) -> Result<Vec<i32>, String> {
-    write_director_messages(db, conversation_id, messages, false).await
-}
-
-pub async fn replace_director_messages(
-    db: &DatabaseConnection,
-    conversation_id: i32,
-    messages: &[(LlmMessage, Option<String>)],
-) -> Result<Vec<i32>, String> {
-    write_director_messages(db, conversation_id, messages, true).await
-}
-
-async fn write_director_messages(
-    db: &DatabaseConnection,
-    conversation_id: i32,
-    messages: &[(LlmMessage, Option<String>)],
-    replace: bool,
-) -> Result<Vec<i32>, String> {
-    let txn = db
-        .begin()
-        .await
-        .map_err(|e| format!("开始保存导演消息失败: {e}"))?;
-    if replace {
-        clear_messages(&txn, conversation_id).await?;
-    }
-    let mut ids = Vec::with_capacity(messages.len());
-    for (message, reasoning) in messages {
-        ids.push(insert_message(&txn, conversation_id, message, reasoning.as_deref(), None).await?);
-    }
-    touch_conversation(&txn, conversation_id).await?;
-    txn.commit()
-        .await
-        .map_err(|e| format!("提交导演消息失败: {e}"))?;
-    Ok(ids)
 }
 
 /// 某会话的全部消息（按时间升序）。

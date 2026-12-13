@@ -155,7 +155,10 @@
       <span class="ml-auto truncate text-white/35">{{ store.status }}</span>
     </div>
 
-    <div v-if="canInteract && isEmpty" class="flex flex-wrap gap-2 px-3 pb-2">
+    <div
+      v-if="canInteract && isEmpty"
+      class="flex max-h-[24dvh] flex-wrap gap-2 overflow-y-auto px-3 pb-2"
+    >
       <button
         v-for="example in examples"
         :key="example"

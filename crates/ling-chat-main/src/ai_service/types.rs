@@ -234,6 +234,19 @@ pub struct GameLine {
 }
 
 impl GameLine {
+    pub(crate) fn is_independent_narration(&self) -> bool {
+        self.attribute() == &LineAttribute::User
+            && self.sender_role_id().is_none()
+            && self
+                .base
+                .round_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("director:"))
+            && self
+                .content()
+                .starts_with(crate::utils::prompt::NARRATION_TAG)
+    }
+
     pub fn from_base(base: LineBase, perceived_role_ids: Vec<i32>) -> Self {
         Self {
             base,

@@ -38,7 +38,7 @@ pub struct GameStatus {
 
     pub background: String,
     pub present_pic: String,
-    pub(crate) director_clothes: HashMap<i32, String>,
+    /// 随存档恢复的唤醒模式和剩余次数。
     pub director_schedule: crate::ai_service::god_agent::director::schedule::Schedule,
     pub background_music: String,
     /// 氛围层粒子特效
@@ -73,7 +73,10 @@ pub struct GameStatus {
     /// 当前会话的信纸 id（按页序）。有存档时已落库，无存档时首次绑档再写入。
     pub letters: Vec<String>,
 
-    /// 试玩会话代号。
+    /// 侧栏会话随游戏上下文失效，仅已保存的消息参与读档。
+    pub(crate) director: crate::ai_service::god_agent::director::DirectorSession,
+    pub on_context_change: Option<Box<dyn Fn(u64) + Send + Sync>>,
+    /// 当前运行上下文代号，重新加载同一个档位也会递增。
     pub preview_generation: u64,
 
     /// 本会话是否已触发过入场问候（内存标记，重启/清档重置）。
@@ -106,7 +109,6 @@ impl GameStatus {
             main_role_id: None,
             background: String::new(),
             present_pic: String::new(),
-            director_clothes: HashMap::new(),
             director_schedule: Default::default(),
             background_music: String::new(),
             background_effect: String::new(),
@@ -122,6 +124,8 @@ impl GameStatus {
             pending_save_notes: Vec::new(),
             save_notes: Vec::new(),
             letters: Vec::new(),
+            director: Default::default(),
+            on_context_change: None,
             preview_generation: 0,
             entry_greeting_done: false,
             affection_eval_cursor: 0,
@@ -129,6 +133,45 @@ impl GameStatus {
             pending: Pending::default(),
             request: RequestScoped::default(),
         }
+    }
+
+    /// 在替换上下文的同一把状态锁内作废旧回调和播放凭据。
+    pub(crate) fn advance_context(&mut self) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        self.director.invalidate();
+        if let Some(notify) = &self.on_context_change {
+            notify(self.preview_generation);
+        }
+    }
+
+    /// 台词和快照落库后切换归属。附属记录失败不改变游戏保存结果。
+    pub(crate) async fn bind_save(&mut self, db: &DatabaseConnection, id: i32) {
+        if let Err(error) = self
+            .director
+            .copy_to_save(db, self.active_save_id, id)
+            .await
+        {
+            tracing::warn!("导演私聊同步失败: {error}");
+        }
+        self.active_save_id = Some(id);
+    }
+
+    pub(crate) async fn reset_session(&mut self, db: &DatabaseConnection) {
+        self.advance_context();
+        if let Err(error) = self.director.save_pending(db).await {
+            tracing::warn!("离开会话时导演私聊未保存: {error}");
+        }
+        self.director = Default::default();
+        self.director_schedule = Default::default();
+        self.active_save_id = None;
+    }
+
+    /// 删除当前档保留内存中的对话，后续保存可重新建档。
+    pub(crate) fn unbind_save(&mut self) {
+        self.active_save_id = None;
+        self.director.detach();
+        self.save_notes.clear();
+        self.letters.clear();
     }
 
     pub async fn get_role<'a>(
@@ -142,11 +185,7 @@ impl GameStatus {
             self.player.player_role_id,
         )
         .cloned();
-        let was_loaded = self.role_manager.get_loaded(role_id).is_some();
         let role = self.role_manager.get_role(db, role_id).await?;
-        if !was_loaded && let Some(clothes) = self.director_clothes.get(&role_id) {
-            role.current_clothes.clone_from(clothes);
-        }
         if let Some(state) = var
             .as_ref()
             .and_then(crate::ai_service::affection::state_from_value)
@@ -536,19 +575,7 @@ impl GameStatus {
             present_role_ids: self.present_role_ids.iter().copied().collect(),
             current_role_id: self.current_role_id,
             director_schedule: self.director_schedule,
-            director_clothes: self
-                .director_clothes
-                .iter()
-                .map(|(id, clothes)| {
-                    (
-                        *id,
-                        self.role_manager
-                            .get_loaded(*id)
-                            .map_or(clothes, |role| &role.current_clothes)
-                            .clone(),
-                    )
-                })
-                .collect(),
+            role_clothes: self.role_manager.snapshot_clothes(),
             background: self.background.clone(),
             background_music: self.background_music.clone(),
             background_effect: self.background_effect.clone(),
@@ -564,12 +591,7 @@ impl GameStatus {
     /// 从快照恢复场景状态
     pub fn apply_snapshot(&mut self, snapshot: &GameStatusSnapshot) {
         self.director_schedule = snapshot.director_schedule;
-        self.director_clothes.clone_from(&snapshot.director_clothes);
-        for (id, clothes) in &self.director_clothes {
-            if let Some(role) = self.role_manager.get_loaded_mut(*id) {
-                role.current_clothes.clone_from(clothes);
-            }
-        }
+        self.role_manager.restore_clothes(&snapshot.role_clothes);
         self.background = snapshot.background.clone();
         self.background_music = snapshot.background_music.clone();
         self.background_effect = snapshot.background_effect.clone();
@@ -598,8 +620,14 @@ impl GameStatus {
 pub struct GameStatusSnapshot {
     pub present_role_ids: Vec<i32>,
     pub current_role_id: Option<i32>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub(crate) director_clothes: HashMap<i32, String>,
+    /// 存档中的角色服装，按角色 ID 记录。
+    #[serde(
+        default,
+        alias = "director_clothes",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    pub(crate) role_clothes: HashMap<i32, String>,
+    /// 缺少调度配置的旧档按手动模式读取。
     #[serde(default)]
     pub director_schedule: crate::ai_service::god_agent::director::schedule::Schedule,
     #[serde(default)]

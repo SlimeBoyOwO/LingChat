@@ -56,7 +56,9 @@
         </select>
         <input
           v-if="store.schedule.mode === 'fixed'"
-          type="number" min="1" step="1"
+          type="number"
+          min="1"
+          step="1"
           :aria-label="$t('game.director.schedule.interval')"
           :disabled="store.running"
           :value="store.schedule.interval"
@@ -64,16 +66,19 @@
           @change="changeInterval"
         />
         <span v-if="store.schedule.mode !== 'manual'" class="text-white/65">
-          {{ store.schedule.remaining === null ? $t("game.director.schedule.unscheduled") :
-            $t("game.director.schedule.remaining", { n: store.schedule.remaining }) }}
+          {{
+            store.schedule.remaining === null
+              ? $t("game.director.schedule.unscheduled")
+              : $t("game.director.schedule.remaining", { n: store.schedule.remaining })
+          }}
         </span>
       </div>
 
-      <nav class="flex shrink-0 gap-1 px-3 pb-2">
+      <nav class="flex shrink-0 gap-1 overflow-x-auto px-3 pb-2">
         <button
           v-for="tab in TABS"
           :key="tab.key"
-          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.74rem] transition-colors duration-200"
+          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.74rem] whitespace-nowrap transition-colors duration-200"
           :class="
             store.activeTab === tab.key
               ? 'bg-white/12 text-white/90'
@@ -127,7 +132,8 @@ function changeMode(event: Event) {
 
 function changeInterval(event: Event) {
   const input = event.target as HTMLInputElement;
-  if (input.checkValidity() && input.value !== "") void store.setSchedule("fixed", input.valueAsNumber);
+  if (input.checkValidity() && input.value !== "")
+    void store.setSchedule("fixed", input.valueAsNumber);
 }
 
 const TABS: { key: DirectorTab; label: string; icon: Component }[] = [
@@ -153,7 +159,7 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener("resize", syncNarrow));
 
 const panelStyle = computed(() => ({
-  width: narrow.value ? "calc(100vw - 16px)" : `${store.width}px`,
+  width: narrow.value ? "calc(100vw - 16px)" : `min(${store.width}px, 55vw)`,
 }));
 
 // ==================== 拖拽调宽 ====================
@@ -201,7 +207,7 @@ const statusLabel = computed(() => {
 });
 
 const saveLabel = computed(() => {
-  if (!store.saveBound || store.saveId == null) return t("game.director.saveFree");
+  if (store.saveId == null) return t("game.director.saveFree");
   return store.saveTitle || t("game.director.saveBound", { id: store.saveId });
 });
 

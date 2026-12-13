@@ -1587,12 +1587,10 @@ pub async fn editor_start_preview(
     key: String,
     from_chapter: Option<String>,
 ) -> Result<PreviewStartInfo, String> {
-    let _director_guard = crate::api::director::lock_session_change(&app).await?;
     // 先把磁盘状态同步进引擎
     editor_rescan_scripts(app.clone()).await?;
 
     let state = app.state::<AppState>();
-    let _generation = state.generation_lock.clone().lock_owned().await;
     let dir = paths::resolve_script_dir(&key)?;
     let config_name = yaml_file::read_story_config(&dir)?
         .get("script_name")
@@ -1697,7 +1695,6 @@ pub async fn editor_start_preview(
             channels,
             // 试玩产出标记：ai:reply 会带 preview_gen，前端据此丢弃迟到的流式回复
             is_preview: true,
-            immediate_environment: None,
         };
         use crate::ai_service::game_system::script_engine::ScriptManager;
 
@@ -1771,9 +1768,10 @@ impl PreviewSession {
         let main_id = resolve_preview_main_role(db, game_status, script).await?;
 
         let mut gs = game_status.lock().await;
-        // 递增试玩代号：本场次的生成管线捕获新代号；上一场被中止后仍在排空的
-        // 游离流式任务持有旧代号，此后写入会被 add_assistant_line 的守卫丢弃。
-        gs.preview_generation = gs.preview_generation.wrapping_add(1);
+        gs.get_role(db, main_id)
+            .await
+            .map_err(|e| format!("载入主角失败: {e}"))?;
+        gs.advance_context();
         let generation = gs.preview_generation;
         let saved = PreviewSession {
             line_len: gs.line_list.len(),
@@ -1786,20 +1784,7 @@ impl PreviewSession {
             user_subtitle: gs.player.user_subtitle.clone(),
         };
 
-        // ---- 按「刚进游戏」的样子搭场次，对齐 init_game_status 的三件事 ----
-        // 失败时把已拍快照套回去再报错：否则试玩启动失败也会把自由对话的
-        // 在场角色/台词表留在被清空的状态。
-        if let Err(e) = gs.get_role(db, main_id).await {
-            gs.role_manager.invalidate_memory_history();
-            gs.line_list.truncate(saved.line_len);
-            gs.apply_snapshot(&saved.scene);
-            gs.main_role_id = saved.main_role_id;
-            gs.current_role_id = saved.current_role_id;
-            gs.script_status = saved.script_status.map(|b| *b);
-            gs.player.user_name = saved.user_name.clone();
-            gs.player.user_subtitle = saved.user_subtitle.clone();
-            return Err(format!("载入主角失败: {}", e));
-        }
+        gs.script_status = Some(script.clone());
         gs.main_role_id = Some(main_id);
         gs.current_role_id = Some(main_id);
         // 清空在场角色——试玩期间只该有主角一个人在台上。不做这步的话，自由对话
@@ -1845,10 +1830,11 @@ impl PreviewSession {
     /// 而且半途放弃只会让残留更多。
     async fn restore(self, db: &DatabaseConnection, game_status: &Arc<Mutex<GameStatus>>) {
         let mut gs = game_status.lock().await;
-        // 递增试玩代号：让上一场被中止后仍在排空的游离流式任务捕获的旧代号
-        // 立即过期，它们的迟到写入会被 add_assistant_line 的守卫丢弃，不再
-        // 污染已还原的自由对话会话。
-        gs.preview_generation = gs.preview_generation.wrapping_add(1);
+        // 只还原本次试玩的快照，恢复前先让仍在生成的试玩回复失效。
+        if gs.preview_generation != self.generation {
+            return;
+        }
+        gs.advance_context();
         gs.role_manager.invalidate_memory_history();
         gs.line_list.truncate(self.line_len);
         gs.apply_snapshot(&self.scene);
