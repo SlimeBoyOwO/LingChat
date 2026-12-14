@@ -107,6 +107,7 @@ import { useUIStore } from "@/stores/modules/ui/ui";
 import { invoke } from "@tauri-apps/api/core";
 import type { ScriptChoiceItem } from "@/types/script";
 import { useDirectorStore } from "@/stores/modules/director";
+import { eventQueue } from "@/core/events/event-queue";
 import { chatInputKey } from "@/composables/chat/useChatInput";
 
 const gameStore = useGameStore();
@@ -118,7 +119,7 @@ const input = inject(chatInputKey, null);
 const displayChoices = computed<(ScriptChoiceItem & { directorId?: string })[]>(() => {
   if (uiStore.showSettings) return [];
   if (gameStore.runningScript) return gameStore.runningScript.choices;
-  const directorChoices = input && gameStore.currentStatus === "input" ? director.choice : null;
+  const directorChoices = input && eventQueue.ready.value ? director.choice : null;
   return (
     directorChoices?.options.map((text) => ({
       text,
@@ -136,7 +137,7 @@ function selectChoice(choice: string, directorId?: string) {
       director.choice?.id === directorId &&
       director.choice.options.includes(choice)
     )
-      input?.submit(choice);
+      input?.(choice);
     return;
   }
   if (!gameStore.runningScript?.choices.some((item) => item.text === choice && !item.disabled))

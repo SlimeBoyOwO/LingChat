@@ -16,9 +16,7 @@ use crate::ai_service::god_agent::capabilities::photography::{
 use crate::ai_service::god_agent::director::event_tools::gate_allows;
 use crate::ai_service::god_agent::director::{DirectorAgentEvent, DirectorContext, DirectorState};
 use crate::ai_service::god_agent::director::{
-    DirectorSession,
     context::{assemble, compose_request},
-    core::ActiveTurn,
     run::RunRequest,
     schedule::Schedule,
 };
@@ -120,28 +118,17 @@ async fn start_director(
             content: "导演已自动唤醒".into(),
         });
     }
-    let cancel = CancellationToken::new();
     let request = RunRequest {
         app: app.clone(),
         channel,
         messages,
-        request_id: id.clone(),
+        request_id: id,
         generation,
         registry: core.director.registry.clone(),
-        cancel: cancel.clone(),
+        cancel: CancellationToken::new(),
     };
-    let task = tauri::async_runtime::spawn(DirectorSession::run_chat(
-        handle.clone(),
-        state.db.clone(),
-        llm,
-        request,
-    ));
-    gs.director.active = Some(ActiveTurn {
-        id,
-        cancel,
-        task: Some(task),
-        pending: None,
-    });
+    gs.director
+        .start(handle.clone(), state.db.clone(), llm, request);
     Ok(user_id)
 }
 
@@ -237,17 +224,12 @@ pub async fn director_stage_ack(
 
 /// 请求停止：取消令牌在 chunk 之间中断，等已产出的正文落库后返回。
 #[tauri::command]
-pub async fn director_stop_chat(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn director_stop_chat(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> Result<(), String> {
     let handle = game_status_handle(&state).await;
-    let task = {
-        let mut gs = handle.lock().await;
-        gs.director.deferred_wake = false;
-        let Some(turn) = gs.director.active.as_mut() else {
-            return Ok(());
-        };
-        turn.cancel.cancel();
-        turn.task.take()
-    };
+    let task = handle.lock().await.director.stop(id.as_deref());
     if let Some(task) = task {
         task.await.map_err(|e| e.to_string())?;
     }

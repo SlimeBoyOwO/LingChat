@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
 use super::event_tools::text_duration;
+use super::schedule::MAX_SELF_INTERVAL;
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::status_ops::PromptLine;
@@ -41,12 +42,12 @@ pub(super) fn definition(key: &str) -> Option<(&'static str, Value)> {
             json!(["text"]),
         ),
         "schedule_next" => (
-            "自主模式用 units 设定下次唤醒间隔，或用 cancel=true 取消。",
-            json!({"units":{"type":"integer","minimum":1},"cancel":{"type":"boolean"}}),
-            json!([]),
+            "自主模式用 units 设定下次唤醒间隔。每次唤醒必须调用一次，以正整数指定几轮聊天后再醒，覆盖原安排。在 1～5 中随剧情挑选，不必每次相同。想趁热接着导演下一幕，就选 1。",
+            json!({"units":{"type":"integer","minimum":1,"maximum":MAX_SELF_INTERVAL}}),
+            json!(["units"]),
         ),
         "choices" => (
-            "以两到四个选项收尾，仍可自由输入。可先用后台旁白引导角色反应。",
+            "需要玩家选择时可提供两到四个选项，仅限演出末尾，仍可自由输入。",
             json!({"options":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4}}),
             json!(["options"]),
         ),
@@ -68,6 +69,14 @@ fn dialogue_text(args: &Value) -> Result<&str, ToolError> {
         return Err(invalid("请提供 1 到 800 字的台词"));
     }
     Ok(text)
+}
+
+fn wake_interval(args: &Value) -> Result<u32, ToolError> {
+    args["units"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| (1..=MAX_SELF_INTERVAL).contains(n))
+        .ok_or_else(|| invalid("自主唤醒间隔必须是 1～5 的整数"))
 }
 
 fn choice_options(args: &Value) -> Result<Vec<&str>, ToolError> {
@@ -103,7 +112,11 @@ pub(super) async fn precheck(key: &str, args: &Value, app: &AppHandle) -> Result
     }
     let items = match key {
         "choices" => return Ok(json!({"options":choice_options(args)?})),
-        "background_narration" | "schedule_next" => return Ok(data),
+        "schedule_next" => {
+            wake_interval(args)?;
+            return Ok(data);
+        },
+        "background_narration" => return Ok(data),
         "dialogue" => std::slice::from_ref(&args["roleId"]),
         "characters" => {
             if !matches!(args["action"].as_str(), Some("enter" | "leave" | "dress")) {
@@ -367,20 +380,9 @@ pub(super) async fn execute_immediate(
         }
         return Ok(json!({"ok": true, "recorded": true}));
     }
-    let units = if args["cancel"] == true && args.get("units").is_none() {
-        None
-    } else if args["cancel"] != true {
-        Some(
-            args["units"]
-                .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-                .filter(|n| *n > 0)
-                .ok_or_else(|| invalid("请提供正整数间隔，或取消唤醒"))?,
-        )
-    } else {
-        return Err(invalid("取消唤醒时不要同时设置间隔"));
-    };
-    gs.director_schedule.set_next(units).map_err(invalid)?;
+    gs.director_schedule
+        .set_next(wake_interval(args)?)
+        .map_err(invalid)?;
     gs.director.deferred_wake = false;
     let _ = request.channel.send(super::DirectorAgentEvent::Schedule {
         schedule: gs.director_schedule,

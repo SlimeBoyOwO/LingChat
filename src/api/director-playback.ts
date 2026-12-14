@@ -1,8 +1,7 @@
-import { provide, watch } from "vue";
+import { watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import router from "@/router";
-import { chatInputKey } from "@/composables/chat/useChatInput";
 import { eventQueue } from "@/core/events/event-queue";
 import { useDirectorStore } from "@/stores/modules/director";
 import { useGameStore } from "@/stores/modules/game";
@@ -24,19 +23,28 @@ interface Stage {
 let stage: Stage | undefined;
 const pendingReceipts = new Set<string>();
 
-function closeStage(cancelled: boolean) {
+function closeStage(
+  reason: "complete" | "cancelled" | "failed" | "cleared" | "replaced" | "leave",
+) {
+  // 清队列会同步触发监听，先解除关联以免重复收尾。
   const current = stage;
   stage = undefined;
+  // 旧回执失败只能停止对应请求。离开聊天页时也要停止尚未开始播放的私聊。
+  if (reason === "leave" || (current && (reason === "failed" || reason === "cleared"))) {
+    void stopDirectorChat(current?.id).catch((error) => console.warn("停止导演失败:", error));
+  }
   if (!current?.release) return;
+  if (reason === "replaced") return current.release();
+  if (reason === "cleared") return;
   const game = useGameStore();
   const director = useDirectorStore();
-  if (cancelled) eventQueue.clear(eventQueue.getState().paused);
+  if (reason !== "complete") eventQueue.clear(eventQueue.getState().paused);
   else current.release();
   const role = current.previousRole;
   game.currentInteractRoleId =
     role != null && game.presentRoleIds.includes(role) ? role : game.mainRoleId;
   // 舞台释放后才展示选项，点选和手动输入共用普通聊天入口。
-  if (!cancelled && current.options) {
+  if (reason === "complete" && current.options) {
     director.choice = { id: current.id, options: current.options };
     director.open = false;
   } else director.choice = null;
@@ -61,7 +69,7 @@ function startWhenReady() {
   ui.showCharacterMotionText = "";
   game.currentStatus = "responding";
   void acknowledge(current.id, 0).catch((error) => {
-    if (stage === current && !current.step) closeStage(true);
+    if (stage === current && !current.step) closeStage("failed");
     console.warn("导演插播接纳失败:", error);
   });
 }
@@ -87,7 +95,7 @@ async function handleStage(signal: StageSignal) {
   }
   const current = stage;
   if (current?.id !== id || generation !== game.generation) return;
-  if (phase === "release") return closeStage(cancelled);
+  if (phase === "release") return closeStage(cancelled ? "cancelled" : "complete");
   if (!current.release || step <= current.step) return;
   current.step = step;
   for (const event of events) {
@@ -118,22 +126,13 @@ async function completeUnit(id: string, retry = true) {
   }
 }
 
-export function provideDirectorInput(submit: (text: string) => void) {
+// 已接纳的回答会消费选项，只有完整播放的回合才推进唤醒计数。
+export function onChatTurnFinished(complete: boolean) {
   const director = useDirectorStore();
-  provide(chatInputKey, {
-    submit,
-    claim: () => director.claimChoice(),
-    played(historySize) {
-      if (!director.ready || director.schedule.mode === "manual") return;
-      // 末段可以为空，但这一轮至少要有一条实际说出口的角色回复。
-      const replies = useGameStore()
-        .dialogHistory.slice(historySize)
-        .filter((line) => line.type === "reply");
-      if (replies[replies.length - 1]?.isFinal && replies.some((line) => line.content?.trim())) {
-        void completeUnit(crypto.randomUUID());
-      }
-    },
-  });
+  director.choice = null;
+  if (complete && director.ready && director.schedule.mode !== "manual") {
+    void completeUnit(crypto.randomUUID());
+  }
 }
 
 // 释放通知丢失时向后端核对，等待期间若已换场，保留新演出。
@@ -141,7 +140,7 @@ async function recoverStage() {
   const previous = stage;
   if (!previous) return;
   const state = await getDirectorState().catch(() => null);
-  if (state && stage === previous && state.activeId !== previous.id) closeStage(true);
+  if (state && stage === previous && state.activeId !== previous.id) closeStage("cancelled");
 }
 
 export function initializeDirectorPlayback() {
@@ -153,18 +152,14 @@ export function initializeDirectorPlayback() {
   watch(
     eventQueue.epoch,
     () => {
-      if (!stage?.release) return;
-      stage = undefined;
-      director.choice = null;
-      void stopDirectorChat().catch((error) => console.warn("中止演出失败:", error));
+      if (stage?.release) closeStage("cleared");
     },
     { flush: "sync" },
   );
   watch(
     () => game.generation,
     () => {
-      stage?.release?.();
-      stage = undefined;
+      closeStage("replaced");
       pendingReceipts.clear();
       director.resetSession();
       if (router.currentRoute.value.path === "/chat") void director.loadState();
@@ -175,10 +170,9 @@ export function initializeDirectorPlayback() {
     () => router.currentRoute.value.path,
     (path, previous) => {
       if (previous !== "/chat" || path === "/chat") return;
-      closeStage(true);
+      closeStage("leave");
       pendingReceipts.clear();
       director.resetSession();
-      void stopDirectorChat().catch((error) => console.warn("停止导演失败:", error));
     },
   );
   watch(
@@ -203,7 +197,7 @@ export function initializeDirectorPlayback() {
     (signal) => {
       if (!signal) return;
       void handleStage(signal).catch((error) => {
-        if (stage?.id === signal.id) closeStage(true);
+        if (stage?.id === signal.id) closeStage("failed");
         console.warn("导演播放回执已失效:", error);
       });
     },

@@ -1,7 +1,6 @@
 /** 输入框的文本、发送与 ASR 接线 —— 主界面 GameDialog 与桌宠 ChatInput 共用 */
 import {
   computed,
-  inject,
   type InjectionKey,
   nextTick,
   onMounted,
@@ -201,14 +200,12 @@ export function useVoiceRecording() {
   return { recording: voiceRecording, elapsed: voiceElapsed, start, stop };
 }
 
-/** 主聊天页注入的快捷输入与播放观察点，桌宠、试玩和投屏无需提供。 */
-export const chatInputKey: InjectionKey<{
-  submit: (text: string) => void;
-  claim: () => (() => void) | undefined;
-  played: (historySize: number) => void;
-}> = Symbol();
+/** 主聊天页提供的快捷输入入口。 */
+export const chatInputKey: InjectionKey<(text: string) => void> = Symbol();
 
 export interface UseChatInputOptions {
+  /** 接受的普通输入结束播放后通知页面，回滚的输入不触发。 */
+  onTurnFinished?: (complete: boolean) => void;
   /** 未选择对话模型时的提示标题词条 key（两模式文案不同） */
   noModelTitleKey?: string;
   /** 未选择对话模型时的提示正文词条 key */
@@ -246,14 +243,12 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
   const llmStore = useLlmProvidersStore();
   const { hasScreenshot, screenshotBase64, clear: clearScreenshot } = useScreenshot();
 
-  const hooks = inject(chatInputKey, null);
   const text = ref("");
   const isComposing = ref(false);
 
   /** 本轮发出的内容，停止或生成失败后原样回填，便于改一个字重发 */
   const lastSent = ref<{
     historySize: number;
-    restore?: () => void;
     stopping?: Promise<void>;
     text: string;
     screenshot: string | null;
@@ -420,7 +415,6 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
         screenshot: screenshotBase64.value,
         attachments: files,
         historySize,
-        restore: hooks?.claim(),
       };
       const sent = lastSent.value;
       invoke<"complete" | "partial" | "failed">("send_chat_turn", {
@@ -437,7 +431,17 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
           const result = await eventQueue.waitForPlayback();
           if (sent !== lastSent.value) return;
           lastSent.value = null;
-          if (generated === "complete" && result === "complete") hooks?.played(historySize);
+          if (!o?.onTurnFinished || result === "aborted") return;
+          // 多人接话可能以空片段收尾，本轮至少展示过一句真实回复才算成功。
+          const replies = gameStore.dialogHistory
+            .slice(historySize)
+            .filter((line) => line.type === "reply");
+          const complete =
+            generated === "complete" &&
+            result === "complete" &&
+            replies[replies.length - 1]?.isFinal === true &&
+            replies.some((line) => line.content?.trim());
+          o.onTurnFinished(complete);
         })
         .catch((error) => {
           if (sent !== lastSent.value) return;
@@ -489,7 +493,6 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     eventQueue.clear(eventQueue.getState().paused);
     uiStore.showCharacterLine = "";
     gameStore.thinkingLength = 0;
-    sent.restore?.();
     restoreLastSent(sent);
     void nextTick(() => {
       suppressClear.value = false;

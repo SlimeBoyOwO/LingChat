@@ -1,5 +1,5 @@
 //! 导演请求执行。先组装工具定义，再循环请求模型并逐项提交动作；
-//! 每段等待主窗口确认，取消或错误交给本轮收尾统一回传。
+//! 即时动作直接生效，需要播放的事件逐步等待主窗口确认。
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,10 +20,11 @@ use super::DirectorAgentEvent;
 use super::event_tools::{
     DIRECTOR_EVENT_TOOLS, event_definition, execute_event, is_environment_event, precheck,
 };
-use super::playback::StageLease;
+use super::playback::Playback;
 
 pub const MAX_CALLS_PER_ROUND: usize = 8;
 const MAX_STAGE_ACTIONS: usize = 8;
+const SCHEDULE_NEXT: &str = "director_schedule_next";
 
 fn failed_result(code: &str, message: &str) -> Value {
     serde_json::json!({ "ok": false, "delivered": false, "error": { "code": code, "message": message } })
@@ -52,7 +53,7 @@ pub struct RunOutcome {
 /// 执行一个导演请求，工具结果按顺序回传。
 pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
     let mut outcome = RunOutcome::default();
-    let definitions = {
+    let mut definitions = {
         let mut definitions = request.registry.definitions();
         let variants = DIRECTOR_EVENT_TOOLS.map(|key| {
             let tool = event_definition(key);
@@ -90,10 +91,11 @@ pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
         .iter()
         .map(|d| d.function.name.clone())
         .collect();
-    let context = ToolContext::new(allowed).with_app(request.app.clone());
+    let mut context = ToolContext::new(allowed).with_app(request.app.clone());
     let mut messages = std::mem::take(&mut request.messages);
 
     // 现场动作额度按请求累计，纯查询不消耗额度，也不限制工具调用总轮数。
+    let mut scheduling_only = false;
     let mut scene_submitted = false;
     let mut remaining = MAX_STAGE_ACTIONS;
     loop {
@@ -101,7 +103,7 @@ pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
             outcome.cancelled = true;
             break;
         }
-        let response = ask(client, &messages, &definitions, &request).await;
+        let response = ask(client, &messages, &definitions, &request, scheduling_only).await;
         outcome.content.push_str(&response.content);
         outcome.error = response.error;
         let calls = response.calls;
@@ -116,6 +118,20 @@ pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
         }
         if calls.is_empty() {
             outcome.cancelled = request.cancel.is_cancelled();
+            if !scheduling_only
+                && !outcome.cancelled
+                && outcome.error.is_none()
+                && context.allowed_tools.contains(SCHEDULE_NEXT)
+            {
+                // 仅补问一次，收窄可执行工具，避免重复演出。
+                scheduling_only = true;
+                definitions.retain(|tool| tool.function.name == SCHEDULE_NEXT);
+                context.allowed_tools.retain(|name| name == SCHEDULE_NEXT);
+                messages.push(LlmMessage::user(
+                    "请只调用 director_schedule_next，安排下次唤醒。",
+                ));
+                continue;
+            }
             break;
         }
 
@@ -136,6 +152,10 @@ pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
                 .await
             };
             let ok = result["ok"] == true;
+            if ok && call.function.name == SCHEDULE_NEXT {
+                context.allowed_tools.remove(SCHEDULE_NEXT);
+                definitions.retain(|tool| tool.function.name != SCHEDULE_NEXT);
+            }
             let error = (!ok).then(|| {
                 result["error"]["message"]
                     .as_str()
@@ -165,9 +185,16 @@ pub async fn run(client: &LlmClient, mut request: RunRequest) -> RunOutcome {
             outcome.cancelled = true;
             break;
         }
-        if outcome.error.is_some() {
+        if scheduling_only || outcome.error.is_some() {
             break;
         }
+    }
+    if scheduling_only
+        && context.allowed_tools.contains(SCHEDULE_NEXT)
+        && !outcome.cancelled
+        && outcome.error.is_none()
+    {
+        outcome.error = Some("导演未设置下次唤醒，保留原倒计时".into());
     }
 
     outcome
@@ -222,24 +249,23 @@ async fn execute_one(
         Ok(data) => data,
         Err(error) => return failed_result("invalid_arguments", &error.to_string()),
     };
-    match apply(request, short, &prepared).await {
-        Ok(result) => result.0,
-        Err(error) => failed_result("execution_uncertain", &error.to_string()),
-    }
+    apply_immediate(request, short, &prepared)
+        .await
+        .unwrap_or_else(|error| failed_result("execution_uncertain", &error.to_string()))
 }
 
-async fn apply(
+/// 独立调用和演出中的即时动作共用此入口，不申请舞台或等待播放回执。
+async fn apply_immediate(
     request: &RunRequest,
     kind: &str,
     data: &Value,
-) -> Result<(Value, Vec<Value>), crate::ai_service::tools::executor::ToolError> {
-    let app = &request.app;
-    if matches!(kind, "background_narration" | "schedule_next") {
-        let result = super::chat_events::execute_immediate(kind, data, request).await?;
-        return Ok((result, Vec::new()));
+) -> Result<Value, crate::ai_service::tools::executor::ToolError> {
+    if is_environment_event(kind) {
+        execute_event(kind, data, &request.app, &request.cancel).await?;
+        Ok(json!({"ok":true,"event":kind,"delivered":true}))
+    } else {
+        super::chat_events::execute_immediate(kind, data, request).await
     }
-    let events = execute_event(kind, data, app, &request.cancel).await?;
-    Ok((json!({"ok":true,"event":kind,"delivered":true}), events))
 }
 
 async fn play_events(
@@ -293,44 +319,31 @@ async fn play_events(
     }
     *submitted = true;
     *remaining -= prepared.len();
-    // 只有首个需要前端推进的事件接纳舞台，环境动作和后台提示按数组位置直接生效。
-    let mut lease = None;
+    let mut playback = Playback::new(request);
     let mut results = Vec::new();
     for (index, (kind, args)) in prepared.into_iter().enumerate() {
         let step = index + 1;
-        let failure = |message: String| {
-            json!({"ok":false,"events":results,"error":{
-            "code":"playback_failed","message":format!("第 {step} 个事件（{kind}）：{message}")}})
+        let result = if request.cancel.is_cancelled() {
+            Err("已取消".to_owned())
+        } else if is_environment_event(kind) || kind == "background_narration" {
+            apply_immediate(request, kind, &args)
+                .await
+                .map_err(|e| e.to_string())
+        } else {
+            playback
+                .play(step, kind, &args)
+                .await
+                .map(|()| json!({"ok":true,"event":kind,"delivered":true}))
         };
-        if request.cancel.is_cancelled() {
-            return failure("已取消".into());
+        match result {
+            Ok(output) => results.push(output),
+            Err(message) => {
+                return json!({"ok":false,"events":results,"error":{
+                "code":"playback_failed","message":format!("第 {step} 个事件（{kind}）：{message}")}});
+            },
         }
-        if lease.is_none() && !is_environment_event(kind) && kind != "background_narration" {
-            let _ = request.channel.send(DirectorAgentEvent::Status {
-                content: "等待当前聊天播放结束".into(),
-            });
-            match StageLease::acquire(request).await {
-                Ok(stage) => lease = Some(stage),
-                Err(error) => return failure(error),
-            }
-        }
-        let (output, batch) = match apply(request, kind, &args).await {
-            Ok(output) => output,
-            Err(error) => return failure(error.to_string()),
-        };
-        if !batch.is_empty() {
-            let Some(stage) = &lease else {
-                return failure("缺少播放上下文".into());
-            };
-            if let Err(error) = stage.play(step, batch).await {
-                return failure(error);
-            }
-        }
-        results.push(output);
     }
-    if let Some(stage) = &mut lease {
-        stage.completed = true;
-    }
+    playback.finish();
     json!({"ok":true,"played":true,"events":results})
 }
 
@@ -347,9 +360,10 @@ async fn ask(
     messages: &[LlmMessage],
     definitions: &[ToolDefinition],
     request: &RunRequest,
+    scheduling_only: bool,
 ) -> ModelReply {
     // 接收流由 consume 处理取消，建立连接和非流式请求也可取消。
-    if definitions.is_empty() || client.supports_streaming_tools() {
+    if !scheduling_only && (definitions.is_empty() || client.supports_streaming_tools()) {
         let stream = tokio::select! {
             biased;
             _ = request.cancel.cancelled() => return ModelReply::default(),
@@ -366,10 +380,15 @@ async fn ask(
             },
         };
     }
+    let choice = if scheduling_only { "required" } else { "auto" };
     tokio::select! {
         biased;
         _ = request.cancel.cancelled() => ModelReply::default(),
-        response = client.complete_with_tools(messages, definitions, Some("auto")) => match response {
+        response = client.complete_with_tools(messages, definitions, Some(choice)) => match response {
+            Ok(response) if scheduling_only => ModelReply {
+                calls: response.tool_calls.unwrap_or_default(),
+                ..Default::default()
+            },
             Ok(response) => {
                 let content = response.content.unwrap_or_default();
                 let _ = request.channel.send(DirectorAgentEvent::MessageDelta { content: content.clone() });

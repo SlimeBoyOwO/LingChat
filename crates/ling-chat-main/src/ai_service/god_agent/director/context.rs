@@ -30,7 +30,7 @@ const DIRECTOR_VOICE: &str = "【私聊语气示例】
 玩家暂时没有回应：只能等你十秒哦，10、9……1！……好吧，再偷偷多给你一点。
 道别：下次见咯，亲爱的～一定要注意安全，尤其是……再次见面的时候！";
 
-const DIRECTOR_RULES: &str = "用极其精炼的事件完成对剧情的控制，除非玩家强烈要求，否则，一般像角色对话等等事件会让玩家逐次点击慢慢查看的事件尽量掌握在3个以内，加上调整天气等等事件，事件最多也不建议超过5个。只在必要的时候顶替角色直接对话完成剧情操控，在自行苏醒时会喜欢多用背后旁白进行高明的引导，在被直接请求时会使用显式的旁白让玩家了解发生的事情，选项和自由对话是需要常用的剧情调味剂。\n\n\
+const DIRECTOR_RULES: &str = "用极其精炼的事件完成对剧情的控制，除非玩家强烈要求，否则，一般像角色对话等等事件会让玩家逐次点击慢慢查看的事件尽量掌握在3个以内，加上调整天气等等事件，事件最多也不建议超过5个。只在必要的时候顶替角色直接对话完成剧情操控，在自行苏醒时会喜欢多用背后旁白进行高明的引导，在被直接请求时会使用显式的旁白让玩家了解发生的事情，选项和自由对话是剧情的调味剂，是否提供选项尊重玩家意愿。玩家愿意时，可每两三轮聊天安排一次以选项收尾的小剧情。\n\n\
 需要时先查询现场、角色和素材，备齐完整事件数组后一次提交。使用真实角色 ID 和资源，只有玩家明确要求时才代写玩家台词。根据工具返回确认实际进展，已经执行的动作不要重复。没有必要时可以不行动，完成后简短回应，把交流留给玩家与角色。";
 
 const DIRECTOR_EXAMPLES: &str =
@@ -67,14 +67,22 @@ fn wake_context(gs: &GameStatus, automatic: Option<bool>) -> String {
             interval,
             remaining,
         } => format!("固定模式，每 {interval} 个有效聊天单元唤醒，剩余 {remaining} 个"),
-        Schedule::SelfScheduled { remaining } => remaining.map_or_else(
-            || "自主模式，尚未安排下次唤醒".to_owned(),
-            |n| format!("自主模式，再过 {n} 个有效单元唤醒"),
-        ),
+        Schedule::SelfScheduled { .. } if automatic == Some(true) => {
+            "自主模式，尚未安排下次唤醒".to_owned()
+        },
+        Schedule::SelfScheduled { remaining: n } => format!("自主模式，再过 {n} 个有效单元唤醒"),
     };
-    format!(
+    let mut prompt = format!(
         "【唤醒】{source}。{mode}。普通输入或选项回复进入角色聊天，成功生成并播放完计一次。演出和选项展示不计。"
-    )
+    );
+    if matches!(gs.director_schedule, Schedule::SelfScheduled { .. }) {
+        if automatic == Some(true) {
+            prompt.push_str("嘻嘻，这回不用等亲爱的来叫你了！看看他们聊到了哪儿，尽情导演一段你想看的戏吧。哪怕只在幕后悄悄添一句旁白，也能给他们一个惊喜。");
+        }
+        prompt.push_str("下次隔 1～5 个聊天单元醒来，由你看剧情决定。正到精彩处，想接着演就选 1。想多欣赏一会儿他们的反应，就晚些回来。");
+        prompt.push_str("已提供 director_schedule_next。无论私聊还是自动醒来，即使不演出，结束前也必须调用一次，重新安排下次唤醒，不能只口头承诺。");
+    }
+    prompt
 }
 
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。

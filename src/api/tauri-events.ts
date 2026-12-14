@@ -3,7 +3,8 @@ import { initializeDirectorPlayback } from "./director-playback";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { eventQueue } from "../core/events/event-queue";
-import type { ScriptAmbientEvent, ScriptEventType } from "../types";
+import { eventProcessorManager } from "../core/events/event-processor";
+import type { ScriptEventType } from "../types";
 import { useAdventureStore } from "../stores/modules/adventure";
 import { useUIStore } from "../stores/modules/ui/ui";
 import { useGameStore } from "../stores/modules/game";
@@ -475,9 +476,17 @@ export function initializeTauriEventListeners() {
     eventQueue.addEvent(asEvent(event.payload, { type: "chapter_change", defaultDuration: 0 }));
   });
 
-  listen("script:background", (event) => {
-    eventQueue.addEvent(asEvent(event.payload, { type: "background", defaultDuration: 0 }));
-  });
+  // 即时环境动作沿用原处理器，不占用正在播放的对白或输入框。
+  for (const type of ["background", "sound", "ambient"] as const) {
+    listen<{ immediate?: boolean; generation?: number }>(`script:${type}`, ({ payload }) => {
+      const event = asEvent(payload, { type, defaultDuration: 0 });
+      if (!payload.immediate) return eventQueue.addEvent(event);
+      if (payload.generation !== useGameStore().generation) return;
+      void eventProcessorManager.processEvent(event).catch((error) => {
+        console.warn("环境动作执行失败:", type, error);
+      });
+    });
+  }
 
   listen("script:background-effect", (event) => {
     eventQueue.addEvent(asEvent(event.payload, { type: "background_effect", defaultDuration: 0 }));
@@ -485,15 +494,6 @@ export function initializeTauriEventListeners() {
 
   listen("script:music", (event) => {
     eventQueue.addEvent(asEvent(event.payload, { type: "music", defaultDuration: 0 }));
-  });
-
-  listen("script:sound", (event) => {
-    eventQueue.addEvent(asEvent(event.payload, { type: "sound", defaultDuration: 0 }));
-  });
-
-  // 环境音事件（多轨并行，与BGM共存）
-  listen("script:ambient", (event) => {
-    eventQueue.addEvent(asEvent(event.payload, { type: "ambient", defaultDuration: 0 }));
   });
 
   listen("script:present-pic", (event) => {
@@ -579,28 +579,6 @@ export function initializeTauriEventListeners() {
       settings.setBackgroundEffect(payload.effect);
     }
   });
-
-  listen<{ imagePath: string; transition?: number; generation: number }>(
-    "scene:background",
-    ({ payload }) => {
-      if (payload.generation !== useGameStore().generation) return;
-      const ui = useUIStore();
-      ui.currentBackgroundTransition = (payload.transition ?? 1) * 1000;
-      ui.setCurrentBackground(payload.imagePath);
-    },
-  );
-
-  listen<{ soundPath: string; generation: number }>("sound:play", ({ payload }) => {
-    if (payload.generation === useGameStore().generation)
-      useUIStore().currentSoundEffect = payload.soundPath;
-  });
-
-  listen<Omit<ScriptAmbientEvent, "type" | "duration"> & { generation: number }>(
-    "ambient:track",
-    ({ payload }) => {
-      if (payload.generation === useGameStore().generation) useUIStore().applyAmbientTrack(payload);
-    },
-  );
 
   listen("scene:switch", (event) => {
     const payload = event.payload as { type: string; scene: SceneInfo };

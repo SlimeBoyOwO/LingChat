@@ -642,6 +642,7 @@ const {
   noModelTitleKey: "game.dialog.noModelTitle",
   noModelMessageKey: "game.dialog.noModelMessage",
   keepDraft: dockMode,
+  onTurnFinished: (complete) => emit("turn-finished", complete),
 });
 
 const actionLabel = computed(() => {
@@ -651,7 +652,7 @@ const actionLabel = computed(() => {
   return t("game.dialog.waitingResponse");
 });
 
-const emit = defineEmits(["player-continued", "dialog-proceed"]);
+const emit = defineEmits(["player-continued", "dialog-proceed", "turn-finished"]);
 
 const openHistory = () => {
   uiStore.toggleSettings(true);

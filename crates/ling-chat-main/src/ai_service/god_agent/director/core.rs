@@ -34,9 +34,16 @@ impl DirectorAgent {
 pub struct ActiveTurn {
     pub id: String,
     pub cancel: CancellationToken,
-    pub task: Option<tauri::async_runtime::JoinHandle<()>>,
+    pub(super) task: Option<tauri::async_runtime::JoinHandle<()>>,
     /// 同一时刻只等待当前步骤。零表示等待普通聊天空闲。
-    pub pending: Option<(usize, tokio::sync::oneshot::Sender<Result<(), String>>)>,
+    pub(super) pending: Option<(usize, tokio::sync::oneshot::Sender<Result<(), String>>)>,
+}
+
+impl Drop for ActiveTurn {
+    fn drop(&mut self) {
+        // 正常收尾和上下文失效都要唤醒等待者。
+        self.cancel.cancel();
+    }
 }
 
 #[derive(Default)]
@@ -68,9 +75,7 @@ impl DirectorSession {
 
     pub fn invalidate(&mut self) {
         self.receipts.clear();
-        if let Some(turn) = self.active.take() {
-            turn.cancel.cancel();
-        }
+        self.active = None;
         self.deferred_wake = false;
         self.last_context = None;
     }
@@ -194,7 +199,36 @@ impl DirectorSession {
         Ok(())
     }
 
-    pub async fn run_chat(
+    /// 在同一次游戏状态加锁期间登记请求，避免停止操作错过刚启动的任务。
+    pub fn start(
+        &mut self,
+        gs: Arc<tokio::sync::Mutex<GameStatus>>,
+        db: DatabaseConnection,
+        llm: Arc<LlmClient>,
+        request: RunRequest,
+    ) {
+        self.active = Some(ActiveTurn {
+            id: request.request_id.clone(),
+            cancel: request.cancel.clone(),
+            task: Some(tauri::async_runtime::spawn(Self::run_chat(
+                gs, db, llm, request,
+            ))),
+            pending: None,
+        });
+    }
+
+    /// 只取出任务句柄，调用方释放游戏状态锁后再等待落库。
+    pub fn stop(&mut self, id: Option<&str>) -> Option<tauri::async_runtime::JoinHandle<()>> {
+        if id.is_some_and(|id| self.active.as_ref().is_none_or(|turn| turn.id != id)) {
+            return None;
+        }
+        self.deferred_wake = false;
+        let turn = self.active.as_mut()?;
+        turn.cancel.cancel();
+        turn.task.take()
+    }
+
+    async fn run_chat(
         gs: Arc<tokio::sync::Mutex<GameStatus>>,
         db: DatabaseConnection,
         llm: Arc<LlmClient>,
@@ -207,9 +241,7 @@ impl DirectorSession {
         if gs.director.active.as_ref().is_none_or(|turn| turn.id != id) {
             return;
         }
-        if let Some(turn) = gs.director.active.take() {
-            turn.cancel.cancel();
-        }
+        gs.director.active = None;
         let message_id = gs.director.finish_turn(&db, outcome.messages).await;
         if outcome.cancelled {
             let _ = channel.send(DirectorAgentEvent::Status {

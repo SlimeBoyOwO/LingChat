@@ -24,7 +24,11 @@
       @audio-started="handleAudioStarted"
     />
     <div class="contents" :class="{ invisible: directorStore.photoCapturing }">
-      <GameDialog ref="gameDialogRef" @player-continued="manualTriggerContinue" />
+      <GameDialog
+        ref="gameDialogRef"
+        @player-continued="manualTriggerContinue"
+        @turn-finished="onChatTurnFinished"
+      />
 
       <LetterPaper v-if="letterReady" />
 
@@ -92,7 +96,7 @@ import FreeModeTools from "@/components/tools/FreeModeTools.vue";
 import StatusInfoBar from "@/components/tools/StatusInfoBar.vue";
 import ToolActivityStatus from "@/components/tools/ToolActivityStatus.vue";
 import { eventQueue } from "@/core/events/event-queue";
-import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, onMounted, provide, ref, watch, watchEffect } from "vue";
 import { useRouter } from "vue-router";
 import { useGameStore } from "../../stores/modules/game";
 import { useUIStore } from "../../stores/modules/ui/ui";
@@ -106,7 +110,8 @@ import ImageSourcePicker from "@/components/ui/ImageSourcePicker.vue";
 import RelationGuardModal from "@/components/ui/RelationGuardModal.vue";
 import { isMobile, isWindows } from "@/utils/platform";
 import { useAutoAdvance } from "@/composables/chat/useAutoAdvance";
-import { provideDirectorInput } from "@/api/director-playback";
+import { onChatTurnFinished } from "@/api/director-playback";
+import { chatInputKey } from "@/composables/chat/useChatInput";
 import { useRelationGuard } from "@/composables/chat/useRelationGuard";
 import GameExtraUI from "../game/standard/GameExtraUI.vue";
 import DirectorSidebar from "../director/DirectorSidebar.vue";
@@ -158,7 +163,7 @@ const goToPetMode = () => {
 };
 
 const gameDialogRef = ref<InstanceType<typeof GameDialog> | null>(null);
-provideDirectorInput((text) => gameDialogRef.value?.submit(text));
+provide(chatInputKey, (text) => gameDialogRef.value?.submit(text));
 const menuPanelRef = ref<HTMLElement | null>(null);
 
 const openSettings = async () => {

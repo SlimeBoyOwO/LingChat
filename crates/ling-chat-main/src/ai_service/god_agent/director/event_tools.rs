@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::{
     events::{known_effects::KNOWN_EFFECTS, split_script_text_lines},
-    responses::{NarrationPayload, PlayerPayload},
+    responses::{NarrationPayload, PlayerPayload, event_names},
     schema::{EventSpec, FieldKind, build_schema},
     utils::media::{MediaType, resolve_script_media},
 };
@@ -244,12 +244,22 @@ pub(super) async fn execute_event(
     let mut events = Vec::new();
     let emit_error = |e: tauri::Error| ToolError::Execution(format!("发送 {key} 通知失败：{e}"));
     match key {
-        "background" => {
-            // 只覆盖当前背景，保留场景身份及其关联信息。
-            gs.set_background_override(args["imagePath"].as_str().unwrap_or_default().to_owned());
-            app.emit_to("main", "scene:background", json!({
-                "generation": generation, "imagePath": gs.background, "transition": args["transition"],
-            })).map_err(emit_error)?;
+        "background" | "sound" | "ambient" => {
+            let mut payload = args.clone();
+            let name = match key {
+                "background" => {
+                    // 只覆盖当前背景，保留场景身份及其关联信息。
+                    gs.set_background_override(
+                        args["imagePath"].as_str().unwrap_or_default().to_owned(),
+                    );
+                    event_names::SCRIPT_BACKGROUND
+                },
+                "sound" => event_names::SCRIPT_SOUND,
+                _ => event_names::SCRIPT_AMBIENT,
+            };
+            payload["generation"] = generation.into();
+            payload["immediate"] = true.into();
+            app.emit_to("main", name, payload).map_err(emit_error)?;
         },
         "background_effect" => {
             set_effect(
@@ -267,16 +277,6 @@ pub(super) async fn execute_event(
             app.emit_to("main", crate::ai_service::tools::builtin::music::AGENT_PICK_EVENT, json!({
                 "generation": generation, "url": url, "resume": true, "playbackSpeed": args["playbackSpeed"],
             })).map_err(emit_error)?;
-        },
-        "sound" | "ambient" => {
-            let mut payload = args.clone();
-            payload["generation"] = generation.into();
-            let name = if key == "sound" {
-                "sound:play"
-            } else {
-                "ambient:track"
-            };
-            app.emit_to("main", name, payload).map_err(emit_error)?;
         },
         "present_pic" => {
             gs.present_pic = args["imagePath"].as_str().unwrap_or_default().to_owned();

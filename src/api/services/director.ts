@@ -122,7 +122,7 @@ export const getDirectorState = () => invoke<DirectorState>("director_get_state"
 export const startDirectorChat = (message: string, channel: Channel<DirectorAgentEvent>) =>
   invoke<number>("director_start_chat", { message, channel });
 
-export const stopDirectorChat = () => invoke<void>("director_stop_chat");
+export const stopDirectorChat = (id?: string) => invoke<void>("director_stop_chat", { id });
 
 export const clearDirector = () => invoke<void>("director_clear");
 

@@ -150,7 +150,7 @@ const narrow = ref(false);
 const syncNarrow = () => (narrow.value = window.innerWidth < 768);
 
 onMounted(() => {
-  if (!["chat", "context", "tools"].includes(store.activeTab)) store.activeTab = "chat";
+  if (!TABS.some((tab) => tab.key === store.activeTab)) store.activeTab = "chat";
   syncNarrow();
   window.addEventListener("resize", syncNarrow);
   void store.loadState();

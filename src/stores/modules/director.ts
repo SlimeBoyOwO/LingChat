@@ -185,16 +185,6 @@ export const useDirectorStore = defineStore("director", {
       this.ready = false;
     },
 
-    claimChoice() {
-      const choice = this.choice;
-      if (!choice) return;
-      this.choice = null;
-      const gen = opSeq;
-      return () => {
-        if (gen === opSeq && !this.choice) this.choice = choice;
-      };
-    },
-
     /** 首次挂载拉状态；已就绪后不重复拉，避免抹掉进行中的流式内容。 */
     async init() {
       if (this.ready) return;
