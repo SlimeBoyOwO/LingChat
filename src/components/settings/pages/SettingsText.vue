@@ -297,12 +297,17 @@
             </button>
           </div>
         </GlassRow>
-        <!-- 生成中输入框化为胶囊可预输入下一句；关闭则沿用输入与回复互斥切换 -->
+        <!-- 生成中输入框化为胶囊可预输入下一句；关闭则沿用输入与回复互斥切换。
+             剧本模式强制旧版布局，开关禁用 -->
         <GlassRow
           :title="$t('settings.text.inputDock.title')"
           :desc="$t('settings.text.inputDock.desc')"
         >
-          <Toggle :checked="settingsStore.text.inputDock" @change="toggleInputDock" />
+          <Toggle
+            :checked="settingsStore.text.inputDock"
+            :disabled="!!gameStore.runningScript"
+            @change="toggleInputDock"
+          />
         </GlassRow>
         <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
         <GlassRow
