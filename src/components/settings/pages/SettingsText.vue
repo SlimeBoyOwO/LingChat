@@ -154,7 +154,8 @@
           </div>
         </section>
 
-        <section>
+        <!-- 剧本模式临时关闭台词合并，整个分组隐藏 -->
+        <section v-if="!gameStore.runningScript">
           <h3 class="stage-caption">{{ $t("settings.text.groups.merge") }}</h3>
           <div class="stage-list">
             <!-- 同角色连续短句自动合并续打，0 为关闭 -->
@@ -186,7 +187,8 @@
           </div>
         </section>
 
-        <section>
+        <!-- 剧本模式下回复台词数量不可调整，整个分组隐藏 -->
+        <section v-if="!gameStore.runningScript">
           <h3 class="stage-caption">{{ $t("settings.text.groups.conversation") }}</h3>
           <div class="stage-list">
             <!-- 回复台词数量是随存档保存的运行时状态，进入对话后才能调整 -->

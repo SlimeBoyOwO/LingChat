@@ -560,13 +560,15 @@ function stopMotionTyping() {
 // 追加路径。解决快速连发时 i+2/i+3 在 i+1 处理前就入队、被 addEvent 的队列守卫
 // 挡住、导致最多只融合两句的问题。
 function rearmNextMerge(appendedLine: string) {
-  if (settingsStore.text.mergeLineThreshold <= 0) {
+  // 剧本模式临时关闭合并（与 event-queue 的武装判定保持一致）
+  const mergeThreshold = gameStore.runningScript ? 0 : settingsStore.text.mergeLineThreshold;
+  if (mergeThreshold <= 0) {
     return;
   }
   const next = eventQueue.peek();
   if (!next || next.type !== "reply") return;
   if (next.roleId !== gameStore.currentInteractRoleId) return;
-  if (dialogueMerge.mergedLength + next.message.length > settingsStore.text.mergeLineThreshold) {
+  if (dialogueMerge.mergedLength + next.message.length > mergeThreshold) {
     // console.log(
     //   "原来的台词长度是:",
     //   dialogueMerge.mergedLength,

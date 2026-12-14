@@ -49,14 +49,16 @@ export class EventQueue {
       const settings = useSettingsStore();
       const gameStore = useGameStore();
       const uiStore = useUIStore();
+      // 剧本模式临时关闭合并：台词由作者编排，不做同角色短句续打
+      const mergeThreshold = gameStore.runningScript ? 0 : settings.text.mergeLineThreshold;
       const stillShowing = uiStore.autoMode
         ? this.getState().isWaitingForUser
         : dialogueMerge.isTyping || dialogueMerge.isAudioPlaying;
       if (
-        settings.text.mergeLineThreshold > 0 &&
+        mergeThreshold > 0 &&
         stillShowing &&
         event.roleId === gameStore.currentInteractRoleId &&
-        dialogueMerge.mergedLength + event.message.length <= settings.text.mergeLineThreshold &&
+        dialogueMerge.mergedLength + event.message.length <= mergeThreshold &&
         !this.queue.some((e) => e.type !== "thinking")
       ) {
         // console.log("初始台词 第二句 融合允许");
