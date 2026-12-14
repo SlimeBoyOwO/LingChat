@@ -15,6 +15,7 @@ type StageSignal = Extract<DirectorAgentEvent, { type: "stage" }>;
 interface Stage {
   id: string;
   step: number;
+  callId: string;
   previousRole?: number | null;
   release?: () => void;
   options?: string[];
@@ -75,12 +76,16 @@ function startWhenReady() {
 }
 
 async function handleStage(signal: StageSignal) {
-  const { id, phase, step, events, generation, cancelled } = signal;
+  const { id, step, events, generation } = signal;
   const game = useGameStore();
-  if (phase === "prepare") {
+  if (step === 0) {
     if (stage?.id === id) return;
+    const calls = useDirectorStore().activeCalls;
+    const call = calls[calls.length - 1];
     if (
       stage ||
+      call?.tool !== "play_events" ||
+      call.ok !== null ||
       generation !== game.generation ||
       game.runningScript ||
       router.currentRoute.value.path !== "/chat" ||
@@ -89,13 +94,12 @@ async function handleStage(signal: StageSignal) {
       await acknowledge(id, 0, "当前无法插播");
       return;
     }
-    stage = { id, step: 0 };
+    stage = { id, step, callId: call.callId };
     startWhenReady();
     return;
   }
   const current = stage;
   if (current?.id !== id || generation !== game.generation) return;
-  if (phase === "release") return closeStage(cancelled ? "cancelled" : "complete");
   if (!current.release || step <= current.step) return;
   current.step = step;
   for (const event of events) {
@@ -135,7 +139,7 @@ export function onChatTurnFinished(complete: boolean) {
   }
 }
 
-// 释放通知丢失时向后端核对，等待期间若已换场，保留新演出。
+// 工具结果丢失时向后端核对，等待期间若已换场，保留新演出。
 async function recoverStage() {
   const previous = stage;
   if (!previous) return;
@@ -192,15 +196,21 @@ export function initializeDirectorPlayback() {
   };
   window.addEventListener("online", reconnect);
   window.addEventListener("focus", reconnect);
-  watch(
-    () => director.stage,
-    (signal) => {
-      if (!signal) return;
-      void handleStage(signal).catch((error) => {
-        if (stage?.id === signal.id) closeStage("failed");
+  // 私聊和自动唤醒都按序分发工具消息。只接受本次演出的结果，避免迟到消息释放新演出。
+  director.$onAction(({ name, args }) => {
+    if (name !== "handleEvent") return;
+    const [event] = args;
+    if (
+      event.type === "tool_result" &&
+      stage?.callId === event.call_id &&
+      event.tool === "play_events"
+    ) {
+      closeStage(event.ok ? "complete" : "cancelled");
+    } else if (event.type === "stage") {
+      void handleStage(event).catch((error) => {
+        if (stage?.id === event.id) closeStage("failed");
         console.warn("导演播放回执已失效:", error);
       });
-    },
-    { flush: "sync" },
-  );
+    }
+  });
 }

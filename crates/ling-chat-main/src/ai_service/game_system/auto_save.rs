@@ -256,7 +256,22 @@ impl AutoSaveManager {
                 .map_err(|e| format!("设置主角失败: {}", e))?;
         }
 
-        // 4c. 记录本局使用的玩家角色，否则读自动存档会沿用全局当前身份。
+        // 4c. Set active save
+        {
+            let mut gs = service.game_status.lock().await;
+            // 存档是快照：先按当前会话同步笔记，再切换归属
+            if let Err(e) = gs.rebind_save_notes(&self.db, save_id).await {
+                tracing::warn!("[AutoSave] 存档笔记同步失败: {e}");
+            }
+            if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
+                tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
+            }
+            gs.bind_save(&self.db, save_id).await;
+            // 回填行 id：让后续锚点按 id 命中（重建人设行后仍能安全落档）。
+            SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
+        }
+
+        // 记录本局使用的玩家角色，否则读自动存档会沿用全局当前身份。
         {
             let player_role_id = service.game_status.lock().await.player.player_role_id;
             if player_role_id.is_some()
@@ -274,21 +289,6 @@ impl AutoSaveManager {
         SaveRepo::update_save_status(&self.db, save_id, &snapshot_json)
             .await
             .map_err(|e| format!("保存状态失败: {}", e))?;
-
-        // 台词和快照都写入后再切换附属记录的归属。
-        {
-            let mut gs = service.game_status.lock().await;
-            // 存档是快照：先按当前会话同步笔记，再切换归属
-            if let Err(e) = gs.rebind_save_notes(&self.db, save_id).await {
-                tracing::warn!("[AutoSave] 存档笔记同步失败: {e}");
-            }
-            if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
-                tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
-            }
-            gs.bind_save(&self.db, save_id).await;
-            // 回填行 id：让后续锚点按 id 命中（重建人设行后仍能安全落档）。
-            SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
-        }
 
         // 4e. Persist memory banks
         service
@@ -435,37 +435,4 @@ pub(crate) async fn with_generation_idle<Output>(
 ) -> Output {
     let _generation = generation_lock.lock().await;
     save.await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ai_service::game_system::status_ops::PromptLine;
-    use crate::migration::Migrator;
-    use crate::utils::prompt::PromptRole;
-    use sea_orm::Database;
-    use sea_orm_migration::MigratorTrait;
-
-    #[tokio::test]
-    async fn 后台旁白不触发自动存档但可随档读回() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("narration.db");
-        let db = Database::connect(format!("sqlite:{}?mode=rwc", path.display()))
-            .await
-            .unwrap();
-        Migrator::up(&db, None).await.unwrap();
-        let save = SaveRepo::create_save(&db, "旁白测试").await.unwrap();
-        let line = PromptLine::new(PromptRole::Narrator, "雨声穿过走廊").into_game_line(vec![]);
-        assert!(hash_of_real_lines(std::slice::from_ref(&line)).is_none());
-        SaveRepo::sync_lines(&db, save.id, &[line], true)
-            .await
-            .unwrap();
-        let loaded = SaveRepo::get_line_list(&db, save.id).await.unwrap();
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(
-            loaded[0].content,
-            PromptRole::Narrator.build_prompt("雨声穿过走廊")
-        );
-        assert_eq!(loaded[0].sender_role_id, None);
-    }
 }

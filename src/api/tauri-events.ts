@@ -3,7 +3,6 @@ import { initializeDirectorPlayback } from "./director-playback";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { eventQueue } from "../core/events/event-queue";
-import { eventProcessorManager } from "../core/events/event-processor";
 import type { ScriptEventType } from "../types";
 import { useAdventureStore } from "../stores/modules/adventure";
 import { useUIStore } from "../stores/modules/ui/ui";
@@ -476,15 +475,21 @@ export function initializeTauriEventListeners() {
     eventQueue.addEvent(asEvent(event.payload, { type: "chapter_change", defaultDuration: 0 }));
   });
 
-  // 即时环境动作沿用原处理器，不占用正在播放的对白或输入框。
+  // 剧本和试玩按时间轴排队，自由聊天只更新环境，不改变对白的播放状态。
   for (const type of ["background", "sound", "ambient"] as const) {
-    listen<{ immediate?: boolean; generation?: number }>(`script:${type}`, ({ payload }) => {
+    listen<{ generation?: number }>(`script:${type}`, ({ payload }) => {
+      const game = useGameStore();
+      if (payload.generation != null && payload.generation !== game.generation) return;
       const event = asEvent(payload, { type, defaultDuration: 0 });
-      if (!payload.immediate) return eventQueue.addEvent(event);
-      if (payload.generation !== useGameStore().generation) return;
-      void eventProcessorManager.processEvent(event).catch((error) => {
-        console.warn("环境动作执行失败:", type, error);
-      });
+      // 读档时引擎可能先发来首批事件，等前端恢复剧本状态后再播放。
+      if (eventQueue.getState().paused || game.runningScript || useScriptEditorStore().previewing)
+        return eventQueue.addEvent(event);
+      const ui = useUIStore();
+      if (event.type === "background") {
+        ui.currentBackgroundTransition = (event.transition ?? 1) * 1000;
+        ui.setCurrentBackground(event.imagePath);
+      } else if (event.type === "sound") ui.currentSoundEffect = event.soundPath || "None";
+      else if (event.type === "ambient") ui.applyAmbientTrack(event);
     });
   }
 

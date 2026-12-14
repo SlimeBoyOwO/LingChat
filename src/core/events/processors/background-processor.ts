@@ -9,24 +9,23 @@ export default class BackgroundProcessor implements IEventProcessor {
     return eventType === "background";
   }
 
-  async processEvent(event: ScriptBackgroundEvent & { immediate?: boolean }): Promise<void> {
+  async processEvent(event: ScriptBackgroundEvent): Promise<void> {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
 
-    if (!event.immediate) gameStore.currentStatus = "presenting";
+    gameStore.currentStatus = "presenting";
 
     let url = "";
 
     if (event.imagePath) {
       try {
-        // 即时背景和手动切换一样保存原路径，由展示组件转换。
-        url = event.immediate ? event.imagePath : convertFileSrc(event.imagePath);
+        url = convertFileSrc(event.imagePath);
       } catch {
         url = "";
       }
     }
 
-    uiStore.currentBackgroundTransition = (event.transition ?? 1) * 1000;
+    uiStore.currentBackgroundTransition = event.transition * 1000;
     uiStore.setCurrentBackground(url);
   }
 }

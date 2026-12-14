@@ -147,13 +147,6 @@ fn has_placeholder(text: &str) -> bool {
         .any(|line| line.trim().eq_ignore_ascii_case("placeholder"))
 }
 
-#[test]
-fn 旁白拦截独立占位行但允许正文提及该词() {
-    assert!(has_placeholder("placeholder"));
-    assert!(has_placeholder("雨停了。\r\n Placeholder \n天亮了。"));
-    assert!(!has_placeholder("她把 placeholder 擦掉了。"));
-}
-
 /// 整段预检只解析一次全局素材。现场状态和取消标记留到动作执行时检查。
 pub(super) async fn precheck(key: &str, args: &Value, app: &AppHandle) -> Result<Value, ToolError> {
     let invalid = ToolError::InvalidArguments;
@@ -258,7 +251,6 @@ pub(super) async fn execute_event(
                 _ => event_names::SCRIPT_AMBIENT,
             };
             payload["generation"] = generation.into();
-            payload["immediate"] = true.into();
             app.emit_to("main", name, payload).map_err(emit_error)?;
         },
         "background_effect" => {

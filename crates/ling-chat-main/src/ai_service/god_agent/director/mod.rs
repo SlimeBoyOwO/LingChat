@@ -30,14 +30,12 @@ pub enum DirectorAgentEvent {
     Schedule {
         schedule: schedule::Schedule,
     },
-    /// 插播指令与工具结果共用当前私聊的有序消息流。
+    /// 第零步等待空闲，后续步骤交给公共队列。演出随本次工具结果结束。
     Stage {
         id: String,
         generation: u64,
-        phase: &'static str,
         step: usize,
         events: Vec<serde_json::Value>,
-        cancelled: bool,
     },
     Status {
         content: String,
@@ -70,6 +68,7 @@ pub enum DirectorAgentEvent {
     },
 }
 
+/// 导演私聊的一条记录，包含正文或工具调用及结果。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorMessage {
@@ -95,6 +94,7 @@ impl DirectorMessage {
     }
 }
 
+/// 侧栏打开或切档后读取的会话快照，包含私聊记录和唤醒进度。
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectorState {

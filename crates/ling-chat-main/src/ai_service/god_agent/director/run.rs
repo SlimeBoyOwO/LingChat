@@ -20,7 +20,6 @@ use super::DirectorAgentEvent;
 use super::event_tools::{
     DIRECTOR_EVENT_TOOLS, event_definition, execute_event, is_environment_event, precheck,
 };
-use super::playback::Playback;
 
 pub const MAX_CALLS_PER_ROUND: usize = 8;
 const MAX_STAGE_ACTIONS: usize = 8;
@@ -319,7 +318,7 @@ async fn play_events(
     }
     *submitted = true;
     *remaining -= prepared.len();
-    let mut playback = Playback::new(request);
+    let mut playback_step = 0;
     let mut results = Vec::new();
     for (index, (kind, args)) in prepared.into_iter().enumerate() {
         let step = index + 1;
@@ -330,10 +329,8 @@ async fn play_events(
                 .await
                 .map_err(|e| e.to_string())
         } else {
-            playback
-                .play(step, kind, &args)
-                .await
-                .map(|()| json!({"ok":true,"event":kind,"delivered":true}))
+            playback_step += 1;
+            request.play_step(playback_step, kind, &args).await
         };
         match result {
             Ok(output) => results.push(output),
@@ -343,7 +340,6 @@ async fn play_events(
             },
         }
     }
-    playback.finish();
     json!({"ok":true,"played":true,"events":results})
 }
 

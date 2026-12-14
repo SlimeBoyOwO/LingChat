@@ -8,11 +8,11 @@ export default class SoundProcessor implements IEventProcessor {
     return eventType === "sound";
   }
 
-  async processEvent(event: ScriptSoundEvent & { immediate?: boolean }): Promise<void> {
+  async processEvent(event: ScriptSoundEvent): Promise<void> {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
 
-    if (!event.immediate) gameStore.currentStatus = "presenting";
+    gameStore.currentStatus = "presenting";
 
     // 存储原始文件路径，由 GameBackground.vue 统一转换（与 music/ambient 同一约定）
     uiStore.currentSoundEffect = event.soundPath || "None";

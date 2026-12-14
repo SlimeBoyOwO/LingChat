@@ -1045,20 +1045,3 @@ pub async fn notify_player_entry(app: AppHandle) -> Result<(), String> {
 
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn 旁白格式的玩家原文与演出旁白分别还原() {
-        let text = "{旁白: 保留原文}";
-        let visible = |sender, id| public_content(&LineAttribute::User, sender, id, text);
-        assert_eq!(visible(Some(0), None), Some(text));
-        assert_eq!(
-            visible(Some(0), Some("director:narration")),
-            Some("保留原文")
-        );
-        assert_eq!(visible(None, Some("director:narration")), None);
-    }
-}

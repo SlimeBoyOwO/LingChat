@@ -54,7 +54,6 @@ export interface DirectorStoreState {
   messages: DirectorMessage[];
   streaming: DirectorStreaming | null;
   activeCalls: DirectorActiveCall[];
-  stage: Extract<DirectorAgentEvent, { type: "stage" }> | null;
   choice: { id: string; options: string[] } | null;
   schedule: api.DirectorSchedule;
   status: string;
@@ -107,7 +106,6 @@ export const useDirectorStore = defineStore("director", {
     messages: [],
     streaming: null,
     activeCalls: [],
-    stage: null,
     choice: null,
     schedule: { mode: "manual" },
     status: "",
@@ -139,7 +137,6 @@ export const useDirectorStore = defineStore("director", {
       "messages",
       "streaming",
       "activeCalls",
-      "stage",
       "choice",
       "status",
       "error",
@@ -173,7 +170,6 @@ export const useDirectorStore = defineStore("director", {
   actions: {
     resetSession() {
       opSeq++;
-      this.stage = null;
       this.choice = null;
       this.context = null;
       this.activeCalls = [];
@@ -280,9 +276,6 @@ export const useDirectorStore = defineStore("director", {
     handleEvent(event: DirectorAgentEvent) {
       const s = this.streaming;
       switch (event.type) {
-        case "stage":
-          this.stage = event;
-          break;
         case "schedule":
           this.schedule = event.schedule;
           break;

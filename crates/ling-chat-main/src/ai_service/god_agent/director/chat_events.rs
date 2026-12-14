@@ -184,6 +184,7 @@ pub(super) async fn execute(
     }
 }
 
+/// 先核对整组角色和服装，再按当前阵容统一处理登退场并通知前端。
 async fn characters(
     app: &AppHandle,
     args: &Value,
@@ -282,6 +283,7 @@ async fn characters(
     Ok(ids.iter().map(event).collect())
 }
 
+/// 先固定说话人，释放游戏状态锁后准备语音，写入历史前再确认会话和角色仍有效。
 async fn dialogue(
     app: &AppHandle,
     args: &Value,

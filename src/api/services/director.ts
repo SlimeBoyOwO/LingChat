@@ -91,10 +91,8 @@ export type DirectorAgentEvent =
       type: "stage";
       id: string;
       generation: number;
-      phase: "prepare" | "play" | "release";
       step: number;
       events: (ScriptEventType | { type: "director_choices"; options: string[] })[];
-      cancelled: boolean;
     }
   | { type: "schedule"; schedule: DirectorSchedule }
   | { type: "status"; content: string }

@@ -144,7 +144,7 @@ impl GameStatus {
         }
     }
 
-    /// 台词和快照落库后切换归属。附属记录失败不改变游戏保存结果。
+    /// 绑定已写入台词的存档，同时同步私聊归属。附属记录失败不改变游戏保存结果。
     pub(crate) async fn bind_save(&mut self, db: &DatabaseConnection, id: i32) {
         if let Err(error) = self
             .director

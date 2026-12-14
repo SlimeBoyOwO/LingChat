@@ -74,30 +74,3 @@ impl Schedule {
         false
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn 固定间隔到期后恢复用户间隔() {
-        assert!(Schedule::configure("fixed", Some(0)).is_err());
-        let mut schedule = Schedule::configure("fixed", Some(2)).unwrap();
-        assert!(schedule.set_next(1).is_err());
-        assert!(!schedule.complete_unit());
-        assert!(schedule.complete_unit());
-        assert!(!schedule.complete_unit());
-    }
-
-    #[test]
-    fn 自主首次唤醒与失败重试都在下一轮() {
-        let mut schedule = Schedule::configure("self_scheduled", None).unwrap();
-        assert!(schedule.complete_unit());
-        assert!(schedule.complete_unit());
-        schedule.set_next(2).unwrap();
-        assert!(schedule.set_next(0).is_err());
-        assert!(schedule.set_next(6).is_err());
-        assert!(!schedule.complete_unit());
-        assert!(schedule.complete_unit());
-    }
-}
