@@ -25,6 +25,7 @@ pub struct DialogueOutcome {
     pub replies: Vec<String>,
 }
 
+/// 剧本和导演共用多轮对话流程，等待玩家输入时不持有生成锁，也不计入工具超时。
 pub async fn run_free_dialogue(
     dialogue: &Dialogue,
     options: FreeDialogue<'_>,

@@ -115,6 +115,7 @@ impl Dialogue {
             if let Some(text) = input {
                 record_input(&mut gs, &deps.db, text).await?;
             }
+            // 剧本提示写入台词表，导演提示只随本轮生成请求传入。
             if let Some(text) = prompt {
                 if self.director {
                     temporary = Some(TemporaryMemory {
