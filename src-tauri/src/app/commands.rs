@@ -187,7 +187,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::script::start_script,
         api::script::stop_script,
         api::script::script_submit_input,
-        api::script::script_submit_choice,
+        api::script::submit_choice,
         // ── 剧本编辑器 ──
         api::script_editor::editor_get_schema,
         api::script_editor::editor_list_scripts,

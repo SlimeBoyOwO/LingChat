@@ -85,6 +85,9 @@ pub struct GameStatus {
 
     /// 下一次请求取走的暂存：临时记忆与工具推荐名字（见 `status_ops`）。
     pub request: RequestScoped,
+
+    /// 当前等待玩家点选的选项；不进存档快照，会话边界需显式取消。
+    pub pending_choice: Option<super::stage_events::PendingChoice>,
 }
 
 impl GameStatus {
@@ -118,6 +121,7 @@ impl GameStatus {
             scene_awareness_enabled: true,
             pending: Pending::default(),
             request: RequestScoped::default(),
+            pending_choice: None,
         }
     }
 

@@ -32,7 +32,6 @@ export interface FreeDialogueInfo {
 export interface ScriptInfo {
   scriptName: string;
   currentChapterName: string;
-  choices: ScriptChoiceItem[];
   isRunning: boolean;
   freeDialogueInfo: FreeDialogueInfo;
 }
@@ -94,6 +93,8 @@ export interface GameRole {
 
 export interface GameState {
   runningScript: ScriptInfo | null;
+  /** 当前等待玩家点选的选项，剧本与自由对话共用 */
+  currentChoices: ScriptChoiceItem[];
   /** 剧本静默退出标记：设为 true 时剧本完成动画不触发（退出当前剧本时抑制） */
   suppressScriptComplete: boolean;
 
@@ -149,6 +150,7 @@ export interface GameState {
 
 export const state: GameState = {
   runningScript: null,
+  currentChoices: [],
   suppressScriptComplete: false,
 
   gameRoles: {},

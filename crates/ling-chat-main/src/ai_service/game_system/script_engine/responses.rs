@@ -41,6 +41,9 @@ pub struct NarrationPayload {
     /// 事件间隔（秒），来自 YAML 的 `duration`；None = 前端按类型默认节奏
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    /// 自由对话下发时标记批次结束，队列播完回到输入态
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -51,6 +54,8 @@ pub struct PlayerPayload {
     pub display_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -172,6 +177,8 @@ pub struct ChoicePayload {
     pub allow_free: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
