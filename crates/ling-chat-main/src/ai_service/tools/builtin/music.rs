@@ -175,8 +175,8 @@ impl Tool for SearchMusic {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             SEARCH_MUSIC,
-            "按氛围、情绪、曲风检索曲库中有描述的背景音乐，返回候选曲目名与描述。\
-             播放时使用返回的曲目原名。",
+            "按氛围、情绪、曲风等关键特征检索曲库中的背景音乐，返回最匹配的曲目名与描述。\
+             想换背景音乐但不确定有哪些歌时先调用本工具，再用返回的曲目原名播放。",
             json!({
                 "type": "object",
                 "properties": {
