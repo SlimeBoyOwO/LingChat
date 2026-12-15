@@ -52,7 +52,7 @@ export interface ScriptFreeDialogueEvent extends ScriptEvent {
   type: "free_dialogue";
   switch: boolean;
   maxRounds: number;
-  endLine: string;
+  endLine?: string;
 }
 
 export interface ScriptBackgroundEvent extends ScriptEvent {

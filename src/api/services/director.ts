@@ -1,4 +1,5 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
+import type { StageSnapshot } from "@/core/stage-snapshot";
 import type { AlbumPhoto } from "./image-generation";
 
 /**
@@ -109,8 +110,11 @@ export type DirectorAgentEvent =
 export const getDirectorState = () => invoke<DirectorState>("director_get_state");
 
 /** 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。 */
-export const startDirectorChat = (message: string, channel: Channel<DirectorAgentEvent>) =>
-  invoke<number>("director_start_chat", { message, channel });
+export const startDirectorChat = (
+  message: string,
+  channel: Channel<DirectorAgentEvent>,
+  stage: StageSnapshot,
+) => invoke<number>("director_start_chat", { message, channel, stage });
 
 /** 请求停止：后端在 chunk 之间中断并把已产出的正文落库。 */
 export const stopDirectorChat = () => invoke<void>("director_stop_chat");
@@ -119,8 +123,8 @@ export const stopDirectorChat = () => invoke<void>("director_stop_chat");
 export const clearDirector = () => invoke<void>("director_clear");
 
 /** 上下文快照：默认返回上次实际请求的那份，rebuild=true 按当前世界状态重算。 */
-export const getDirectorContext = (rebuild = false) =>
-  invoke<DirectorContext>("director_get_context", { rebuild });
+export const getDirectorContext = (rebuild: boolean, stage: StageSnapshot) =>
+  invoke<DirectorContext>("director_get_context", { rebuild, stage });
 
 /** 工具调用历史（筛 assistant.tool_calls 与 tool 结果消息）。 */
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");

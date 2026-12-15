@@ -33,6 +33,15 @@ pub struct MusicEntry {
     pub description: String,
 }
 
+impl MusicEntry {
+    pub(super) fn matches_name(&self, name: &str) -> bool {
+        self.label == name
+            || std::path::Path::new(&self.url)
+                .file_stem()
+                .is_some_and(|stem| stem == name)
+    }
+}
+
 pub async fn all_music(app: &AppHandle) -> Vec<MusicEntry> {
     crate::api::music::get_music_list(app.clone())
         .await
@@ -166,8 +175,8 @@ impl Tool for SearchMusic {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             SEARCH_MUSIC,
-            "按氛围、情绪、曲风等关键特征检索曲库中的背景音乐，返回最匹配的曲目名与描述。\
-             想换背景音乐但不确定有哪些歌时先调用本工具，再用 switch_music 切换。",
+            "按氛围、情绪、曲风检索曲库中有描述的背景音乐，返回候选曲目名与描述。\
+             播放时使用返回的曲目原名。",
             json!({
                 "type": "object",
                 "properties": {
@@ -246,7 +255,7 @@ fn find_track<'a>(entries: &'a [MusicEntry], name: &str) -> Option<&'a MusicEntr
     let lower = name.to_lowercase();
     entries
         .iter()
-        .find(|m| m.label == name || stem(&m.url) == name || same_path(&m.url, name))
+        .find(|m| m.matches_name(name) || same_path(&m.url, name))
         .or_else(|| {
             entries.iter().find(|m| {
                 m.label.to_lowercase().contains(&lower)

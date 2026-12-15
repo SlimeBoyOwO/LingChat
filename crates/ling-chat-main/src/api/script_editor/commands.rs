@@ -1605,7 +1605,6 @@ pub async fn editor_start_preview(
         });
 
     let ai_service = state.ai_service.clone();
-    let channels = state.script_channels.clone();
     let db = state.db.clone();
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm).await;
 
@@ -1693,7 +1692,6 @@ pub async fn editor_start_preview(
             game_status: game_status.clone(),
             config: &cfg,
             llm: llm.as_ref(),
-            channels,
             // 试玩产出标记：ai:reply 会带 preview_gen，前端据此丢弃迟到的流式回复
             is_preview: true,
         };
@@ -2129,13 +2127,8 @@ pub async fn editor_preview_readiness(
 pub async fn editor_stop_preview(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
 
-    {
-        let mut ch = state.script_channels.lock().await;
-        if let Some(tx) = ch.input_tx.take() {
-            let _ = tx.send(String::new());
-        }
-    }
     let game_status = state.ai_service.lock().await.game_status.clone();
+    game_status.lock().await.pending_input = None;
     stage_events::cancel_pending_choice(&game_status).await;
 
     state

@@ -88,6 +88,8 @@ pub struct GameStatus {
 
     /// 当前等待玩家点选的选项；不进存档快照，会话边界需显式取消。
     pub pending_choice: Option<super::stage_events::PendingChoice>,
+    /// 当前等待玩家文本输入的舞台事件。
+    pub pending_input: Option<tokio::sync::oneshot::Sender<String>>,
 }
 
 impl GameStatus {
@@ -122,6 +124,7 @@ impl GameStatus {
             pending: Pending::default(),
             request: RequestScoped::default(),
             pending_choice: None,
+            pending_input: None,
         }
     }
 

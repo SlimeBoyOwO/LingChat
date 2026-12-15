@@ -99,11 +99,9 @@ async fn stop_script_engine(app: &AppHandle) {
         let _ = handle.await;
     }
 
-    {
-        let mut ch = state.script_channels.lock().await;
-        let _ = ch.input_tx.take();
-    }
-    stage_events::cancel_pending_choice(&game_status_of(&state).await).await;
+    let game_status = game_status_of(&state).await;
+    game_status.lock().await.pending_input = None;
+    stage_events::cancel_pending_choice(&game_status).await;
 }
 
 /// 结束当前剧本会话：停引擎，并把 `script_status` 与 `is_running` 一起归零。
@@ -131,7 +129,6 @@ pub(crate) async fn spawn_script_execution(
 
     // Clone shared handles for the background task
     let ai_service = state.ai_service.clone();
-    let channels = state.script_channels.clone();
     let db = state.db.clone();
     let data_dir = state.ai_service.lock().await.data_dir.clone();
     let llm = crate::ai_service::llm::slot_snapshot(&state.chat.llm).await;
@@ -157,7 +154,6 @@ pub(crate) async fn spawn_script_execution(
             game_status,
             config: &config,
             llm: llm.as_ref(),
-            channels,
             is_preview: false,
         };
 
@@ -226,15 +222,12 @@ pub(crate) fn ensure_no_script_running(
 #[tauri::command]
 pub async fn script_submit_input(app: AppHandle, input: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    {
-        let mut channels = state.script_channels.lock().await;
-        if let Some(tx) = channels.input_tx.take() {
-            let _ = tx.send(input);
-            return Ok(());
-        }
+    let game_status = game_status_of(&state).await;
+    let pending = game_status.lock().await.pending_input.take();
+    if let Some(tx) = pending {
+        return tx.send(input).map_err(|_| "输入通道已关闭".to_string());
     }
 
-    let game_status = game_status_of(&state).await;
     if stage_events::resolve_free_choice(&game_status, input).await {
         return Ok(());
     }
@@ -242,7 +235,7 @@ pub async fn script_submit_input(app: AppHandle, input: String) -> Result<(), St
         return Err("当前的选项不接受自由输入，请点击一个选项".to_string());
     }
 
-    Err("当前没有等待输入的脚本事件".to_string())
+    Err("当前没有等待输入的舞台事件".to_string())
 }
 
 #[tauri::command]

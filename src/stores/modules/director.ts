@@ -7,6 +7,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { defineStore } from "pinia";
 import * as api from "@/api/services/director";
+import { captureStageSnapshot } from "@/core/stage-snapshot";
 import type {
   DirectorAgentEvent,
   DirectorContext,
@@ -224,7 +225,7 @@ export const useDirectorStore = defineStore("director", {
       };
 
       try {
-        const id = await api.startDirectorChat(content, channel);
+        const id = await api.startDirectorChat(content, channel, captureStageSnapshot());
         // 后端返回本条用户消息的 DB id（0 = 自由对话未落库）
         const last = this.messages[this.messages.length - 1];
         if (id > 0 && last && last.role === "user" && last.id === 0) last.id = id;
@@ -327,7 +328,7 @@ export const useDirectorStore = defineStore("director", {
     async loadContext(rebuild = false) {
       this.loadingContext = true;
       try {
-        this.context = await api.getDirectorContext(rebuild);
+        this.context = await api.getDirectorContext(rebuild, captureStageSnapshot());
         this.error = "";
       } catch (err) {
         this.context = null;

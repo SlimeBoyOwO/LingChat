@@ -742,7 +742,13 @@ const dialogActions = computed<DialogAction[]>(() => [
   // 移动端选择器返回的是 content URI，后端无法按路径读取，本期只在桌面端提供
   ...(isMobilePlatform()
     ? []
-    : [{ key: "attach", isAttachment: true, disabled: Boolean(gameStore.runningScript) }]),
+    : [
+        {
+          key: "attach",
+          isAttachment: true,
+          disabled: Boolean(gameStore.runningScript || gameStore.freeDialogueInfo),
+        },
+      ]),
   { key: "quickSave", icon: "download", title: t("game.dialog.quickSave"), onClick: quickSave },
   {
     key: "quickLoad",

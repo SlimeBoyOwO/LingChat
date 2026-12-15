@@ -202,11 +202,6 @@ pub(super) fn build_service_graph(
     };
 
     // ═══ 原 services.rs：构建其余全部服务 ═══
-    // 创建脚本引擎通道
-    let script_channels = std::sync::Arc::new(tokio::sync::Mutex::new(
-        ai_service::game_system::script_engine::ScriptChannels::new(),
-    ));
-
     // 创建生成锁
     let generation_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
     let role_names = rt.block_on(db::managers::role_repo::RoleRepo::get_all_tool_role_names(
@@ -331,7 +326,6 @@ pub(super) fn build_service_graph(
         chat,
         memory_llm,
         game_clock,
-        script_channels,
         generation_lock,
         chat_cancel: Arc::new(tokio::sync::Mutex::new(None)),
         tool_registry,

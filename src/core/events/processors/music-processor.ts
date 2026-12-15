@@ -10,11 +10,12 @@ export default class MusicProcessor implements IEventProcessor {
   async processEvent(event: ScriptMusicEvent): Promise<void> {
     const uiStore = useUIStore();
 
-    // 存储原始文件路径，由 GameBackground.vue 统一做 convertFileSrc
+    // 原始路径由 BgmLayer 统一转换为播放地址
     let url = "None";
 
     if (event.musicPath) {
       url = event.musicPath;
+      uiStore.bgMusicStoped = false;
     }
 
     uiStore.currentBackgroundMusic = url;

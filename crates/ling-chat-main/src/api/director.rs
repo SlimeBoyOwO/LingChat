@@ -12,7 +12,7 @@ use crate::ai_service::god_agent::capabilities::photography::{
     self, PhotoSubject, PhotoTags, PhotoView,
 };
 use crate::ai_service::god_agent::director::{
-    DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
+    DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState, StageSnapshot,
 };
 use crate::ai_service::image_generation::album::AlbumPhoto;
 use crate::ai_service::llm::slot_snapshot;
@@ -62,6 +62,7 @@ pub async fn director_start_chat(
     state: State<'_, AppState>,
     message: String,
     channel: Channel<DirectorAgentEvent>,
+    stage: Option<StageSnapshot>,
 ) -> Result<i32, String> {
     let message = message.trim();
     if message.is_empty() {
@@ -88,7 +89,7 @@ pub async fn director_start_chat(
     let assembled = {
         let game_status = game_status_handle(&state).await;
         let guard = game_status.lock().await;
-        DirectorAgent::assemble(&guard, window)
+        DirectorAgent::assemble(&guard, window, stage.as_ref())
     };
     let (request, _context) = core
         .director
@@ -153,6 +154,7 @@ pub async fn director_clear(state: State<'_, AppState>) -> Result<(), String> {
 pub async fn director_get_context(
     state: State<'_, AppState>,
     rebuild: Option<bool>,
+    stage: Option<StageSnapshot>,
 ) -> Result<DirectorContext, String> {
     let core = state
         .god_agent
@@ -171,7 +173,7 @@ pub async fn director_get_context(
     let assembled = {
         let game_status = game_status_handle(&state).await;
         let guard = game_status.lock().await;
-        DirectorAgent::assemble(&guard, window)
+        DirectorAgent::assemble(&guard, window, stage.as_ref())
     };
     let (provider, model) = match slot_snapshot(&core.director.llm).await {
         Some(llm) => (

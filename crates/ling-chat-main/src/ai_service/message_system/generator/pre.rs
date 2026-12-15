@@ -11,7 +11,7 @@ use crate::ai_service::game_system::memory::recall::{
 };
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::game_system::status_ops::narration::{weather_change_text, weather_changed};
-use crate::ai_service::game_system::status_ops::{PromptLine, apply_temporary};
+use crate::ai_service::game_system::status_ops::{PromptLine, TemporaryMemory, apply_temporary};
 use crate::ai_service::god_agent::capabilities::{
     speaker::{self as god_speaker, SpeakerView},
     tool_hint::{self as god_tool_hint, ToolHintView},
@@ -129,6 +129,7 @@ impl MessageGenerator {
     pub(super) async fn get_current_context(
         &self,
         user_input: Option<&str>,
+        turn_memory: Option<TemporaryMemory>,
     ) -> Result<Option<(Vec<LlmMessage>, Arc<RecallSession>)>> {
         let mut gs = self.deps.game_status.lock().await;
         let Some(rid) = gs.current_role_id else {
@@ -159,6 +160,9 @@ impl MessageGenerator {
         anyhow::ensure!(stamp.generation == self.deps.generation, "生成任务已过期");
         let memory_system = gs.role_manager.memory_system(rid);
         // 临时记忆只供这一次请求，取走即弃
+        if let Some(memory) = turn_memory {
+            gs.queue_temporary_memory(memory);
+        }
         let temporary = gs.take_temporary_memories();
         drop(gs);
         apply_temporary(&mut context, &temporary);

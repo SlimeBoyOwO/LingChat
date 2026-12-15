@@ -8,12 +8,17 @@ use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
 
 use super::core::DirectorAgent;
-use super::{ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage};
+use super::{
+    ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage, StageSnapshot,
+};
 
 /// 导演人设。写死在代码里，本期不进 prompts 目录。
 const DIRECTOR_PERSONA: &str = "你是这场对话的导演，站在舞台之外观察现场，负责安排剧情走向。\n\
 玩家会在这里告诉你想看到什么，你可以据此调整场景、氛围与角色的处境。\n\
-需要时你可以用工具在画面上插入旁白，或给玩家提供选项。\n\
+需要时你可以用工具插入旁白、提供玩家选项或播放背景音乐。\n\
+当前现场会显示背景音乐。按氛围选曲时用 search_music 查找候选，确定曲名后用 play_music 播放。\n\
+要让在场角色发言，用角色名旁的 ID 调用 ai_dialogue，只给演绎提示。需要玩家先输入、角色再回应时用 free_dialogue。\n\
+要让角色先提问再等玩家回答，先调用 ai_dialogue，再调用 free_dialogue。\n\
 你看得到下面列出的现场信息与最近的对话，但不要代替角色说话，也不要替玩家做决定。";
 
 /// 单条台词进入 system 时的字符上限。
@@ -65,7 +70,11 @@ impl DirectorAgent {
     }
 
     /// 装配导演本轮看到的 system：人设 + 当前现场 + 在场角色 + 最近对话。
-    pub fn assemble(gs: &GameStatus, window: usize) -> AssembledSystem {
+    pub fn assemble(
+        gs: &GameStatus,
+        window: usize,
+        stage: Option<&StageSnapshot>,
+    ) -> AssembledSystem {
         let mut remaining = SYSTEM_CHAR_LIMIT;
         let mut truncated = false;
         let mut sections = Vec::new();
@@ -82,7 +91,7 @@ impl DirectorAgent {
             &mut sections,
             "scene",
             "当前现场",
-            build_scene(gs),
+            build_scene(gs, stage),
             &mut remaining,
             &mut truncated,
         );
@@ -198,7 +207,7 @@ fn push_section(
     });
 }
 
-fn build_scene(gs: &GameStatus) -> String {
+fn build_scene(gs: &GameStatus, stage: Option<&StageSnapshot>) -> String {
     let mode = match gs.script_status.as_ref() {
         Some(script) => format!("剧本《{}》", script.name),
         None => "自由对话".to_string(),
@@ -222,10 +231,14 @@ fn build_scene(gs: &GameStatus) -> String {
     out.push_str(&format!("时间：{time}\n"));
     out.push_str(&format!("场景：{scene}\n"));
     out.push_str(&format!("背景：{}\n", present_value(&gs.background)));
-    out.push_str(&format!(
-        "背景音乐：{}\n",
-        present_value(&gs.background_music)
-    ));
+    if let Some(stage) = stage {
+        if let Some((track, paused, rate)) = &stage.music {
+            let status = if *paused { "已暂停" } else { "播放中" };
+            out.push_str(&format!("背景音乐：{track}（{status}，{rate} 倍速）\n"));
+        } else {
+            out.push_str("背景音乐：无\n");
+        }
+    }
     out.push_str(&format!("氛围：{}\n", present_value(&gs.background_effect)));
     let weather = crate::ai_service::tools::builtin::weather::current_weather_text(gs)
         .unwrap_or_else(|| "无".to_string());
@@ -253,7 +266,7 @@ fn build_roles(gs: &GameStatus) -> String {
         .present_role_ids
         .iter()
         .copied()
-        .filter(|id| *id != 0)
+        .filter(|id| !gs.role_manager.is_player_sender(Some(*id)))
         .collect();
     ids.sort_unstable();
     if ids.is_empty() {
@@ -272,7 +285,7 @@ fn build_roles(gs: &GameStatus) -> String {
             .unwrap_or_else(|| role.settings.ai_name.clone());
         let subtitle = role.settings.ai_subtitle.as_deref().unwrap_or("").trim();
         let info = role.settings.info.as_deref().unwrap_or("").trim();
-        out.push_str(&format!("- {name}"));
+        out.push_str(&format!("- [{id}] {name}"));
         if !subtitle.is_empty() {
             out.push_str(&format!("（{subtitle}）"));
         }

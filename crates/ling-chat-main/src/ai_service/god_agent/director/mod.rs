@@ -2,13 +2,13 @@
 //!
 //! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向。它与上帝 Agent 共用同一个
 //! LLM 槽位，会话绑定当前存档（自由对话只在内存），每轮现装配一次现场上下文。
-//! 可调用舞台事件工具（插入旁白、给出玩家选项），工具轮次与结果随会话落库。
+//! 可调用舞台事件工具（插入旁白、给出玩家选项、播放背景音乐、安排角色发言与自由对话），工具轮次与结果随会话落库。
 
 pub mod context;
 pub mod core;
 pub mod runner;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ai_service::types::ToolCall;
 
@@ -81,6 +81,13 @@ pub struct DirectorState {
     pub save_id: Option<i32>,
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
+}
+
+/// 前端随导演请求采集的舞台状态。
+#[derive(Deserialize)]
+pub struct StageSnapshot {
+    /// 曲名、暂停状态、播放倍速。空值表示当前没有背景音乐。
+    pub music: Option<(String, bool, f64)>,
 }
 
 /// system 的分段视图，供「查看记忆」分区展示。

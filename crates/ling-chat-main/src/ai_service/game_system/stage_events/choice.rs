@@ -40,6 +40,9 @@ pub async fn present_choice(
     let (tx, rx) = oneshot::channel();
     {
         let mut status = game_status.lock().await;
+        if status.pending_input.is_some() {
+            return Err(anyhow!("已有事件正在等待玩家输入"));
+        }
         if status.pending_choice.is_some() {
             return Err(anyhow!("已有选项正在等待选择"));
         }
