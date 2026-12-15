@@ -26,6 +26,8 @@ pub struct ToolContext {
     /// 本轮固定的角色与存档范围，也用于共享历史引用预算。
     pub memory_session:
         Option<std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>>,
+    /// 调用方的取消令牌，供需要等待用户的工具中断。
+    pub cancel: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl ToolContext {
@@ -36,6 +38,7 @@ impl ToolContext {
             role_name: None,
             app: None,
             memory_session: None,
+            cancel: None,
         }
     }
 
@@ -62,6 +65,11 @@ impl ToolContext {
         session: std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>,
     ) -> Self {
         self.memory_session = Some(session);
+        self
+    }
+
+    pub fn with_cancel(mut self, cancel: tokio_util::sync::CancellationToken) -> Self {
+        self.cancel = Some(cancel);
         self
     }
 
@@ -99,6 +107,11 @@ pub trait Tool: Send + Sync {
     /// 自定义执行超时；返回 `None` 时使用执行器默认超时（2 秒）。
     fn timeout_hint(&self) -> Option<Duration> {
         None
+    }
+
+    /// 需要等待用户操作的工具不套执行器超时，由取消令牌中断。
+    fn waits_for_user(&self) -> bool {
+        false
     }
 
     /// 宽松参数模式：跳过执行器的 JSON object 硬门槛与 Schema 子集校验，改用
@@ -179,7 +192,12 @@ impl<'a> ToolExecutor<'a> {
         }
 
         let timeout = tool.timeout_hint().unwrap_or(self.timeout);
-        match tokio::time::timeout(timeout, tool.execute(context, arguments)).await {
+        let outcome = if tool.waits_for_user() {
+            Ok(tool.execute(context, arguments).await)
+        } else {
+            tokio::time::timeout(timeout, tool.execute(context, arguments)).await
+        };
+        match outcome {
             Ok(Ok(result)) => serde_json::to_string(&result).unwrap_or_else(|error| {
                 tracing::error!(tool = name, "工具结果序列化失败: {error}");
                 error_result("serialization_error", "工具结果无法序列化")

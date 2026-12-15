@@ -11,7 +11,7 @@ use tauri::Manager;
 
 use crate::AppState;
 use crate::ai_service::game_system::script_engine::events::{
-    ScriptContext, ScriptEvent, parse_duration, register_event, split_script_text_lines,
+    ScriptContext, ScriptEvent, parse_duration, register_event,
 };
 use crate::ai_service::game_system::script_engine::utils::script_function;
 use crate::ai_service::message_system::events::emit;
@@ -22,6 +22,7 @@ use crate::ai_service::message_system::responses::ReplyResponse;
 use crate::ai_service::types::{LineAttributeExt, LineBase};
 use crate::db::entities::line::LineAttribute;
 use crate::utils::prompt::replace_placeholder;
+use crate::utils::text::split_text_lines;
 
 pub struct DialogueEvent {
     character: String,
@@ -177,7 +178,7 @@ impl ScriptEvent for DialogueEvent {
         };
 
         // 逐行复用 consume_sentence：解析 → 富化（翻译/TTS）→ 构建响应 → 写入台词
-        for line in split_script_text_lines(&text) {
+        for line in split_text_lines(&text) {
             match consume_sentence(
                 &sdeps,
                 line.to_string(),

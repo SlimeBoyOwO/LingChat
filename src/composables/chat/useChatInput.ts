@@ -358,7 +358,8 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   function send() {
     const trimmed = text.value.trim();
-    const files = gameStore.runningScript ? [] : attachments.value;
+    const choicePending = gameStore.currentChoices.length > 0;
+    const files = gameStore.runningScript || choicePending ? [] : attachments.value;
     if (!trimmed && files.length === 0) return;
 
     // 检查对话模型是否已选择
@@ -379,15 +380,15 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
         trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
     });
 
-    // 剧本模式提交给引擎，否则走自由对话
-    if (gameStore.runningScript) {
+    // 剧本运行中或存在待选选项时交给剧本输入通道，由后端的 allowFree 决定接受自由输入还是要求点选
+    if (gameStore.runningScript || choicePending) {
       lastSent.value = null;
       const script = gameStore.runningScript;
-      const wasChoice = script.choices.length > 0;
+      const wasChoice = choicePending;
       invoke("script_submit_input", { input: trimmed })
         .then(() => {
-          script.choices = [];
-          if (script.freeDialogueInfo.isFreeDialogue) {
+          gameStore.currentChoices = [];
+          if (script?.freeDialogueInfo.isFreeDialogue) {
             script.freeDialogueInfo.currentRound++;
           }
         })

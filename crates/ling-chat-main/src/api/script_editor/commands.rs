@@ -26,6 +26,7 @@ use tokio::sync::Mutex;
 
 use crate::ai_service::game_system::script_engine::schema::{ScriptSchema, build_schema};
 use crate::ai_service::game_system::script_engine::validate::{self, ValidationReport};
+use crate::ai_service::game_system::stage_events;
 use crate::utils::script_paths::{self as paths, ScriptLayout};
 use crate::utils::yaml_file::{self, ChapterDoc};
 
@@ -2130,14 +2131,12 @@ pub async fn editor_stop_preview(app: AppHandle) -> Result<(), String> {
 
     {
         let mut ch = state.script_channels.lock().await;
-        if let Some(tx) = ch.choice_tx.take() {
-            let _ = tx.send(String::new());
-        }
         if let Some(tx) = ch.input_tx.take() {
             let _ = tx.send(String::new());
         }
-        ch.choice_allow_free = false;
     }
+    let game_status = state.ai_service.lock().await.game_status.clone();
+    stage_events::cancel_pending_choice(&game_status).await;
 
     state
         .ai_service

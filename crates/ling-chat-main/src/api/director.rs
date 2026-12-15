@@ -58,6 +58,7 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
 /// 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。
 #[tauri::command]
 pub async fn director_start_chat(
+    app: AppHandle,
     state: State<'_, AppState>,
     message: String,
     channel: Channel<DirectorAgentEvent>,
@@ -99,7 +100,7 @@ pub async fn director_start_chat(
     let handle = tauri::async_runtime::spawn(async move {
         core_for_task
             .director
-            .run_chat(db, channel, request, turn)
+            .run_chat(db, app, channel, request, turn)
             .await;
     });
     core.director.set_task(handle).await;

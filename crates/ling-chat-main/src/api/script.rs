@@ -3,13 +3,18 @@
 //! Replaces Python's WebSocket-based script communication.
 //! Frontend calls these via `invoke()` instead of `/v1/chat/script/*` HTTP endpoints.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::AppState;
-use crate::ai_service::game_system::script_engine::ScriptManager;
-use crate::ai_service::game_system::script_engine::events::ScriptContext;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
+use tokio::sync::Mutex;
+
+use crate::AppState;
+use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::game_system::script_engine::ScriptManager;
+use crate::ai_service::game_system::script_engine::events::ScriptContext;
+use crate::ai_service::game_system::stage_events;
 
 // ============================================================
 // Response types
@@ -78,6 +83,10 @@ pub async fn list_standalone_scripts(app: AppHandle) -> Result<ScriptListRespons
     Ok(ScriptListResponse { scripts })
 }
 
+async fn game_status_of(state: &AppState) -> Arc<Mutex<GameStatus>> {
+    state.ai_service.lock().await.game_status.clone()
+}
+
 /// 中止剧本引擎任务，并断开它挂起的输入通道。
 async fn stop_script_engine(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -90,10 +99,11 @@ async fn stop_script_engine(app: &AppHandle) {
         let _ = handle.await;
     }
 
-    let mut ch = state.script_channels.lock().await;
-    let _ = ch.input_tx.take();
-    let _ = ch.choice_tx.take();
-    ch.choice_allow_free = false;
+    {
+        let mut ch = state.script_channels.lock().await;
+        let _ = ch.input_tx.take();
+    }
+    stage_events::cancel_pending_choice(&game_status_of(&state).await).await;
 }
 
 /// 结束当前剧本会话：停引擎，并把 `script_status` 与 `is_running` 一起归零。
@@ -216,22 +226,19 @@ pub(crate) fn ensure_no_script_running(
 #[tauri::command]
 pub async fn script_submit_input(app: AppHandle, input: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let mut channels = state.script_channels.lock().await;
-
-    if let Some(tx) = channels.input_tx.take() {
-        let _ = tx.send(input);
-        return Ok(());
-    }
-
-    if channels.choice_allow_free
-        && let Some(tx) = channels.choice_tx.take()
     {
-        channels.choice_allow_free = false;
-        let _ = tx.send(input);
-        return Ok(());
+        let mut channels = state.script_channels.lock().await;
+        if let Some(tx) = channels.input_tx.take() {
+            let _ = tx.send(input);
+            return Ok(());
+        }
     }
 
-    if channels.choice_tx.is_some() {
+    let game_status = game_status_of(&state).await;
+    if stage_events::resolve_free_choice(&game_status, input).await {
+        return Ok(());
+    }
+    if stage_events::has_pending_choice(&game_status).await {
         return Err("当前的选项不接受自由输入，请点击一个选项".to_string());
     }
 
@@ -239,15 +246,8 @@ pub async fn script_submit_input(app: AppHandle, input: String) -> Result<(), St
 }
 
 #[tauri::command]
-pub async fn script_submit_choice(app: AppHandle, choice: String) -> Result<(), String> {
+pub async fn submit_choice(app: AppHandle, choice: String) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let mut channels = state.script_channels.lock().await;
-    match channels.choice_tx.take() {
-        Some(tx) => {
-            channels.choice_allow_free = false;
-            let _ = tx.send(choice);
-            Ok(())
-        },
-        _ => Err("当前没有等待选择的脚本事件".to_string()),
-    }
+    let game_status = game_status_of(&state).await;
+    stage_events::resolve_choice(&game_status, &choice).await
 }

@@ -75,10 +75,10 @@ export const actions = {
 
   /** 标记进入剧情模式（用于控制UI显示：隐藏番茄钟/日程等） */
   enterStoryMode(this: GameState, scriptName: string = "unknown") {
+    this.currentChoices = [];
     this.runningScript = {
       scriptName,
       currentChapterName: "",
-      choices: [],
       isRunning: true,
       freeDialogueInfo: {
         isFreeDialogue: false,
@@ -94,6 +94,7 @@ export const actions = {
   /** 标记退出剧情模式，回到自由对话模式 */
   exitStoryMode(this: GameState) {
     this.runningScript = null;
+    this.currentChoices = [];
   },
 
   // 设置当前场景（仅更新 store，不调用 API）
@@ -315,6 +316,7 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   // 否则会挂在新角色界面上继续可点（issue #698）。读档与清空对话
   // 本来就在本函数之后显式 enterStoryMode / exitStoryMode，不受影响。
   state.runningScript = null;
+  state.currentChoices = [];
 
   state.initialized = true;
   // 会话恢复会覆盖曲目，通知智能音乐按当前场景与时段重新挑选

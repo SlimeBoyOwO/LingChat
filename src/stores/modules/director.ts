@@ -246,13 +246,16 @@ export const useDirectorStore = defineStore("director", {
         case "reasoning":
           if (s) s.reasoning += event.content;
           break;
-        // 工具事件本期只保留在事件协议里，由「工具调用」tab 从后端历史读取；
-        // 步骤二接入工具后在此追加轮内展示
         case "tool_call":
+          this.status = `调用工具：${event.tool}`;
+          break;
         case "tool_result":
+          this.status = "";
           break;
         case "done":
           this.finish(event.final_text, event.message_id);
+          void this.loadState();
+          void this.loadToolHistory();
           break;
         case "error":
           this.fail(event.message);
