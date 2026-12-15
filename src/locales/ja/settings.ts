@@ -1164,6 +1164,7 @@ export default {
       check: "キャッシュを確認",
       compress: "旧キャッシュを圧縮",
       compressing: "圧縮済み {done}/{total}",
+      cleanOld: "古いキャッシュを削除",
       clean: "孤立した音声キャッシュを削除",
       cleanSuccess: "削除成功",
       cleanDone: "削除完了",

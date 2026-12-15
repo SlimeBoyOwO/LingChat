@@ -139,6 +139,28 @@ export const clearTtsCache = async (): Promise<{
   }
 };
 
+/** 清理老旧语音缓存：删除 14 天前的语音文件 */
+export const cleanOldTtsCache = async (): Promise<{
+  success: boolean;
+  message: string;
+  deleted: number;
+  failed: number;
+}> => {
+  try {
+    const result = await invoke<{
+      success: boolean;
+      message: string;
+      deleted: number;
+      failed: number;
+    }>("clean_old_tts_cache");
+    console.log("清理老旧TTS缓存成功:", result);
+    return result;
+  } catch (error: any) {
+    console.error("清理老旧TTS缓存错误:", typeof error === "string" ? error : error.message);
+    throw error;
+  }
+};
+
 /** 压缩旧版语音缓存：把 wav/flac 等非 Opus 音频转为 Ogg Opus，进度由 tts:compress 事件上报 */
 export const compressTtsCache = async (): Promise<{
   success: boolean;

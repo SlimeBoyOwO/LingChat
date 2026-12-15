@@ -1137,6 +1137,7 @@ export default {
       check: "檢查緩存",
       compress: "壓縮舊版緩存",
       compressing: "已壓縮 {done}/{total}",
+      cleanOld: "清理老舊緩存",
       clean: "清理孤立語音緩存",
       cleanSuccess: "清理成功",
       cleanDone: "清理搞掂",

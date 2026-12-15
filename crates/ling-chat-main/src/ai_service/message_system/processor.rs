@@ -181,7 +181,7 @@ impl MessageProcessor {
             };
 
             // 只给无扩展名的占位名：实际扩展名由落盘格式决定。
-            let voice_file = format!("{}_part_{}", Uuid::new_v4(), i);
+            let voice_file = format!("{}_part_{}", Uuid::now_v7(), i);
 
             results.push(EmotionSegment {
                 index: i,

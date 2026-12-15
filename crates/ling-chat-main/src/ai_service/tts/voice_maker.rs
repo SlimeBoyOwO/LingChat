@@ -620,12 +620,12 @@ impl VoiceMaker {
 
             // 只取 file_stem：已有 uuid 部分保留，扩展名交给 provider 按落盘格式决定。
             let stem = if seg.voice_file.is_empty() {
-                format!("{}_part_{}", uuid::Uuid::new_v4(), seg.index)
+                format!("{}_part_{}", uuid::Uuid::now_v7(), seg.index)
             } else {
                 std::path::Path::new(&seg.voice_file)
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| format!("{}_part_{}", uuid::Uuid::new_v4(), seg.index))
+                    .unwrap_or_else(|| format!("{}_part_{}", uuid::Uuid::now_v7(), seg.index))
             };
             jobs.push((seg.index, self.temp_dir.join(stem), text, emo));
         }

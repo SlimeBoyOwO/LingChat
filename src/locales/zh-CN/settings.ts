@@ -1419,6 +1419,7 @@ export default {
       check: "检查缓存",
       compress: "压缩旧版缓存",
       compressing: "已压缩 {done}/{total}",
+      cleanOld: "清理老旧缓存",
       clean: "清理孤立语音缓存",
       cleanSuccess: "清理成功",
       cleanDone: "清理完成",

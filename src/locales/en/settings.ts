@@ -1176,6 +1176,7 @@ export default {
       check: "Check Cache",
       compress: "Compress Old Cache",
       compressing: "Compressed {done}/{total}",
+      cleanOld: "Clean Old Cache",
       clean: "Clean Orphaned Voice Cache",
       cleanSuccess: "Cleaned Successfully",
       cleanDone: "Cleanup Complete",

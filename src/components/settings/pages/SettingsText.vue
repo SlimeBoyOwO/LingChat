@@ -371,6 +371,10 @@
                     <FileArchive :size="15" />
                     {{ $t("settings.text.ttsCache.compress") }}
                   </button>
+                  <button type="button" class="stage-btn" @click="handleCleanOldTtsCache">
+                    <CalendarClock :size="15" />
+                    {{ $t("settings.text.ttsCache.cleanOld") }}
+                  </button>
                   <button type="button" class="stage-btn" @click="handleClearTtsCache">
                     <Trash2 :size="15" />
                     {{ $t("settings.text.ttsCache.clean") }}
@@ -635,7 +639,12 @@ import {
   type ImportedFontInfo,
 } from "@/api/services/font";
 import type { WebInitData } from "@/api/services/game-info";
-import { clearTtsCache, compressTtsCache, reactivateTTS } from "@/api/services/game-info";
+import {
+  clearTtsCache,
+  cleanOldTtsCache,
+  compressTtsCache,
+  reactivateTTS,
+} from "@/api/services/game-info";
 import LanSyncDialog from "@/components/LanSyncDialog.vue";
 import ResourceSyncDialog from "@/components/ResourceSyncDialog.vue";
 import { useLanSync } from "@/composables/useLanSync";
@@ -652,6 +661,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   BookOpen,
+  CalendarClock,
   ChevronLeft,
   FileArchive,
   House,
@@ -1421,6 +1431,30 @@ const refreshTTS = async () => {
     await dialogStore.alert(t("settings.text.refreshTts.success"));
   } catch (error) {
     await dialogStore.alert(t("settings.text.refreshTts.error"));
+  }
+};
+
+const handleCleanOldTtsCache = async () => {
+  try {
+    const result = await cleanOldTtsCache();
+    await checkTtsCache();
+    uiStore.showNotification({
+      type: result.success ? "success" : "warning",
+      title: result.success
+        ? t("settings.text.ttsCache.cleanSuccess")
+        : t("settings.text.ttsCache.cleanDone"),
+      message: result.message,
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  } catch (error: any) {
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.ttsCache.cleanErrorTitle"),
+      message: error.message || t("settings.text.ttsCache.cleanErrorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
   }
 };
 

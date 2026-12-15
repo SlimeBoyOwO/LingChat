@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sea_orm::*;
 use serde::Serialize;
@@ -277,6 +277,78 @@ pub async fn clear_tts_cache(app: AppHandle) -> Result<serde_json::Value, String
         "failed": failed,
         "orphan_files_before": orphan_files_before,
         "orphan_size_before": orphan_size_before,
+    }))
+}
+
+/// 老旧语音缓存阈值：14 天前的文件视为可清理。
+const OLD_VOICE_CACHE_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// 从文件名里的 UUID v7 解析创建时间；非 v7（旧版 v4 uuid 或非 uuid 命名）返回 None。
+fn voice_time_from_name(name: &str) -> Option<SystemTime> {
+    let stem = name.split("_part_").next()?;
+    let uuid = uuid::Uuid::parse_str(stem).ok()?;
+    if uuid.get_version_num() != 7 {
+        return None;
+    }
+    let (secs, nanos) = uuid.get_timestamp()?.to_unix();
+    Some(UNIX_EPOCH + Duration::new(secs, nanos))
+}
+
+/// 取语音文件的创建时间：优先看文件名中的 UUID v7 时间戳，否则看文件修改时间。
+fn voice_file_time(path: &std::path::Path, name: &str) -> Option<SystemTime> {
+    voice_time_from_name(name).or_else(|| std::fs::metadata(path).ok()?.modified().ok())
+}
+
+/// 清理老旧语音缓存：删除 14 天前的语音文件，不区分是否被台词引用。
+#[tauri::command]
+pub async fn clean_old_tts_cache() -> Result<serde_json::Value, String> {
+    let voice_dir = crate::api::data_dir().join("voice");
+    if !voice_dir.exists() {
+        return Ok(serde_json::json!({
+            "success": true,
+            "message": "TTS 缓存目录不存在，无需清理",
+            "deleted": 0,
+            "failed": 0,
+        }));
+    }
+
+    let now = SystemTime::now();
+    let mut deleted: u64 = 0;
+    let mut failed: u64 = 0;
+
+    if let Ok(entries) = std::fs::read_dir(&voice_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(created) = voice_file_time(&path, &name) else {
+                continue;
+            };
+            // 时间在未来（时钟回拨等）时视为新文件，跳过
+            let Ok(age) = now.duration_since(created) else {
+                continue;
+            };
+            if age <= OLD_VOICE_CACHE_AGE {
+                continue;
+            }
+            match std::fs::remove_file(&path) {
+                Ok(()) => deleted += 1,
+                Err(e) => {
+                    tracing::warn!("删除老旧 TTS 缓存文件失败 {:?}: {}", path, e);
+                    failed += 1;
+                },
+            }
+        }
+    }
+
+    tracing::info!("老旧 TTS 缓存清理完成: 删除 {deleted} 个, 失败 {failed} 个");
+    Ok(serde_json::json!({
+        "success": failed == 0,
+        "message": format!("已清理 {deleted} 个 14 天前的语音缓存文件"),
+        "deleted": deleted,
+        "failed": failed,
     }))
 }
 
