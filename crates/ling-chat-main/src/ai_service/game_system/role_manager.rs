@@ -1058,7 +1058,6 @@ pub(crate) fn build_voice_maker(
     // 留空时由 VoiceMaker 回退到全局 TTS 配置（tts.opentts_voice）
     let voice_cfg = settings.voice_models.clone().unwrap_or_default();
 
-    let audio_format = tts_config.audio_format.clone();
     let lang = settings
         .voice_lang
         .as_deref()
@@ -1068,7 +1067,7 @@ pub(crate) fn build_voice_maker(
         .to_string();
 
     let temp_dir = data_dir.join("voice");
-    let mut vm = VoiceMaker::new(temp_dir, audio_format, tts_config.clone());
+    let mut vm = VoiceMaker::new(temp_dir, tts_config.clone());
     vm.set_local_runtime(local_tts.cloned());
     vm.set_lang(&lang);
     vm.set_voice_dialect(settings.voice_dialect.clone());

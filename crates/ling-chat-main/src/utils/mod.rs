@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod audio_transcode;
 pub mod cpu_perf;
 pub mod device;
 pub mod download;

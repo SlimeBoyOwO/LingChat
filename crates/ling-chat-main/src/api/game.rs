@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use sea_orm::*;
 use serde::Serialize;
@@ -16,6 +18,7 @@ use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
+use crate::ai_service::message_system::responses;
 use crate::ai_service::types::{
     AffectionVector, CharacterSettings, GameLine, LineAttributeExt, LineBase, Live2dSettings,
     NegativeVector,
@@ -274,6 +277,175 @@ pub async fn clear_tts_cache(app: AppHandle) -> Result<serde_json::Value, String
         "failed": failed,
         "orphan_files_before": orphan_files_before,
         "orphan_size_before": orphan_size_before,
+    }))
+}
+
+/// 判断字节是否值得压缩：已是 Opus 或 mp3 的跳过，其余音频一律压。
+fn is_compressible(bytes: &[u8]) -> bool {
+    if crate::utils::audio_transcode::is_opus(bytes) {
+        return false;
+    }
+    match infer::get(bytes) {
+        Some(kind) if kind.matcher_type() == infer::MatcherType::Audio => {
+            !matches!(kind.extension(), "mp3")
+        },
+        _ => true,
+    }
+}
+
+/// 压缩旧版语音缓存：把 wav/flac 等非 Opus 音频转为 Ogg Opus 落盘，并同步数据库引用。
+#[tauri::command]
+pub async fn compress_tts_cache(app: AppHandle) -> Result<serde_json::Value, String> {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("正在压缩旧版语音缓存中，请稍候".to_string());
+    }
+
+    let state = app.state::<AppState>();
+    let db = state.db.clone();
+
+    let voice_dir = crate::api::data_dir().join("voice");
+    if !voice_dir.exists() {
+        RUNNING.store(false, Ordering::SeqCst);
+        return Ok(serde_json::json!({
+            "success": true,
+            "message": "TTS 缓存目录不存在，无需压缩",
+            "total": 0,
+        }));
+    }
+
+    // 同步扫描待压缩文件，得出总数供前端展示进度
+    let mut targets: Vec<(std::path::PathBuf, String, u64)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&voice_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if !is_compressible(&bytes) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            targets.push((path, name, size));
+        }
+    }
+    let total = targets.len() as u64;
+    tracing::info!("开始压缩旧版语音缓存: 待压缩 {total} 个文件");
+
+    let referenced = match get_referenced_voice_files(&db).await {
+        Ok(r) => r,
+        Err(e) => {
+            RUNNING.store(false, Ordering::SeqCst);
+            return Err(e);
+        },
+    };
+
+    // 实际压缩放到后台任务，避免阻塞命令调用
+    tokio::spawn(async move {
+        let mut done = 0u64;
+        let mut converted = 0u64;
+        let mut failed = 0u64;
+        let mut saved_bytes = 0u64;
+        let started = Instant::now();
+        events::emit_tts_compress(
+            &app,
+            &responses::TtsCompressResponse::new("progress", 0, total, 0, 0, 0),
+        );
+
+        for (path, name, old_size) in targets {
+            let result = tokio::task::spawn_blocking({
+                let path = path.clone();
+                move || -> anyhow::Result<Vec<u8>> {
+                    let bytes = std::fs::read(&path)?;
+                    crate::utils::audio_transcode::to_opus(&bytes)
+                }
+            })
+            .await;
+
+            done += 1;
+            match result {
+                Ok(Ok(opus)) => {
+                    let new_path = path.with_extension("opus");
+                    if std::fs::write(&new_path, &opus).is_err() {
+                        failed += 1;
+                    } else {
+                        let new_name = new_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string();
+                        saved_bytes =
+                            saved_bytes.saturating_add(old_size.saturating_sub(opus.len() as u64));
+                        // 旧文件被台词引用时，先更新数据库引用再删除，保证存档语音不悬空
+                        let db_ok = if referenced.contains(&name) {
+                            line::Entity::update_many()
+                                .col_expr(
+                                    line::Column::AudioFile,
+                                    sea_orm::sea_query::Expr::val(new_name),
+                                )
+                                .filter(line::Column::AudioFile.eq(&name))
+                                .exec(&db)
+                                .await
+                                .map(|_| true)
+                                .unwrap_or(false)
+                        } else {
+                            true
+                        };
+                        if db_ok && std::fs::remove_file(&path).is_ok() {
+                            converted += 1;
+                        } else {
+                            failed += 1;
+                        }
+                    }
+                },
+                _ => failed += 1,
+            }
+
+            // 进度事件节流：每完成 8 个或每 400ms 发一次，先到者触发
+            if done % 8 == 0 || started.elapsed() >= Duration::from_millis(400) {
+                events::emit_tts_compress(
+                    &app,
+                    &responses::TtsCompressResponse::new(
+                        "progress",
+                        done,
+                        total,
+                        converted,
+                        failed,
+                        saved_bytes,
+                    ),
+                );
+            }
+        }
+
+        events::emit_tts_compress(
+            &app,
+            &responses::TtsCompressResponse::new(
+                "done",
+                done,
+                total,
+                converted,
+                failed,
+                saved_bytes,
+            ),
+        );
+        RUNNING.store(false, Ordering::SeqCst);
+        tracing::info!(
+            "语音缓存压缩完成: 共 {} 个, 转换 {} 个, 失败 {} 个, 节省 {} 字节",
+            total,
+            converted,
+            failed,
+            saved_bytes
+        );
+    });
+
+    Ok(serde_json::json!({
+        "success": true,
+        "message": format!("开始压缩旧版语音缓存，共 {} 个文件", total),
+        "total": total,
     }))
 }
 

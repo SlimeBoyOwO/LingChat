@@ -412,7 +412,6 @@ export default {
         opentts_api_key: "OpenTTS API key",
         opentts_model: "OpenTTS model name",
         opentts_voice: "OpenTTS voice / voice ID",
-        audio_format: "Audio file format (wav / mp3 / flac / ogg, etc.)",
       },
       workshop: {
         github_token:
@@ -1175,11 +1174,18 @@ export default {
       lastCleanup: "Recently auto-cleaned {count} orphaned voice files",
       orphan: "{count} orphaned files ({size})",
       check: "Check Cache",
+      compress: "Compress Old Cache",
+      compressing: "Compressed {done}/{total}",
       clean: "Clean Orphaned Voice Cache",
       cleanSuccess: "Cleaned Successfully",
       cleanDone: "Cleanup Complete",
       cleanErrorTitle: "Cleanup Failed",
       cleanErrorMessage: "Failed to clean the TTS cache",
+      compressDone: "Compression Complete",
+      compressSummary: "{converted} converted, {failed} failed, {saved} saved",
+      compressNone: "No cache files to compress",
+      compressFailed: "Compression Failed",
+      compressErrorMessage: "Failed to compress the TTS cache",
       unknown: "Unknown",
     },
     codexQuota: {

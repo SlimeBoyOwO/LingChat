@@ -139,6 +139,26 @@ export const clearTtsCache = async (): Promise<{
   }
 };
 
+/** 压缩旧版语音缓存：把 wav/flac 等非 Opus 音频转为 Ogg Opus，进度由 tts:compress 事件上报 */
+export const compressTtsCache = async (): Promise<{
+  success: boolean;
+  message: string;
+  total: number;
+}> => {
+  try {
+    const result = await invoke<{
+      success: boolean;
+      message: string;
+      total: number;
+    }>("compress_tts_cache");
+    console.log("压缩TTS缓存成功:", result);
+    return result;
+  } catch (error: any) {
+    console.error("压缩TTS缓存错误:", typeof error === "string" ? error : error.message);
+    throw error;
+  }
+};
+
 export const getVoiceAudio = async (fileName: string): Promise<string> => {
   return await invoke<string>("get_voice_audio", { fileName });
 };

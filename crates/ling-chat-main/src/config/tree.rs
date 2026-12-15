@@ -506,21 +506,6 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
             },
         );
 
-        tts_subs.insert(
-            "音频参数".to_string(),
-            Subcategory {
-                description:
-                    "TTS 音频输出格式与语言设置，对应原环境变量 TTS_AUDIO_FORMAT / VOICE_LANG"
-                        .to_string(),
-                settings: vec![ConfigSetting {
-                    key: keys::TTS_AUDIO_FORMAT.to_string(),
-                    value: read_setting(app, keys::TTS_AUDIO_FORMAT, &tts_defaults.audio_format),
-                    description: "音频文件格式（wav / mp3 / flac / ogg 等）".to_string(),
-                    setting_type: "text".to_string(),
-                }],
-            },
-        );
-
         tree.insert(
             "TTS 配置".to_string(),
             Category {

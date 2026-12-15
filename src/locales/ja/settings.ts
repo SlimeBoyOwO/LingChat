@@ -402,7 +402,6 @@ export default {
         opentts_api_key: "OpenTTS API キー",
         opentts_model: "OpenTTS モデル名",
         opentts_voice: "OpenTTS voice / 音色識別子",
-        audio_format: "音声ファイル形式（wav / mp3 / flac / ogg など）",
       },
       workshop: {
         github_token:
@@ -1163,11 +1162,18 @@ export default {
       lastCleanup: "最近、孤立した音声ファイル {count} 個を自動削除しました",
       orphan: "うち孤立ファイル {count} 個（{size}）",
       check: "キャッシュを確認",
+      compress: "旧キャッシュを圧縮",
+      compressing: "圧縮済み {done}/{total}",
       clean: "孤立した音声キャッシュを削除",
       cleanSuccess: "削除成功",
       cleanDone: "削除完了",
       cleanErrorTitle: "削除失敗",
       cleanErrorMessage: "TTSキャッシュの削除に失敗しました",
+      compressDone: "圧縮完了",
+      compressSummary: "{converted} 個変換、{failed} 個失敗、{saved} 節約",
+      compressNone: "圧縮するキャッシュはありません",
+      compressFailed: "圧縮失敗",
+      compressErrorMessage: "TTSキャッシュの圧縮に失敗しました",
       unknown: "不明",
     },
     codexQuota: {

@@ -130,6 +130,7 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::game::clear_conversation,
         api::game::reactivate_tts,
         api::game::clear_tts_cache,
+        api::game::compress_tts_cache,
         api::game::update_voice_lang,
         api::game::get_tts_cache_info,
         api::game::add_role_to_scene,

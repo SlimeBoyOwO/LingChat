@@ -362,10 +362,46 @@
                     <RefreshCw :size="15" />
                     {{ $t("settings.text.ttsCache.check") }}
                   </button>
+                  <button
+                    type="button"
+                    class="stage-btn"
+                    :disabled="isCompressing"
+                    @click="handleCompressTtsCache"
+                  >
+                    <FileArchive :size="15" />
+                    {{ $t("settings.text.ttsCache.compress") }}
+                  </button>
                   <button type="button" class="stage-btn" @click="handleClearTtsCache">
                     <Trash2 :size="15" />
                     {{ $t("settings.text.ttsCache.clean") }}
                   </button>
+                </div>
+                <div v-if="isCompressing" class="space-y-1 pt-2">
+                  <div class="flex items-center gap-3">
+                    <div
+                      class="h-1 flex-1 overflow-hidden rounded-full bg-white/10"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      :aria-valuenow="compressPercent"
+                    >
+                      <div
+                        class="h-full rounded-full bg-(--stage-accent) transition-[width]"
+                        :style="{ width: `${compressPercent}%` }"
+                      ></div>
+                    </div>
+                    <span class="w-10 text-right text-xs text-(--muted) tabular-nums">
+                      {{ compressPercent }}%
+                    </span>
+                  </div>
+                  <p class="text-xs text-(--muted)">
+                    {{
+                      $t("settings.text.ttsCache.compressing", {
+                        done: compressDone,
+                        total: compressTotal,
+                      })
+                    }}
+                  </p>
                 </div>
               </div>
             </GlassRow>
@@ -599,7 +635,7 @@ import {
   type ImportedFontInfo,
 } from "@/api/services/font";
 import type { WebInitData } from "@/api/services/game-info";
-import { clearTtsCache, reactivateTTS } from "@/api/services/game-info";
+import { clearTtsCache, compressTtsCache, reactivateTTS } from "@/api/services/game-info";
 import LanSyncDialog from "@/components/LanSyncDialog.vue";
 import ResourceSyncDialog from "@/components/ResourceSyncDialog.vue";
 import { useLanSync } from "@/composables/useLanSync";
@@ -617,6 +653,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   BookOpen,
   ChevronLeft,
+  FileArchive,
   House,
   Import,
   LogOut,
@@ -666,6 +703,11 @@ const ttsCacheFiles = ref(0);
 const ttsOrphanFiles = ref(0);
 const ttsOrphanSize = ref("0 B");
 const lastCleanupInfo = ref<{ deleted: number; timestamp: number } | null>(null);
+const isCompressing = ref(false);
+const compressPercent = ref(0);
+const compressDone = ref(0);
+const compressTotal = ref(0);
+let unlistenTtsCompress: UnlistenFn | null = null;
 let ttsCacheRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
 const DOCS_URL = "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/";
@@ -1107,6 +1149,8 @@ onMounted(async () => {
   void loadReplyLengthMode();
   checkTtsCache();
   loadLastTtsCleanup();
+  // 旧缓存压缩进度事件：完成后自动刷新缓存信息
+  unlistenTtsCompress = await listen<TtsCompressEvent>("tts:compress", onTtsCompress);
   // 系统字体列表改为展开下拉时再加载：几百个 option 在页面首次布局时会明显拖慢
   // 加载已导入字体列表
   void loadImportedFonts();
@@ -1157,6 +1201,8 @@ onUnmounted(() => {
   stopCodexQuotaPolling();
   unlistenReplyLength?.();
   unlistenReplyLength = null;
+  unlistenTtsCompress?.();
+  unlistenTtsCompress = null;
 });
 
 function loadLastTtsCleanup() {
@@ -1401,6 +1447,82 @@ const handleClearTtsCache = async () => {
     });
   }
 };
+
+/** 后端 tts:compress 进度事件载荷 */
+interface TtsCompressEvent {
+  type: string;
+  phase: "progress" | "done";
+  done: number;
+  total: number;
+  converted: number;
+  failed: number;
+  savedBytes: number;
+}
+
+const handleCompressTtsCache = async () => {
+  try {
+    isCompressing.value = true;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    const result = await compressTtsCache();
+    compressTotal.value = result.total;
+    if (result.total === 0) {
+      isCompressing.value = false;
+      uiStore.showNotification({
+        type: "success",
+        title: t("settings.text.ttsCache.compressDone"),
+        message: t("settings.text.ttsCache.compressNone"),
+        duration: 3000,
+        skipTipsCheck: true,
+      });
+    }
+  } catch (error: any) {
+    isCompressing.value = false;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.ttsCache.compressFailed"),
+      message: error.message || t("settings.text.ttsCache.compressErrorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  }
+};
+
+function onTtsCompress(event: { payload: TtsCompressEvent }) {
+  const p = event.payload;
+  if (p.total === 0) {
+    isCompressing.value = false;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    return;
+  }
+  compressDone.value = p.done;
+  compressTotal.value = p.total;
+  compressPercent.value = Math.min(100, Math.round((p.done / p.total) * 100));
+  if (p.phase === "done") {
+    isCompressing.value = false;
+    compressPercent.value = 100;
+    void checkTtsCache();
+    uiStore.showNotification({
+      type: p.failed > 0 ? "warning" : "success",
+      title: t("settings.text.ttsCache.compressDone"),
+      message: t("settings.text.ttsCache.compressSummary", {
+        converted: p.converted,
+        failed: p.failed,
+        saved: formatBytes(p.savedBytes),
+      }),
+      duration: 5000,
+      skipTipsCheck: true,
+    });
+  } else {
+    isCompressing.value = true;
+  }
+}
 
 async function checkTtsCache() {
   try {

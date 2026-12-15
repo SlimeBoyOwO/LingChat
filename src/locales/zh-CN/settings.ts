@@ -601,7 +601,6 @@ export default {
         opentts_api_key: "OpenTTS API 密钥",
         opentts_model: "OpenTTS 模型名称",
         opentts_voice: "OpenTTS voice / 音色标识",
-        audio_format: "音频文件格式（wav / mp3 / flac / ogg 等）",
       },
       workshop: {
         github_token:
@@ -1418,11 +1417,18 @@ export default {
       lastCleanup: "最近已自动清理 {count} 个孤立语音文件",
       orphan: "其中孤立文件 {count} 个（{size}）",
       check: "检查缓存",
+      compress: "压缩旧版缓存",
+      compressing: "已压缩 {done}/{total}",
       clean: "清理孤立语音缓存",
       cleanSuccess: "清理成功",
       cleanDone: "清理完成",
       cleanErrorTitle: "清理失败",
       cleanErrorMessage: "清理TTS缓存失败",
+      compressDone: "压缩完成",
+      compressSummary: "转换 {converted} 个，失败 {failed} 个，节省 {saved}",
+      compressNone: "没有需要压缩的缓存文件",
+      compressFailed: "压缩失败",
+      compressErrorMessage: "压缩TTS缓存失败",
       unknown: "未知",
     },
     codexQuota: {

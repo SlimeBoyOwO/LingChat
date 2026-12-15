@@ -180,7 +180,8 @@ impl MessageProcessor {
                 None => (emotion_tag.to_string(), 1.0),
             };
 
-            let voice_file = format!("{}_part_{}.wav", Uuid::new_v4(), i);
+            // 只给无扩展名的占位名：实际扩展名由落盘格式决定。
+            let voice_file = format!("{}_part_{}", Uuid::new_v4(), i);
 
             results.push(EmotionSegment {
                 index: i,
