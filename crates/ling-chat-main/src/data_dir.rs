@@ -114,6 +114,33 @@ pub fn seed_data_dir(app: &tauri::AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 定位内嵌默认资源 `.official/` 所在目录。
+///
+/// 开发版/便携版：位于 data_dir 下；安装版（含 AppImage）：资源被 Tauri 放进
+/// 只读的 resource_dir 下，data_dir 里没有，需回退到 resource_dir 读取。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn get_official_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+
+    let local = get_data_dir().join(".official");
+    if local.exists() {
+        return Some(local);
+    }
+
+    // 开发版 data/ 已是工作副本，不需要回退；仅安装版需要读只读资源目录
+    if cfg!(debug_assertions) {
+        return None;
+    }
+
+    let bundled = app
+        .path()
+        .resource_dir()
+        .ok()?
+        .join("data")
+        .join(".official");
+    bundled.exists().then_some(bundled)
+}
+
 /// 桌面端播种逻辑。
 ///
 /// - `.official/` 不存在 → 无需操作
@@ -121,19 +148,17 @@ pub fn seed_data_dir(app: &tauri::AppHandle) -> anyhow::Result<()> {
 /// - `.seeded` 存在 + `.official` 存在 → 更新待同步（留给前端 check_resource_sync）
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn seed_desktop(
-    _app: &tauri::AppHandle,
+    app: &tauri::AppHandle,
     data_dir: &std::path::Path,
     seeded: &std::path::Path,
 ) -> anyhow::Result<()> {
-    let official = data_dir.join(".official");
-
-    if !official.exists() {
+    let Some(official) = get_official_dir(app) else {
         return Ok(());
-    }
+    };
 
     if !seeded.exists() {
         // 首次启动：全量播种
-        tracing::info!("First launch — seeding from .official/");
+        tracing::info!("First launch — seeding from {:?}", official);
         crate::resource_sync::sync::seed_full_from_official(data_dir, &official)?;
         std::fs::write(seeded, b"")?;
         tracing::info!("Seed complete");
