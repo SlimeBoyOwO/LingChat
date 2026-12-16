@@ -80,7 +80,7 @@ pub(crate) fn set_current_plugin(id: &str) -> CurrentPluginGuard {
     CurrentPluginGuard { prev }
 }
 
-pub(super) fn current_plugin() -> Option<String> {
+pub(crate) fn current_plugin() -> Option<String> {
     CURRENT_PLUGIN.with(|cell| cell.borrow().clone())
 }
 
