@@ -118,15 +118,6 @@ impl MessageGenerator {
     ///
     /// 在多人自由对话模式下（God Agent 激活），会自动循环生成多轮 NPC 对话。
     pub async fn process_message(&self, user_message: Option<String>) -> Result<String> {
-        self.process_message_with_temporary(user_message, None)
-            .await
-    }
-
-    pub(crate) async fn process_message_with_temporary(
-        &self,
-        user_message: Option<String>,
-        mut temporary: Option<TemporaryMemory>,
-    ) -> Result<String> {
         // 1. 处理用户消息
         let user_ctx = self.handle_user_message(user_message.as_deref()).await?;
 
@@ -189,9 +180,7 @@ impl MessageGenerator {
                 break;
             }
             // 取当前角色记忆（每轮重新获取，因为 current_role_id 可能已变化）
-            let Some((context, recall)) = self
-                .get_current_context(user_message.as_deref(), temporary.take())
-                .await?
+            let Some((context, recall)) = self.get_current_context(user_message.as_deref()).await?
             else {
                 break;
             };
@@ -281,7 +270,7 @@ impl MessageGenerator {
     pub async fn process_notification(&self, notification: String) -> Result<String> {
         // 调用方持有生成锁，先把待落位的近期记忆写回历史。
         self.flush_recent_memories().await;
-        let Some((mut context, recall)) = self.get_current_context(None, None).await? else {
+        let Some((mut context, recall)) = self.get_current_context(None).await? else {
             return Ok(String::new());
         };
         if context.is_empty() {

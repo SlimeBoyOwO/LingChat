@@ -17,6 +17,7 @@ pub struct FreeDialogue<'a> {
     pub prompt: Option<&'a str>,
     pub end_prompt: Option<&'a str>,
     pub duration: Option<f64>,
+    pub final_on_end: bool,
 }
 
 pub struct DialogueOutcome {
@@ -40,16 +41,16 @@ pub async fn run_free_dialogue(
     };
     let app = &dialogue.deps.app;
     emit(app, SCRIPT_FREE_DIALOGUE, &boundary)?;
-    let result = run_rounds(dialogue, options, generation_timeout).await;
+    let result = run_rounds(dialogue, &options, generation_timeout).await;
     boundary.switch = false;
-    boundary.is_final = dialogue.director.then_some(true);
+    boundary.is_final = options.final_on_end.then_some(true);
     emit(app, SCRIPT_FREE_DIALOGUE, &boundary)?;
     result
 }
 
 async fn run_rounds(
     dialogue: &Dialogue,
-    options: FreeDialogue<'_>,
+    options: &FreeDialogue<'_>,
     generation_timeout: Option<Duration>,
 ) -> Result<DialogueOutcome> {
     let deps = &dialogue.deps;

@@ -10,7 +10,7 @@ pub mod music;
 pub mod narration;
 pub mod player;
 
-pub use ai_dialogue::{Dialogue, DialogueOrigin};
+pub use ai_dialogue::{Dialogue, DialogueOptions};
 pub use choice::{
     ChoiceOutcome, PendingChoice, allows_free_choice_input, cancel_pending_choice,
     emit_choice_cleared, has_pending_choice, present_choice, resolve_choice, resolve_free_choice,

@@ -2,17 +2,15 @@
 //!
 //! 发出 free_dialogue 开始/结束边界，每轮等待输入，并把 AI 生成委托给 MessageGenerator。
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::ai_service::game_system::script_engine::events::{
     ScriptContext, ScriptEvent, parse_duration, register_event,
 };
-use crate::ai_service::game_system::script_engine::utils::script_function;
-use crate::ai_service::game_system::stage_events::{
-    Dialogue, DialogueOrigin, FreeDialogue, run_free_dialogue,
-};
+use crate::ai_service::game_system::script_engine::utils::script_function::prepare_dialogue;
+use crate::ai_service::game_system::stage_events::{FreeDialogue, run_free_dialogue};
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::utils::prompt::replace_placeholder;
 
@@ -74,35 +72,11 @@ impl FreeDialogueEvent {
 #[async_trait]
 impl ScriptEvent for FreeDialogueEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
-        // ---- 角色设置 ----
-        let script_status = ctx
-            .game_status
-            .lock()
-            .await
-            .script_status
-            .clone()
-            .ok_or_else(|| anyhow!("ScriptStatus 未设置"))?;
-
-        let role_id = {
-            let mut gs = ctx.game_status.lock().await;
-            let role =
-                script_function::get_role(&mut gs, ctx.db, &script_status, &self.character).await?;
-            role.role_id.ok_or_else(|| anyhow!("角色 ID 未设置"))?
-        };
-
-        let dialogue = Dialogue::new(
-            ctx.app,
-            &ctx.game_status,
-            role_id,
-            GeneratorSource::ScriptFreeDialogue,
-            DialogueOrigin::Script {
-                is_preview: ctx.is_preview,
-            },
-        )
-        .await?;
+        let dialogue =
+            prepare_dialogue(ctx, &self.character, GeneratorSource::ScriptFreeDialogue).await?;
         let (prompt, end_prompt) = {
             let mut gs = ctx.game_status.lock().await;
-            gs.current_role_id = Some(role_id);
+            gs.current_role_id = Some(dialogue.role_id);
             (
                 replace_placeholder(&self.dialog_prompt, &gs),
                 replace_placeholder(&self.end_prompt, &gs),
@@ -115,6 +89,7 @@ impl ScriptEvent for FreeDialogueEvent {
             prompt: (!prompt.is_empty()).then_some(prompt.as_str()),
             end_prompt: (!end_prompt.is_empty()).then_some(end_prompt.as_str()),
             duration: self.duration,
+            final_on_end: false,
         };
         run_free_dialogue(&dialogue, options, None).await?;
         Ok(None)

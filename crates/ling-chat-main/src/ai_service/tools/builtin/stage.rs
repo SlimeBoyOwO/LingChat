@@ -8,9 +8,10 @@ use tauri::Manager;
 
 use super::music::{SEARCH_MUSIC, all_music};
 use crate::AppState;
+use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::script_engine::responses::ChoiceItem;
 use crate::ai_service::game_system::stage_events::{
-    self, ChoiceOutcome, Dialogue, DialogueOrigin, FreeDialogue, Narration, emit_choice_cleared,
+    self, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, Narration, emit_choice_cleared,
 };
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::tools::executor::{
@@ -47,6 +48,18 @@ async fn ensure_stage_free(app: &tauri::AppHandle) -> Result<(), ToolError> {
     Ok(())
 }
 
+fn check_director_role(gs: &GameStatus, role_id: i32) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        gs.script_status.is_none(),
+        "剧本运行中，导演不能插入舞台事件"
+    );
+    anyhow::ensure!(
+        gs.present_role_ids.contains(&role_id) && !gs.role_manager.is_player_sender(Some(role_id)),
+        "请选择在场的非玩家角色，角色 ID {role_id} 不可用"
+    );
+    Ok(())
+}
+
 async fn director_dialogue(
     context: &ToolContext,
     arguments: &Value,
@@ -67,7 +80,13 @@ async fn director_dialogue(
         &game_status,
         role_id,
         source,
-        DialogueOrigin::Director { cancel },
+        false,
+        cancel.child_token(),
+        DialogueOptions {
+            validate_role: Some(check_director_role),
+            temporary_prompt: true,
+            require_reply: true,
+        },
     )
     .await
     .map_err(|e| ToolError::Execution(e.to_string()))
@@ -169,6 +188,7 @@ impl Tool for FreeDialogueTool {
             prompt: arguments["prompt"].as_str().filter(|s| !s.is_empty()),
             end_prompt: arguments["end_prompt"].as_str().filter(|s| !s.is_empty()),
             duration: None,
+            final_on_end: true,
         };
         let outcome =
             stage_events::run_free_dialogue(&dialogue, options, Some(GENERATION_TOOL_TIMEOUT))

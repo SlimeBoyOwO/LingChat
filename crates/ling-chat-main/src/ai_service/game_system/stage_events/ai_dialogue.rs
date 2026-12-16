@@ -18,27 +18,16 @@ use crate::ai_service::message_system::generator::{
 use crate::db::entities::line::LineAttribute;
 use crate::utils::prompt::PromptRole;
 
-pub enum DialogueOrigin {
-    Script { is_preview: bool },
-    Director { cancel: CancellationToken },
+pub struct DialogueOptions {
+    pub validate_role: Option<fn(&GameStatus, i32) -> Result<()>>,
+    pub temporary_prompt: bool,
+    pub require_reply: bool,
 }
 
 pub struct Dialogue {
     pub(super) deps: GeneratorDeps,
-    pub(super) director: bool,
-    role_id: i32,
-}
-
-fn check_director_role(gs: &GameStatus, role_id: i32) -> Result<()> {
-    ensure!(
-        gs.script_status.is_none(),
-        "剧本运行中，导演不能插入舞台事件"
-    );
-    ensure!(
-        gs.present_role_ids.contains(&role_id) && !gs.role_manager.is_player_sender(Some(role_id)),
-        "请选择在场的非玩家角色，角色 ID {role_id} 不可用"
-    );
-    Ok(())
+    pub(crate) role_id: i32,
+    options: DialogueOptions,
 }
 
 impl Dialogue {
@@ -47,17 +36,15 @@ impl Dialogue {
         game_status: &Arc<Mutex<GameStatus>>,
         role_id: i32,
         source: GeneratorSource,
-        origin: DialogueOrigin,
+        is_preview: bool,
+        cancel_token: CancellationToken,
+        options: DialogueOptions,
     ) -> Result<Self> {
         let state = app.state::<AppState>();
-        let (director, is_preview, cancel_token) = match origin {
-            DialogueOrigin::Script { is_preview } => (false, is_preview, CancellationToken::new()),
-            DialogueOrigin::Director { cancel } => (true, false, cancel.child_token()),
-        };
         let generation = {
             let gs = game_status.lock().await;
-            if director {
-                check_director_role(&gs, role_id)?;
+            if let Some(validate) = options.validate_role {
+                validate(&gs, role_id)?;
             }
             gs.preview_generation
         };
@@ -84,8 +71,8 @@ impl Dialogue {
         };
         Ok(Self {
             deps,
-            director,
             role_id,
+            options,
         })
     }
 
@@ -103,22 +90,21 @@ impl Dialogue {
         let mut turn = deps.clone();
         turn.cancel_token = deps.cancel_token.child_token();
         let _cancel_on_drop = turn.cancel_token.clone().drop_guard();
-        let mut temporary = None;
         let start = {
             let mut gs = deps.game_status.lock().await;
             ensure!(!deps.cancel_token.is_cancelled(), "对话已停止");
             ensure!(gs.preview_generation == deps.generation, "对话已过期");
-            if self.director {
-                check_director_role(&gs, self.role_id)?;
+            // 每轮取得生成锁后，在写入玩家台词前复核角色和舞台状态。
+            if let Some(validate) = self.options.validate_role {
+                validate(&gs, self.role_id)?;
             }
             gs.current_role_id = Some(self.role_id);
             if let Some(text) = input {
                 record_input(&mut gs, &deps.db, text).await?;
             }
-            // 剧本提示写入台词表，导演提示只随本轮生成请求传入。
             if let Some(text) = prompt {
-                if self.director {
-                    temporary = Some(TemporaryMemory {
+                if self.options.temporary_prompt {
+                    gs.queue_temporary_memory(TemporaryMemory {
                         text: PromptRole::Plot.build_prompt(text),
                         placement: TemporaryPlacement::TrailingUser,
                     });
@@ -130,9 +116,7 @@ impl Dialogue {
             gs.line_list.len()
         };
 
-        MessageGenerator::new(turn)
-            .process_message_with_temporary(None, temporary)
-            .await?;
+        MessageGenerator::new(turn).process_message(None).await?;
         ensure!(!deps.cancel_token.is_cancelled(), "对话已停止");
         let gs = deps.game_status.lock().await;
         ensure!(gs.preview_generation == deps.generation, "对话已过期");
@@ -146,7 +130,10 @@ impl Dialogue {
             })
             .map(|line| line.base.content.clone())
             .collect::<Vec<_>>();
-        ensure!(!self.director || !replies.is_empty(), "角色没有生成台词");
+        ensure!(
+            !self.options.require_reply || !replies.is_empty(),
+            "角色没有生成台词"
+        );
         Ok(replies)
     }
 }
