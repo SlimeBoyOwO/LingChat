@@ -4,9 +4,9 @@
   "version": "0.5.2",
   "identifier": "com.noiq.ling-chat",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/prepare-game-data.mjs --ensure && node scripts/prepare-desktop-resources.mjs && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/prepare-desktop-resources.mjs && pnpm build",
+    "beforeBuildCommand": "node scripts/prepare-game-data.mjs && node scripts/prepare-desktop-resources.mjs && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -34,7 +34,10 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://github.com/SlimeBoyOwO/LingChat/releases/latest/download/latest.json"],
+      "endpoints": [
+        "https://github.com/SlimeBoyOwO/LingChat/releases/latest/download/latest.json",
+        "https://www.modelscope.cn/models/lingchat-research-studio/LingChat-release-mirror/resolve/master/latest.json"
+      ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk1NzE1Q0FDQUE5RDFBMjkKUldRcEdwMnFyRnh4bFJJOEVCMlJaQS93TWgzUUo5REUybUNBT083MHhxbVhla3BWZEw3TzhPOTcK",
       "windows": {
         "installMode": "passive"
@@ -55,6 +58,7 @@
     "createUpdaterArtifacts": true,
     "resources": {
       ".bundled_resources/game_data/": "data/.official/game_data/",
+      ".bundled_resources/skills/": "data/.official/skills/",
       ".bundled_resources/third_party/": "data/third_party/",
       ".bundled_resources/data_manifest.json": "data/.official/data_manifest.json"
     }

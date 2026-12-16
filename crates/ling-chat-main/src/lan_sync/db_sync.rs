@@ -16,7 +16,7 @@ use tracing::{info, warn};
 use crate::db::entities::hotword::{self, KIND_GLOBAL, KIND_LIBRARY, KIND_ROLE, normalize_weight};
 use crate::db::entities::{
     adventure_unlock, agent_conversation, agent_message, hotword_category, line, line_perception,
-    memory_bank, role, running_script, save, save_note,
+    memory_bank, memory_note, memory_unit, role, running_script, save,
 };
 use crate::db::managers::hotword_repo::{MAX_CATEGORIES, MAX_CATEGORY_NAME_CHARS};
 
@@ -193,7 +193,16 @@ pub async fn export_all_records(data_dir: &Path) -> Result<DbRecords, String> {
         export_table::<hotword_category::Entity, hotword_category::Model>(&db, "hotword_category")
             .await?;
     let saves = export_table::<save::Entity, save::Model>(&db, "save").await?;
-    let save_notes = export_table::<save_note::Entity, save_note::Model>(&db, "save_note").await?;
+    let memory_notes =
+        export_table::<memory_note::Entity, memory_note::Model>(&db, "memory_note").await?;
+    let mut memory_units =
+        export_table::<memory_unit::Entity, memory_unit::Model>(&db, "memory_unit").await?;
+    for row in &mut memory_units {
+        if let Some(obj) = row.as_object_mut() {
+            obj.insert("embedding".into(), Value::Null);
+            obj.insert("embedding_model".into(), Value::Null);
+        }
+    }
     let running_scripts =
         export_table::<running_script::Entity, running_script::Model>(&db, "running_script")
             .await?;
@@ -211,7 +220,8 @@ pub async fn export_all_records(data_dir: &Path) -> Result<DbRecords, String> {
         + hotwords.len()
         + hotword_categories.len()
         + saves.len()
-        + save_notes.len()
+        + memory_notes.len()
+        + memory_units.len()
         + running_scripts.len()
         + adventure_unlocks.len()
         + lines.len()
@@ -225,7 +235,8 @@ pub async fn export_all_records(data_dir: &Path) -> Result<DbRecords, String> {
         hotwords: Some(hotwords),
         hotword_categories: Some(hotword_categories),
         saves,
-        save_notes: Some(save_notes),
+        memory_notes: Some(memory_notes),
+        memory_units: Some(memory_units),
         running_scripts,
         adventure_unlocks,
         lines,
@@ -442,11 +453,14 @@ async fn apply_records(db: &DatabaseConnection, records: &DbRecords) -> Result<u
     }
 
     // ─── DELETE 全部行（子表 → 父表顺序） ────────────────
-    // 存档笔记单独处理：旧版 payload 不带该字段时必须跳过清空，避免抹掉本机笔记。
-    if records.save_notes.is_some() {
-        let count = delete_all(&txn, "save_note").await?;
-        if count > 0 {
-            info!("已清除 save_note: {} 行", count);
+    // 笔记单独处理：旧版 payload 不带该字段时必须跳过清空，避免抹掉本机笔记。
+    let notes_included = records.memory_notes.is_some() && records.memory_units.is_some();
+    if notes_included {
+        for table in ["memory_unit", "memory_note"] {
+            let count = delete_all(&txn, table).await?;
+            if count > 0 {
+                info!("已清除 {table}: {count} 行");
+            }
         }
     }
     for table in DELETE_ORDER {
@@ -500,8 +514,11 @@ async fn apply_records(db: &DatabaseConnection, records: &DbRecords) -> Result<u
     )
     .await?;
     import_rows!(&txn, &saves, save, imported);
-    if let Some(save_notes) = records.save_notes.as_deref() {
-        import_rows!(&txn, save_notes, save_note, imported);
+    if notes_included {
+        let notes = records.memory_notes.as_deref().unwrap_or_default();
+        let units = records.memory_units.as_deref().unwrap_or_default();
+        import_rows!(&txn, notes, memory_note, imported);
+        import_rows!(&txn, units, memory_unit, imported);
     }
     import_rows!(&txn, &records.running_scripts, running_script, imported);
     import_rows!(&txn, &records.adventure_unlocks, adventure_unlock, imported);

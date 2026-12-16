@@ -880,6 +880,32 @@ impl GameRole {
             ..Default::default()
         }
     }
+
+    /// 本轮请求用的上下文：记忆副本补上记忆规则与世界书，不改写角色记忆。
+    ///
+    /// `turn_user` 是触发本轮的用户消息，记忆末尾的用户消息与它不同时补到末尾，
+    /// 供角色切换后接续使用。
+    pub fn request_context(
+        &self,
+        turn_user: Option<&LlmMessage>,
+        user_input: Option<&str>,
+    ) -> Vec<LlmMessage> {
+        let mut context = self.memory.clone();
+        // 旧存档的 SYSTEM 台词可能没有记忆规则；只修正请求副本，不改写历史指纹。
+        crate::utils::prompt::ensure_memory_recall_policy_in_context(&mut context);
+        if let Some(user) = turn_user
+            && context
+                .iter()
+                .rfind(|message| message.role == "user")
+                .is_none_or(|last| last.content != user.content)
+        {
+            context.push(user.clone());
+        }
+        if let Some(book) = &self.worldbook {
+            book.inject(&mut context, user_input);
+        }
+        context
+    }
 }
 
 impl PartialEq for GameRole {

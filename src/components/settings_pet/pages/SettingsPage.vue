@@ -34,7 +34,14 @@
           @update:activeTab="activeTab = $event"
         />
 
-        <section class="relative z-10 flex-1 overflow-y-auto scroll-smooth p-6 md:p-8">
+        <section
+          class="relative z-10 flex min-h-0 flex-1"
+          :class="
+            activeTab === 'interaction'
+              ? 'overflow-hidden'
+              : 'overflow-y-auto scroll-smooth p-6 md:p-8'
+          "
+        >
           <transition name="fade-slide" mode="out-in">
             <PetTab
               v-if="activeTab === 'pet'"
@@ -56,10 +63,10 @@
               @updateLive2dClickJelly="updateLive2dClickJelly"
               @updateBubbleSide="updateBubbleSide"
             />
-            <HistoryTab
+            <SettingsHistory
               v-else-if="activeTab === 'interaction'"
               key="interaction"
-              :isDarkMode="isDarkMode"
+              :light="!isDarkMode"
             />
             <WindowTab v-else-if="activeTab == 'window'" key="window" :isDarkMode="isDarkMode" />
             <TodoTab v-else key="todo" :isDarkMode="isDarkMode" />
@@ -67,6 +74,8 @@
         </section>
       </main>
     </section>
+
+    <AppDialog />
   </div>
 </template>
 
@@ -94,7 +103,9 @@ import { Ruler, Book, Cat, CheckCircle2 } from "@lucide/vue";
 // 引入自定义组件
 import SettingsHeader from "../components/SettingsHeader.vue";
 import SettingsSidebar from "../components/SettingsSidebar.vue";
-import { PetTab, HistoryTab, WindowTab } from "../components/tabs";
+import { PetTab, WindowTab } from "../components/tabs";
+import SettingsHistory from "@/components/settings/pages/SettingsHistory.vue";
+import AppDialog from "@/components/ui/AppDialog.vue";
 import TodoTab from "../components/tabs/TodoTab.vue";
 const PET_SCALE_EVENT = "pet-scale-changed";
 const PET_VOLUME_EVENT = "pet-volume-changed";

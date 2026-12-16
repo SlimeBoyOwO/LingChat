@@ -86,7 +86,7 @@ export default {
         27: "The Workshop lives in the GitHub Discussions — go upload your creations!",
         28: "If some parts of the interface fail to load, remember to use an international network~",
         29: "The General Settings screen has the LingChat documentation — all the knowledge you need!",
-        30: "You can add any skill library you want the AI to have in data/game_data/skills!",
+        30: "You can add any skill library you want the AI to have in data/skills!",
       },
       ads: {
         0: "Give LingChat a star meow, give LingChat a star, thank you meow~",

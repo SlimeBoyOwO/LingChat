@@ -181,7 +181,8 @@
 - **[Style-Bert-VITS2](https://github.com/litagin02/Style-Bert-VITS2)**：实现了 Bert-VITS 的语音合成与训练，极少数据量也能达到完美效果！
 - **[ProgrammingVTuberLogos](https://github.com/Aikoyori/ProgrammingVTuberLogos)**：提供了超可爱的标题风格灵感。
 - **[Emotion Training](https://github.com/SlimeBoyOwO/Emotion-Model-Trainer)**：用于实现 18 种短句情绪识别的人工智能模型训练。
-- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**：BA粒子特效，很可爱
+- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**：BA粒子特效，很可爱的说！
+- **[ort](https://github.com/pykeio/ort)**：支撑 LingChat 本地模型推理的核心，还有和我们一样可爱的同款标题哦。
 
 ---
 
@@ -194,10 +195,9 @@
 <details>
 <summary><b>⚠️ 免责声明与素材版权说明</b></summary>
 
-> - **素材来源：** 气泡与音效素材、初始界面来源于《碧蓝档案》；对话哔哔音效来源于《Undertale》，**请勿商用**。
-> - **立绘版权：** 默认人物立绘由开发者本人绘制，请勿乱用、商用或用于奇怪的地方。
+> - **部分非本家素材来源：** 气泡与音效素材、初始界面来源于《碧蓝档案》；对话哔哔音效来源于《Undertale》，**请勿商用**。
+> - **资源文件版权：** 默认资源文件（game_data）在 [这个仓库](https://github.com/Stellar-Moon-Team/LingChat-data) ，如需使用请遵循仓库内的许可证。其中默认人物立绘由开发者本人绘制，请勿乱用、商用或用于奇怪的地方。
 > - **责任声明：** 请对 AI 生成的内容及您的使用行为负责，不要肆意传播不良信息。
-> - **数据调查：** 我们秉持完全自愿原则，您可以在 [Ling Chat 硬件调查](https://dash.myhblog.dpdns.org/) 中查看匿名调查数据。
 
 </details>
 

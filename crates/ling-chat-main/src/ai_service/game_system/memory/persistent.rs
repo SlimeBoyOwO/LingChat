@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::Serialize;
@@ -10,6 +11,9 @@ use crate::ai_service::god_agent::capabilities::memory_compression;
 use crate::ai_service::llm::{LlmSlot, slot_snapshot};
 use crate::ai_service::types::{GameLine, GameMemoryBank, GameRole};
 use crate::db::entities::line::LineAttribute;
+use crate::db::managers::memory_note_repo::NoteRecord;
+
+use super::notes::{self, NoteCache, RuntimeNote};
 
 /// 压缩失败后的重试冷却时长。失败不推进指针，但为避免 LLM 故障期间每轮对话
 /// 都白打 4 段压缩请求，冷却期（60s，对齐 Operit 轮询间隔）内不再触发。
@@ -97,6 +101,8 @@ pub struct PersistentMemorySystem {
     llm: LlmSlot,
 
     memory_bank: Arc<Mutex<GameMemoryBank>>,
+    /// 压缩产出的存档级笔记，存档时落库。
+    notes: Arc<std::sync::Mutex<NoteCache>>,
     is_updating: Arc<AtomicBool>,
     scheduler: Arc<std::sync::Mutex<CompressionScheduler>>,
     has_pending: Arc<AtomicBool>,
@@ -112,11 +118,18 @@ pub struct PersistentMemorySystem {
     /// 连续失败次数（诊断日志用，成功后清零）。
     fail_count: Arc<AtomicU32>,
 
+    /// 可在运行时热更新的记忆压缩参数。用 Arc 共享，
+    /// 使已 spawn 的后台压缩任务也能读到最新设置。
+    runtime: Arc<RwLock<MemoryRuntimeConfig>>,
+}
+
+/// 记忆压缩的运行时参数，支持设置页保存后即时生效。
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryRuntimeConfig {
     pub enabled: bool,
-    update_interval: usize,
-    recent_window: usize,
-    /// 各记忆段的语义压缩目标；运行时注入保持完整内容，不做字符截断。
-    section_limits: MemorySectionLimits,
+    pub update_interval: usize,
+    pub recent_window: usize,
+    pub limits: MemorySectionLimits,
 }
 
 /// 无论后台任务成功、显式失败还是 panic 展开，都解除 updating 锁。
@@ -198,6 +211,8 @@ fn commit_update_if_current(
     last_failure_at_ms: &AtomicU64,
     fail_count: &AtomicU32,
     has_pending: &AtomicBool,
+    note_cache: &std::sync::Mutex<NoteCache>,
+    new_notes: Vec<RuntimeNote>,
 ) -> bool {
     let _gate = commit_gate
         .lock()
@@ -212,6 +227,7 @@ fn commit_update_if_current(
     bank.data.promises = promises;
     bank.meta.last_processed_global_idx = target_idx;
     bank.meta.updated_at = now_str();
+    lock_notes(note_cache).append(new_notes);
     last_failure_at_ms.store(0, Ordering::Release);
     fail_count.store(0, Ordering::Release);
     has_pending.store(true, Ordering::Release);
@@ -235,6 +251,7 @@ impl PersistentMemorySystem {
             ai_name: display_name.to_string(),
             llm,
             memory_bank: Arc::new(Mutex::new(initial_bank.clone())),
+            notes: Arc::new(std::sync::Mutex::new(NoteCache::default())),
             is_updating: Arc::new(AtomicBool::new(false)),
             scheduler: Arc::new(std::sync::Mutex::new(CompressionScheduler::default())),
             has_pending: Arc::new(AtomicBool::new(false)),
@@ -243,17 +260,36 @@ impl PersistentMemorySystem {
             idle_notify: Arc::new(Notify::new()),
             last_failure_at_ms: Arc::new(AtomicU64::new(0)),
             fail_count: Arc::new(AtomicU32::new(0)),
-            enabled,
-            update_interval,
-            recent_window,
-            section_limits: limits,
+            runtime: Arc::new(RwLock::new(MemoryRuntimeConfig {
+                enabled,
+                update_interval,
+                recent_window,
+                limits,
+            })),
         }
+    }
+
+    /// 读取当前运行时参数快照。读取时只短暂持锁，不跨 await。
+    fn runtime(&self) -> MemoryRuntimeConfig {
+        *self
+            .runtime
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// 热更新运行时参数：设置页保存后调用，已存在的后台压缩任务也会读到新值。
+    pub fn apply_runtime_config(&self, config: MemoryRuntimeConfig) {
+        let mut guard = self
+            .runtime
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        *guard = config;
     }
 
     // ── 公开只读方法 ──
 
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        self.runtime().enabled
     }
 
     /// 在台词历史发生追加、撤回、清空或读档时使进行中的后台摘要立即过期。
@@ -292,6 +328,73 @@ impl PersistentMemorySystem {
             bank.meta.updated_at = now_str();
             self.has_pending.store(true, Ordering::Release);
         }
+        lock_notes(&self.notes).truncate_from(idx);
+    }
+
+    /// 当前缓存的存档级笔记（只读副本）。
+    pub fn notes_snapshot(&self) -> Vec<RuntimeNote> {
+        lock_notes(&self.notes).notes.clone()
+    }
+
+    /// 需要写入该存档的笔记记录与版本；已落库且未变化时为 `None`。
+    pub fn pending_note_records(
+        &self,
+        save_id: i32,
+        lines: &[GameLine],
+    ) -> Option<(Vec<NoteRecord>, u64)> {
+        lock_notes(&self.notes).pending_records(save_id, lines)
+    }
+
+    /// 召回用：笔记副本与当前版本（向量写回、增删笔记都会换版本）。
+    pub fn recall_view(&self) -> (Vec<RuntimeNote>, u64) {
+        let cache = lock_notes(&self.notes);
+        (cache.notes.clone(), cache.revision())
+    }
+
+    /// 手动管理的入口：改写、删除笔记与单条 AMU。返回 false 表示目标不存在。
+    pub fn rename_note(&self, uid: u64, title: Option<String>, summary: Option<String>) -> bool {
+        lock_notes(&self.notes).rename_note(uid, title, summary)
+    }
+
+    pub fn delete_note(&self, uid: u64) -> bool {
+        lock_notes(&self.notes).delete_note(uid)
+    }
+
+    pub fn add_unit(
+        &self,
+        note_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+        now: &str,
+    ) -> bool {
+        lock_notes(&self.notes).add_unit(note_uid, fact, event_time, now)
+    }
+
+    pub fn update_unit(
+        &self,
+        note_uid: u64,
+        unit_uid: u64,
+        fact: String,
+        event_time: Option<String>,
+    ) -> bool {
+        lock_notes(&self.notes).update_unit(note_uid, unit_uid, fact, event_time)
+    }
+
+    pub fn delete_unit(&self, note_uid: u64, unit_uid: u64) -> bool {
+        lock_notes(&self.notes).delete_unit(note_uid, unit_uid)
+    }
+
+    pub fn store_embeddings(&self, vectors: Vec<(u64, Vec<f32>)>, model: &str) {
+        lock_notes(&self.notes).store_embeddings(vectors, model);
+    }
+
+    pub fn mark_notes_persisted(&self, save_id: i32, revision: u64) {
+        lock_notes(&self.notes).mark_persisted(save_id, revision);
+    }
+
+    /// 读档后装入库里的笔记。
+    pub fn load_notes(&self, save_id: i32, loaded: Vec<RuntimeNote>) {
+        lock_notes(&self.notes).load(save_id, loaded);
     }
 
     /// 构建独立的历史资料消息。该文本不会拼接到角色人设或用户消息中。
@@ -328,6 +431,7 @@ impl PersistentMemorySystem {
         self.has_pending.store(false, Ordering::Release);
         self.last_failure_at_ms.store(0, Ordering::Release);
         self.fail_count.store(0, Ordering::Release);
+        lock_notes(&self.notes).clear();
         let mut mb = self.memory_bank.lock().await;
         *mb = bank.clone();
     }
@@ -350,7 +454,8 @@ impl PersistentMemorySystem {
     }
 
     fn schedule_compression(&self, all_lines: &[GameLine], completed_turn: bool) {
-        if !self.enabled {
+        let runtime = self.runtime();
+        if !runtime.enabled {
             return;
         }
         let history_revision = self.history_revision.load(Ordering::Acquire);
@@ -382,7 +487,7 @@ impl PersistentMemorySystem {
             return;
         }
         scheduler.compression_due |=
-            visible_count.is_some_and(|count| count >= self.update_interval);
+            visible_count.is_some_and(|count| count >= runtime.update_interval);
         if completed_turn {
             scheduler.completed_end = all_lines.len();
         }
@@ -436,7 +541,7 @@ impl PersistentMemorySystem {
             if self.history_revision.load(Ordering::Acquire) != request.history_revision {
                 return;
             }
-            scheduler.compression_due |= visible_count >= self.update_interval;
+            scheduler.compression_due |= visible_count >= self.runtime().update_interval;
             scheduler.compression_due
         };
         let Some(plan) = self.plan_compression(
@@ -448,8 +553,10 @@ impl PersistentMemorySystem {
             self.settle_compression(request.history_revision, visible_count);
             return;
         };
-        let (chat_text, _) =
-            self.build_chat_text_and_count(&request.lines[last_idx..plan.archive_end]);
+        let archived = &request.lines[last_idx..plan.archive_end];
+        let (chat_text, _) = self.build_chat_text_and_count(archived);
+        let numbered = build_numbered_text(archived, self.role_id, &self.ai_name);
+        let player_name = batch_player_name(archived);
         tracing::info!(
             "MemoryBank: role_id={} 归档 {} 条可见台词至索引 {}，最近原文从该索引开始保留",
             self.role_id,
@@ -457,7 +564,14 @@ impl PersistentMemorySystem {
             plan.archive_end,
         );
         if self
-            .update_memory(chat_text, plan.archive_end as i64, request.history_revision)
+            .update_memory(
+                chat_text,
+                numbered,
+                player_name,
+                last_idx,
+                plan.archive_end as i64,
+                request.history_revision,
+            )
             .await
         {
             let retained_count = request.lines[plan.archive_end..]
@@ -475,7 +589,7 @@ impl PersistentMemorySystem {
             .unwrap_or_else(|error| error.into_inner());
         if self.history_revision.load(Ordering::Acquire) == history_revision
             && scheduler.pending.is_none()
-            && retained_count <= self.recent_window.max(1)
+            && retained_count <= self.runtime().recent_window.max(1)
         {
             scheduler.compression_due = false;
         }
@@ -489,7 +603,7 @@ impl PersistentMemorySystem {
     ///
     /// 会 `await` 若干次 LLM 调用，**不要在持有 `game_status` 锁时调用**。
     pub async fn compress_if_needed(&self, all_lines: &[GameLine]) -> bool {
-        if !self.enabled {
+        if !self.runtime().enabled {
             return false;
         }
         let history_revision = self.history_revision.load(Ordering::Acquire);
@@ -529,7 +643,11 @@ impl PersistentMemorySystem {
 
         // 即使 recent_window=0，也至少保留当前最后一个完整对话单元，避免在用户刚发言、
         // AI 尚未回复时把这一轮从中间切开。
-        let keep_visible = self.recent_window.max(1).min(visible_indices.len());
+        let keep_visible = self
+            .runtime()
+            .recent_window
+            .max(1)
+            .min(visible_indices.len());
         let provisional_pos = visible_indices.len() - keep_visible;
         let mut archive_end = safe_tail_start(all_lines, &visible_indices, provisional_pos);
 
@@ -582,11 +700,15 @@ impl PersistentMemorySystem {
     async fn update_memory(
         &self,
         chat_text: String,
+        numbered: (String, u32),
+        player_name: Option<String>,
+        base_idx: usize,
         target_idx: i64,
         expected_history_revision: u64,
     ) -> bool {
         let llm_slot = self.llm.clone();
         let mb = self.memory_bank.clone();
+        let note_cache = self.notes.clone();
         let has_pending = self.has_pending.clone();
         let history_revision = self.history_revision.clone();
         let commit_gate = self.commit_gate.clone();
@@ -594,7 +716,7 @@ impl PersistentMemorySystem {
         let fail_count = self.fail_count.clone();
         let role_id = self.role_id;
         let ai_name = self.ai_name.clone();
-        let limits = self.section_limits;
+        let limits = self.runtime().limits;
 
         async move {
             // 仅当前历史版本的失败才进入冷却；过期任务不能污染新会话的重试状态。
@@ -629,16 +751,26 @@ impl PersistentMemorySystem {
 
             let old_bank = mb.lock().await.clone();
 
-            let sections = match memory_compression::compress(
-                &llm,
-                &ai_name,
-                &chat_text,
-                &old_bank.data,
-                limits,
-            )
-            .await
-            {
-                Ok(sections) => sections,
+            let now = now_str();
+            let (numbered_text, max_index) = numbered;
+            let (sections, extracted) = tokio::join!(
+                memory_compression::compress(&llm, &ai_name, &chat_text, &old_bank.data, limits),
+                memory_compression::extract_notes(
+                    &llm,
+                    &ai_name,
+                    player_name.as_deref(),
+                    &numbered_text,
+                    max_index,
+                    &now,
+                ),
+            );
+            let result = sections.and_then(|sections| {
+                extracted
+                    .map(|extracted| (sections, notes::from_extracted(extracted, base_idx, &now)))
+                    .map_err(|err| err.context("key=notes"))
+            });
+            let (sections, new_notes) = match result {
+                Ok(result) => result,
                 Err(err) => {
                     let count = fail_count.load(Ordering::Acquire) + 1;
                     tracing::warn!(
@@ -670,6 +802,8 @@ impl PersistentMemorySystem {
                 &last_failure_at_ms,
                 &fail_count,
                 &has_pending,
+                &note_cache,
+                new_notes,
             ) {
                 tracing::info!(
                     "MemoryBank: role_id={} 提交前历史版本已变化，丢弃过期压缩结果",
@@ -803,7 +937,7 @@ impl PersistentMemorySystem {
             .filter(|line| line_visible_to_role(line, self.role_id))
             .count();
 
-        let limits = self.section_limits;
+        let limits = self.runtime().limits;
         let sections = [
             ("short_term", &bank.data.short_term, limits.short_term),
             ("long_term", &bank.data.long_term, limits.long_term),
@@ -831,15 +965,16 @@ impl PersistentMemorySystem {
                 .saturating_sub(current_time_ms())
         };
 
+        let runtime = self.runtime();
         MemorySystemSnapshot {
             injected_system_text: render_memory_context_text(&bank, &self.ai_name),
             injected_short_term_text: String::new(),
             bank,
             sections,
-            enabled: self.enabled,
+            enabled: runtime.enabled,
             ai_name: self.ai_name.clone(),
-            update_interval: self.update_interval,
-            recent_window: self.recent_window,
+            update_interval: runtime.update_interval,
+            recent_window: runtime.recent_window,
             pointer_raw,
             pointer_effective,
             pointer_out_of_range,
@@ -1072,6 +1207,53 @@ pub(super) fn line_visible_to_role(line: &GameLine, role_id: i32) -> bool {
     !matches!(line.attribute(), LineAttribute::System)
         && (has_content || has_tool_call)
         && (line.sender_role_id() == Some(role_id) || line.perceived_role_ids.contains(&role_id))
+}
+
+/// 给笔记整理用的带序号对话：序号 = 批内位置 + 1；工具调用、工具结果与该角色看不到的
+/// 台词占号但不输出。返回文本与本批最大序号。
+fn build_numbered_text(lines: &[GameLine], role_id: i32, ai_name: &str) -> (String, u32) {
+    let mut out = String::new();
+    for (offset, line) in lines.iter().enumerate() {
+        let is_tool_call = line
+            .base
+            .tool_call
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
+            || matches!(tool_call_ids(line), Ok(Some(_)));
+        if !line_visible_to_role(line, role_id)
+            || line.content().trim().is_empty()
+            || matches!(line.attribute(), LineAttribute::Tool)
+            || is_tool_call
+        {
+            continue;
+        }
+        let text = format_archive_line(line, role_id, ai_name);
+        if !text.is_empty() {
+            out.push_str(&format!("{}：{text}\n", offset + 1));
+        }
+    }
+    (out, lines.len() as u32)
+}
+
+/// 本批里玩家最近一次发言用的名字，供笔记整理时称呼玩家。
+fn batch_player_name(lines: &[GameLine]) -> Option<String> {
+    lines
+        .iter()
+        .rev()
+        .filter(|line| {
+            matches!(line.attribute(), LineAttribute::User)
+                && super::super::auto_save::is_real_dialogue(line)
+        })
+        .filter_map(|line| line.base.display_name.as_deref())
+        .map(str::trim)
+        .find(|name| !name.is_empty() && *name != "玩家")
+        .map(str::to_string)
+}
+
+fn lock_notes(cache: &std::sync::Mutex<NoteCache>) -> std::sync::MutexGuard<'_, NoteCache> {
+    cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn now_str() -> String {

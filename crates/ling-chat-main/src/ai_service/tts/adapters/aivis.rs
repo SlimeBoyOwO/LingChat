@@ -17,7 +17,6 @@ pub struct AivisAdapter {
     speaker_uuid: Option<String>,
     style_id: Option<i32>,
     style_name: Option<String>,
-    audio_format: String,
     lang: String,
 }
 
@@ -27,7 +26,6 @@ impl AivisAdapter {
         api_key: Option<String>,
         model_uuid: String,
         speaker_uuid: Option<String>,
-        audio_format: String,
         lang: String,
     ) -> Result<Self> {
         let api_url = api_url.trim_end_matches('/').to_string();
@@ -41,7 +39,6 @@ impl AivisAdapter {
             speaker_uuid,
             style_id: None,
             style_name: None,
-            audio_format,
             lang,
         })
     }
@@ -50,14 +47,8 @@ impl AivisAdapter {
 #[async_trait]
 impl TtsAdapter for AivisAdapter {
     async fn generate_voice(&self, text: &str, _emo: &str) -> Result<Vec<u8>> {
-        let accept = match self.audio_format.as_str() {
-            "wav" => "audio/wav",
-            "flac" => "audio/flac",
-            "mp3" => "audio/mpeg",
-            "aac" => "audio/aac",
-            "opus" => "audio/ogg; codecs=opus",
-            _ => "audio/mpeg",
-        };
+        // 上游只请求 wav：落盘格式由 audio_transcode 统一决定，与上游无关。
+        const ACCEPT: &str = "audio/wav";
 
         let mut params: Map<String, Value> = Map::new();
         params.insert("model_uuid".into(), json!(self.model_uuid));
@@ -80,14 +71,14 @@ impl TtsAdapter for AivisAdapter {
         params.insert("leading_silence_seconds".into(), json!(0.1));
         params.insert("trailing_silence_seconds".into(), json!(0.1));
         params.insert("line_break_silence_seconds".into(), json!(0.4));
-        params.insert("output_format".into(), json!(self.audio_format));
+        params.insert("output_format".into(), json!("wav"));
         params.insert("output_sampling_rate".into(), json!(44100));
         params.insert("output_audio_channels".into(), json!("mono"));
         params.insert("text".into(), json!(text));
 
         let resp = http_client()
             .post(format!("{}/tts/synthesize", self.api_url))
-            .header(reqwest::header::ACCEPT, accept)
+            .header(reqwest::header::ACCEPT, ACCEPT)
             .bearer_auth(&self.api_key)
             .json(&Value::Object(params))
             .send()
@@ -105,7 +96,6 @@ impl TtsAdapter for AivisAdapter {
         m.insert("api_url".into(), json!(self.api_url));
         m.insert("model_uuid".into(), json!(self.model_uuid));
         m.insert("speaker_uuid".into(), json!(self.speaker_uuid));
-        m.insert("audio_format".into(), json!(self.audio_format));
         m.insert("lang".into(), json!(self.lang));
         m
     }

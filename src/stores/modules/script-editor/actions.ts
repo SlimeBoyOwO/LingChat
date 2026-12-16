@@ -78,6 +78,7 @@ function capturePreviewGameState() {
   const gameStore = useGameStore();
   return {
     runningScript: gameStore.runningScript,
+    currentChoices: [...gameStore.currentChoices],
     presentRoleIds: [...gameStore.presentRoleIds],
     currentInteractRoleId: gameStore.currentInteractRoleId,
     mainRoleId: gameStore.mainRoleId,
@@ -144,6 +145,7 @@ let previewSceneSnapshot: PreviewSceneSnapshot | null = null;
 function restorePreviewGameState(s: PreviewGameSnapshot) {
   const gameStore = useGameStore();
   gameStore.runningScript = s.runningScript;
+  gameStore.currentChoices = s.currentChoices;
   gameStore.presentRoleIds = s.presentRoleIds;
   gameStore.currentInteractRoleId = s.currentInteractRoleId;
   gameStore.mainRoleId = s.mainRoleId;
@@ -735,12 +737,11 @@ export const useEditorActions = (s: StateRefs, g: Getters) => {
     gameStore.dialogHistory = [];
     gameStore.currentLine = "";
     gameStore.currentStatus = "presenting";
-    // 试玩需要 runningScript 非空：choice 处理器要求它存在才会显示选项（issue #4）。
+    gameStore.currentChoices = [];
     // 不复用 enterStoryMode：它有 bgMusicMode 等 UI 副作用，这里只要一个最小标记。
     gameStore.runningScript = {
       scriptName: s.detail.value?.package.scriptName ?? "",
       currentChapterName: "",
-      choices: [],
       isRunning: true,
       freeDialogueInfo: {
         isFreeDialogue: false,

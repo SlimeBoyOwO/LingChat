@@ -4,11 +4,15 @@
  * 通过 `git ls-files data/` 获取 git 跟踪的文件，仅将这些文件复制到
  * src-tauri/.bundled_resources/ 供 Tauri bundle.resources 打包。
  * 这天然尊重 .gitignore —— 被忽略的文件（截图/语音/未发布角色等）不会进入安装包。
+ * game_data 例外：它在独立仓库 LingChat-data，由 prepare-game-data.mjs 先拉到
+ * data/game_data（不在 git 索引内），此处从磁盘整体复制并排除 .git。
  *
  * 用法:
  *   node scripts/prepare-desktop-resources.mjs
  *
- * 由 tauri.conf.json 的 beforeBuildCommand 自动调用。
+ * 由 tauri.conf.json 的 beforeDevCommand / beforeBuildCommand 自动调用。
+ * 生成完成后在 staging 根目录写入 .prepare-stamp 记录输入指纹，
+ * 输入无变化时直接跳过重建，避免每次启动 dev 都全量复制。
  */
 
 import { createHash } from "node:crypto";
@@ -24,25 +28,14 @@ import {
   writeFileSync,
   readFileSync,
 } from "node:fs";
-import { join, dirname, relative, resolve } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
 const srcTauri = join(projectRoot, "src-tauri");
 const stagingDir = join(srcTauri, ".bundled_resources");
-
-// ─── 清理旧的 staging 目录 ──────────────────────────────────
-
-if (existsSync(stagingDir)) {
-  try {
-    rmSync(stagingDir, { recursive: true });
-  } catch {
-    // safe-delete may block bulk deletion; rename old dir as fallback
-    renameSync(stagingDir, stagingDir + "_old_" + Date.now());
-  }
-}
-mkdirSync(stagingDir, { recursive: true });
+const stampPath = join(stagingDir, ".prepare-stamp");
 
 // 移动端（android/ios）：默认资源全部走 data.7z（见 prepare-bundled-resources.mjs），
 // 桌面端 .official 资源不进入移动端包体。但仍需生成空占位目录与空 manifest，
@@ -68,6 +61,26 @@ try {
 
 console.log(`📋 git 跟踪了 ${gitFiles.length} 个文件（data/ 下）`);
 
+// ─── 输入指纹：无变化则跳过重建 ─────────────────────────────
+
+const fingerprint = computeFingerprint(gitFiles);
+if (existsSync(stampPath) && readFileSync(stampPath, "utf-8").trim() === fingerprint) {
+  console.log("♻️ 资源未变化，跳过准备");
+  process.exit(0);
+}
+
+// ─── 清理旧的 staging 目录 ──────────────────────────────────
+
+if (existsSync(stagingDir)) {
+  try {
+    rmSync(stagingDir, { recursive: true });
+  } catch {
+    // safe-delete may block bulk deletion; rename old dir as fallback
+    renameSync(stagingDir, stagingDir + "_old_" + Date.now());
+  }
+}
+mkdirSync(stagingDir, { recursive: true });
+
 // ─── 分类文件 ───────────────────────────────────────────────
 
 /** 需要跳过的文件（占位符、训练数据等） */
@@ -76,9 +89,9 @@ const SKIP_PATTERNS = [
   "model.onnx.data", // 391MB 训练数据，运行时不需要
 ];
 
-/** third_party 不通过 git ls-files（模型文件被 .gitignore 排除），直接从磁盘复制 */
+/** third_party 与 game_data 不通过 git ls-files（各自被 .gitignore 排除），直接从磁盘复制 */
 
-const gameDataFiles = [];
+const trackedFiles = [];
 
 for (const relPath of gitFiles) {
   // 去掉 "data/" 前缀
@@ -94,22 +107,22 @@ for (const relPath of gitFiles) {
     continue;
   }
 
-  gameDataFiles.push(subPath);
+  trackedFiles.push(subPath);
 }
 
-console.log(`   game_data: ${gameDataFiles.length} 个文件`);
+console.log(`   git 跟踪资源: ${trackedFiles.length} 个文件`);
 
-// ─── 复制 game_data 文件 ────────────────────────────────────
+// ─── 复制 git 跟踪的资源（skills / plugins） ─────────────────
 
-let gameDataCount = 0;
+let trackedCount = 0;
 if (isMobile) {
-  // 移动端：game_data 已打包进 data.7z，这里只创建空占位目录，
+  // 移动端：game_data / skills 已打包进 data.7z，这里只创建空占位目录，
   // 满足 tauri-cli inject_resources 对 bundle.resources 源路径的校验。
   mkdirSync(join(stagingDir, "game_data"), { recursive: true });
+  mkdirSync(join(stagingDir, "skills"), { recursive: true });
 } else {
-  for (const subPath of gameDataFiles) {
+  for (const subPath of trackedFiles) {
     const src = join(projectRoot, "data", subPath);
-    // subPath 已经是 "game_data/backgrounds/白天.webp" 这种形式
     const dst = join(stagingDir, subPath);
 
     if (!existsSync(src)) {
@@ -119,7 +132,43 @@ if (isMobile) {
 
     mkdirSync(dirname(dst), { recursive: true });
     copyFileSync(src, dst);
-    gameDataCount++;
+    trackedCount++;
+  }
+}
+console.log(`✅ 已复制 ${trackedCount} 个 git 跟踪资源文件`);
+
+// ─── 复制 game_data（来自独立数据仓库，见 prepare-game-data.mjs） ───
+//
+// game_data 不在本仓库索引内，由 scripts/prepare-game-data.mjs 预先 clone 到
+// data/game_data，是 git 仓库（含 .git 与 LFS 缓存），复制时必须排除 .git，
+// 否则 50MB+ 的对象缓存会整份打进安装包。
+
+const gameDataSrc = join(projectRoot, "data", "game_data");
+const gameDataDst = join(stagingDir, "game_data");
+// 只有显式空跑（CI 验证打包链路）才允许缺默认素材，其余情况宁可中断也不出残缺包。
+const skipData = ["1", "true", "yes"].includes(
+  (process.env.LINGCHAT_DATA_SKIP || "").toLowerCase(),
+);
+
+let gameDataCount = 0;
+if (!isMobile) {
+  const hasCharacters =
+    existsSync(join(gameDataSrc, "characters")) &&
+    readdirSync(join(gameDataSrc, "characters")).length > 0;
+  if (!hasCharacters) {
+    if (!skipData) {
+      console.error(
+        `❌ data/game_data 缺少默认角色/剧本，已中断资源准备。` +
+          `请先运行 pnpm game-data 补全；仅验证打包链路时可置 LINGCHAT_DATA_SKIP=1 空跑。`,
+      );
+      process.exit(1);
+    }
+    console.warn(`⚠ LINGCHAT_DATA_SKIP 已置位，本包不含默认角色/剧本`);
+    // 仍需建空占位目录：tauri_build 编译期校验 bundle.resources 源路径必须存在。
+    mkdirSync(gameDataDst, { recursive: true });
+  } else {
+    copyDirRecursive(gameDataSrc, gameDataDst);
+    gameDataCount = countFiles(gameDataDst);
   }
 }
 console.log(`✅ 已复制 ${gameDataCount} 个 game_data 文件`);
@@ -180,6 +229,7 @@ function walkForManifest(baseDir, relDir, files) {
 }
 
 walkForManifest(stagingDir, "game_data", manifest.files);
+walkForManifest(stagingDir, "skills", manifest.files);
 
 const sortedKeys = Object.keys(manifest.files).sort();
 const sortedFiles = {};
@@ -202,13 +252,64 @@ writeFileSync(projectManifestPath, JSON.stringify(manifest, null, 2), "utf-8");
 const totalSize = Object.values(manifest.files).reduce((sum, f) => sum + f.size, 0);
 const sizeMB = (totalSize / (1024 * 1024)).toFixed(1);
 console.log(`   总大小: ${sizeMB} MB`);
+writeFileSync(stampPath, fingerprint, "utf-8");
 console.log("✅ 桌面端资源准备完成");
 
 // ─── 辅助函数 ────────────────────────────────────────────────
 
+/**
+ * 汇总所有会影响 staging 产物的输入：脚本自身、tauri 配置、环境变量、
+ * 每个被跟踪的 data 文件（大小与修改时间）、third_party 与 game_data 磁盘内容。
+ * 任一项变化都会让指纹不同，从而触发重建。
+ */
+function computeFingerprint(files) {
+  const hash = createHash("sha256");
+  updateHashWithStat(hash, fileURLToPath(import.meta.url));
+  updateHashWithStat(hash, join(srcTauri, "tauri.conf.json"));
+  hash.update(`platform|${process.env.TAURI_ENV_PLATFORM ?? ""}\n`);
+  hash.update(`dataVersion|${process.env.DATA_VERSION ?? ""}\n`);
+  hash.update(`skipData|${process.env.LINGCHAT_DATA_SKIP ?? ""}\n`);
+  for (const relPath of files) {
+    updateHashWithStat(hash, join(projectRoot, relPath));
+  }
+  updateHashWithTreeStats(hash, join(projectRoot, "data", "third_party"));
+  // game_data 来自外部数据仓库，其内容变化（重新 clone / pull、开发者本地修改）
+  // 同样会改变 staging 产物，必须纳入指纹；.git 不进包，跳过以免白扫 50MB 缓存。
+  updateHashWithTreeStats(hash, join(projectRoot, "data", "game_data"), (e) => e === ".git");
+  return hash.digest("hex");
+}
+
+function updateHashWithStat(hash, filePath) {
+  try {
+    const st = statSync(filePath);
+    hash.update(`${filePath}|${st.size}|${st.mtimeMs}\n`);
+  } catch {
+    hash.update(`${filePath}|missing\n`);
+  }
+}
+
+/**
+ * 递归把目录内每个文件的 size/mtime 计入指纹，skip 命中的条目整体跳过。
+ * 每层排序后再遍历，避免 readdir 顺序在不同文件系统上造成指纹抖动。
+ */
+function updateHashWithTreeStats(hash, dir, skip = () => false) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir).sort()) {
+    if (skip(entry)) continue;
+    const fullPath = join(dir, entry);
+    if (statSync(fullPath).isDirectory()) {
+      updateHashWithTreeStats(hash, fullPath);
+    } else {
+      updateHashWithStat(hash, fullPath);
+    }
+  }
+}
+
 function copyDirRecursive(src, dst) {
   mkdirSync(dst, { recursive: true });
   for (const entry of readdirSync(src)) {
+    // game_data 是外部 clone 的 git 仓库，git 元数据不进安装包
+    if (entry === ".git" || entry === ".gitignore" || entry === ".gitattributes") continue;
     const srcPath = join(src, entry);
     const dstPath = join(dst, entry);
     if (statSync(srcPath).isDirectory()) {

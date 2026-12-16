@@ -26,6 +26,8 @@ pub struct ToolContext {
     /// 本轮固定的角色与存档范围，也用于共享历史引用预算。
     pub memory_session:
         Option<std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>>,
+    /// 调用方的取消令牌，供需要等待用户的工具中断。
+    pub cancel: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl ToolContext {
@@ -36,6 +38,7 @@ impl ToolContext {
             role_name: None,
             app: None,
             memory_session: None,
+            cancel: None,
         }
     }
 
@@ -62,6 +65,11 @@ impl ToolContext {
         session: std::sync::Arc<crate::ai_service::game_system::memory::recall::RecallSession>,
     ) -> Self {
         self.memory_session = Some(session);
+        self
+    }
+
+    pub fn with_cancel(mut self, cancel: tokio_util::sync::CancellationToken) -> Self {
+        self.cancel = Some(cancel);
         self
     }
 
@@ -101,12 +109,29 @@ pub trait Tool: Send + Sync {
         None
     }
 
+    /// 需要等待用户操作的工具不套执行器超时，由取消令牌中断。
+    fn waits_for_user(&self) -> bool {
+        false
+    }
+
     /// 宽松参数模式：跳过执行器的 JSON object 硬门槛与 Schema 子集校验，改用
     /// `types::parse_tool_args` 归一化（拆嵌套 arguments/params、拆双编码 JSON）后
     /// 交给工具自行容错解析。默认 false；只有需要容忍模型把整数写成 "6"/6.0 的
     /// 工具才覆写为 true。
     fn lenient_arguments(&self) -> bool {
         false
+    }
+
+    /// 执行成功后会切换当前对话角色。工具闭环据此改用新角色的上下文继续，
+    /// 并放弃本批剩余调用。
+    fn switches_role(&self) -> bool {
+        false
+    }
+
+    /// 结果只对本轮请求有效时返回替换用的占位说明：后续请求、角色切换后的新上下文
+    /// 与长期记忆里都只保留这段占位。
+    fn transient_result(&self) -> Option<&'static str> {
+        None
     }
 
     /// 使用解析后的 JSON object 参数执行工具。
@@ -167,7 +192,12 @@ impl<'a> ToolExecutor<'a> {
         }
 
         let timeout = tool.timeout_hint().unwrap_or(self.timeout);
-        match tokio::time::timeout(timeout, tool.execute(context, arguments)).await {
+        let outcome = if tool.waits_for_user() {
+            Ok(tool.execute(context, arguments).await)
+        } else {
+            tokio::time::timeout(timeout, tool.execute(context, arguments)).await
+        };
+        match outcome {
             Ok(Ok(result)) => serde_json::to_string(&result).unwrap_or_else(|error| {
                 tracing::error!(tool = name, "工具结果序列化失败: {error}");
                 error_result("serialization_error", "工具结果无法序列化")
@@ -242,6 +272,19 @@ fn validate_value(path: &str, schema: &Value, value: &Value) -> Result<(), Strin
         _ => {},
     }
     Ok(())
+}
+
+/// 判定工具结果是否成功：可恢复错误统一编码为 `"ok": false`，缺省视为成功；
+/// 带 `exit_code` 的命令结果以退出码为准，非零即失败。
+pub(crate) fn tool_result_ok(result: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(result) else {
+        return true;
+    };
+    value.get("ok").and_then(Value::as_bool).unwrap_or(true)
+        && value
+            .get("exit_code")
+            .and_then(Value::as_i64)
+            .is_none_or(|code| code == 0)
 }
 
 /// 构造稳定的工具错误 JSON。

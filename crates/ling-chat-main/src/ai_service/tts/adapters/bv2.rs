@@ -13,17 +13,15 @@ use crate::ai_service::tts::provider::TtsAdapter;
 pub struct Bv2Adapter {
     api_url: String,
     speaker_id: i32,
-    audio_format: String,
     lang: String,
 }
 
 impl Bv2Adapter {
-    pub fn new(api_url: String, speaker_id: i32, audio_format: String, lang: String) -> Self {
+    pub fn new(api_url: String, speaker_id: i32, lang: String) -> Self {
         let api_url = api_url.trim_end_matches('/').to_string();
         Self {
             api_url,
             speaker_id,
-            audio_format,
             lang,
         }
     }
@@ -34,7 +32,7 @@ impl TtsAdapter for Bv2Adapter {
     async fn generate_voice(&self, text: &str, _emo: &str) -> Result<Vec<u8>> {
         let body = json!({
             "id": self.speaker_id,
-            "format": self.audio_format,
+            "format": "wav",
             "lang": self.lang,
             "length": 1.0,
             "noise": 0.33,
@@ -60,7 +58,6 @@ impl TtsAdapter for Bv2Adapter {
         let mut m = HashMap::new();
         m.insert("api_url".into(), json!(self.api_url));
         m.insert("speaker_id".into(), json!(self.speaker_id));
-        m.insert("audio_format".into(), json!(self.audio_format));
         m.insert("lang".into(), json!(self.lang));
         m
     }

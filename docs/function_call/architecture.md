@@ -12,7 +12,7 @@ PR #523 在 `src-tauri/src/ai_service/tools/` 下新增完整工具子系统，�
 生成管线层    MessageGenerator.process_message
    │          → get_current_context() 读 role.memory（工具历史已还原）
    ▼
-工具循环层    tools/tool_loop.rs  stream_with_tool_loop
+工具循环层    tools/tool_loop/  stream_with_tool_loop
    ├─ registry.allowed_tools(source, role_name) → 权限裁剪
    ├─ llm.complete_stream_with_tools(带 tools 的流式请求)
    ├─ ToolExecutor.execute(每个 tool call) → ToolResult
@@ -36,7 +36,7 @@ LLM 层       LlmClient → LlmProvider
 | `tools/builtin/mod.rs`   | `built_in_registry()`：注册内置工具 → 加载/创建权限配置 → 把角色初始化进 `default` 角色组                                       |
 | `tools/registry.rs`      | `ToolRegistry`：`register`（重名拒绝）/ `get` / `definitions` / `definitions_for_allowed` / `definitions_for` / `allowed_tools` |
 | `tools/executor.rs`      | `Tool` trait、`ToolContext`、`ToolExecutor`                                                                                     |
-| `tools/tool_loop.rs`     | `stream_with_tool_loop` 工具闭环                                                                                                |
+| `tools/tool_loop/`       | `stream_with_tool_loop` 工具闭环                                                                                                |
 | `tools/permissions.rs`   | `ToolPermissionConfig` 权限矩阵                                                                                                 |
 | `tools/builtin/clock.rs` | 内置示例工具 `get_current_time`                                                                                                 |
 
@@ -143,7 +143,7 @@ execute(name, arguments, context)
 
 ## 5. 工具循环（stream_with_tool_loop）
 
-见 [diagrams/tool-loop.html](diagrams/tool-loop.html)。核心逻辑（`tool_loop.rs`）：
+见 [diagrams/tool-loop.html](diagrams/tool-loop.html)。核心逻辑（`tool_loop/mod.rs`）：
 
 ```text
 stream_with_tool_loop(llm, registry, messages, source, role_name)

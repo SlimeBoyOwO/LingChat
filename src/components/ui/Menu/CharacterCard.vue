@@ -32,6 +32,13 @@
             @error="avatarFailed = true"
           />
           <span
+            v-else-if="resourceMissing"
+            class="grid size-full place-items-center bg-amber-400/15 text-amber-300"
+            aria-hidden="true"
+          >
+            <TriangleAlert :size="30" />
+          </span>
+          <span
             v-else
             class="grid size-full place-items-center bg-(--stage-accent)/15 text-3xl text-white/80"
             aria-hidden="true"
@@ -66,9 +73,9 @@
           >
             <Star :size="15" :class="{ 'fill-amber-400 text-amber-400': favored }" />
           </button>
-          <!-- 换装：服装多于一套时才提供 -->
+          <!-- 换装：服装多于一套时才提供；资源丢失时没有可读配置 -->
           <button
-            v-if="clothes.length > 1"
+            v-if="!resourceMissing && clothes.length > 1"
             type="button"
             class="stage-icon-btn size-7"
             :title="$t('ui.characterCard.outfit')"
@@ -91,24 +98,39 @@
               <path d="m12 8.5-8.6 7a1.5 1.5 0 0 0 .95 2.66h15.3a1.5 1.5 0 0 0 .95-2.66z" />
             </svg>
           </button>
-          <RoleExportMenu :role-id="id" :role-name="name" />
-          <button
-            type="button"
-            class="stage-icon-btn size-7"
-            :title="$t('ui.characterCard.settings')"
-            :aria-label="$t('ui.characterCard.settings')"
-            @click.stop="openSettingsModal"
-          >
-            <Settings :size="15" />
-          </button>
+          <template v-if="!resourceMissing">
+            <RoleExportMenu :role-id="id" :role-name="name" />
+            <button
+              type="button"
+              class="stage-icon-btn size-7"
+              :title="$t('ui.characterCard.settings')"
+              :aria-label="$t('ui.characterCard.settings')"
+              @click.stop="openSettingsModal"
+            >
+              <Settings :size="15" />
+            </button>
+          </template>
         </div>
       </div>
 
       <div
-        v-if="(source && source !== 'game') || !relationReady || (isInScene() && !isSelected())"
+        v-if="
+          resourceMissing ||
+          (source && source !== 'game') ||
+          !relationReady ||
+          (isInScene() && !isSelected())
+        "
         class="mt-1.5 flex flex-wrap items-center gap-1.5"
       >
         <PluginTag :source="source" />
+        <!-- 资源丢失角标 -->
+        <span
+          v-if="resourceMissing"
+          class="flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-500/15 px-2 py-px text-[11px] text-amber-200"
+        >
+          <TriangleAlert :size="11" />
+          {{ $t("ui.characterCard.resourceLost") }}
+        </span>
         <!-- 关系未就绪角标 -->
         <span
           v-if="!relationReady"
@@ -117,7 +139,7 @@
           {{ $t("game.relationGuard.badge") }}
         </span>
         <span
-          v-if="isInScene() && !isSelected()"
+          v-if="!resourceMissing && isInScene() && !isSelected()"
           class="flex items-center gap-1 rounded-full border border-(--rule) px-2 py-px text-[11px] text-(--muted)"
         >
           <span class="size-1.5 rounded-full bg-emerald-400" />
@@ -125,7 +147,11 @@
         </span>
       </div>
 
+      <p v-if="resourceMissing" class="mt-2 text-[13px] leading-relaxed text-amber-200/90">
+        {{ $t("ui.characterCard.resourceLostHint", { folder: resourceFolder || "?" }) }}
+      </p>
       <p
+        v-else
         class="mt-2 line-clamp-3 text-[15px] leading-relaxed text-(--ink)/80"
         :title="info || undefined"
       >
@@ -133,8 +159,32 @@
       </p>
 
       <div class="mt-auto flex items-center justify-end gap-2 pt-3">
+        <template v-if="resourceMissing">
+          <button type="button" class="stage-btn px-2.5 py-1 text-xs" @click="openResourceFolder">
+            <FolderOpen :size="13" />
+            {{ $t("ui.characterCard.openFolder") }}
+          </button>
+          <button
+            type="button"
+            class="stage-btn px-2.5 py-1 text-xs disabled:pointer-events-none disabled:opacity-50"
+            :disabled="restoring"
+            @click="restoreResource"
+          >
+            <PackageOpen :size="13" :class="{ 'animate-pulse': restoring }" />
+            {{ $t("ui.characterCard.importResource") }}
+          </button>
+          <button
+            type="button"
+            class="stage-btn px-2.5 py-1 text-xs hover:bg-red-400/15 hover:text-red-300 disabled:pointer-events-none disabled:opacity-50"
+            :disabled="deleting"
+            @click="deleteRole"
+          >
+            <Trash2 :size="13" />
+            {{ $t("ui.characterCard.delete") }}
+          </button>
+        </template>
         <span
-          v-if="isSelected()"
+          v-else-if="isSelected()"
           class="flex items-center gap-1.5 text-xs font-semibold text-(--stage-accent)"
         >
           <Check :size="14" />
@@ -271,13 +321,25 @@ import PluginTag from "@/components/ui/PluginTag.vue";
 import {
   selectCharacter as selectCharacterApi,
   selectClothes as selectClothesApi,
+  deleteCharacter as deleteCharacterApi,
 } from "@/api/services/character";
+import { useRoleImportExport } from "@/composables/useRoleImportExport";
 import { useGameStore } from "@/stores/modules/game";
 import { applyWebInitData } from "@/stores/modules/game/actions";
 import { eventQueue } from "@/core/events/event-queue";
 import { useDialogStore } from "@/stores/modules/ui/dialog";
 import { useUIStore } from "@/stores/modules/ui/ui";
-import { Cat, Check, Settings, Star, X } from "@lucide/vue";
+import {
+  Cat,
+  Check,
+  FolderOpen,
+  PackageOpen,
+  Settings,
+  Star,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "@lucide/vue";
 import type { Clothes } from "@/types";
 
 interface CharacterProps {
@@ -289,6 +351,8 @@ interface CharacterProps {
   info?: string;
   clothes?: Clothes[];
   resourceFolder?: string;
+  /** 角色目录或设定文件已不存在 */
+  resourceMissing?: boolean;
   /** 来源："game" 或提供该角色的插件 id。 */
   source?: string | null;
   favored?: boolean;
@@ -300,6 +364,7 @@ const props = withDefaults(defineProps<CharacterProps>(), {
   info: "",
   clothes: () => [],
   resourceFolder: "",
+  resourceMissing: false,
   favored: false,
 });
 
@@ -321,6 +386,47 @@ const { t } = useI18n();
 const gameStore = useGameStore();
 const dialogStore = useDialogStore();
 const uiStore = useUIStore();
+
+// 资源丢失态：补回资源走现有导入流程，目录名一致时后端会匹配回本条角色记录。
+const { pickAndImport } = useRoleImportExport();
+const restoring = ref(false);
+const restoreResource = async () => {
+  restoring.value = true;
+  try {
+    await pickAndImport("rename");
+    emit("saved");
+  } finally {
+    restoring.value = false;
+  }
+};
+
+const openResourceFolder = () => void invoke("open_characters_folder");
+
+const deleting = ref(false);
+const deleteRole = async () => {
+  const title = props.title || props.name;
+  const confirmed = await dialogStore.confirm(
+    t("settings.characterInfo.delete.confirmMessage", { title }),
+    t("settings.characterInfo.delete.confirmTitle"),
+  );
+  if (!confirmed) return;
+  deleting.value = true;
+  try {
+    await deleteCharacterApi(props.id, false);
+    uiStore.showSuccess({
+      title: t("settings.characterInfo.delete.successTitle"),
+      message: t("settings.characterInfo.delete.successMessage", { title }),
+    });
+    emit("saved");
+  } catch (error: any) {
+    uiStore.showError({
+      title: t("settings.characterInfo.delete.failTitle"),
+      message: typeof error === "string" ? error : error?.message || "未知错误",
+    });
+  } finally {
+    deleting.value = false;
+  }
+};
 
 const isSelected = () => gameStore.mainRoleId === props.id;
 const isClothesSelected = (clothes_name: string) =>
@@ -414,6 +520,7 @@ const handleSettingsSaved = () => {
 // 只在 onMounted 查一次会一直显示旧角标，所以在下面几个时点重查。
 const relationReady = ref(true);
 async function checkRelationReady() {
+  if (props.resourceMissing) return;
   try {
     const status = await invoke<{ ready: boolean }>("check_relation_ready", { roleId: props.id });
     relationReady.value = status.ready;

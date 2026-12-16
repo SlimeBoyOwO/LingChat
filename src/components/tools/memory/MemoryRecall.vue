@@ -28,20 +28,14 @@
         v-if="mismatch"
         class="rounded-lg border border-(--earned)/50 px-3 py-2 text-xs text-(--earned)"
       >
-        {{ t("ui.memory.recall.roleMismatch", { id: snapshot?.role_id }) }}
+        {{ t("ui.memory.recall.roleMismatch", { id: snapshot?.roleId }) }}
       </p>
 
       <div class="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
         <div class="min-w-0 space-y-3">
-          <section v-if="response" class="stage-card px-4 py-3">
+          <section v-if="snapshot" class="stage-card px-4 py-3">
             <p class="text-sm break-words">
-              {{ t("ui.memory.recall.query", { query: response.query.original || "—" }) }}
-            </p>
-            <p
-              v-if="response.query.used_recent_context"
-              class="mt-1 text-xs break-words text-(--muted)"
-            >
-              {{ t("ui.memory.recall.recent", { context: response.query.recent_context }) }}
+              {{ t("ui.memory.recall.query", { query: snapshot.query || "—" }) }}
             </p>
             <div class="mt-2 text-xs text-(--muted)">
               {{ t("ui.memory.recall.hitCount", { n: hits.length }) }}
@@ -58,50 +52,38 @@
           <p v-if="error" class="text-xs break-words text-(--troubled)">{{ error }}</p>
 
           <p
-            v-if="!response && !loading"
+            v-if="!snapshot && !loading"
             class="rounded-lg border border-dashed border-(--rule) px-3 py-6 text-center text-sm text-(--muted)"
           >
             {{ t("ui.memory.recall.empty") }}
           </p>
 
           <p
-            v-if="response && !hits.length"
+            v-if="snapshot && !hits.length"
             class="rounded-lg border border-dashed border-(--rule) px-3 py-5 text-center text-sm text-(--muted)"
           >
             {{ t("ui.memory.recall.noHits") }}
           </p>
 
           <ul v-if="hits.length" class="stage-list">
-            <li v-for="(item, index) in hits" :key="item.hit.chunk.id" class="px-4 py-3">
+            <li v-for="(hit, index) in hits" :key="hit.uid" class="px-4 py-3">
               <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-(--muted)">
                 <span class="tabular-nums">#{{ index + 1 }}</span>
+                <span v-if="hit.eventTime">{{ hit.eventTime }}</span>
                 <span class="ms-auto tabular-nums">
-                  {{ t("ui.memory.recall.score", { score: item.hit.score.toFixed(3) }) }}
+                  {{ t("ui.memory.recall.score", { score: hit.score.toFixed(3) }) }}
                 </span>
               </div>
-              <p class="text-sm leading-relaxed break-words whitespace-pre-wrap">
-                {{ item.hit.chunk.content }}
+              <p class="text-sm leading-relaxed break-words">{{ hit.fact }}</p>
+              <p v-if="hit.noteTitle" class="mt-1 text-xs break-words text-(--muted)">
+                {{ t("ui.memory.recall.fromNote", { title: hit.noteTitle }) }}
               </p>
-              <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-(--muted)">
-                <span v-if="item.explanation.matched_terms.length">
-                  {{
-                    t("ui.memory.recall.terms", {
-                      terms: item.explanation.matched_terms.join(", "),
-                    })
-                  }}
-                </span>
-                <span v-if="item.explanation.matched_tags.length">
-                  {{
-                    t("ui.memory.recall.tags", { tags: item.explanation.matched_tags.join(", ") })
-                  }}
-                </span>
-              </div>
             </li>
           </ul>
         </div>
 
         <div class="min-w-0 space-y-3">
-          <section v-if="response" class="stage-card p-4">
+          <section v-if="snapshot" class="stage-card p-4">
             <h4 class="text-sm font-semibold">{{ t("ui.memory.recall.diagnostics") }}</h4>
             <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
               <div v-for="item in diagnostics" :key="item.key">
@@ -115,7 +97,7 @@
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <h4 class="text-sm font-semibold">{{ t("ui.memory.recall.cache.title") }}</h4>
               <span class="text-xs text-(--muted)">
-                {{ t("ui.memory.recall.cache.searches", { n: stats.hybrid_searches }) }}
+                {{ t("ui.memory.recall.cache.searches", { n: stats.searches }) }}
               </span>
             </div>
             <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
@@ -161,37 +143,38 @@ const stats = ref<MemoryCacheStats | null>(null);
 const loading = ref(false);
 const error = ref("");
 
-const response = computed(() => snapshot.value?.response ?? null);
 const status = computed(() => snapshot.value?.status ?? "");
-const hits = computed(() => response.value?.result.hits ?? []);
+const hits = computed(() => snapshot.value?.hits ?? []);
 const mismatch = computed(
-  () => !!snapshot.value && !!props.role && snapshot.value.role_id !== props.role.roleId,
+  () => !!snapshot.value && !!props.role && snapshot.value.roleId !== props.role.roleId,
 );
 
 const diagnostics = computed(() => {
-  const value = response.value?.result.diagnostics;
+  const value = snapshot.value;
   if (!value) return [];
+  const yesNo = (flag: boolean) =>
+    t(flag ? "ui.memory.recall.diag.yes" : "ui.memory.recall.diag.no");
   return [
-    { key: "examined", label: t("ui.memory.recall.diag.examined"), value: value.examined_chunks },
     {
-      key: "vectorChunks",
-      label: t("ui.memory.recall.diag.vectorChunks"),
-      value: value.vector_chunks,
+      key: "candidates",
+      label: t("ui.memory.recall.diag.candidates"),
+      value: value.candidateCount,
     },
-    { key: "lexical", label: t("ui.memory.recall.diag.lexical"), value: value.lexical_candidates },
-    { key: "tags", label: t("ui.memory.recall.diag.tags"), value: value.tag_candidates },
-    { key: "vector", label: t("ui.memory.recall.diag.vector"), value: value.vector_candidates },
+    { key: "embedded", label: t("ui.memory.recall.diag.embedded"), value: value.embeddedCount },
+    { key: "topK", label: t("ui.memory.recall.diag.topK"), value: value.topK },
+    { key: "threshold", label: t("ui.memory.recall.diag.threshold"), value: value.threshold },
+    { key: "elapsed", label: t("ui.memory.recall.diag.elapsed"), value: `${value.elapsedMs} ms` },
     {
-      key: "rejected",
-      label: t("ui.memory.recall.diag.rejected"),
-      value:
-        value.rejected_weak +
-        value.rejected_date +
-        value.rejected_duplicate +
-        value.rejected_recent +
-        value.rejected_budget,
+      key: "vectorHit",
+      label: t("ui.memory.recall.diag.vectorHit"),
+      value: yesNo(value.cache.query_vector_hit),
     },
-    { key: "chars", label: t("ui.memory.recall.diag.chars"), value: value.used_characters },
+    {
+      key: "resultHit",
+      label: t("ui.memory.recall.diag.resultHit"),
+      value: yesNo(value.cache.result_hit),
+    },
+    { key: "model", label: t("ui.memory.recall.diag.model"), value: value.model ?? "—" },
   ];
 });
 

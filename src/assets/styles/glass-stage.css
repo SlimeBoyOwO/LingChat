@@ -41,6 +41,25 @@
     --stage-accent: var(--accent-color);
     --stage-on-accent: var(--accent-on);
   }
+  /* 桌宠设置窗口复用玻璃版式时的浅色配色 */
+  .glass-stage.glass-stage-light {
+    color-scheme: light;
+    --slip: #ffffff;
+    --note: #ffffff;
+    --ink: #1e293b;
+    --muted: #64748b;
+    --rose: #be123c;
+    --binding: #334155;
+    --earned: #a16207;
+    --pencil: #94a3b8;
+    --rule: #e2e8f0;
+    --track: #e2e8f0;
+    --cool: #0369a1;
+    --troubled: #9d174d;
+    --improved: #15803d;
+    --thumb: #cbd5e1;
+    --on-seal: #ffffff;
+  }
   .journal-paper[data-mode="glass"] {
     --stage-accent: var(--rose);
     --stage-on-accent: var(--on-seal);

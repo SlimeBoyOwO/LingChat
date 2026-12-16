@@ -5,6 +5,7 @@
 pub mod agent;
 pub mod background_command;
 pub mod builtin;
+pub mod events;
 pub mod executor;
 pub mod permissions;
 pub mod registry;

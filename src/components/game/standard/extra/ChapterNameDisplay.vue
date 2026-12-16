@@ -43,10 +43,20 @@ const uiStore = useUIStore();
 const displayChapterName = ref("");
 const showChapterName = ref(false);
 const isTransitioning = ref(false);
+let hideTimer: number | null = null;
 
 const shouldShowChapterName = computed(() => {
   return uiStore.showSettings ? false : showChapterName.value;
 });
+
+// 章节名变化后自动隐藏（5 秒）
+function scheduleHide() {
+  if (hideTimer) clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(() => {
+    showChapterName.value = false;
+    hideTimer = null;
+  }, 5000);
+}
 
 // 监听章节名称变化
 watch(
@@ -58,15 +68,19 @@ watch(
     if (!oldName && newName) {
       displayChapterName.value = newName;
       showChapterName.value = true;
+      scheduleHide();
     } else if (oldName && !newName) {
       showChapterName.value = false;
+      if (hideTimer) clearTimeout(hideTimer);
     } else if (oldName && newName && oldName !== newName) {
       isTransitioning.value = true;
       showChapterName.value = false;
+      if (hideTimer) clearTimeout(hideTimer);
 
       setTimeout(() => {
         displayChapterName.value = newName;
         showChapterName.value = true;
+        scheduleHide();
         isTransitioning.value = false;
       }, 500);
     }
@@ -108,7 +122,7 @@ function beforeLeave(el: Element) {
 function leave(el: Element, done: () => void) {
   const element = el as HTMLElement;
   element.style.opacity = "0";
-  element.style.transform = "translateX(20px)";
+  element.style.transform = "translateX(-20px)";
   setTimeout(done, 500);
 }
 

@@ -88,6 +88,7 @@ import { X } from "@lucide/vue";
 import { Button, Slider } from "../../base";
 import AiDescribeButton from "@/components/ui/AiDescribeButton.vue";
 import { describeAudioTrack, setAudioMeta } from "@/api/services/music";
+import { unlockAchievement } from "@/api/services/achievement";
 
 interface AudioItem {
   name: string;
@@ -128,6 +129,9 @@ async function generate() {
       alias.value.trim() || item.name,
       props.kind,
     );
+    if (props.kind === "music") {
+      unlockAchievement("music_ai_description").catch(console.error);
+    }
   } catch (e) {
     error.value = String(e);
   } finally {
@@ -146,6 +150,10 @@ async function save() {
       volume: Number(volume.value),
       description: description.value,
     });
+    if (props.kind === "music") {
+      if (description.value.trim()) unlockAchievement("music_description").catch(console.error);
+      if (Number(volume.value) !== 100) unlockAchievement("music_volume").catch(console.error);
+    }
     emit("saved");
     emit("close");
   } catch (e) {

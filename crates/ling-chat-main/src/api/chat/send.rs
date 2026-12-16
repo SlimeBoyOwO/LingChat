@@ -385,11 +385,21 @@ async fn dispatch_chat_turn(
                     acc, &mut mgr,
                 )
             };
-            if let Some(achievement) = unlocked {
+            for achievement in unlocked {
                 let _ = app.emit("achievement:unlocked", &achievement);
             }
             if image_recognized {
                 crate::achievements::unlock_by_id(&app, "first_vision").await;
+            }
+            // 历史台词满 1000 条：先取句柄再锁台词表，避免持 ai_service 等 game_status
+            let line_count = {
+                let service = state.ai_service.lock().await;
+                let game_status = service.game_status.clone();
+                drop(service);
+                game_status.lock().await.line_list.len()
+            };
+            if line_count >= 1000 {
+                crate::achievements::unlock_by_id(&app, "thousand_lines").await;
             }
         }
 

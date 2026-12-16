@@ -54,6 +54,8 @@ export interface Character {
   avatar_path: string;
   clothes: Array<Clothes>;
   resource_folder?: string;
+  /** 角色目录或设定文件已不存在 */
+  resource_missing?: boolean;
   adventure_count?: number;
   total_adventures?: number;
   /** 来源："game" 或提供该角色的插件 id。 */

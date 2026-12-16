@@ -176,7 +176,8 @@ This project would not exist without the pioneers behind these excellent open-so
 - **[Style-Bert-VITS2](https://github.com/litagin02/Style-Bert-VITS2)**: Implements Bert-VITS speech synthesis and training — perfect results even with very little data!
 - **[ProgrammingVTuberLogos](https://github.com/Aikoyori/ProgrammingVTuberLogos)**: The inspiration for our adorable title style.
 - **[Emotion Training](https://github.com/SlimeBoyOwO/Emotion-Model-Trainer)**: The AI model training behind our 18-class short-sentence emotion recognition.
-- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**: Blue Archive particle effects. Very cute.
+- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**: Blue Archive particle effects. Very cute!
+- **[ort](https://github.com/pykeio/ort)**: The backbone of LingChat's local model inference — and it carries an equally adorable title logo, just like ours.
 
 ---
 
@@ -189,10 +190,9 @@ This project would not exist without the pioneers behind these excellent open-so
 <details>
 <summary><b>⚠️ Disclaimer & Asset Copyright Notice</b></summary>
 
-> - **Asset sources:** The speech bubble and sound effect assets, and the initial UI, come from _Blue Archive_; the dialogue blip sound comes from _Undertale_. **Do not use them commercially.**
-> - **Character art copyright:** The default character art is drawn by the developer. Please do not reuse it, sell it, or put it to strange uses.
+> - **Sources of some third-party assets:** The speech bubble and sound effect assets, and the initial UI, come from _Blue Archive_; the dialogue blip sound comes from _Undertale_. **Do not use them commercially.**
+> - **Resource files copyright:** The default resource files (game_data) live in [this repository](https://github.com/Stellar-Moon-Team/LingChat-data) — please follow the license there if you use them. Among them, the default character art is drawn by the developer; please do not reuse it, sell it, or put it to strange uses.
 > - **Liability:** You are responsible for AI-generated content and for how you use it. Do not spread harmful information.
-> - **Data survey:** Participation is entirely voluntary. You can view the anonymized survey data in the [Ling Chat Hardware Survey](https://dash.myhblog.dpdns.org/).
 
 </details>
 

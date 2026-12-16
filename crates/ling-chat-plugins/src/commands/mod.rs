@@ -35,6 +35,7 @@ pub async fn plugin_set_enabled(app: AppHandle, id: String, enabled: bool) -> Re
     let plugin_manager = manager(&app);
     plugin_manager.set_enabled(&id, enabled).await?;
     if enabled {
+        ling_chat_main::achievements::spawn_unlock(&app, "plugin_enabled");
         let app_handle = app.clone();
         let startup_manager = plugin_manager.clone();
         let startup_id = id.clone();

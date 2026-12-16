@@ -22,10 +22,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-/// 确保技能库目录存在（兜底；技能内容随 `data/game_data` 初始化）。
+/// 确保技能库目录存在（兜底；技能内容随安装包 `data/skills` 初始化）。
 pub fn ensure_skills_dir(data_dir: &Path) -> std::io::Result<()> {
-    let skills_dir = data_dir.join("game_data").join("skills");
-    std::fs::create_dir_all(skills_dir)
+    std::fs::create_dir_all(data_dir.join("skills"))
 }
 
 /// Skill Agent 的共享可变状态（审批请求、取消标志、运行任务句柄）。

@@ -41,7 +41,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 
 - `crates/ling-chat-main/`（lib 名 `ling_chat_main`）：业务主 crate。含 api、ai_service、db、config、utils、cast、lan_sync、resource_sync、manifest、migration、achievements、adventures、data_dir、state、plugin_contract。
 - `crates/ling-chat-plugins/`（lib 名 `ling_chat_plugins`）：插件系统 crate。含 PluginManager（manager/）、RustPython 后端（python_backend.rs）、插件导入与资源同步（importer.rs、content_sync.rs、resources.rs、manifest.rs）、宿主 API（host_api/）、工具注册（tool.rs）、ws、signal、commands。
-- `crates/ling-chat-notes/`（lib 名 `ling_chat_notes`）：笔记与语义检索基础 crate。按角色独立存储手动笔记（`NotesStore`），并提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与笔记/记忆检索共用，配套 `retrieval.rs`、`vector.rs`、`ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
+- `crates/ling-chat-notes/`（lib 名 `ling_chat_notes`）：语义检索基础 crate。提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与记忆召回共用，配套 `ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
 - `src-tauri/`：Tauri 外壳（bin + lib）。只保留 `lib.rs` / `main.rs` 与 `app/` 组合根（状态注入、命令注册、setup 编排、日志、平台适配、托盘）。
 - `src-tauri/src/app/commands.rs` 是**唯一**的 `generate_handler!` 注册表，同时注册 main 与 plugins 两边的命令。
 
@@ -80,11 +80,11 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 ### 数据目录模型
 
 - `data/` 是运行时数据目录（`crates/ling-chat-main/src/data_dir.rs` 的 `get_data_dir()`）。在桌面 **dev** 模式下是仓库根目录的 `data/`（可实时编辑的游戏数据）；发布版中是与 exe 相邻的 `data/`；移动端则从打包的 `data.7z` 解压。
-- `game_data/` — characters/、scripts/、backgrounds/、musics/、ambients/（可选，资源系统支持）、scenes.json、schedules.json、notes/、player_identities/、skills/、achievement.json。
+- `game_data/` — characters/、scripts/、backgrounds/、musics/、ambients/（可选，资源系统支持）、scenes.json、schedules.json、player_identities/、achievement.json。默认素材已拆到独立数据仓库 LingChat-data（CC BY-NC-SA 4.0，git-lfs），不再随引擎仓库跟踪；构建前与 `pnpm tauri dev` 启动前由 `scripts/prepare-game-data.mjs` 确保素材就绪（优先魔搭镜像、回退 GitHub；已有本地素材只补缺失、不覆盖），打包脚本按磁盘文件复制进包。
 - `game_database.db` — SQLite 主库（sea-orm），存档、聊天记录、角色等都在其中。
 - `data_manifest.json` — 数据版本 + SHA-256 文件列表（`manifest/` 模块）。
 - `.official/` — 桌面安装包将资源捆绑在此处；首次启动会将其播种到 `data/`，然后删除 `.official/`；应用更新会重新创建它，用户通过 `ResourceSyncDialog`（`resource_sync/`）同步。`third_party/`（ONNX 模型）直接随包发布，并在更新时覆盖。
-- 其余顶层目录：`plugins/`（用户/导入的插件）、`models/`（本地 TTS 模型）、`vector_index/`（向量索引，如笔记）、`voice/`（TTS 语音资源）、`locales/`（数据侧本地化）、`screenshots/`、`log/`（`utils/file_logger`），以及 `tool_permissions.toml` / `tool_settings.toml`。
+- 其余顶层目录：`skills/`（Skill Agent 技能库，内置 SKILL.md 随安装包播种）、`notes/`（角色全局笔记）、`plugins/`（用户/导入的插件）、`models/`（本地 TTS 模型）、`vector_index/`（向量索引，如笔记）、`voice/`（TTS 语音资源）、`locales/`（数据侧本地化）、`screenshots/`、`log/`（`utils/file_logger`），以及 `tool_permissions.toml` / `tool_settings.toml`。
 - `settings.json` — 应用设置，由 tauri-plugin-store 管理（不在 `data/` 下）。
 
 ## 关键注意事项
@@ -98,7 +98,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 各功能的权威文档位于 `docs/`：
 
 - 剧情与角色：剧本编辑器（`script-editor/`）、角色编辑器（`character-editor.md`）、角色归档（`utils/role-archive.md`）、世界书（`worldbook.md`）、自动剧情（`自动剧情模式.md`）、剧本/功能/导演 Agent（`god_agent/`）、多人对话设计（`updates/多人对话设计.md`）、对话合并计划（`merge-dialogue-plan.md`）
-- AI 能力与资源：函数调用（`function_call/`）、生图（`image-generation.md`）、Codex 视觉/推理（`codex-vision.md`、`codex-reasoning.md`）、本地 TTS（`local-tts-api.md`）与 GSV 自然语音（`gsv-natural-voice.md`）、ASR 热词（`asr/`）、笔记检索（`notes-retrieval.md`）、持久记忆压缩（`persistent-memory-compression.md`）、推理设备（`inference-devices.md`）、云端嵌入计划（`cloud-embedding-plan.md`）
+- AI 能力与资源：函数调用（`function_call/`）、生图（`image-generation.md`）、Codex 视觉/推理（`codex-vision.md`、`codex-reasoning.md`）、本地 TTS（`local-tts-api.md`）与 GSV 自然语音（`gsv-natural-voice.md`）、ASR 热词（`asr/`）、角色手记（`notes-retrieval.md`）、聊天记忆与检索（`聊天记忆与检索设计.md`）、持久记忆压缩（`persistent-memory-compression.md`）、推理设备（`inference-devices.md`）、云端嵌入计划（`cloud-embedding-plan.md`）
 - 插件与平台：插件开发（`plugin-dev-guide.md`、`plugin_host.pyi`）、技能指令（`script_skill_instruction/`）、Live2D 创作/运行（`live2d/`、`utils/live2d.md`）、Android（`android/`）、iOS（`ios-build.md`）、i18n（`i18n.md`）、LLM 预设（`llm-provider-presets.md`）、更新记录与逻辑（`updates/`、`自动更新逻辑.md`）、构建性能（`build-performance.md`）
 - 其他：已知问题（`tips.md`）、静态触摸区（`static-touch-areas.md`）、粒子特效待办（`particle-effects-backlog.md`）、MC 女仆联动计划（`maid_mod/`）、工程协作说明（`agents/`）
 

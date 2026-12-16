@@ -55,6 +55,7 @@ impl Tool for CurrentStatus {
             "background_music": gs.background_music,
             "background_effect": gs.background_effect,
             "weather_effect": gs.weather_effect,
+            "weather": crate::ai_service::tools::builtin::weather::current_weather_text(&gs),
             "current_scene_id": gs.current_scene_id,
             "scene_awareness_enabled": gs.scene_awareness_enabled,
             "global_variables": gs.global_variables,

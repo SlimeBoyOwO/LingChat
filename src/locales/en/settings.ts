@@ -88,6 +88,21 @@ export default {
       "Are you sure you want to rewind to this message? This will clear this message and all conversations after it, and cannot be undone.",
     backtrackConfirmTitle: "Confirm Rewind",
     backtrackFailed: "Rewind failed: {error}",
+    edit: "Edit",
+    editTip: "Edit the lines in this round",
+    editPlayer: "Player message",
+    editEmotion: "Emotion",
+    editContent: "Line content",
+    editAction: "Action (optional)",
+    editAddLine: "Add character line",
+    editDeleteLine: "Delete this line",
+    editRestoreLine: "Restore this line",
+    editSave: "Save",
+    editCancel: "Cancel",
+    editFailed: "Failed to save: {error}",
+    editPlayerRequired: "Player message cannot be empty",
+    editNotFound: "Cannot locate the player message of this round",
+    editDiscardConfirm: "Discard the unsaved changes of this round?",
     emotionTitle: "Emotion: {tag}",
     opening: "Opening",
     rounds: "Rounds",
@@ -115,11 +130,6 @@ export default {
     unlockedAt: "Completed {time}",
     locked: "Not completed",
     items: {
-      chat_master: { title: "Chatterbox", description: "Had 10 conversations with Qinling" },
-      first_pomodoro: {
-        title: "Focus Time",
-        description: "Used the Pomodoro timer for the first time",
-      },
       night_owl: {
         title: "Night Owl",
         description: "Chatted with Qinling late at night (23:00-04:00)",
@@ -382,7 +392,7 @@ export default {
       features: {
         enable_emotion_classifier:
           "Enable the emotion classifier (ONNX model, auto-tags dialogue emotions)",
-        use_persistent_memory: "Auto-compress memory; restart after saving to apply",
+        use_persistent_memory: "Auto-compress memory; applies immediately after saving",
         memory_update_interval: "Visible lines that trigger a summary (1–10000; default 250)",
         memory_recent_window:
           "Recent role-visible lines kept after compression (0–10000; default 30)",
@@ -402,7 +412,6 @@ export default {
         opentts_api_key: "OpenTTS API key",
         opentts_model: "OpenTTS model name",
         opentts_voice: "OpenTTS voice / voice ID",
-        audio_format: "Audio file format (wav / mp3 / flac / ogg, etc.)",
       },
       workshop: {
         github_token:
@@ -441,6 +450,7 @@ export default {
       character: "Characters",
       assets: "Asset Packs",
       scripts: "Stories",
+      plugins: "Plugins",
       other: "Other",
     },
     all: "All",
@@ -1146,10 +1156,6 @@ export default {
       title: "Docked Input Box",
       desc: "While AI is thinking or replying, the input box smoothly shrinks into a capsule pinned to the dialog bottom, letting you pre-type the next line without losing focus; turn off to keep the old mutually-exclusive input/reply layout",
     },
-    memory: {
-      title: "Enable Persistent Memory",
-      desc: "When on, memory is automatically compressed; restart LingChat after saving to apply",
-    },
     voiceSound: {
       title: "Dialogue Sound Effects",
       desc: "Play random dialogue sound effects while the character speaks (suppressed when a voice is configured)",
@@ -1159,6 +1165,7 @@ export default {
       button: "Back to Main Menu",
       refreshTts: "Refresh TTS Service",
       clearHistory: "Clear Chat History",
+      exitScript: "Exit Current Script",
     },
     ttsCache: {
       title: "Voice Cache",
@@ -1167,11 +1174,19 @@ export default {
       lastCleanup: "Recently auto-cleaned {count} orphaned voice files",
       orphan: "{count} orphaned files ({size})",
       check: "Check Cache",
+      compress: "Compress Old Cache",
+      compressing: "Compressed {done}/{total}",
+      cleanOld: "Clean Old Cache",
       clean: "Clean Orphaned Voice Cache",
       cleanSuccess: "Cleaned Successfully",
       cleanDone: "Cleanup Complete",
       cleanErrorTitle: "Cleanup Failed",
       cleanErrorMessage: "Failed to clean the TTS cache",
+      compressDone: "Compression Complete",
+      compressSummary: "{converted} converted, {failed} failed, {saved} saved",
+      compressNone: "No cache files to compress",
+      compressFailed: "Compression Failed",
+      compressErrorMessage: "Failed to compress the TTS cache",
       unknown: "Unknown",
     },
     codexQuota: {
@@ -1195,6 +1210,7 @@ export default {
       checkButton: "Check for Updates",
       downloading: "Downloading...",
       updateTo: "Update to v{version}",
+      goDownload: "Download v{version}",
       syncData: "Sync Data",
       statusChecking: "Checking for updates...",
       statusDownloading: "Downloading update... {progress}%",
@@ -1220,6 +1236,15 @@ export default {
       errorTitle: "Clear Failed",
       errorMessage: "Failed to clear chat history",
       desc: "Clears every message in the current free chat. Save first if you want to keep it",
+    },
+    exitScript: {
+      confirm:
+        "Exiting the current script will interrupt the ongoing story. It's recommended to save first.\n\nAre you sure you want to exit?",
+      successTitle: "Script Exited",
+      successMessage: "Returned to free dialogue mode",
+      errorTitle: "Exit Failed",
+      errorMessage: "An error occurred while exiting the script",
+      desc: "Interrupt the current script and return to free dialogue mode",
     },
     refreshTts: {
       success: "TTS refreshed successfully; it will be called automatically once available",
@@ -1320,8 +1345,6 @@ export default {
       uploadFailed: "Some or all ambient sounds failed to upload",
     },
     smart: {
-      enabledDesc:
-        "Master switch: switch music and ambient sounds automatically by time, conversation mood, scene, weather and particles (paused during stories)",
       timeSlots: "Default music by time",
       timeSlotsDesc:
         "When a time slot begins, play its playlist; picking a song yourself is never undone",

@@ -92,9 +92,9 @@ impl SkillAgentConfig {
             .unwrap_or_else(|| crate::data_dir::get_data_dir().clone())
     }
 
-    /// 技能库目录（固定为 `data/game_data/skills`）。
+    /// 技能库目录（固定为 `data/skills`）。
     pub fn resolve_skills_dir(&self) -> PathBuf {
-        crate::api::game_data_dir().join("skills")
+        crate::data_dir::get_data_dir().join("skills")
     }
 }
 

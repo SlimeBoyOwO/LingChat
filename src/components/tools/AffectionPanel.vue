@@ -34,17 +34,18 @@
   <Teleport to="body">
     <dialog
       ref="journal"
+      tabindex="-1"
       :data-mode="appearance.affectionDarkMode ? 'dark' : 'light'"
       :data-backdrop="visible ? (fullscreen ? 'photo' : 'book') : undefined"
       :aria-label="t('ui.affection.journalTitle')"
       class="affection-journal fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0"
-      @cancel.self.prevent="cancelJournal"
       @close="onClosed"
       @keydown.esc.prevent.stop="!$event.repeat && cancelJournal()"
       @keydown.stop
       @touchstart.stop
       @touchend.stop
     >
+      <div class="journal-backdrop" aria-hidden="true"></div>
       <Transition name="journal-fade" @after-leave="finishClose">
         <div v-if="visible" class="journal-shell relative isolate size-full overflow-hidden">
           <Transition
@@ -508,16 +509,30 @@ async function openJournal() {
   open.value = true;
   visible.value = true;
   await nextTick();
-  if (visible.value && !journal.value?.open) journal.value?.showModal();
+  if (!visible.value || journal.value?.open) return;
+  journal.value?.show();
+  journal.value?.focus({ preventScroll: true });
+  setBackgroundInert(true);
+}
+
+// 非模态时背景不再自动失效，手动挡住焦点与指针，效果与模态一致
+function setBackgroundInert(inert: boolean) {
+  const root = document.getElementById("app");
+  if (root) root.inert = inert;
 }
 function close() {
   visible.value = false;
 }
+function closeDialog() {
+  journal.value?.close();
+  setBackgroundInert(false);
+}
 function finishClose() {
-  if (!visible.value) journal.value?.close();
+  if (!visible.value) closeDialog();
 }
 function onClosed() {
   if (journal.value?.open) return;
+  setBackgroundInert(false);
   visible.value = false;
   open.value = false;
 }
@@ -559,7 +574,7 @@ watch(
     if (props.entry === "toolbar" ? show : !show) close();
   },
 );
-onDeactivated(() => journal.value?.close());
+onDeactivated(() => closeDialog());
 
 let disposed = false;
 let unlisten: (() => void) | undefined;
@@ -584,7 +599,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true;
   unlisten?.();
-  journal.value?.close();
+  closeDialog();
 });
 watch(enabled, (value) => {
   if (!value && props.entry === "toolbar") close();
@@ -667,23 +682,29 @@ watch(
 </script>
 
 <style scoped>
-.affection-journal::backdrop {
+.affection-journal {
+  z-index: 9998;
+}
+.journal-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background: rgb(16 23 31 / 0%);
   backdrop-filter: blur(0);
   transition:
     background-color 0.28s ease,
     backdrop-filter 0.28s ease;
 }
-.affection-journal[data-backdrop="book"]::backdrop {
+.affection-journal[data-backdrop="book"] .journal-backdrop {
   background: rgb(16 23 31 / 49%);
   backdrop-filter: blur(4px);
 }
-.affection-journal[data-backdrop="photo"]::backdrop {
+.affection-journal[data-backdrop="photo"] .journal-backdrop {
   background: rgb(0 0 0 / 55%);
   backdrop-filter: blur(24px);
 }
 @starting-style {
-  .affection-journal[data-backdrop]::backdrop {
+  .affection-journal[data-backdrop] .journal-backdrop {
     background: rgb(16 23 31 / 0%);
     backdrop-filter: blur(0);
   }

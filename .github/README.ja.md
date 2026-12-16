@@ -176,7 +176,8 @@
 - **[Style-Bert-VITS2](https://github.com/litagin02/Style-Bert-VITS2)**：Bert-VITS の音声合成と学習を実現し、ごくわずかなデータでも完璧な結果が得られます！
 - **[ProgrammingVTuberLogos](https://github.com/Aikoyori/ProgrammingVTuberLogos)**：とても可愛いタイトルスタイルの着想元です。
 - **[Emotion Training](https://github.com/SlimeBoyOwO/Emotion-Model-Trainer)**：18 種類の短文感情認識を実現する AI モデルの学習に使用しました。
-- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**：ブルーアーカイブのパーティクルエフェクト。とても可愛いです。
+- **[BA-Click-Fx](https://github.com/CialloKing/ba-click-fx)**：ブルーアーカイブのパーティクルエフェクト。とても可愛いです！
+- **[ort](https://github.com/pykeio/ort)**：LingChat のローカルモデル推論を支える要となるライブラリ。私たちと同じく、可愛いタイトルロゴ付きなのもお気に入りです。
 
 ---
 
@@ -189,10 +190,9 @@
 <details>
 <summary><b>⚠️ 免責事項と素材の著作権について</b></summary>
 
-> - **素材の出典：** 吹き出しと効果音の素材、および初期画面は『ブルーアーカイブ』に由来します。会話のピピ音は『Undertale』に由来します。**商用利用はしないでください。**
-> - **立ち絵の著作権：** デフォルトの立ち絵は開発者本人が描いたものです。無断使用・商用利用・奇妙な用途への使用はおやめください。
+> - **本家以外の一部の素材の出典：** 吹き出しと効果音の素材、および初期画面は『ブルーアーカイブ』に由来します。会話のピピ音は『Undertale』に由来します。**商用利用はしないでください。**
+> - **リソースファイルの著作権：** デフォルトのリソースファイル（game_data）は[こちらのリポジトリ](https://github.com/Stellar-Moon-Team/LingChat-data) にあります。利用される場合はリポジトリ内のライセンスに従ってください。なお、その中のデフォルトの立ち絵は開発者本人が描いたもので、無断使用・商用利用・奇妙な用途への使用はおやめください。
 > - **責任について：** AI が生成した内容およびご自身の利用行為については、ご自身で責任を負ってください。有害な情報を拡散しないでください。
-> - **データ調査：** 完全に任意の協力です。[Ling Chat ハードウェア調査](https://dash.myhblog.dpdns.org/) で匿名の調査データを確認できます。
 
 </details>
 

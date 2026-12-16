@@ -480,7 +480,13 @@ export const useUIStore = defineStore("ui", {
     /**
      * 显示信息通知
      */
-    showInfo(options: { title?: string; message?: string; avatarUrl?: string; duration?: number }) {
+    showInfo(options: {
+      title?: string;
+      message?: string;
+      avatarUrl?: string;
+      duration?: number;
+      skipTipsCheck?: boolean;
+    }) {
       this.showNotification({ ...options, type: "info" });
     },
 

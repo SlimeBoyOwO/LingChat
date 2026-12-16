@@ -39,20 +39,6 @@ impl Default for MemoryCacheConfig {
     }
 }
 
-impl MemoryCacheConfig {
-    pub fn disabled() -> Self {
-        let disabled = CacheLimits {
-            max_entries: 0,
-            max_bytes: 0,
-            max_entry_bytes: 0,
-        };
-        Self {
-            query_vectors: disabled,
-            results: disabled,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LruStats {
     pub hits: u64,
@@ -69,7 +55,7 @@ pub struct LruStats {
 pub struct MemoryCacheStats {
     pub query_vectors: LruStats,
     pub results: LruStats,
-    pub hybrid_searches: u64,
+    pub searches: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -153,12 +139,6 @@ impl BoundedLru {
         self.entries.push_back(entry);
     }
 
-    fn clear(&mut self) {
-        self.stats.invalidations += self.entries.len() as u64;
-        self.entries = VecDeque::new();
-        self.stats.retained_bytes = 0;
-    }
-
     fn stats(&self) -> LruStats {
         let mut stats = self.stats.clone();
         stats.entries = self.entries.len();
@@ -169,7 +149,7 @@ impl BoundedLru {
 pub(crate) struct MemoryCaches {
     vectors: Mutex<BoundedLru>,
     results: Mutex<BoundedLru>,
-    hybrid_searches: AtomicU64,
+    searches: AtomicU64,
 }
 
 impl MemoryCaches {
@@ -177,7 +157,7 @@ impl MemoryCaches {
         Self {
             vectors: Mutex::new(BoundedLru::new(config.query_vectors)),
             results: Mutex::new(BoundedLru::new(config.results)),
-            hybrid_searches: AtomicU64::new(0),
+            searches: AtomicU64::new(0),
         }
     }
 
@@ -219,7 +199,7 @@ impl MemoryCaches {
     }
 
     pub fn record_search(&self) {
-        self.hybrid_searches.fetch_add(1, Ordering::Relaxed);
+        self.searches.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn stats(&self) -> MemoryCacheStats {
@@ -234,18 +214,7 @@ impl MemoryCaches {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .stats(),
-            hybrid_searches: self.hybrid_searches.load(Ordering::Relaxed),
+            searches: self.searches.load(Ordering::Relaxed),
         }
-    }
-
-    pub fn clear(&self) {
-        self.vectors
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clear();
-        self.results
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clear();
     }
 }

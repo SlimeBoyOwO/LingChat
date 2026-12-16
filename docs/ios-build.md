@@ -241,13 +241,14 @@ clang `.resp` 响应文件丢失（`** ARCHIVE FAILED **`）。本地排查顺�
 `tauri.js`/`xcodebuild` 进程 → `rm -rf ~/Library/Developer/Xcode/DerivedData/ling_chat-*`
 → 重跑。CI 为全新环境，不会触发。
 
-### 已知但未处理的链接警告
+### iOS 最低版本：18.4
 
-`Externals/arm64/release/libapp.a`（ORT 相关静态库）按 iOS 15.1 编译，而工程
-deployment target 为 14.0：`ld: warning: object file ... was built for newer 'iOS'
-version (15.1) than being linked (14.0)`。当前仅警告、构建不受影响；若未来需要
-保证 iOS 14 实机运行，应把 deployment target 统一提升到 15.1（影响面：XcodeGen
-工程每次 `tauri ios init` 后需重新设定，需在 configure 脚本中兜底）。
+TTS 语音统一落盘为 Ogg Opus（48k / 单声道 / VBR 32k），播放依赖 WebKit 对 Ogg
+Opus 的解码，该能力需要 Safari/WebKit 18.4+，因此 iOS 最低部署目标提升到 18.4。
+`configure-ios-project.sh` 会把工程里的 `IPHONEOS_DEPLOYMENT_TARGET` 统一替换为
+18.4（XcodeGen 每次 `tauri ios init` 会重置，脚本兜底强制），`Info.ios.plist`
+同时声明 `MinimumOSVersion` 为 18.4。iOS 18.4 以下不再支持。原本 ORT 静态库按
+15.1 编译的链接警告（旧 deployment target 14.0）在该版本下自然消失。
 
 ## 构建验证
 

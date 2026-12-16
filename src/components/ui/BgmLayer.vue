@@ -4,6 +4,7 @@
        保留真实 DOM <audio>（AudioAcrossFade 内含两条、带 crossorigin），
        以继续兼容 audioOutputManager 的 DOM 扫描与频谱采集。 -->
   <AudioAcrossFade
+    ref="player"
     :src="backgroundMusicSrc"
     :volume="uiStore.backgroundVolume * volumeScaleOf(uiStore.currentBackgroundMusic)"
     :paused="bgmPaused"
@@ -13,10 +14,20 @@
     :loop="uiStore.bgMusicMode === 'loop-single' || autoLoopSingle"
     @ended="handleTrackEnd"
   />
+
+  <!-- 切歌提示：右下角贴底右对齐滑入一行曲名，短暂停留后滑回 -->
+  <Transition name="bgm-toast">
+    <div
+      v-if="toastVisible"
+      class="pointer-events-none fixed right-[calc(12px+var(--safe-area-inset-right))] bottom-[calc(8px+var(--safe-area-inset-bottom))] z-1000 max-w-[60vw] truncate text-xs tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]"
+    >
+      {{ $t("game.bgmToast.text", { name: toastName }) }}
+    </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { musicGetAll, refreshAudioVolumeScale, volumeScaleOf } from "@/api/services/music";
@@ -72,17 +83,73 @@ watch(
   { immediate: true },
 );
 
+// ─── 切歌提示 ───────────────────────────────────────────
+const toastVisible = ref(false);
+const toastName = ref("");
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastSeq = 0;
+
+// 曲名优先取音乐库的别名/文件名，查不到时退回原始文件名
+async function resolveTrackName(url: string): Promise<string> {
+  try {
+    const list = await musicGetAll();
+    const matched = list.find((item) => item.url === url);
+    if (matched?.alias || matched?.name) return matched.alias || matched.name;
+  } catch (e) {
+    console.warn("切歌提示：读取音乐列表失败:", e);
+  }
+  const fileName = decodeURIComponent(url.split("/").pop() || "");
+  return fileName.replace(/\.[^/.]+$/, "") || fileName;
+}
+
+watch(
+  () => uiStore.currentBackgroundMusic,
+  async (src) => {
+    const seq = ++toastSeq;
+    if (!src || src === "None") {
+      toastVisible.value = false;
+      return;
+    }
+    const name = await resolveTrackName(src);
+    // 期间又切了歌，这条提示已过期
+    if (seq !== toastSeq) return;
+    toastName.value = name;
+    toastVisible.value = true;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastVisible.value = false;
+    }, 2800);
+  },
+);
+
+onUnmounted(() => {
+  if (toastTimer) clearTimeout(toastTimer);
+});
+
 // 当前曲目自然播完（单曲循环由 AudioAcrossFade 内部处理，不会走到这里）→ 按播放模式接下一首。
 // 原先这段逻辑在声音设置页里，只有设置页打开时才生效
+const player = ref<InstanceType<typeof AudioAcrossFade> | null>(null);
+
+/** 下一首恰好就是当前曲目时 src 不变、不会重新加载，必须显式重播，否则停在结尾。 */
+function playOrReplay(url: string) {
+  if (url === uiStore.currentBackgroundMusic) {
+    uiStore.bgMusicPaused = false;
+    uiStore.bgMusicStoped = false;
+    player.value?.replay();
+    return;
+  }
+  uiStore.currentBackgroundMusic = url;
+  uiStore.bgMusicPaused = false;
+  uiStore.bgMusicStoped = false;
+}
+
 const handleTrackEnd = async () => {
   if (uiStore.bgMusicMode === "loop-single") return;
 
   // 智能音乐的时段或场景歌单在自己的列表里轮换
   const auto = nextAutoTrack();
   if (auto) {
-    uiStore.currentBackgroundMusic = auto;
-    uiStore.bgMusicPaused = false;
-    uiStore.bgMusicStoped = false;
+    playOrReplay(auto);
     return;
   }
 
@@ -95,15 +162,33 @@ const handleTrackEnd = async () => {
   }
   if (list.length === 0) return;
 
-  const currentIndex = list.findIndex((m) => m.url === uiStore.currentBackgroundMusic);
-  const next =
-    uiStore.bgMusicMode === "random"
-      ? list[Math.floor(Math.random() * list.length)]
-      : list[currentIndex === -1 ? 0 : (currentIndex + 1) % list.length];
+  const current = uiStore.currentBackgroundMusic;
+  let next: MusicTrack | undefined;
+  if (uiStore.bgMusicMode === "random") {
+    // 排除当前曲目；只剩它一首时原地重播
+    const candidates = list.filter((m) => m.url !== current);
+    const pool = candidates.length ? candidates : list;
+    next = pool[Math.floor(Math.random() * pool.length)];
+  } else {
+    const currentIndex = list.findIndex((m) => m.url === current);
+    next = list[currentIndex === -1 ? 0 : (currentIndex + 1) % list.length];
+  }
   if (!next) return;
-
-  uiStore.currentBackgroundMusic = next.url;
-  uiStore.bgMusicPaused = false;
-  uiStore.bgMusicStoped = false;
+  playOrReplay(next.url);
 };
 </script>
+
+<style scoped>
+.bgm-toast-enter-active,
+.bgm-toast-leave-active {
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease;
+}
+
+.bgm-toast-enter-from,
+.bgm-toast-leave-to {
+  transform: translateX(calc(100% + 40px));
+  opacity: 0;
+}
+</style>

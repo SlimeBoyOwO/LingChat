@@ -55,6 +55,7 @@ pub struct PhotoSubject {
 /// 构图所需的现场快照，在 GameStatus 锁内采集。
 pub struct PhotoView {
     pub scene_id: Option<String>,
+    /// 天气描述：现实天气摘要优先，其次天气特效名。
     pub weather: String,
     pub subjects: Vec<PhotoSubject>,
     lines: Vec<(String, String)>,
@@ -70,7 +71,8 @@ impl PhotoView {
             .collect();
         Self {
             scene_id: gs.current_scene_id.clone(),
-            weather: gs.weather_effect.trim().to_string(),
+            weather: crate::ai_service::tools::builtin::weather::current_weather_text(gs)
+                .unwrap_or_default(),
             subjects: subjects(gs),
             lines,
         }
@@ -185,7 +187,7 @@ fn build_payload(
     } else {
         scene_description.to_string()
     }];
-    if !view.weather.is_empty() && view.weather != "None" {
+    if !view.weather.is_empty() {
         description.push(format!("天气：{}", view.weather));
     }
     if let Some(time) = time {

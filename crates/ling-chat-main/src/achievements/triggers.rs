@@ -16,21 +16,19 @@ impl AchievementTriggerHandler {
             return unlocked;
         }
 
-        // 系统/番茄钟消息以 '{' 开头
-        let is_system_message = message.trim().starts_with('{');
+        // 系统/番茄钟消息以 '{' 开头，不计入聊天次数
+        if message.trim().starts_with('{') {
+            return unlocked;
+        }
 
-        if is_system_message {
-            // 系统消息只检查番茄钟
-            if let Some(a) = Self::check_first_pomodoro(message, manager) {
-                unlocked.push(a);
-            }
-        } else {
-            // 普通聊天消息：增加聊天进度
-            unlocked.extend(Self::update_chat_progress(manager));
-            // 检查夜猫子
-            if let Some(a) = Self::check_night_owl(manager) {
-                unlocked.push(a);
-            }
+        unlocked.extend(Self::update_chat_progress(manager));
+        if let Some(a) = Self::check_night_owl(manager) {
+            unlocked.push(a);
+        }
+        if message.contains("我喜欢你")
+            && let Some(a) = manager.unlock("love_confession")
+        {
+            unlocked.push(a);
         }
 
         unlocked
@@ -48,11 +46,16 @@ impl AchievementTriggerHandler {
     }
 
     /// 一轮完整的 AI 回复
-    pub fn handle_ai_reply(reply: &str, manager: &mut AchievementManager) -> Option<Achievement> {
-        if contains_swear(reply) {
-            return manager.unlock("ai_swear");
-        }
-        None
+    pub fn handle_ai_reply(reply: &str, manager: &mut AchievementManager) -> Vec<Achievement> {
+        let checks = [
+            (contains_swear(reply), "ai_swear"),
+            (contains_naughty(reply), "ai_naughty"),
+        ];
+        checks
+            .into_iter()
+            .filter(|(hit, _)| *hit)
+            .filter_map(|(_, id)| manager.unlock(id))
+            .collect()
     }
 
     fn update_chat_progress(manager: &mut AchievementManager) -> Vec<Achievement> {
@@ -60,22 +63,12 @@ impl AchievementTriggerHandler {
         if let Some(a) = manager.increment_progress("first_chat", 1) {
             unlocked.push(a);
         }
-        for id in ["chat_master", "chat_familiar", "old_couple"] {
+        for id in ["chat_familiar", "old_couple"] {
             if let Some(a) = manager.increment_progress(id, 1) {
                 unlocked.push(a);
             }
         }
         unlocked
-    }
-
-    fn check_first_pomodoro(
-        message: &str,
-        manager: &mut AchievementManager,
-    ) -> Option<Achievement> {
-        if message.contains("我启动了番茄钟") {
-            return manager.increment_progress("first_pomodoro", 1);
-        }
-        None
     }
 
     fn check_night_owl(manager: &mut AchievementManager) -> Option<Achievement> {
@@ -101,4 +94,9 @@ fn is_galgame_confession(message: &str) -> bool {
 
 fn contains_swear(reply: &str) -> bool {
     reply.contains("你妈")
+}
+
+fn contains_naughty(reply: &str) -> bool {
+    const PHRASES: [&str; 4] = ["那里不可以", "要高潮了", "不要那里", "轻、轻一点"];
+    PHRASES.iter().any(|phrase| reply.contains(phrase))
 }

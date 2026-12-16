@@ -50,7 +50,7 @@ fn detect_mime_type(path: &str) -> &'static str {
         "tif" | "tiff" => "image/tiff",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
+        "ogg" | "opus" => "audio/ogg",
         _ => "application/octet-stream",
     }
 }

@@ -97,6 +97,18 @@ const handleEnded = (index: number) => {
   }
 };
 
+/** 从头重播当前主音轨。切歌时若目标就是当前曲目，src 不变不会触发重新加载，由上层显式调用。 */
+const replay = () => {
+  const activeAudio = activeIndex === 1 ? audio1.value : audio2.value;
+  if (!activeAudio) return;
+  activeAudio.currentTime = 0;
+  if (!props.paused && !props.stopped) {
+    activeAudio.play().catch((e) => console.warn("重播背景音乐失败:", e));
+  }
+};
+
+defineExpose({ replay });
+
 const crossFadeTo = async (newUrl: string | null | undefined) => {
   clearFade(); // 立即停止前一次可能未完成的淡入淡出
 

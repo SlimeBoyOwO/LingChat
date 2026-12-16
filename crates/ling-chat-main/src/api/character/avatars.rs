@@ -133,7 +133,8 @@ pub async fn list_character_avatars(
         .iter()
         .map(|emotion| {
             let mut path = files.get(*emotion).and_then(|paths| paths.first()).cloned();
-            let fallback = path.is_none() && *emotion == "平静";
+            // 情绪差分缺失时与运行时一致：回退到「正常」，「头像」不回退
+            let fallback = path.is_none() && !matches!(*emotion, "正常" | "头像");
             if fallback {
                 path = files.get("正常").and_then(|paths| paths.first()).cloned();
             }

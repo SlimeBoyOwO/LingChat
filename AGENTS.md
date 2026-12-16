@@ -82,11 +82,11 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 ### 数据目录模型
 
 - `data/` 是运行时数据目录（`crates/ling-chat-main/src/data_dir.rs` 的 `get_data_dir()`）。在桌面 **dev** 模式下是仓库根目录的 `data/`（可实时编辑的游戏数据）；发布版中是与 exe 相邻的 `data/`；移动端则从打包的 `data.7z` 解压。
-- `game_data/` — characters/、scripts/、backgrounds/、musics/、ambients/（可选，资源系统支持）、scenes.json、schedules.json、notes/、player_identities/、skills/、achievement.json。
+- `game_data/` — characters/、scripts/、backgrounds/、musics/、ambients/（可选，资源系统支持）、scenes.json、schedules.json、player_identities/、achievement.json。默认素材已拆到独立数据仓库 LingChat-data（CC BY-NC-SA 4.0，git-lfs），不再随引擎仓库跟踪；构建前与 `pnpm tauri dev` 启动前由 `scripts/prepare-game-data.mjs` 确保素材就绪（优先魔搭镜像、回退 GitHub；已有本地素材只补缺失、不覆盖），打包脚本按磁盘文件复制进包。
 - `game_database.db` — SQLite 主库（sea-orm），存档、聊天记录、角色等都在其中。
 - `data_manifest.json` — 数据版本 + SHA-256 文件列表（`manifest/` 模块）。
 - `.official/` — 桌面安装包将资源捆绑在此处；首次启动会将其播种到 `data/`，然后删除 `.official/`；应用更新会重新创建它，用户通过 `ResourceSyncDialog`（`resource_sync/`）同步。`third_party/`（ONNX 模型）直接随包发布，并在更新时覆盖。
-- 其余顶层目录：`plugins/`（用户/导入的插件）、`models/`（本地 TTS 模型）、`vector_index/`（向量索引，如笔记）、`voice/`（TTS 语音资源）、`locales/`（数据侧本地化）、`screenshots/`、`log/`（`utils/file_logger`），以及 `tool_permissions.toml` / `tool_settings.toml`。
+- 其余顶层目录：`skills/`（Skill Agent 技能库，内置 SKILL.md 随安装包播种）、`notes/`（角色全局笔记）、`plugins/`（用户/导入的插件）、`models/`（本地 TTS 模型）、`vector_index/`（向量索引，如笔记）、`voice/`（TTS 语音资源）、`locales/`（数据侧本地化）、`screenshots/`、`log/`（`utils/file_logger`），以及 `tool_permissions.toml` / `tool_settings.toml`。
 - `settings.json` — 应用设置，由 tauri-plugin-store 管理（不在 `data/` 下）。
 
 ## 关键注意事项

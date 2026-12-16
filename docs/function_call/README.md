@@ -63,7 +63,7 @@ PR #523 的目标：
 | `tools/builtin/mod.rs`            | `built_in_registry()`：注册全部内置聊天工具 + 加载权限配置 + 初始化角色归属                       |
 | `tools/registry.rs`               | `ToolRegistry`：注册 / 查找 / 按权限裁剪工具定义                                                  |
 | `tools/executor.rs`               | `Tool` trait、`ToolContext`、`ToolExecutor`（权限校验 → 查找 → 解析 → 2s 超时 → 稳定错误编码）    |
-| `tools/tool_loop.rs`              | `stream_with_tool_loop`：流式工具闭环（最多 3 轮）                                                |
+| `tools/tool_loop/`                | `stream_with_tool_loop`：流式工具闭环（最多 3 轮）                                                |
 | `tools/agent.rs`                  | `run_tool_agent`：无头非流式运行器（God Agent 决策用，`max_rounds = 1`，不产前端事件）            |
 | `tools/builtin/god_agent.rs`      | God Agent 的两个决策工具 + `god_agent_registry()`（独立注册表，不进权限页）                       |
 | `tools/permissions.rs`            | `ToolPermissionConfig`：「场景组 × 角色组」权限矩阵、`tool_permissions.toml` 读写                 |

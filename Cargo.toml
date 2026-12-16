@@ -40,7 +40,7 @@ sea-orm = { version = "2", features = [
     "with-chrono",
 ] }
 chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v7"] }
 base64 = "0.23"
 anyhow = "1"
 tracing = "0.1"

@@ -109,6 +109,8 @@ import StarAnimation from "../game/standard/animations/StarAnimation.vue";
 import MainChat from "./MainChat.vue";
 import { StartLogo, StartPage } from "./menu/base";
 import { GameModeOptions, MainMenuOptions, ScriptModeOptions, WorkshopOptions } from "./menu/page";
+import { useUpdater } from "@/composables/useUpdater";
+import { isMobile } from "@/utils/platform";
 
 // 设置面板体量大且多数会话不会打开，拆成独立 chunk，不随主菜单首屏加载
 const loadSettingsPanel = () => import("../settings/").then((m) => m.SettingsPanel);
@@ -118,6 +120,7 @@ const { t } = useI18n();
 const router = useRouter();
 const uiStore = useUIStore();
 const settingsStore = useSettingsStore();
+const updater = useUpdater();
 
 // 页面与菜单状态
 const currentPage = ref("mainMenu");
@@ -258,6 +261,20 @@ onMounted(() => {
         message: t("views.mainMenu.perfTip"),
         duration: 5000,
       });
+    }
+
+    // 移动端：静默检测新版本，有更新弹一次提示
+    if (isMobile()) {
+      const hasUpdate = await updater.checkMobileUpdate();
+      if (hasUpdate && updater.mobileUpdateInfo.value) {
+        const info = updater.mobileUpdateInfo.value;
+        uiStore.showInfo({
+          title: t("settings.text.update.statusAvailable"),
+          message: `v${info.latestVersion} ${t("settings.text.update.goDownload", { version: "" })}`,
+          duration: 8000,
+          skipTipsCheck: true,
+        });
+      }
     }
 
     fetchScripts();

@@ -86,6 +86,21 @@ export default {
       "この会話まで巻き戻しますか？このメッセージ以降のすべての会話が消去され、元に戻せません。",
     backtrackConfirmTitle: "巻き戻しの確認",
     backtrackFailed: "巻き戻しに失敗しました：{error}",
+    edit: "編集",
+    editTip: "このターンのセリフを編集",
+    editPlayer: "プレイヤーの発言",
+    editEmotion: "感情",
+    editContent: "セリフ",
+    editAction: "動作（空欄可）",
+    editAddLine: "キャラクターのセリフを追加",
+    editDeleteLine: "このセリフを削除",
+    editRestoreLine: "このセリフを復元",
+    editSave: "保存",
+    editCancel: "キャンセル",
+    editFailed: "保存に失敗しました：{error}",
+    editPlayerRequired: "プレイヤーの発言を空にはできません",
+    editNotFound: "このターンのプレイヤー発言が見つかりません",
+    editDiscardConfirm: "このターンの未保存の変更を破棄しますか？",
     emotionTitle: "感情: {tag}",
     opening: "オープニング",
     rounds: "ターン一覧",
@@ -113,8 +128,6 @@ export default {
     unlockedAt: "達成日時 {time}",
     locked: "未達成",
     items: {
-      chat_master: { title: "おしゃべりさん", description: "钦灵との会話を10回完了した" },
-      first_pomodoro: { title: "集中タイム", description: "初めてポモドーロを使った" },
       night_owl: { title: "夜更かし", description: "深夜（23:00-04:00）に钦灵とチャットした" },
     },
   },
@@ -370,7 +383,7 @@ export default {
       },
       features: {
         enable_emotion_classifier: "感情分類器を有効化（ONNX モデル、会話 emotion の自動タグ付け）",
-        use_persistent_memory: "記憶を自動圧縮します。保存後の再起動で反映されます",
+        use_persistent_memory: "記憶を自動圧縮します。保存後すぐに反映されます",
         memory_update_interval: "要約を開始する可視台詞数（1–10000、既定 250）",
         memory_recent_window: "圧縮後に保持する役割可視台詞数（0–10000、既定 30）",
       },
@@ -389,7 +402,6 @@ export default {
         opentts_api_key: "OpenTTS API キー",
         opentts_model: "OpenTTS モデル名",
         opentts_voice: "OpenTTS voice / 音色識別子",
-        audio_format: "音声ファイル形式（wav / mp3 / flac / ogg など）",
       },
       workshop: {
         github_token:
@@ -424,6 +436,7 @@ export default {
       character: "キャラクター",
       assets: "素材",
       scripts: "ストーリー",
+      plugins: "プラグイン",
       other: "その他",
     },
     all: "すべて",
@@ -1131,10 +1144,6 @@ export default {
       title: "入力欄ドッキングモード",
       desc: "AIの思考・返信中に入力欄がカプセル状に縮んでダイアログ下部に貼り付き、次のセリフを先に打ち込めます（フォーカスも失いません）。オフにすると従来の入力・返信切り替えレイアウトに戻ります",
     },
-    memory: {
-      title: "永続メモリを有効化",
-      desc: "有効にすると記憶が自動圧縮されます。保存後に LingChat を再起動すると反映されます",
-    },
     voiceSound: {
       title: "会話効果音スイッチ",
       desc: "キャラクターの発話中にランダムな会話効果音を再生（音声を設定している場合は再生しない）",
@@ -1144,6 +1153,7 @@ export default {
       button: "メインメニューに戻る",
       refreshTts: "TTSサービスを更新",
       clearHistory: "会話履歴を削除",
+      exitScript: "現在のシナリオを終了",
     },
     ttsCache: {
       title: "音声キャッシュ",
@@ -1152,11 +1162,19 @@ export default {
       lastCleanup: "最近、孤立した音声ファイル {count} 個を自動削除しました",
       orphan: "うち孤立ファイル {count} 個（{size}）",
       check: "キャッシュを確認",
+      compress: "旧キャッシュを圧縮",
+      compressing: "圧縮済み {done}/{total}",
+      cleanOld: "古いキャッシュを削除",
       clean: "孤立した音声キャッシュを削除",
       cleanSuccess: "削除成功",
       cleanDone: "削除完了",
       cleanErrorTitle: "削除失敗",
       cleanErrorMessage: "TTSキャッシュの削除に失敗しました",
+      compressDone: "圧縮完了",
+      compressSummary: "{converted} 個変換、{failed} 個失敗、{saved} 節約",
+      compressNone: "圧縮するキャッシュはありません",
+      compressFailed: "圧縮失敗",
+      compressErrorMessage: "TTSキャッシュの圧縮に失敗しました",
       unknown: "不明",
     },
     codexQuota: {
@@ -1180,6 +1198,7 @@ export default {
       checkButton: "更新を確認",
       downloading: "ダウンロード中...",
       updateTo: "v{version} に更新",
+      goDownload: "v{version} をダウンロード",
       syncData: "データを同期",
       statusChecking: "更新を確認中...",
       statusDownloading: "更新をダウンロード中... {progress}%",
@@ -1205,6 +1224,15 @@ export default {
       errorTitle: "削除失敗",
       errorMessage: "会話履歴の削除に失敗しました",
       desc: "現在のフリー会話の記録をすべて消去します。先にセーブすることをおすすめします",
+    },
+    exitScript: {
+      confirm:
+        "現在のシナリオを終了すると、進行中のストーリーが中断されます。先にセーブすることをお勧めします。\n\n本当に終了しますか？",
+      successTitle: "シナリオ終了",
+      successMessage: "フリー会話モードに戻りました",
+      errorTitle: "終了失敗",
+      errorMessage: "シナリオの終了中にエラーが発生しました",
+      desc: "現在のシナリオを中断し、フリー会話モードに戻ります",
     },
     refreshTts: {
       success: "TTSの更新に成功しました。TTSが利用可能になると自動的に呼び出されます",
@@ -1303,8 +1331,6 @@ export default {
       uploadFailed: "一部または全部の環境音のアップロードに失敗しました",
     },
     smart: {
-      enabledDesc:
-        "時間帯・会話の雰囲気・シーン・天気・パーティクルに合わせて音楽と環境音を自動で切り替えます（ストーリー中は停止）",
       timeSlots: "時間帯ごとの既定音楽",
       timeSlotsDesc:
         "設定した時間帯に入るとそのプレイリストを再生します。手動で選んだ曲は戻されません",

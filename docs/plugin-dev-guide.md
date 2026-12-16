@@ -218,7 +218,7 @@ def run(ctx):
     call_tool = ctx["call_tool"]
     status = call_tool("status_get_current", {})
     todos = call_tool("schedule_get_all", {})
-    notes = call_tool("memory_get_notes", {"scope": "role", "role": "莱姆"})
+    memory = call_tool("memory_get_current", {})
     return {"ok": True, "now_role": status.get("current_role_id")}
 ```
 
@@ -672,40 +672,29 @@ def on_start(ctx):
 - 参数：`{ id: integer(必), group?: string }`（`group` 同上）
 - 返回：`{ ok: true, id: number, group: string }`
 
-### 记忆（存档笔记 + 角色全局笔记 + 自动记忆库）
+### 记忆（自动记忆库 + 角色全局笔记）
 
 **`memory_get_current`**
 
 - 参数：`{}`
 - 返回：`{ ok: true, role_id: number, memory: string }`（当前角色的自动记忆库文本）
 
-**`memory_get_notes`**
-
-- 参数：`{ scope?: "merged" | "save" | "role", role?: string, query?: string, top_k?: integer }`
-  - `scope` 默认 `merged`：当前存档笔记 + 当前角色的全局笔记，合并去重后返回。
-  - `scope="save"` 只查当前存档；`scope="role"` 只查角色全局。
-  - `role` 指定要读全局笔记的角色名，省略时用当前角色；`scope="save"` 时忽略。
-  - 不传 `query` 返回全部；传 `query` 按语义检索，`top_k` 默认 8、范围 1–20。
-- 返回：`{ ok: true, notes: [ { id, content, tags: string[], created_at: string(RFC3339), source: "save" | "role" } ], total?, returned?, retrieved? }`
-  - `source` 标明每条笔记来自当前存档还是角色全局。
+以下三个工具作用于当前角色亲手写的全局笔记（跨存档保留）。写入后后台会把笔记拆成原子记忆参与回忆检索；笔记 id 可从对话中 `memory_search` 结果的 `note_id` 取得（`memory_search` 依赖本轮对话上下文，插件里调用会失败）。
 
 **`memory_add_note`**
 
-- 参数：`{ content: string(必), tags?: string[], scope?: "save" | "role" }`
-  - 默认 `save` 写当前存档（同档内所有角色共享）；`scope="role"` 写当前角色的全局笔记，仅用于必须跨存档保留的关键信息。
-- 返回：`{ ok: true, id: string, source: "save" | "role" }`
+- 参数：`{ title: string(必), content: string(必) }`
+- 返回：`{ ok: true, id: number }`
 
 **`memory_update_note`**
 
-- 参数：`{ id: string(必), content?: string, tags?: string[], scope?: "save" | "role" }`（至少一项内容变更）
-  - 不传 `scope` 时先找当前存档，找不到再找当前角色的全局笔记。
-- 返回：`{ ok: true, id: string, source: "save" | "role" }`
+- 参数：`{ id: integer(必), title?: string, content?: string }`（至少一项）
+- 返回：`{ ok: true, id: number }`
 
 **`memory_delete_note`**
 
-- 参数：`{ id: string(必), scope?: "save" | "role" }`
-  - 不传 `scope` 时先找当前存档，找不到再找当前角色的全局笔记。
-- 返回：`{ ok: true, id: string, source: "save" | "role" }`
+- 参数：`{ id: integer(必) }`
+- 返回：`{ ok: true, id: number }`
 
 ### 状态（读运行时 `game_status`）
 
@@ -1062,7 +1051,7 @@ trigger_proactive("")
 
 任务内容由插件给：任务说明、用户消息、提交工具的名称与参数 schema 都随请求传入，宿主不解释具体领域。`kind` 只是标签，用于任务 id 与信号回传。
 
-请求还可以带 `skills`：技能名数组。宿主先找**发起任务的插件自己**的 `skills/<name>/SKILL.md`，找不到再退回全局技能库 `data/game_data/skills/<name>`；找到后把 `SKILL.md` 注入 system prompt，并给导演一个只读的 `skill_read(skill, path)` 工具，用来读技能目录内的参考文件。插件把技能随插件目录一起分发即可，不用登记到全局技能库。
+请求还可以带 `skills`：技能名数组。宿主先找**发起任务的插件自己**的 `skills/<name>/SKILL.md`，找不到再退回全局技能库 `data/skills/<name>`；找到后把 `SKILL.md` 注入 system prompt，并给导演一个只读的 `skill_read(skill, path)` 工具，用来读技能目录内的参考文件。插件把技能随插件目录一起分发即可，不用登记到全局技能库。
 
 ```python
 from plugin_host import director_task_start, director_task_status, director_task_take
