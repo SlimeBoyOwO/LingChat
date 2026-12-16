@@ -25,7 +25,10 @@
       "capabilities": ["default", "desktop"],
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": {
+          "allow": ["**"],
+          "requireLiteralLeadingDot": false
+        }
       }
     }
   },
