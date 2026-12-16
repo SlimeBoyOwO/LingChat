@@ -37,6 +37,8 @@ pub struct GameStatus {
     pub background: String,
     pub present_pic: String,
     pub background_music: String,
+    /// 播放器回传的曲名、暂停状态和倍速。仅运行时使用，不随剧本预生成或读档更新。
+    pub bgm_playback: Option<(String, bool, f64)>,
     /// 氛围层粒子特效
     pub background_effect: String,
     /// 天气层粒子特效（由天气同步写入；与氛围层互不覆盖）
@@ -88,6 +90,8 @@ pub struct GameStatus {
 
     /// 当前等待玩家点选的选项；不进存档快照，会话边界需显式取消。
     pub pending_choice: Option<super::stage_events::PendingChoice>,
+    /// 当前等待玩家文本输入的舞台事件。
+    pub pending_input: Option<tokio::sync::oneshot::Sender<String>>,
 }
 
 impl GameStatus {
@@ -103,6 +107,7 @@ impl GameStatus {
             background: String::new(),
             present_pic: String::new(),
             background_music: String::new(),
+            bgm_playback: None,
             background_effect: String::new(),
             weather_effect: "None".into(),
             current_scene_id: None,
@@ -122,6 +127,7 @@ impl GameStatus {
             pending: Pending::default(),
             request: RequestScoped::default(),
             pending_choice: None,
+            pending_input: None,
         }
     }
 

@@ -53,6 +53,15 @@ pub fn god_agent_registry() -> ToolRegistry {
         .register(Arc::new(super::stage::AddChoices))
         .expect("注册 add_choices 失败");
     registry
+        .register(Arc::new(super::stage::PlayMusic))
+        .expect("注册 play_music 失败");
+    registry
+        .register(Arc::new(super::stage::AiDialogue))
+        .expect("注册 ai_dialogue 失败");
+    registry
+        .register(Arc::new(super::stage::FreeDialogueTool))
+        .expect("注册 free_dialogue 失败");
+    registry
 }
 
 // ============================================================

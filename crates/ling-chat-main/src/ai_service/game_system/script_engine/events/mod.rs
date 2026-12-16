@@ -41,30 +41,6 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::llm::LlmClient;
 
 // ============================================================
-// 剧本共享通道（剧本运行期间的用户输入）
-// ============================================================
-
-/// 剧本运行期间用于用户输入的通道。
-/// 存为 `Arc<Mutex<>>`，使后台任务与 Tauri 命令都能访问，而不必持有 `AIService` 的锁。
-pub struct ScriptChannels {
-    pub input_tx: Option<tokio::sync::oneshot::Sender<String>>,
-}
-
-impl Default for ScriptChannels {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ScriptChannels {
-    pub fn new() -> Self {
-        Self { input_tx: None }
-    }
-}
-
-pub type SharedScriptChannels = Arc<Mutex<ScriptChannels>>;
-
-// ============================================================
 // ScriptContext —— 事件处理器所需的依赖打包
 // ============================================================
 
@@ -80,9 +56,6 @@ pub struct ScriptContext<'a> {
 
     /// `ai_dialogue` / `free_dialogue` / `chapter_end`(ai_judged) 用的 LLM 客户端，可能为空。
     pub llm: Option<&'a Arc<LlmClient>>,
-
-    /// 剧本自由输入的共享通道。
-    pub channels: SharedScriptChannels,
 
     /// 是否运行在编辑器试玩中。试玩产出的 `ai:reply` 会带 `preview_gen`
     /// 标记，前端据此丢弃中止后迟到的流式回复（见 `ReplyResponse.preview_gen`）。

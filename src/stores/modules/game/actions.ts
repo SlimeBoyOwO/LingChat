@@ -76,16 +76,11 @@ export const actions = {
   /** 标记进入剧情模式（用于控制UI显示：隐藏番茄钟/日程等） */
   enterStoryMode(this: GameState, scriptName: string = "unknown") {
     this.currentChoices = [];
+    this.freeDialogueInfo = null;
     this.runningScript = {
       scriptName,
       currentChapterName: "",
       isRunning: true,
-      freeDialogueInfo: {
-        isFreeDialogue: false,
-        maxRounds: -1,
-        currentRound: 0,
-        endLine: "",
-      },
     };
     const uiStore = useUIStore();
     uiStore.bgMusicMode = "loop-single";
@@ -95,6 +90,7 @@ export const actions = {
   exitStoryMode(this: GameState) {
     this.runningScript = null;
     this.currentChoices = [];
+    this.freeDialogueInfo = null;
   },
 
   // 设置当前场景（仅更新 store，不调用 API）
@@ -317,6 +313,7 @@ export function applyWebInitData(state: GameState, gameInfo: WebInitData): void 
   // 本来就在本函数之后显式 enterStoryMode / exitStoryMode，不受影响。
   state.runningScript = null;
   state.currentChoices = [];
+  state.freeDialogueInfo = null;
 
   state.initialized = true;
   // 会话恢复会覆盖曲目，通知智能音乐按当前场景与时段重新挑选

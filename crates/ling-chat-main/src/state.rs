@@ -62,8 +62,6 @@ pub struct InnerAppState {
     pub memory_llm: LlmSlot,
     /// 游戏虚拟时钟：决定时间感知注入给 LLM 的时刻，与 processor 共享同一份状态。
     pub game_clock: GameClock,
-    /// 脚本引擎通道。
-    pub script_channels: ai_service::game_system::script_engine::SharedScriptChannels,
     /// 生成锁，用于控制并发生成。
     pub generation_lock: Arc<tokio::sync::Mutex<()>>,
     /// 当前自由聊天回合的取消入口；没有回合在跑时为 `None`。

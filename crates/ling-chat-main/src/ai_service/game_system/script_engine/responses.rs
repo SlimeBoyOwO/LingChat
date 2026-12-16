@@ -91,6 +91,9 @@ pub struct MusicPayload {
     pub playback_speed: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    /// 自由对话下发时标记批次结束，队列播完回到输入态
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -187,9 +190,12 @@ pub struct FreeDialoguePayload {
     #[serde(rename = "switch")]
     pub switch: bool,
     pub max_rounds: i32,
-    pub end_line: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -142,6 +142,9 @@ pub trait Tool: Send + Sync {
     ) -> Result<ToolResult, ToolError>;
 }
 
+/// 生成类工具单次调用模型的时限，等待玩家输入的时间另计。
+pub(crate) const GENERATION_TOOL_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// 统一查找、解析、超时并封装工具执行结果。
 pub struct ToolExecutor<'a> {
     registry: &'a ToolRegistry,

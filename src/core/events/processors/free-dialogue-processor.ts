@@ -1,5 +1,6 @@
 import type { IEventProcessor } from "../event-processor";
 import { WebSocketMessageTypes, type ScriptFreeDialogueEvent } from "../../../types";
+import { useUIStore } from "../../../stores/modules/ui/ui";
 import { useGameStore } from "../../../stores/modules/game";
 
 export default class FreeDialogueProcessor implements IEventProcessor {
@@ -10,20 +11,16 @@ export default class FreeDialogueProcessor implements IEventProcessor {
   async processEvent(event: ScriptFreeDialogueEvent): Promise<void> {
     const gameStore = useGameStore();
 
-    // 处理对话逻辑
-    if (!gameStore.runningScript) return;
-
-    const freeDialogue = gameStore.runningScript.freeDialogueInfo;
-
-    freeDialogue.isFreeDialogue = event.switch;
-
-    if (freeDialogue.isFreeDialogue) {
-      freeDialogue.maxRounds = event.maxRounds;
-      freeDialogue.endLine = event.endLine;
+    if (event.switch) {
+      gameStore.freeDialogueInfo = {
+        maxRounds: event.maxRounds,
+        endLine: event.endLine,
+        currentRound: 0,
+        waitingForInput: false,
+      };
     } else {
-      freeDialogue.currentRound = 0;
-      freeDialogue.maxRounds = 0;
-      freeDialogue.endLine = "";
+      gameStore.freeDialogueInfo = null;
+      useUIStore().showPlayerHintLine = "";
     }
   }
 }
