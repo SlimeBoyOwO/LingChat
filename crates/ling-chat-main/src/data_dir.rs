@@ -4,32 +4,28 @@ use std::sync::OnceLock;
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static EXEC_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// 初始化执行文件目录缓存（必须在 App 启动时调用一次）。
-pub fn init_exec_dir() {
+/// 初始化所有目录缓存（必须在 App 启动时调用一次）。
+pub fn init_dir(app: &tauri::AppHandle) {
     EXEC_DIR
         .set(resolve_exec_dir())
-        .expect("执行文件目录已初始化 — 请勿重复调用 init_exec_dir");
-}
-
-/// 初始化 data 目录缓存（必须在 App 启动时调用一次）。
-pub fn init_data_dir(app: &tauri::AppHandle) {
+        .expect("执行文件目录已初始化 — 请勿重复调用 init_dir");
     DATA_DIR
         .set(resolve_data_dir(app))
-        .expect("数据目录已初始化 — 请勿重复调用 init_data_dir");
+        .expect("数据目录已初始化 — 请勿重复调用 init_dir");
 }
 
-/// 获取已缓存的 data 目录（必须先调用 `init_data_dir`）。
+/// 获取已缓存的 data 目录（必须先调用 `init_dir`）。
 pub fn get_data_dir() -> &'static PathBuf {
     DATA_DIR
         .get()
-        .expect("数据目录未初始化 — 请先调用函数 init_data_dir")
+        .expect("数据目录未初始化 — 请先调用函数 init_dir")
 }
 
-/// 获取执行文件所在目录（必须先调用 `init_exec_dir`）。
+/// 获取执行文件所在目录（必须先调用 `init_dir`）。
 pub fn get_exec_dir() -> &'static Path {
     EXEC_DIR
         .get()
-        .expect("执行文件目录未初始化 — 请先调用函数 init_exec_dir")
+        .expect("执行文件目录未初始化 — 请先调用函数 init_dir")
 }
 
 fn resolve_exec_dir() -> PathBuf {
