@@ -37,6 +37,8 @@ pub struct GameStatus {
     pub background: String,
     pub present_pic: String,
     pub background_music: String,
+    /// 播放器回传的曲名、暂停状态和倍速。仅运行时使用，不随剧本预生成或读档更新。
+    pub bgm_playback: Option<(String, bool, f64)>,
     /// 氛围层粒子特效
     pub background_effect: String,
     /// 天气层粒子特效（由天气同步写入；与氛围层互不覆盖）
@@ -105,6 +107,7 @@ impl GameStatus {
             background: String::new(),
             present_pic: String::new(),
             background_music: String::new(),
+            bgm_playback: None,
             background_effect: String::new(),
             weather_effect: "None".into(),
             current_scene_id: None,

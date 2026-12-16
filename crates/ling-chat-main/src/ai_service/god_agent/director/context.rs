@@ -8,9 +8,7 @@ use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
 
 use super::core::DirectorAgent;
-use super::{
-    ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage, StageSnapshot,
-};
+use super::{ContextMessage, ContextSection, ContextStats, DirectorContext, DirectorMessage};
 
 /// 导演人设。写死在代码里，本期不进 prompts 目录。
 const DIRECTOR_PERSONA: &str = "你是这场对话的导演，站在舞台之外观察现场，负责安排剧情走向。\n\
@@ -70,11 +68,7 @@ impl DirectorAgent {
     }
 
     /// 装配导演本轮看到的 system：人设 + 当前现场 + 在场角色 + 最近对话。
-    pub fn assemble(
-        gs: &GameStatus,
-        window: usize,
-        stage: Option<&StageSnapshot>,
-    ) -> AssembledSystem {
+    pub fn assemble(gs: &GameStatus, window: usize) -> AssembledSystem {
         let mut remaining = SYSTEM_CHAR_LIMIT;
         let mut truncated = false;
         let mut sections = Vec::new();
@@ -91,7 +85,7 @@ impl DirectorAgent {
             &mut sections,
             "scene",
             "当前现场",
-            build_scene(gs, stage),
+            build_scene(gs),
             &mut remaining,
             &mut truncated,
         );
@@ -207,7 +201,7 @@ fn push_section(
     });
 }
 
-fn build_scene(gs: &GameStatus, stage: Option<&StageSnapshot>) -> String {
+fn build_scene(gs: &GameStatus) -> String {
     let mode = match gs.script_status.as_ref() {
         Some(script) => format!("剧本《{}》", script.name),
         None => "自由对话".to_string(),
@@ -231,13 +225,11 @@ fn build_scene(gs: &GameStatus, stage: Option<&StageSnapshot>) -> String {
     out.push_str(&format!("时间：{time}\n"));
     out.push_str(&format!("场景：{scene}\n"));
     out.push_str(&format!("背景：{}\n", present_value(&gs.background)));
-    if let Some(stage) = stage {
-        if let Some((track, paused, rate)) = &stage.music {
-            let status = if *paused { "已暂停" } else { "播放中" };
-            out.push_str(&format!("背景音乐：{track}（{status}，{rate} 倍速）\n"));
-        } else {
-            out.push_str("背景音乐：无\n");
-        }
+    if let Some((track, paused, rate)) = &gs.bgm_playback {
+        let status = if *paused { "已暂停" } else { "播放中" };
+        out.push_str(&format!("背景音乐：{track}（{status}，{rate} 倍速）\n"));
+    } else {
+        out.push_str("背景音乐：无\n");
     }
     out.push_str(&format!("氛围：{}\n", present_value(&gs.background_effect)));
     let weather = crate::ai_service::tools::builtin::weather::current_weather_text(gs)

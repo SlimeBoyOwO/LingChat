@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
+use crate::ai_service::tools::game_status_handle;
 use crate::plugin_contract::ResourceKind;
 use crate::utils::path::{move_directory_files_to, validate_directory_name, validate_path_in_base};
 use crate::utils::system::open_folder;
@@ -428,14 +429,17 @@ pub async fn delete_music(app: AppHandle, url: String) -> Result<Vec<MusicItemIn
 
 // ========== 会话状态持久化 ==========
 
-/// 持久化背景音乐播放状态到 settings.json，下次启动时自动恢复。
+/// 更新当前播放状态，只把曲目路径、手动暂停和播放模式写入会话设置。
 #[tauri::command]
-pub fn save_bgm_state(
-    app: tauri::AppHandle,
+pub async fn save_bgm_state(
+    app: AppHandle,
     track: String,
     paused: bool,
     mode: String,
+    playback: Option<(String, bool, f64)>,
 ) -> Result<(), String> {
+    game_status_handle(&app).await.lock().await.bgm_playback = playback;
+
     let store = app
         .store(crate::config::STORE_FILE)
         .map_err(|e| format!("打开存储失败: {e}"))?;
@@ -451,7 +455,7 @@ pub fn save_bgm_state(
         crate::config::session::LAST_BGM_MODE.to_string(),
         serde_json::Value::String(mode),
     );
-    store.save().map_err(|e| format!("保存失败: {e}"))
+    Ok(())
 }
 
 // ========== 音频元数据（显示名、相对音量、描述） ==========

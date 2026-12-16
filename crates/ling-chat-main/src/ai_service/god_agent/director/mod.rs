@@ -8,7 +8,7 @@ pub mod context;
 pub mod core;
 pub mod runner;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::ai_service::types::ToolCall;
 
@@ -81,13 +81,6 @@ pub struct DirectorState {
     pub save_id: Option<i32>,
     pub running: bool,
     pub messages: Vec<DirectorMessage>,
-}
-
-/// 前端随导演请求采集的舞台状态。
-#[derive(Deserialize)]
-pub struct StageSnapshot {
-    /// 曲名、暂停状态、播放倍速。空值表示当前没有背景音乐。
-    pub music: Option<(String, bool, f64)>,
 }
 
 /// system 的分段视图，供「查看记忆」分区展示。

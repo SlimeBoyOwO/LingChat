@@ -77,10 +77,15 @@ export const setCurrentBackgroundMusic = async (music: string): Promise<void> =>
   await http.post("/v1/chat/back-music/select", { music });
 };
 
-/** 持久化背景音乐状态到 settings.json，下次启动时自动恢复 */
-export const saveBgmState = async (track: string, paused: boolean, mode: string): Promise<void> => {
+/** 同步播放器状态，并保存下次启动时要恢复的设置。 */
+export const saveBgmState = async (
+  track: string,
+  paused: boolean,
+  mode: string,
+  playback: [label: string, paused: boolean, playbackRate: number] | null,
+): Promise<void> => {
   try {
-    await invoke("save_bgm_state", { track, paused, mode });
+    await invoke("save_bgm_state", { track, paused, mode, playback });
   } catch (error: any) {
     console.warn("持久化BGM状态失败（非致命）:", typeof error === "string" ? error : error.message);
   }
