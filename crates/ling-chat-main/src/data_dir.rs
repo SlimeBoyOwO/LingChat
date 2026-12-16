@@ -117,7 +117,7 @@ pub fn seed_data_dir(app: &tauri::AppHandle) -> anyhow::Result<()> {
 /// 桌面端播种逻辑。
 ///
 /// - `.official/` 不存在 → 无需操作
-/// - `.seeded` 不存在 → 首次启动，全量 seed ← 删除 .official
+/// - `.seeded` 不存在 → 首次启动，仅复制缺失文件，不覆盖已有数据、不删除源文件
 /// - `.seeded` 存在 + `.official` 存在 → 更新待同步（留给前端 check_resource_sync）
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn seed_desktop(
@@ -136,8 +136,7 @@ fn seed_desktop(
         tracing::info!("First launch — seeding from .official/");
         crate::resource_sync::sync::seed_full_from_official(data_dir, &official)?;
         std::fs::write(seeded, b"")?;
-        std::fs::remove_dir_all(&official)?;
-        tracing::info!("Seed complete, .official removed");
+        tracing::info!("Seed complete");
     }
     // seeded 存在 + official 存在 → 更新待处理，不自动操作
 

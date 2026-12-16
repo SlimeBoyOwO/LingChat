@@ -103,13 +103,12 @@ pub async fn check_resource_sync() -> Result<ResourceSyncInfo, String> {
         }
     };
 
-    // 版本已是最新 → 清理残留 .official
+    // 版本已是最新 → 无更新（保留源文件 .official）
     if official_manifest.data_version <= local_manifest.data_version {
         info!(
-            "数据已是最新 (local={}, resource={}), 清理残留 .official",
+            "数据已是最新 (local={}, resource={})",
             local_manifest.data_version, official_manifest.data_version
         );
-        let _ = std::fs::remove_dir_all(data_dir.join(".official"));
         return Ok(ResourceSyncInfo {
             available: false,
             new_version: official_manifest.data_version,
