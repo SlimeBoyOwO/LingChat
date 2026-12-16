@@ -10,6 +10,7 @@
         }
       },
       "appimage": {
+        "bundleMediaFramework": true,
         "files": {
           "/usr/lib/LingChat/lib": "linux-libs"
         }
