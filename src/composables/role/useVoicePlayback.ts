@@ -76,7 +76,12 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
   // 监听 UI Store 的音频播放指令
   watch(
     () => uiStore.currentAvatarAudio,
-    async (newAudio) => {
+    async (newAudio, _, onCleanup) => {
+      // 切换台词或卸载后，旧请求不能换回音源或解除新语音的麦克风保护。
+      let stale = false;
+      onCleanup(() => {
+        stale = true;
+      });
       if (!audioRef.value) return;
 
       // 'None' 表示停止当前播放
@@ -102,6 +107,8 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
             ? isPluginVoicePlaybackActive().catch(() => false)
             : Promise.resolve(false),
         ]);
+        if (stale) return;
+        if (!audioRef.value) return stopAudio();
         mutedForPlugin.value = takenOver;
         voiceDataUrl.value = dataUrl;
         audioRef.value.src = dataUrl;
@@ -111,17 +118,20 @@ export function useVoicePlayback(options: UseVoicePlaybackOptions): UseVoicePlay
         audioRef.value
           .play()
           .then(() => {
+            if (stale) return;
             // 与 onStarted 同时置位：提前到 watch 入口会把网络等待期的前置锁误当成在播
             playing = true;
             onStarted?.();
             if (!takenOver) unlockAchievement("first_voice").catch(console.error);
           })
           .catch((e) => {
+            if (stale) return;
             console.error("播放失败", e);
             setVoicePlaying(false);
             emitEndedOnce(); // 终态：本条不会再播完，必须放行下游
           });
       } catch (e) {
+        if (stale) return;
         console.error("获取语音文件失败:", e);
         // 获取失败：播放不会发生 → 解除前置锁，否则 ASR 门控永久卡死
         mutedForPlugin.value = false;

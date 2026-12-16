@@ -32,6 +32,8 @@ export default class ModifyCharacterProcessor implements IEventProcessor {
             role.show = false;
             if (delay > 0) {
               setTimeout(() => {
+                // 延迟退场期间可能已重新登场或载入另一局。
+                if (role.show || gameStore.gameRoles[role.roleId] !== role) return;
                 gameStore.presentRoleIds = gameStore.presentRoleIds.filter(
                   (id) => id !== event.characterId,
                 );

@@ -191,15 +191,7 @@ pub async fn create_save(
     player_background: Option<String>,
     player_present_role_ids: Option<Vec<i32>>,
 ) -> Result<CreateSaveResponse, String> {
-    let state = app.state::<AppState>();
-    let db = &state.db;
-
-    let mut service = state.ai_service.lock().await;
-    let (mut lines, has_script) = {
-        let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
-    };
-    let mut anchor = anchor_from_params(
+    let anchor = anchor_from_params(
         player_chapter,
         player_event_index,
         player_line_count,
@@ -208,88 +200,115 @@ pub async fn create_save(
         player_background,
         player_present_role_ids,
     );
+    let save_id =
+        write_manual_save(&app, ManualTarget::Create(title), screenshot_path, anchor).await?;
+    Ok(CreateSaveResponse {
+        save_id,
+        message: "存档创建成功".into(),
+    })
+}
+
+enum ManualTarget {
+    Create(String),
+    Update(i32),
+}
+
+/// 手动新建与覆盖共享同一次状态采样。存档名称、主角和新建成就只在新建时设置。
+async fn write_manual_save(
+    app: &AppHandle,
+    target: ManualTarget,
+    screenshot_path: Option<String>,
+    mut anchor: Option<PlayerReadAnchor>,
+) -> Result<i32, String> {
+    let state = app.state::<AppState>();
+    let db = &state.db;
+    let mut service = state.ai_service.lock().await;
+    let gs = service.game_status.lock().await;
+    let mut lines = gs.line_list.clone();
+    let mut snapshot = gs.to_snapshot();
+    let script_status = gs.script_status.clone();
+    let player = gs.player.player_role_id;
+    let main = gs.main_role_id;
+    drop(gs);
+
+    // 基线跟踪整轮生成内容，存档只写到实际阅读位置。
     let baseline_hash = auto_save::hash_of_real_lines(&lines);
-
-    // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，
-    // 否则存档列表预览会剧透，读档时还得再截一次。
-    if has_script && let Some(anchor) = anchor.as_mut() {
-        anchor.truncate_to_read_position(&mut lines);
-    }
-
-    // 1. 创建 save 行
-    let save_model = SaveRepo::create_save(db, &title)
-        .await
-        .map_err(|e| format!("创建存档失败: {}", e))?;
-    let save_id = save_model.id;
-
+    if script_status.is_some()
+        && let Some(anchor) = anchor.as_mut()
     {
-        let player_role_id = service.game_status.lock().await.player.player_role_id;
-        if player_role_id.is_some() {
-            SaveRepo::update_save_player_role(db, save_id, player_role_id)
-                .await
-                .map_err(|e| format!("记录玩家角色失败: {}", e))?;
-        }
+        anchor.apply_to_save(&mut lines, &mut snapshot);
     }
+    let creating = matches!(target, ManualTarget::Create(_));
+    let save_id = match target {
+        ManualTarget::Update(id) => {
+            SaveRepo::get_save_by_id(db, id)
+                .await
+                .map_err(|e| format!("查询存档失败: {e}"))?
+                .ok_or_else(|| format!("存档 {id} 不存在"))?;
+            id
+        },
+        ManualTarget::Create(title) => {
+            let id = SaveRepo::create_save(db, &title)
+                .await
+                .map_err(|e| format!("创建存档失败: {e}"))?
+                .id;
+            if player.is_some() {
+                SaveRepo::update_save_player_role(db, id, player)
+                    .await
+                    .map_err(|e| format!("记录玩家角色失败: {e}"))?;
+            }
+            id
+        },
+    };
 
     // 复制截图到 screenshots 目录
     if let Some(ref path) = screenshot_path {
         let _ = save_screenshot_file(save_id, path).await;
     }
 
-    // 2. 同步台词
-    let synced_ids = if lines.is_empty() {
+    // 同步台词
+    let synced_ids = if creating && lines.is_empty() {
         Vec::new()
     } else {
         SaveRepo::sync_lines(db, save_id, &lines, false)
             .await
-            .map_err(|e| format!("同步台词失败: {}", e))?
+            .map_err(|e| format!("同步台词失败: {e}"))?
     };
 
-    // 3. 设置主角
-    if let Some(main_id) = service.game_status.lock().await.main_role_id {
+    // 设置主角
+    if creating && let Some(main_id) = main {
         SaveRepo::update_save_main_role(db, save_id, Some(main_id))
             .await
-            .map_err(|e| format!("设置主角失败: {}", e))?;
+            .map_err(|e| format!("设置主角失败: {e}"))?;
     }
 
-    // 4. 写入 GameStatus 快照（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
-    let mut snapshot = service.game_status.lock().await.to_snapshot();
-    if let Some(anchor) = anchor.as_ref() {
-        if let Some(bg) = anchor.background.as_ref() {
-            snapshot.background = bg.clone();
-        }
-        if let Some(ids) = anchor.present_role_ids.as_ref() {
-            snapshot.present_role_ids = ids.clone();
-        }
-    }
     let snapshot_json =
-        serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
+        serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {e}"))?;
     SaveRepo::update_save_status(db, save_id, &snapshot_json)
         .await
-        .map_err(|e| format!("保存状态失败: {}", e))?;
+        .map_err(|e| format!("保存状态失败: {e}"))?;
 
-    {
-        let mut gs = service.game_status.lock().await;
-        if let Err(e) = gs.rebind_letters(db, save_id).await {
-            tracing::warn!("存档信纸同步失败: {e}");
-        }
-        gs.active_save_id = Some(save_id);
-        SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
-    }
+    service
+        .game_status
+        .lock()
+        .await
+        .bind_saved_lines(db, save_id, &synced_ids)
+        .await;
 
-    // 6. 持久化 MemoryBank
+    // 持久化 MemoryBank
     let wrote_notes = service
         .persist_memory_banks(save_id)
         .await
-        .map_err(|e| format!("保存记忆库失败: {}", e))?;
-    crate::achievements::spawn_unlock(&app, "save_written");
+        .map_err(|e| format!("保存记忆库失败: {e}"))?;
+    if creating {
+        crate::achievements::spawn_unlock(app, "save_written");
+    }
     if wrote_notes {
-        crate::achievements::spawn_unlock(&app, "memory_triggered");
+        crate::achievements::spawn_unlock(app, "memory_triggered");
     }
 
-    // 7. 持久化剧本状态（若有）
-    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
-    match script_status_snapshot {
+    // 持久化剧本状态（若有）
+    match script_status {
         Some(script_status) => {
             let (script_folder, chapter, event_index, vars_json) =
                 resolve_script_progress(&script_status, anchor.as_ref());
@@ -302,12 +321,12 @@ pub async fn create_save(
                 event_index,
             )
             .await
-            .map_err(|e| eprintln!("[SAVE_WARN] create_save: 保存剧本状态失败: {}", e));
+            .map_err(|e| eprintln!("[SAVE_WARN] 手动存档 保存剧本状态失败: {}", e));
         },
         None => {
             // 当前无剧本在跑：清掉该存档早年关联的旧进度行，避免读档误续跑已结束的剧本
             if let Err(e) = SaveRepo::clear_running_script(db, save_id).await {
-                eprintln!("[SAVE_WARN] create_save: 清理旧剧本状态失败: {}", e);
+                eprintln!("[SAVE_WARN] 手动存档 清理旧剧本状态失败: {}", e);
             }
         },
     }
@@ -319,20 +338,13 @@ pub async fn create_save(
         .await
         .set_baseline(baseline_hash);
 
-    Ok(CreateSaveResponse {
-        save_id,
-        message: "存档创建成功".into(),
-    })
+    Ok(save_id)
 }
 
 #[tauri::command]
 pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, String> {
     let state = app.state::<AppState>();
     let db = &state.db;
-
-    crate::api::script::abort_running_script(&app).await;
-
-    let mut service = state.ai_service.lock().await;
 
     // 1. 获取存档
     let save_model = SaveRepo::get_save_by_id(db, save_id)
@@ -348,6 +360,7 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
                 Ok(Some(rs)) => {
                     // 统一分隔符：旧档可能存 Windows 反斜杠的 path_key，或旧版的 folder_key
                     let saved_key = rs.script_folder.replace('\\', "/");
+                    let service = state.ai_service.lock().await;
                     let matched = service
                         .script_manager
                         .all_scripts
@@ -410,6 +423,12 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         .main_role_id
         .ok_or_else(|| "存档中未记录主角信息".to_string())?;
 
+    RoleRepo::get_role_by_id(db, main_role_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|role| role.role_type == crate::db::entities::role::RoleType::Main)
+        .ok_or("存档主角已不可用")?;
+
     // 5. 构建 PromptOptions
     let app_config = AppConfig::load(&app).unwrap_or_default();
     let prompt_options = PromptOptions::from_config(&app_config);
@@ -431,6 +450,10 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
         None
     };
     let player_role_id = save_model.player_role_id.or(fallback_player_role_id);
+
+    crate::api::script::abort_running_script(&app).await;
+
+    let mut service = state.ai_service.lock().await;
 
     service
         .init_game_status(Some(main_role_id), prompt_options)
@@ -544,11 +567,7 @@ pub async fn update_save(
     player_background: Option<String>,
     player_present_role_ids: Option<Vec<i32>>,
 ) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let db = &state.db;
-
-    let mut service = state.ai_service.lock().await;
-    let mut anchor = anchor_from_params(
+    let anchor = anchor_from_params(
         player_chapter,
         player_event_index,
         player_line_count,
@@ -558,100 +577,7 @@ pub async fn update_save(
         player_present_role_ids,
     );
 
-    // 1. 校验存档存在
-    SaveRepo::get_save_by_id(db, save_id)
-        .await
-        .map_err(|e| format!("查询存档失败: {}", e))?
-        .ok_or_else(|| format!("存档 {} 不存在", save_id))?;
-
-    // 复制截图到 screenshots 目录
-    if let Some(ref path) = screenshot_path {
-        let _ = save_screenshot_file(save_id, path).await;
-    }
-
-    let (mut lines, has_script) = {
-        let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
-    };
-    let baseline_hash = auto_save::hash_of_real_lines(&lines);
-
-    // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，
-    // 否则存档列表预览会剧透，读档时还得再截一次。
-    if has_script && let Some(anchor) = anchor.as_mut() {
-        anchor.truncate_to_read_position(&mut lines);
-    }
-
-    // 2. 同步台词（智能 diff）
-    let synced_ids = SaveRepo::sync_lines(db, save_id, &lines, false)
-        .await
-        .map_err(|e| format!("同步台词失败: {}", e))?;
-
-    {
-        let mut gs = service.game_status.lock().await;
-        if let Err(e) = gs.rebind_letters(db, save_id).await {
-            tracing::warn!("存档信纸同步失败: {e}");
-        }
-        gs.active_save_id = Some(save_id);
-        SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
-    }
-
-    // 4. 更新 GameStatus 快照（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
-    let mut snapshot = service.game_status.lock().await.to_snapshot();
-    if let Some(anchor) = anchor.as_ref() {
-        if let Some(bg) = anchor.background.as_ref() {
-            snapshot.background = bg.clone();
-        }
-        if let Some(ids) = anchor.present_role_ids.as_ref() {
-            snapshot.present_role_ids = ids.clone();
-        }
-    }
-    let snapshot_json =
-        serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
-    SaveRepo::update_save_status(db, save_id, &snapshot_json)
-        .await
-        .map_err(|e| format!("保存状态失败: {}", e))?;
-
-    // 5. 持久化 MemoryBank
-    let wrote_notes = service
-        .persist_memory_banks(save_id)
-        .await
-        .map_err(|e| format!("保存记忆库失败: {}", e))?;
-    if wrote_notes {
-        crate::achievements::spawn_unlock(&app, "memory_triggered");
-    }
-
-    // 6. 持久化剧本状态
-    let script_status_snapshot = service.game_status.lock().await.script_status.clone();
-    match script_status_snapshot {
-        Some(script_status) => {
-            let (script_folder, chapter, event_index, vars_json) =
-                resolve_script_progress(&script_status, anchor.as_ref());
-            let _ = SaveRepo::upsert_running_script(
-                db,
-                save_id,
-                &script_folder,
-                &vars_json,
-                &chapter,
-                event_index,
-            )
-            .await
-            .map_err(|e| eprintln!("[SAVE_WARN] update_save: 保存剧本状态失败: {}", e));
-        },
-        None => {
-            // 当前无剧本在跑：清掉该存档早年关联的旧进度行，避免读档误续跑已结束的剧本
-            if let Err(e) = SaveRepo::clear_running_script(db, save_id).await {
-                eprintln!("[SAVE_WARN] update_save: 清理旧剧本状态失败: {}", e);
-            }
-        },
-    }
-
-    drop(service);
-    state
-        .auto_save_manager
-        .lock()
-        .await
-        .set_baseline(baseline_hash);
-
+    write_manual_save(&app, ManualTarget::Update(save_id), screenshot_path, anchor).await?;
     Ok(())
 }
 

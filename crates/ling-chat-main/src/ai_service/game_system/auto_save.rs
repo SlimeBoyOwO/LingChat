@@ -198,56 +198,38 @@ impl AutoSaveManager {
             return Ok(());
         }
 
-        // 1. Compute current hash (returns None if there is no real dialogue)
-        let current_hash = self.compute_line_hash().await;
-
-        let current_hash = match current_hash {
-            Some(h) => h,
-            None => {
-                // 无真实对话（主菜单/仅人设/仅旁白）— 绝不覆盖旧档
-                return Ok(());
-            },
+        // 从同一份状态取出台词、画面和阅读位置，台词和快照写库期间释放游戏状态锁。
+        let ai_service = self.ai_service.clone();
+        let mut service = ai_service.lock().await;
+        let gs = service.game_status.lock().await;
+        let Some(current_hash) = hash_of_real_lines(&gs.line_list) else {
+            return Ok(());
         };
-
-        // 2. Skip if unchanged since last save
         if self.last_saved_hash == Some(current_hash) {
             return Ok(());
         }
-
-        // 3. 解析写目标（方案 A）：已绑档优先，否则解析自动存档位。
-        //    已存在的档位此刻只取 id 不写库：标题/主角/时间戳要等台词写成功之后再刷
-        //    （见 4b），否则写失败会把旧档刷新成"刚刚存过"的样子。
-        let (bound, mut lines, main_id, mut anchor) = {
-            let service = self.ai_service.lock().await;
-            let gs = service.game_status.lock().await;
-            let current_key = gs
-                .script_status
+        let bound = gs.active_save_id;
+        let main_id = gs.main_role_id;
+        let player_role_id = gs.player.player_role_id;
+        let mut lines = gs.line_list.clone();
+        let mut snapshot = gs.to_snapshot();
+        let script = gs.script_status.clone();
+        let mut anchor = gs.player_read_anchor.clone().filter(|anchor| {
+            script
                 .as_ref()
-                .map(|s| s.path_key().replace('\\', "/"));
-            // 锚点必须属于当前剧本，否则是上一局残留，忽略
-            let anchor = gs
-                .player_read_anchor
-                .clone()
-                .filter(|a| Some(a.script_key.clone()) == current_key);
-            (
-                gs.active_save_id,
-                gs.line_list.clone(),
-                gs.main_role_id,
-                anchor,
-            )
-        };
-        // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，避免列表预览剧透
-        if let Some(anchor) = anchor.as_mut() {
-            anchor.truncate_to_read_position(&mut lines);
-        }
-        let (save_id, bound_target) = self.resolve_save_target(bound, &lines).await?;
+                .is_some_and(|s| s.path_key().replace('\\', "/") == anchor.script_key)
+        });
+        drop(gs);
 
-        // 4. Perform the actual save
-        let mut service = self.ai_service.lock().await;
+        if let Some(anchor) = anchor.as_mut() {
+            anchor.apply_to_save(&mut lines, &mut snapshot);
+        }
+        let (save_id, bound_target) = self.resolve_save_target(bound, &lines, main_id).await?;
 
         // 4a. Sync lines (smart diff)。自动存档位只跟踪当前这一局，允许在无共同锚点
         //     （切过角色、开过新档）时整体接管重建，而不是永久拒绝写入。
-        let synced_ids = match SaveRepo::sync_lines(&self.db, save_id, &lines, true).await {
+        let synced_ids = match SaveRepo::sync_lines(&self.db, save_id, &lines, !bound_target).await
+        {
             Ok(ids) => ids,
             Err(e) => {
                 let _ = self.app.emit(
@@ -274,43 +256,26 @@ impl AutoSaveManager {
                 .map_err(|e| format!("设置主角失败: {}", e))?;
         }
 
-        // 4c. Set active save
+        // 玩家身份随本局保存，读档时不依赖当前全局偏好。
+        if player_role_id.is_some()
+            && let Err(e) =
+                SaveRepo::update_save_player_role(&self.db, save_id, player_role_id).await
         {
-            let mut gs = service.game_status.lock().await;
-            if let Err(e) = gs.rebind_letters(&self.db, save_id).await {
-                tracing::warn!("[AutoSave] 存档信纸同步失败: {e}");
-            }
-            gs.active_save_id = Some(save_id);
-            // 回填行 id：让后续锚点按 id 命中（重建人设行后仍能安全落档）。
-            SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
+            tracing::warn!("[AutoSave] 记录本局玩家角色失败: {e}");
         }
 
-        // 记录本局使用的玩家角色，否则读自动存档会沿用全局当前身份。
-        {
-            let player_role_id = service.game_status.lock().await.player.player_role_id;
-            if player_role_id.is_some()
-                && let Err(e) =
-                    SaveRepo::update_save_player_role(&self.db, save_id, player_role_id).await
-            {
-                tracing::warn!("[AutoSave] 记录本局玩家角色失败: {e}");
-            }
-        }
-
-        // 4d. Write GameStatus snapshot（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
-        let mut snapshot = service.game_status.lock().await.to_snapshot();
-        if let Some(anchor) = anchor.as_ref() {
-            if let Some(bg) = anchor.background.as_ref() {
-                snapshot.background = bg.clone();
-            }
-            if let Some(ids) = anchor.present_role_ids.as_ref() {
-                snapshot.present_role_ids = ids.clone();
-            }
-        }
         let snapshot_json =
             serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
         SaveRepo::update_save_status(&self.db, save_id, &snapshot_json)
             .await
             .map_err(|e| format!("保存状态失败: {}", e))?;
+
+        service
+            .game_status
+            .lock()
+            .await
+            .bind_saved_lines(&self.db, save_id, &synced_ids)
+            .await;
 
         // 4e. Persist memory banks
         let wrote_notes = service
@@ -322,8 +287,7 @@ impl AutoSaveManager {
         }
 
         // 4f. Persist script state (if running)
-        let script_status_snapshot = service.game_status.lock().await.script_status.clone();
-        match script_status_snapshot {
+        match script {
             Some(script_status) => {
                 // 只按玩家阅读锚点写进度；拿不到锚点就保持原进度行不动——
                 // 引擎位置是预生成跑到的位置，覆盖它会把玩家的真实恢复点推后。
@@ -401,14 +365,8 @@ impl AutoSaveManager {
     /// 起算进入新一局的冷却。主菜单进游戏、切角色、清空对话时调用，
     /// 冷却期内不给自动存档，让玩家有机会先从存档列表读回上一局的自动存档。
     pub fn arm_grace(&mut self) {
+        self.last_saved_hash = None;
         self.grace_until = Some(Instant::now() + Duration::from_secs(ENTER_GRACE_SECS));
-    }
-
-    /// Compute a hash of the current real-dialogue contents (see [`hash_of_real_lines`]).
-    async fn compute_line_hash(&self) -> Option<u64> {
-        let service = self.ai_service.lock().await;
-        let lines = &service.game_status.lock().await.line_list;
-        hash_of_real_lines(lines)
     }
 
     /// 解析自动存档写目标（方案 A）：已绑档优先——绑定档可安全写入时直接写用户
@@ -418,6 +376,7 @@ impl AutoSaveManager {
         &mut self,
         bound: Option<i32>,
         lines: &[GameLine],
+        main_id: Option<i32>,
     ) -> Result<(i32, bool), String> {
         if let Some(id) = bound {
             let ok = SaveRepo::can_sync_into(&self.db, id, lines)
@@ -427,13 +386,13 @@ impl AutoSaveManager {
                 return Ok((id, true));
             }
         }
-        Ok((self.resolve_slot().await?, false))
+        Ok((self.resolve_slot(main_id).await?, false))
     }
 
     /// 解析自动存档位：已有档位直接返回其 id，不动它的任何元数据（标题、主角、
     /// 时间戳统一由写台词成功后的 `perform_save` 4b 刷新）；没有档位则新建一位，
     /// 并写好标题与主角，保证刚建的空档也能被正常读回。
-    async fn resolve_slot(&mut self) -> Result<i32, String> {
+    async fn resolve_slot(&mut self, main_id: Option<i32>) -> Result<i32, String> {
         // 按标题前缀找已有自动存档位
         if let Ok(Some(existing)) =
             SaveRepo::find_save_by_title_prefix(&self.db, AUTO_SAVE_PREFIX).await
@@ -443,11 +402,6 @@ impl AutoSaveManager {
         }
 
         // 新建档位：标题带当前时间，主角取当前主角色
-        let main_id = {
-            let service = self.ai_service.lock().await;
-            let gs = service.game_status.lock().await;
-            gs.main_role_id
-        };
         let title = format!(
             "{} {}",
             AUTO_SAVE_PREFIX,

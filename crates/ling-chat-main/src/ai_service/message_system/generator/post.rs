@@ -71,7 +71,12 @@ impl MessageGenerator {
             SpeakerView::capture(&gs, god.config_snapshot().recent_window)
         };
 
-        let decision = god_speaker::decide_next_speaker(god, &view, &self.deps.app).await?;
+        // 停止时优先交还玩家，让回滚无需等待下一位说话人的选角结果。
+        let decision = tokio::select! {
+            biased;
+            _ = self.deps.cancel_token.cancelled() => return Ok((false, 0)),
+            result = god_speaker::decide_next_speaker(god, &view, &self.deps.app) => result?,
+        };
         if decision.role_id == 0 {
             // 交还玩家
             return Ok((false, 0));
