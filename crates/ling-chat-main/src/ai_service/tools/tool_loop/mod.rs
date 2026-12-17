@@ -24,7 +24,9 @@ use crate::ai_service::message_system::producer::{PresentationChunk, Presentatio
 use crate::ai_service::types::{LlmMessage, ToolDefinition};
 use crate::utils::prompt::{ReplyLengthMode, scan_reply_shape};
 
-use super::events::{ToolCallProgressEndGuard, emit_tool_call_progress_event};
+use super::events::{
+    ToolCallProgressEndGuard, emit_server_tool_result, emit_tool_call_progress_event,
+};
 use super::registry::ToolRegistry;
 use execute::BatchEnv;
 use toolset::Toolset;
@@ -192,6 +194,9 @@ pub async fn stream_with_tool_loop(
             while let Some(chunk) = response_stream.next().await {
                 match chunk? {
                     LlmChunk::ToolCalls(calls) => tool_calls.extend(calls),
+                    LlmChunk::ServerToolResult { call, result } => {
+                        emit_server_tool_result(&app, &call, &result);
+                    }
                     LlmChunk::ToolCallProgress { name, chars } => {
                         // 参数生成进度直接转为前端事件，不进正文流
                         emit_tool_call_progress_event(&app, &name, chars);

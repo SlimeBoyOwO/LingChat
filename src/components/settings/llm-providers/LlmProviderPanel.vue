@@ -89,7 +89,7 @@
 
           <GlassRow :title="$t('settings.llmProviders.form.modelName')" stack>
             <input
-              v-if="!hasModelDiscovery"
+              v-if="!catalogAuth"
               v-model="editing.model"
               type="text"
               class="stage-field"
@@ -106,10 +106,7 @@
                   v-model="editing.model"
                   class="stage-field min-w-0 flex-1 cursor-pointer"
                 >
-                  <option
-                    v-if="capabilities.modelDiscovery && editing.model && !selectedModel"
-                    :value="editing.model"
-                  >
+                  <option v-if="editing.model && !selectedModel" :value="editing.model">
                     {{ editing.model }}
                   </option>
                   <option v-for="model in availableModels" :key="model.id" :value="model.id">
@@ -126,7 +123,7 @@
                   type="text"
                   class="stage-field min-w-0 flex-1"
                   :placeholder="modelPlaceholder"
-                  @input="clearDiscoveredEffort"
+                  @input="editing.reasoning_effort = null"
                 />
                 <button
                   type="button"
@@ -168,14 +165,14 @@
             </select>
           </GlassRow>
           <GlassRow
-            v-else-if="capabilities.modelDiscovery && selectedModel"
+            v-else-if="selectedModel"
             :title="$t('settings.llmProviders.form.reasoningEffort')"
             :desc="$t('settings.llmProviders.form.effortUnavailable')"
           />
 
           <!-- API Key（Codex 走 OAuth 订阅登录，无需 API Key） -->
           <GlassRow
-            v-if="editing.provider !== 'codex'"
+            v-if="catalogAuth !== 'oauth'"
             :title="$t('settings.llmProviders.form.apiKey')"
             stack
           >
@@ -187,7 +184,7 @@
                 autocomplete="off"
                 spellcheck="false"
                 class="stage-field pe-11"
-                @input="resetDiscoveredModels"
+                @input="resetModelList"
                 @change="autoDiscoverModels"
               />
               <button
@@ -271,14 +268,13 @@
             </div>
           </GlassRow>
 
-          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.baseUrl')" stack>
+          <GlassRow v-if="!fixedEndpoint" :title="$t('settings.llmProviders.form.baseUrl')" stack>
             <input
               v-model="editing.base_url"
               type="text"
               class="stage-field"
-              :placeholder="presetBaseUrl"
-              @input="resetDiscoveredModels"
-              @change="autoDiscoverModels"
+              :placeholder="providerPreset?.base_url || 'https://api.deepseek.com'"
+              @input="resetModelList"
             />
           </GlassRow>
         </GlassSection>
@@ -326,10 +322,7 @@
           </GlassRow>
 
           <!-- 仅手动配置的提供商在这里使用通用思考等级。 -->
-          <GlassRow
-            v-if="!hasModelDiscovery"
-            :title="$t('settings.llmProviders.form.thinkingLevel')"
-          >
+          <GlassRow v-if="!catalogAuth" :title="$t('settings.llmProviders.form.thinkingLevel')">
             <select
               v-model="editing.reasoning_effort"
               :disabled="!editing.enable_thinking"
@@ -491,7 +484,7 @@ import {
   type CodexAuthStatus,
   type DeviceLoginStart,
 } from "@/api/services/codex";
-import { llmPresets as presets, capabilitiesFor, type LlmPreset } from "@/constants/llm-presets";
+import { llmPresets as presets, modelCatalogAuth, type LlmPreset } from "@/constants/llm-presets";
 import ProviderPanelHeader from "./ProviderPanelHeader.vue";
 import { scrollAreaClass, type ProviderPanel } from "./shared";
 
@@ -507,7 +500,6 @@ const showApiKey = ref(false);
 const saveMessage = ref("");
 const saveError = ref(false);
 const lmstudioAutoFilled = ref(false);
-const kimicodeAutoFilled = ref(false);
 const availableModels = ref<LlmModelInfo[]>([]);
 const loadingModels = ref(false);
 let modelRequestId = 0;
@@ -561,32 +553,22 @@ function emptyProvider(): LlmProviderConfig {
 
 const audioCapable = computed(() => ["openai", "lmstudio", "gemini"].includes(editing.provider));
 
-// OAuth 订阅类提供商（Kimi Code / OpenAI Codex）：免填 base_url，模型走自动发现
-const isOAuthProvider = computed(
+const fixedEndpoint = computed(
   () => editing.provider === "kimicode" || editing.provider === "codex",
 );
-// 提供商差异统一走能力表（constants/llm-presets.ts），组件不再按提供商名字写分支
-const capabilities = computed(() => capabilitiesFor(editing.provider));
-const hasModelDiscovery = computed(
-  () => isOAuthProvider.value || capabilities.value.modelDiscovery,
-);
-// 获取模型前必须先填 Key 的提供商：空 Key 时禁用刷新并给出提示
+const catalogAuth = computed(() => modelCatalogAuth[editing.provider]);
 const discoveryBlockedByKey = computed(
-  () => capabilities.value.discoveryRequiresKey && !editing.api_key.trim(),
+  () => catalogAuth.value === "apiKey" && !editing.api_key.trim(),
 );
-// 预设的默认地址（无预设时回退 DeepSeek 官方地址）
-const presetBaseUrl = computed(
-  () =>
-    presets.find((preset) => preset.provider === editing.provider)?.base_url ||
-    "https://api.deepseek.com",
+const providerPreset = computed(() =>
+  presets.find((preset) => preset.provider === editing.provider),
 );
 const selectedModel = computed(() =>
   availableModels.value.find((model) => model.id === editing.model),
 );
 const modelPlaceholder = computed(() => {
-  if (editing.provider === "codex") return "gpt-5.6-sol";
   if (editing.provider === "kimicode") return "kimi-for-coding";
-  return t("settings.llmProviders.form.modelPlaceholderDefault");
+  return providerPreset.value?.model || t("settings.llmProviders.form.modelPlaceholderDefault");
 });
 const invalidCodexVersion = computed(() => {
   if (editing.provider !== "codex") return false;
@@ -594,11 +576,9 @@ const invalidCodexVersion = computed(() => {
   return version !== "" && version.toLowerCase() !== "auto" && !/^\d+\.\d+\.\d+$/.test(version);
 });
 
-// 推理深度档位完全由模型声明的 think_efforts.valid_efforts 驱动：
-// 列表非空时按其渲染档位；为空（思考常开、不可调档）或列表尚未加载时不显示
-const reasoningEffortOptions = computed<string[]>(() => {
-  return selectedModel.value?.think_efforts?.valid_efforts ?? [];
-});
+const reasoningEffortOptions = computed(
+  () => selectedModel.value?.think_efforts?.valid_efforts ?? [],
+);
 const showReasoningEffort = computed(() => reasoningEffortOptions.value.length > 0);
 const reasoningDefaultLabel = computed(() => {
   const label = t("settings.llmProviders.form.reasoningDefault");
@@ -606,7 +586,7 @@ const reasoningDefaultLabel = computed(() => {
   return effort ? `${label} · ${effortLabel(effort)}` : label;
 });
 
-// 非 OAuth 提供商的思考等级固定档位（仅开启思考模式时生效）
+// 手动配置的思考等级仅在开启思考模式时生效。
 const thinkingLevelOptions = ["low", "medium", "high", "xhigh", "max"];
 
 function effortLabel(effort: string): string {
@@ -622,22 +602,17 @@ function effortLabel(effort: string): string {
   return labels[effort] ?? effort;
 }
 
-// 切到不可调档的模型/提供商，或已选档位不在新模型的档位列表中时清空，避免残留值发往其他模型；
-// OAuth 模型列表尚未加载时无法判断能力，先保留已配置值
-watch(
-  [() => editing.provider, () => editing.model, reasoningEffortOptions],
-  ([, model], [, previousModel]) => {
-    if (hasModelDiscovery.value && availableModels.value.length === 0) return;
-    const options = hasModelDiscovery.value ? reasoningEffortOptions.value : thinkingLevelOptions;
-    if (capabilities.value.modelDiscovery && !options.length && model === previousModel) return;
-    if (
-      !options.length ||
-      (editing.reasoning_effort && !options.includes(editing.reasoning_effort))
-    ) {
-      editing.reasoning_effort = null;
-    }
-  },
-);
+// 目录未加载或档位暂时不可用时，刷新同一模型保留已保存的档位。
+watch([() => editing.model, reasoningEffortOptions], ([model, efforts], [previousModel]) => {
+  if (!editing.reasoning_effort) return;
+  if (
+    catalogAuth.value &&
+    (!availableModels.value.length || (!efforts.length && model === previousModel))
+  )
+    return;
+  const options = catalogAuth.value ? efforts : thinkingLevelOptions;
+  if (!options.includes(editing.reasoning_effort)) editing.reasoning_effort = null;
+});
 
 function resetModelList() {
   modelRequestId++;
@@ -647,25 +622,21 @@ function resetModelList() {
   modelsError.value = false;
 }
 
-function resetDiscoveredModels() {
-  if (capabilities.value.modelDiscovery) resetModelList();
-}
-
-function clearDiscoveredEffort() {
-  if (capabilities.value.modelDiscovery) editing.reasoning_effort = null;
-}
-
 function autoDiscoverModels() {
-  if (capabilities.value.modelDiscovery && editing.api_key.trim()) void fetchProviderModels();
+  if (catalogAuth.value) void fetchProviderModels();
+  if (editing.provider === "codex") void refreshCodexStatus();
 }
 
 function setProvider(provider: string) {
-  if (
-    provider !== editing.provider &&
-    (capabilitiesFor(provider).clearKeyOnSwitch || capabilities.value.clearKeyOnSwitch)
-  ) {
+  resetModelList();
+  if (provider !== editing.provider) {
+    if (catalogAuth.value) {
+      editing.model = "";
+      editing.base_url = "";
+    }
     editing.api_key = "";
     editing.reasoning_effort = null;
+    showApiKey.value = false;
   }
   editing.provider = provider;
 }
@@ -681,22 +652,16 @@ function isPresetActive(preset: LlmPreset) {
 function applyPreset(preset: LlmPreset) {
   editing.label = preset.label;
   setProvider(preset.provider);
+  if (editing.base_url !== preset.base_url) editing.api_key = "";
   editing.model = preset.model;
   editing.base_url = preset.base_url;
   lmstudioAutoFilled.value = false;
-  kimicodeAutoFilled.value = false;
-  resetModelList();
-  if (preset.provider === "codex") {
-    fetchProviderModels();
-    refreshCodexStatus();
-  }
   autoDiscoverModels();
 }
 
 // LM Studio 本质是 OpenAI 协议，这里只帮用户预填默认地址和假 key
 function onProviderChange(event: Event) {
   setProvider((event.target as HTMLSelectElement).value);
-  resetModelList();
   if (editing.provider === "deepseek") {
     editing.model = "deepseek-flash";
     editing.base_url = "https://api.deepseek.com";
@@ -707,32 +672,14 @@ function onProviderChange(event: Event) {
   } else if (editing.provider === "kimicode") {
     editing.model = "kimi-for-coding";
     editing.base_url = "https://api.kimi.com/coding";
-    kimicodeAutoFilled.value = true;
-  } else if (capabilities.value.modelDiscovery) {
-    // 在线发现模型的提供商：预填预设默认值（模型留空待发现），地址取预设
-    const preset = presets.find((item) => item.provider === editing.provider);
-    editing.model = preset?.model ?? "";
-    editing.base_url = preset?.base_url ?? "";
-  } else if (editing.provider === "codex") {
-    // Codex：OAuth 订阅，无需 key/base_url；模型从登录账号在线发现
-    editing.model = "gpt-5.6-sol";
-    editing.base_url = "";
-    editing.api_key = "";
-    fetchProviderModels();
-    refreshCodexStatus();
-  } else {
-    // 仅清除自动填入的默认值，不误伤用户手写的相同值
-    if (lmstudioAutoFilled.value) {
-      if (editing.base_url === "http://localhost:1234/v1") editing.base_url = "";
-      if (editing.api_key === "sk-lingchat70") editing.api_key = "";
-      lmstudioAutoFilled.value = false;
-    }
-    if (kimicodeAutoFilled.value) {
-      if (editing.model === "kimi-for-coding") editing.model = "";
-      if (editing.base_url === "https://api.kimi.com/coding") editing.base_url = "";
-      kimicodeAutoFilled.value = false;
-    }
+  } else if (catalogAuth.value) {
+    editing.model = providerPreset.value?.model ?? "";
+    editing.base_url = providerPreset.value?.base_url ?? "";
+  } else if (lmstudioAutoFilled.value) {
+    if (editing.base_url === "http://localhost:1234/v1") editing.base_url = "";
+    lmstudioAutoFilled.value = false;
   }
+  autoDiscoverModels();
 }
 
 async function saveCurrent() {
@@ -776,10 +723,9 @@ async function fetchProviderModels() {
     const models = await listLlmModels({ ...editing }, version);
     if (requestId !== modelRequestId) return;
     availableModels.value = models;
-    if (
-      !editing.model.trim() ||
-      (!capabilities.value.modelDiscovery && !models.some((model) => model.id === editing.model))
-    ) {
+    const saved = props.panel.kind === "edit" ? props.panel.provider : null;
+    const isSavedModel = saved?.provider === editing.provider && saved.model === editing.model;
+    if (!editing.model.trim() || (!isSavedModel && !selectedModel.value && fixedEndpoint.value)) {
       editing.model = models[0]?.id ?? editing.model;
     }
     modelsMessage.value = t("settings.llmProviders.msg.modelsFetched", { count: models.length });
@@ -905,13 +851,7 @@ if (props.panel.kind === "edit") {
   const source = props.panel.provider;
   Object.assign(editing, source ?? { category: props.panel.category });
   codexClientVersion.value = source ? (store.codexClientVersions[source.id] ?? "") : "";
-  // Kimi Code 已有密钥时自动拉取模型列表，以便按模型能力显示推理深度
-  if (editing.provider === "kimicode" && editing.api_key.trim()) fetchProviderModels();
   autoDiscoverModels();
-  if (editing.provider === "codex") {
-    fetchProviderModels();
-    refreshCodexStatus();
-  }
 }
 
 onUnmounted(() => {

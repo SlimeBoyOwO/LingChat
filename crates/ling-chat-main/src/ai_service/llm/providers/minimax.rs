@@ -1,28 +1,40 @@
 //! MiniMax Anthropic 兼容端点与官方模型目录。
 
+mod search;
+
 use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use async_trait::async_trait;
+use genai::adapter::AdapterKind;
+use genai::chat::ChatOptions;
+use genai::resolver::{AuthData, Endpoint};
+use genai::{Client as GenaiClient, ServiceTarget};
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::json;
 
-use crate::ai_service::llm::provider::{LlmModelInfo, ThinkEffortsInfo};
+use super::GenaiProvider;
+use crate::ai_service::llm::provider::ThinkEffortsInfo;
+use crate::ai_service::llm::{
+    ChunkStream, ConversationTag, LlmConfig, LlmModelInfo, LlmProvider, LlmResponseWithTools,
+};
+use crate::ai_service::types::{LlmMessage, ToolDefinition};
 
 const DEFAULT_BASE: &str = "https://api.minimax.cn/anthropic/v1";
-const CHAT_SCHEMA: &str =
-    "https://platform.minimax.cn/docs/api-reference/text/api/openapi-chat-anthropic.json";
+const MODEL_MATRIX: &str = "https://platform.minimax.cn/docs/guides/text-models-matrix.md";
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(12);
 
-pub(super) struct MiniMaxApi {
-    pub base_url: String,
-    pub api_key: String,
+pub struct MiniMaxProvider {
+    chat: GenaiProvider,
+    endpoint: Url,
+    api_key: String,
 }
 
-impl MiniMaxApi {
-    pub fn new(base: &str, api_key: &str) -> Result<Self> {
-        let mut endpoint = parse_endpoint(base).context("MiniMax API 地址无效")?;
+impl MiniMaxProvider {
+    pub fn new(cfg: &LlmConfig, http: Client) -> Result<Self> {
+        let mut endpoint = parse_endpoint(&cfg.base_url).context("MiniMax API 地址无效")?;
         let path = endpoint.path().trim_end_matches('/');
         if is_official(&endpoint) && matches!(path, "" | "/anthropic" | "/v1") {
             endpoint.set_path("/anthropic/v1/");
@@ -30,36 +42,47 @@ impl MiniMaxApi {
             let path = format!("{path}/");
             endpoint.set_path(&path);
         }
+        let api_key = cfg.api_key.trim().to_owned();
+        let key = api_key.clone();
+        let base = endpoint.to_string();
+        let mut body = json!({});
+        let effort = cfg
+            .reasoning_effort
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(effort) = effort {
+            body["output_config"] = json!({ "effort": effort });
+        }
+        if cfg.enable_thinking || effort.is_some() {
+            body["thinking"] = json!({ "type": "adaptive" });
+        }
+        let client = GenaiClient::builder()
+            .with_reqwest(http)
+            .with_adapter_kind(AdapterKind::MiniMax)
+            .with_auth_resolver_fn(move |_| Ok(Some(AuthData::from_single(key))))
+            .with_service_target_resolver_fn(move |mut target: ServiceTarget| {
+                target.endpoint = Endpoint::from_owned(base);
+                Ok(target)
+            })
+            .with_chat_options(ChatOptions::default().with_extra_body(body))
+            .build()?;
         Ok(Self {
-            base_url: endpoint.to_string(),
-            api_key: api_key.trim().to_owned(),
+            chat: GenaiProvider::from_client(cfg, client),
+            endpoint,
+            api_key,
         })
     }
 
-    pub async fn list_models(&self, http: &Client) -> Result<Vec<LlmModelInfo>> {
-        ensure!(!self.api_key.is_empty(), "请先填写 MiniMax API 密钥");
-        if official_api_origin(&self.base_url).is_none() {
-            return self.fetch_catalog(http).await;
-        }
-        let (models, capabilities) =
-            tokio::join!(self.fetch_catalog(http), fetch_capabilities(http));
-        let mut models = models?;
-        match capabilities {
-            Ok(schema) => apply_effort_schema(&schema, &mut models),
-            Err(error) => tracing::warn!("读取 MiniMax 官方推理档位失败：{error:#}"),
-        }
-        Ok(models)
-    }
-
     async fn fetch_catalog(&self, http: &Client) -> Result<Vec<LlmModelInfo>> {
-        let url = format!("{}models", self.base_url);
+        let url = self.endpoint.join("models")?;
         let mut models = Vec::new();
         let mut seen_models = HashSet::new();
         let mut seen_cursors = HashSet::new();
         let mut after_id = None;
         for _ in 0..20 {
             let mut request = http
-                .get(&url)
+                .get(url.clone())
                 .bearer_auth(&self.api_key)
                 .header("anthropic-version", "2023-06-01")
                 .query(&[("limit", "100")])
@@ -104,6 +127,90 @@ impl MiniMaxApi {
     }
 }
 
+#[async_trait]
+impl LlmProvider for MiniMaxProvider {
+    async fn list_models(&self, http: &Client) -> Result<Vec<LlmModelInfo>> {
+        ensure!(!self.api_key.is_empty(), "请先填写 MiniMax API 密钥");
+        if !is_official(&self.endpoint) {
+            return self.fetch_catalog(http).await;
+        }
+        let matrix = async {
+            http.get(MODEL_MATRIX)
+                .timeout(CATALOG_TIMEOUT)
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await
+        };
+        let (models, matrix) = tokio::join!(self.fetch_catalog(http), matrix);
+        let mut models = models?;
+        match matrix {
+            Ok(text) => apply_efforts(&text, &mut models),
+            Err(error) => tracing::warn!("读取 MiniMax 官方推理档位失败：{error:#}"),
+        }
+        Ok(models)
+    }
+
+    async fn complete(
+        &self,
+        http: &Client,
+        messages: &[LlmMessage],
+        tag: Option<&ConversationTag>,
+    ) -> Result<String> {
+        self.chat.complete(http, messages, tag).await
+    }
+
+    async fn complete_stream(
+        &self,
+        http: &Client,
+        messages: &[LlmMessage],
+        tag: Option<&ConversationTag>,
+    ) -> Result<ChunkStream> {
+        self.chat.complete_stream(http, messages, tag).await
+    }
+
+    fn supports_streaming_tools(&self) -> bool {
+        true
+    }
+
+    async fn complete_stream_with_tools(
+        &self,
+        http: &Client,
+        messages: &[LlmMessage],
+        tools: &[ToolDefinition],
+        tool_choice: Option<&str>,
+        tag: Option<&ConversationTag>,
+    ) -> Result<ChunkStream> {
+        if !tools.iter().any(|tool| tool.function.name == "web_search") {
+            return self
+                .chat
+                .complete_stream_with_tools(http, messages, tools, tool_choice, tag)
+                .await;
+        }
+        let options = self.chat.build_chat_options(tool_choice, tag);
+        let (options, results) = search::subscribe(options);
+        let stream = self
+            .chat
+            .complete_stream_inner(messages, Some(tools), options)
+            .await?;
+        Ok(search::with_results(stream, results))
+    }
+
+    async fn complete_with_tools(
+        &self,
+        http: &Client,
+        messages: &[LlmMessage],
+        tools: &[ToolDefinition],
+        tool_choice: Option<&str>,
+        tag: Option<&ConversationTag>,
+    ) -> Result<LlmResponseWithTools> {
+        self.chat
+            .complete_with_tools(http, messages, tools, tool_choice, tag)
+            .await
+    }
+}
+
 #[derive(Deserialize)]
 struct ModelsPage {
     data: Vec<ModelRecord>,
@@ -145,69 +252,49 @@ pub(crate) fn official_api_origin(base: &str) -> Option<Url> {
     Some(url)
 }
 
-async fn fetch_capabilities(http: &Client) -> Result<Value> {
-    Ok(http
-        .get(CHAT_SCHEMA)
-        .timeout(CATALOG_TIMEOUT)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?)
-}
-
 fn inline_code(text: &str) -> impl Iterator<Item = &str> {
     text.split('`').skip(1).step_by(2)
 }
 
-fn apply_effort_schema(schema: &Value, models: &mut [LlmModelInfo]) {
-    let Some(config) =
-        schema.pointer("/components/schemas/CreateMessageReq/properties/output_config")
+/// 官方参数表的同一行可对应多个模型，档位列表和默认值各占一行。
+fn apply_efforts(matrix: &str, models: &mut [LlmModelInfo]) {
+    let Some(table) = matrix
+        .split("</table>")
+        .find(|t| t.contains("`output_config.effort`"))
     else {
-        tracing::warn!("MiniMax OpenAPI 缺少 output_config");
+        tracing::warn!("MiniMax 模型对比表缺少推理档位");
         return;
     };
-    let effort = &config["properties"]["effort"];
-    let valid_efforts: Vec<_> = effort["enum"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_owned)
-        .collect();
-    // OpenAPI 用 enum 声明档位，在 output_config 说明中标明可调档的模型。
-    let supported = config["description"]
-        .as_str()
-        .and_then(|text| text.split_once("通过 `effort` 调节 "))
-        .and_then(|(_, text)| text.split_once(" 的思考深度"))
-        .map(|(text, _)| text);
-    let Some(supported) = supported.filter(|_| !valid_efforts.is_empty()) else {
-        tracing::warn!("MiniMax OpenAPI 未公布可用推理档位");
-        return;
-    };
-    let supported: HashSet<_> = inline_code(supported).collect();
-    let defaults = effort["description"].as_str().unwrap_or("");
-    for model in models
-        .iter_mut()
-        .filter(|model| supported.contains(model.id.as_str()))
-    {
-        let default_effort = effort["default"].as_str().or_else(|| {
-            defaults.lines().find_map(|line| {
-                let (names, detail) = line.split_once('：')?;
-                if !inline_code(names).any(|id| id == model.id) {
-                    return None;
-                }
-                let (_, value) = detail.split_once("默认为 ")?;
-                inline_code(value).next()
-            })
-        });
-        model.supports_reasoning = true;
-        model.think_efforts = Some(ThinkEffortsInfo {
-            default_effort: default_effort
-                .filter(|value| valid_efforts.iter().any(|effort| effort == value))
-                .map(str::to_owned),
-            valid_efforts: valid_efforts.clone(),
-        });
+    for row in table.split("</tr>") {
+        let mut cells = row
+            .split("<td>")
+            .skip(1)
+            .filter_map(|cell| cell.split_once("</td>").map(|(text, _)| text.trim()));
+        let (Some(names), Some(_), Some(effort)) = (cells.next(), cells.next(), cells.next())
+        else {
+            continue;
+        };
+        let mut lines = effort.lines();
+        let valid_efforts: Vec<_> = inline_code(lines.next().unwrap_or_default())
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase()))
+            .map(str::to_owned)
+            .collect();
+        if valid_efforts.is_empty() {
+            continue;
+        }
+        let default_effort = lines
+            .flat_map(inline_code)
+            .find(|v| valid_efforts.iter().any(|e| e == v))
+            .map(str::to_owned);
+        let info = ThinkEffortsInfo {
+            valid_efforts,
+            default_effort,
+        };
+        for id in inline_code(names) {
+            if let Some(model) = models.iter_mut().find(|m| m.id == id) {
+                model.supports_reasoning = true;
+                model.think_efforts = Some(info.clone());
+            }
+        }
     }
 }

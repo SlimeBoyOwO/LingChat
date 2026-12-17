@@ -5,8 +5,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{SEARCH_TIMEOUT, WebSearchTool, classify_request_error};
+use crate::ai_service::llm::minimax_api_origin;
 use crate::ai_service::llm::provider_config::{LlmProviderConfig, resolve_chat_provider};
-use crate::ai_service::llm::providers::minimax::official_api_origin;
 use crate::ai_service::tools::executor::{ToolContext, ToolError, ToolResult};
 use crate::ai_service::tools::settings::WebSearchSettings;
 
@@ -29,7 +29,7 @@ struct SearchResult {
     date: Option<String>,
 }
 
-/// 凭据：优先用搜索设置里的通用 API Key；留空时复用当前官方 MiniMax 对话凭据（与 kimi 同款）。
+/// 独立密钥优先，只复用官方站点的对话凭据。
 fn credentials(
     context: &ToolContext,
     config: &WebSearchSettings,
@@ -44,7 +44,7 @@ fn credentials(
         if !profile.provider.eq_ignore_ascii_case("minimax") || key.is_empty() {
             return None;
         }
-        let origin = official_api_origin(&profile.base_url)?;
+        let origin = minimax_api_origin(&profile.base_url)?;
         Some((origin, key.to_owned()))
     };
     if let Some(app) = context.app.as_ref()
@@ -53,7 +53,7 @@ fn credentials(
         return Ok(credential);
     }
     if !manual_key.is_empty()
-        && let Some(origin) = official_api_origin("")
+        && let Some(origin) = minimax_api_origin("")
     {
         return Ok((origin, manual_key.to_owned()));
     }

@@ -23,11 +23,6 @@ pub fn set_app_handle(handle: AppHandle) {
     let _ = APP_HANDLE.set(handle);
 }
 
-/// 取启动时登记的宿主句柄：供拿不到 AppHandle 的深层模块（如 LLM 原始帧观察）发前端事件。
-pub fn app_handle() -> Option<AppHandle> {
-    APP_HANDLE.get().cloned()
-}
-
 /// Returns all buffered log entries (up to 2000) from program start.
 #[tauri::command]
 pub fn get_log_history() -> Vec<LogEntry> {

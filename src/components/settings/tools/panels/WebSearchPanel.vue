@@ -9,8 +9,9 @@
 
     <GlassRow :title="t('ui.toolCalls.provider')">
       <select
-        v-model="settings.web_search.provider"
+        :value="settings.web_search.provider"
         class="stage-field w-auto min-w-48 cursor-pointer py-2"
+        @change="changeProvider"
       >
         <option value="keenable">{{ t("ui.toolCalls.providerKeenable") }}</option>
         <option value="kimi">Kimi /search</option>
@@ -29,7 +30,7 @@
       </p>
       <input
         v-else
-        v-model="searchApiKey"
+        v-model="settings.web_search.api_key"
         type="password"
         autocomplete="off"
         :placeholder="apiKeyPlaceholder"
@@ -111,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { LoaderCircle, Search } from "@lucide/vue";
 import { testWebSearch, type ToolSettings } from "@/api/services/tool-settings";
@@ -127,10 +128,6 @@ const store = useToolSettingsStore();
 const android = isAndroid();
 const testing = ref(false);
 const { status, show: showStatus } = useTransientStatus(5000, "var(--improved)");
-const searchApiKey = computed({
-  get: () => settings.value.web_search.api_key,
-  set: (key: string) => (settings.value.web_search.api_key = key),
-});
 
 const apiKeyPlaceholder = computed(() => {
   const provider = settings.value.web_search.provider;
@@ -150,13 +147,14 @@ const providerHint = computed(() => {
   return undefined;
 });
 
-// DeepSeek / Keenable 使用官方搜索端点，base_url 对它们是无效字段，切过去就清掉。
-watch(
-  () => settings.value.web_search.provider,
-  (provider) => {
-    if (provider === "deepseek" || provider === "keenable") settings.value.web_search.base_url = "";
-  },
-);
+function changeProvider(event: Event) {
+  const search = settings.value.web_search;
+  const provider = (event.target as HTMLSelectElement).value;
+  if (search.provider === provider) return;
+  search.api_key = "";
+  search.provider = provider;
+  if (provider === "deepseek" || provider === "keenable") search.base_url = "";
+}
 
 async function runTest() {
   if (testing.value) return;

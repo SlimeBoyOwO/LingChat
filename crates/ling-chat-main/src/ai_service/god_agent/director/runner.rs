@@ -89,6 +89,9 @@ impl DirectorAgent {
                                         let _ = channel.send(DirectorAgentEvent::Reasoning { content: r });
                                     }
                                     LlmChunk::ToolCalls(list) => calls.extend(list),
+                                    LlmChunk::ServerToolResult { call, result } => {
+                                        crate::ai_service::tools::events::emit_server_tool_result(&app, &call, &result);
+                                    }
                                     LlmChunk::ToolCallProgress { .. } => {}
                                     LlmChunk::StreamEnd { usage: end, .. } => usage = end,
                                 },

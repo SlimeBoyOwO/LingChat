@@ -208,7 +208,7 @@ pub struct WebSearchSettings {
     /// "keenable"（Keenable 联网搜索；API Key 为空时走免费公共端点）
     /// "custom"（用户配置的 Kimi /search 兼容端点）
     pub provider: String,
-    /// API Key（Bearer 认证）；minimax 留空时复用当前官方 MiniMax 对话凭据。
+    /// API Key（Bearer 认证）。
     pub api_key: String,
     /// 搜索端点（bocha/deepseek/kimi 固定走官方端点，不读此字段；仅 custom 模式需要）。
     pub base_url: String,
@@ -592,29 +592,7 @@ impl ToolSettingsFile {
         settings.save(data_dir)?;
         Ok(settings)
     }
-}
 
-/// 旧版网页搜索把 MiniMax 订阅 Key 存在专属字段 minimax_api_key：
-/// 提供商为 minimax 且通用 api_key 为空时搬入通用字段，避免旧配置升级后丢凭据。
-fn migrate_legacy_minimax_search_key(text: &str, settings: &mut WebSearchSettings) {
-    if !settings.provider.eq_ignore_ascii_case("minimax") || !settings.api_key.trim().is_empty() {
-        return;
-    }
-    let Ok(value) = toml::from_str::<toml::Value>(text) else {
-        return;
-    };
-    let legacy = value
-        .get("web_search")
-        .and_then(|section| section.get("minimax_api_key"))
-        .and_then(toml::Value::as_str)
-        .map(str::trim)
-        .filter(|key| !key.is_empty());
-    if let Some(key) = legacy {
-        settings.api_key = key.to_owned();
-    }
-}
-
-impl ToolSettingsFile {
     /// 原子写入 `data/tool_settings.toml`。
     fn save(&self, data_dir: &Path) -> Result<()> {
         let path = data_dir.join(SETTINGS_FILE_NAME);
@@ -675,6 +653,22 @@ fn dedup_tools(list: &[String], allowed: Option<&[&str]>) -> Vec<String> {
         .collect()
 }
 
+/// 旧版同时保存两套凭据，独立字段留空表示复用对话密钥，通用字段可能属于其他供应商。
+fn migrate_legacy_minimax_search_key(text: &str, settings: &mut WebSearchSettings) {
+    if !settings.provider.eq_ignore_ascii_case("minimax") || !text.contains("minimax_api_key") {
+        return;
+    }
+    let Ok(value) = toml::from_str::<toml::Value>(text) else {
+        return;
+    };
+    if let Some(search) = value.get("web_search")
+        && let Some(key) = search.get("minimax_api_key").and_then(toml::Value::as_str)
+        && (settings.api_key.trim().is_empty() || search.get("minimax_provider_id").is_some())
+    {
+        settings.api_key = key.trim().to_owned();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -733,7 +727,6 @@ mod tests {
         migrate_legacy_minimax_search_key(text, &mut settings);
         assert_eq!(settings.api_key, "sk-legacy");
 
-        // 通用字段已有值时不覆盖；非 minimax 提供商不搬移。
         let mut filled = WebSearchSettings {
             provider: "minimax".into(),
             api_key: "sk-current".into(),
@@ -741,6 +734,9 @@ mod tests {
         };
         migrate_legacy_minimax_search_key(text, &mut filled);
         assert_eq!(filled.api_key, "sk-current");
+        let old = "[web_search]\nminimax_provider_id = \"\"\nminimax_api_key = \"\"\napi_key = \"sk-other\"\n";
+        migrate_legacy_minimax_search_key(old, &mut filled);
+        assert!(filled.api_key.is_empty());
         let mut other = WebSearchSettings {
             provider: "bocha".into(),
             ..WebSearchSettings::default()

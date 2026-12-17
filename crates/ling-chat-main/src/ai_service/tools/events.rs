@@ -4,6 +4,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::ai_service::message_system::responses::event_names;
+use crate::ai_service::tools::executor::tool_result_ok;
+use crate::ai_service::types::ToolCall;
 
 /// 向前端广播工具开始/结束事件，call_id 用于正确处理连续或并发调用。
 pub(crate) fn emit_tool_activity_event(
@@ -75,58 +77,75 @@ pub(crate) fn emit_tool_call_event(
     result: &str,
     ok: bool,
 ) {
-    let error = if ok {
-        None
-    } else {
-        let parsed = serde_json::from_str::<serde_json::Value>(result).ok();
-        parsed
-            .as_ref()
-            .and_then(|v| v.pointer("/error/message"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .or_else(|| {
-                parsed
-                    .as_ref()
-                    .and_then(|v| v.get("exit_code"))
-                    .and_then(|v| v.as_i64())
-                    .map(|code| format!("命令退出码为 {code}"))
-            })
-    };
-    // 参数摘要：优先取 query 字段，否则截断整个参数串。
-    let summary = serde_json::from_str::<serde_json::Value>(arguments)
-        .ok()
-        .and_then(|v| v.get("query").and_then(|q| q.as_str()).map(str::to_string))
-        .unwrap_or_else(|| arguments.chars().take(100).collect());
-    // 参数与结果详情（截断）供前端展开查看完整输出。
+    let mut notice = ToolCallNotice::new(call_id, tool, arguments, result, ok);
     let arguments_detail: String = arguments.chars().take(1000).collect();
     let result_detail: String = result.chars().take(1000).collect();
-    emit_tool_call_notice(
-        app,
-        ToolCallNotice {
-            call_id,
-            tool,
-            ok,
-            summary,
-            error,
-            arguments: arguments_detail,
-            result: result_detail,
-        },
-    );
+    notice.arguments = &arguments_detail;
+    notice.result = &result_detail;
+    notice.emit(app);
+}
+
+/// 服务端结果已由适配器按字段限长，保留完整的 JSON 供前端展开。
+pub(crate) fn emit_server_tool_result(app: &AppHandle, call: &ToolCall, result: &str) {
+    ToolCallNotice::new(
+        &call.id,
+        &call.function.name,
+        &call.function.arguments,
+        result,
+        tool_result_ok(result),
+    )
+    .emit(app);
 }
 
 #[derive(Clone, Serialize)]
 struct ToolCallNotice<'a> {
     call_id: &'a str,
     tool: &'a str,
+    arguments: &'a str,
+    result: &'a str,
     ok: bool,
     summary: String,
     error: Option<String>,
-    arguments: String,
-    result: String,
 }
 
-fn emit_tool_call_notice(app: &AppHandle, notice: ToolCallNotice<'_>) {
-    if let Err(e) = app.emit(event_names::AI_TOOL_CALL, notice) {
-        tracing::warn!("emit ai:tool_call 失败: {e}");
+impl<'a> ToolCallNotice<'a> {
+    fn new(call_id: &'a str, tool: &'a str, arguments: &'a str, result: &'a str, ok: bool) -> Self {
+        let error = if ok {
+            None
+        } else {
+            let parsed = serde_json::from_str::<serde_json::Value>(result).ok();
+            parsed
+                .as_ref()
+                .and_then(|v| v.pointer("/error/message"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .or_else(|| {
+                    parsed
+                        .as_ref()
+                        .and_then(|v| v.get("exit_code"))
+                        .and_then(|v| v.as_i64())
+                        .map(|code| format!("命令退出码为 {code}"))
+                })
+        };
+        // 参数摘要：优先取 query 字段，否则截断整个参数串。
+        let summary = serde_json::from_str::<serde_json::Value>(arguments)
+            .ok()
+            .and_then(|v| v.get("query").and_then(|q| q.as_str()).map(str::to_string))
+            .unwrap_or_else(|| arguments.chars().take(100).collect());
+        Self {
+            call_id,
+            tool,
+            arguments,
+            result,
+            ok,
+            summary,
+            error,
+        }
+    }
+
+    fn emit(self, app: &AppHandle) {
+        if let Err(e) = app.emit(event_names::AI_TOOL_CALL, self) {
+            tracing::warn!("emit ai:tool_call 失败: {e}");
+        }
     }
 }

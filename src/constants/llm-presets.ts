@@ -21,8 +21,6 @@ export interface LlmPreset {
   base_url: string;
 }
 
-export const minimaxBaseUrl = "https://api.minimax.cn/anthropic/v1";
-
 export const llmPresets: LlmPreset[] = [
   {
     key: "deepseek-flash",
@@ -78,7 +76,7 @@ export const llmPresets: LlmPreset[] = [
     label: "MiniMax",
     provider: "minimax",
     model: "",
-    base_url: minimaxBaseUrl,
+    base_url: "https://api.minimax.cn/anthropic/v1",
   },
   {
     key: "ollama",
@@ -103,29 +101,9 @@ export const llmPresets: LlmPreset[] = [
   },
 ];
 
-/**
- * 提供商能力差异表：设置面板按能力渲染，不按提供商名字写分支。
- * 新增带特殊能力的提供商时在此登记一行即可，组件代码无需改动。
- * - modelDiscovery:      模型列表在线获取（而非手填模型名）
- * - discoveryRequiresKey: 获取模型前必须先填 API Key
- * - clearKeyOnSwitch:    切入/切出该提供商时清空 Key 与推理档位，避免跨提供商误用凭据
- */
-export interface LlmProviderCapabilities {
-  modelDiscovery: boolean;
-  discoveryRequiresKey: boolean;
-  clearKeyOnSwitch: boolean;
-}
-
-const defaultCapabilities: LlmProviderCapabilities = {
-  modelDiscovery: false,
-  discoveryRequiresKey: false,
-  clearKeyOnSwitch: false,
+/** 支持在线模型目录的提供商及其认证方式。 */
+export const modelCatalogAuth: Partial<Record<string, "apiKey" | "oauth">> = {
+  codex: "oauth",
+  kimicode: "apiKey",
+  minimax: "apiKey",
 };
-
-const providerCapabilities: Record<string, Partial<LlmProviderCapabilities>> = {
-  minimax: { modelDiscovery: true, discoveryRequiresKey: true, clearKeyOnSwitch: true },
-};
-
-export function capabilitiesFor(provider: string): LlmProviderCapabilities {
-  return { ...defaultCapabilities, ...providerCapabilities[provider] };
-}
