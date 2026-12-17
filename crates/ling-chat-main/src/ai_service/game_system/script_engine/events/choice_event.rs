@@ -8,11 +8,9 @@ use serde_json::Value;
 use crate::ai_service::game_system::script_engine::events::{
     ScriptContext, ScriptEvent, evaluate_condition, parse_duration, register_event,
 };
-use crate::ai_service::game_system::script_engine::responses::{
-    ChoiceItem, ChoicePayload, event_names::SCRIPT_CHOICE,
-};
+use crate::ai_service::game_system::script_engine::responses::ChoiceItem;
 use crate::ai_service::game_system::script_engine::utils::script_function;
-use crate::ai_service::message_system::events::emit;
+use crate::ai_service::game_system::stage_events::{self, ChoiceOutcome};
 use crate::ai_service::types::{LineAttributeExt, LineBase};
 use crate::db::entities::line::LineAttribute;
 
@@ -81,30 +79,21 @@ impl ScriptEvent for ChoiceEvent {
             })
             .collect();
 
-        // 建立 oneshot 通道并存入 sender（短暂持锁）。
-        // `choice_allow_free` 让 `script_submit_input` 把自由输入的文本转投到这里，
-        // 而不是拒绝——否则 `allow_free: true` 的选项永远无法解决，剧本永久阻塞。
-        let rx = {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let mut ch = ctx.channels.lock().await;
-            ch.choice_tx = Some(tx);
-            ch.choice_allow_free = self.allow_free;
-            rx
-        };
-
-        // 向前端发出选项事件
-        let payload = ChoicePayload {
+        let rx = stage_events::present_choice(
+            &ctx.game_status,
+            ctx.app,
             choices,
-            allow_free: self.allow_free,
-            duration: self.duration,
-        };
-        let _ = emit(ctx.app, SCRIPT_CHOICE, &payload);
+            self.allow_free,
+            self.duration,
+            false,
+        )
+        .await?;
 
         // 等待用户选择——不持有任何锁
-        let user_choice = rx.await.map_err(|_| anyhow!("用户选择通道已关闭"))?;
-
-        // 选项已解决；停止替它接受自由输入。
-        ctx.channels.lock().await.choice_allow_free = false;
+        let user_choice = match rx.await.map_err(|_| anyhow!("用户选择通道已关闭"))? {
+            ChoiceOutcome::Option { text, .. } => text,
+            ChoiceOutcome::FreeInput(text) => text,
+        };
 
         tracing::info!("[ChoiceEvent] 用户选择: {}", user_choice);
 

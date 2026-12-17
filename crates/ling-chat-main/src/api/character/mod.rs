@@ -604,8 +604,9 @@ pub fn get_avatar_file(
             return Ok(canon.to_string_lossy().into_owned());
         }
 
-        // 如果情绪是"平静"没找到，回退到"正常"
-        if emotion == "平静"
+        // 指定情绪的立绘缺失时静默回退到「正常」，避免角色因为缺一张差分就不显示。
+        // 「头像」不是情绪差分，单独缺省时不回退到立绘。
+        if !matches!(emotion.as_str(), "正常" | "头像")
             && let Some(found) = find_emotion_file(&search_dir, "正常", &allowed_extensions)
         {
             let canon = found

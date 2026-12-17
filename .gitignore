@@ -115,6 +115,7 @@ src-tauri/gen/apple/
 # 用户数据文件
 # 数据库、聊天记录和本地数据存储
 game_data.db
+game_database.db
 # 大模型文件和本地缓存，这些文件过大很大
 models/
 embedding_models/

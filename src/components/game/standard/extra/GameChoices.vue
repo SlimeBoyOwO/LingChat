@@ -107,23 +107,21 @@ const uiStore = useUIStore();
 // 使用计算属性控制数组：如果打开设置，则喂给 transition-group 一个空数组以触发 leave 动画
 const displayChoices = computed(() => {
   if (uiStore.showSettings) return [];
-  return gameStore.runningScript?.choices || [];
+  return gameStore.currentChoices;
 });
 
 // 处理玩家选择
 function selectChoice(choice: string) {
-  // 1. 触发游戏引擎选择分支的逻辑
-  gameStore.appendGameMessage({
-    type: "message",
-    displayName: gameStore.userName,
-    content: choice,
-  });
-  invoke("script_submit_choice", { choice });
-
-  // 2. 清空选项，displayChoices 响应式更新为空，完美触发交错渐隐动画
+  // 剧本模式沿用本地回显；自由对话的实际内容由后端的选项效果决定
   if (gameStore.runningScript) {
-    gameStore.runningScript.choices = [];
+    gameStore.appendGameMessage({
+      type: "message",
+      displayName: gameStore.userName,
+      content: choice,
+    });
   }
+  invoke("submit_choice", { choice });
+  gameStore.currentChoices = [];
 }
 
 // 选项进入前的状态：透明且靠下

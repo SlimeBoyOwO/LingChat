@@ -1,5 +1,8 @@
 <template>
-  <div class="glass-stage flex h-full justify-center text-(--ink)">
+  <div
+    class="glass-stage flex h-full justify-center text-(--ink)"
+    :class="{ 'glass-stage-light': light }"
+  >
     <div
       v-if="!parsed.blocks.length"
       class="flex flex-1 items-center justify-center px-6 text-center"
@@ -14,16 +17,11 @@
       v-else
       ref="split"
       class="max-w-[1240px]"
+      side="right"
+      collapsible-index
+      :index-collapsed="!indexOpen"
       :title="$t('settings.history.title')"
-      :pane="
-        !indexOpen
-          ? 'main'
-          : uiStore.isNarrowScreen
-            ? narrowView === 'menu'
-              ? 'index'
-              : 'main'
-            : undefined
-      "
+      :pane="uiStore.isNarrowScreen ? (narrowView === 'menu' ? 'index' : 'main') : undefined"
     >
       <template #lead>
         <History :size="22" :stroke-width="1.7" class="shrink-0 text-(--stage-accent)" />
@@ -42,7 +40,7 @@
       </template>
 
       <template #index>
-        <div class="space-y-3 md:pt-3">
+        <div ref="indexPanel" class="space-y-3 md:pt-3">
           <div class="flex items-center gap-1">
             <label class="relative block min-w-0 flex-1">
               <Search
@@ -105,16 +103,16 @@
               <button
                 type="button"
                 class="stage-icon-btn size-7"
-                :title="$t('settings.history.olderHit')"
-                @click="goHit(hitIndex - 1)"
+                :title="$t('settings.history.newerHit')"
+                @click="stepHit(1)"
               >
                 <ChevronUp :size="16" />
               </button>
               <button
                 type="button"
                 class="stage-icon-btn size-7"
-                :title="$t('settings.history.newerHit')"
-                @click="goHit(hitIndex + 1)"
+                :title="$t('settings.history.olderHit')"
+                @click="stepHit(-1)"
               >
                 <ChevronDown :size="16" />
               </button>
@@ -122,18 +120,18 @@
           </div>
           <nav class="mt-1 flex flex-col gap-0.5">
             <button
-              v-for="(hit, i) in visibleHits"
-              :key="hit.line.absIndex"
+              v-for="item in visibleHits"
+              :key="item.hit.line.absIndex"
               type="button"
               class="stage-nav-item flex-col items-start gap-0.5 py-2"
-              :aria-current="hitOffset + i === hitIndex ? 'page' : undefined"
-              @click="goHit(hitOffset + i)"
+              :aria-current="item.index === hitIndex ? 'page' : undefined"
+              @click="goHit(item.index)"
             >
               <span class="text-xs font-normal text-(--muted)">
-                {{ hit.block.name || $t("settings.history.narration") }}
+                {{ item.hit.block.name || $t("settings.history.narration") }}
               </span>
               <span class="line-clamp-2 text-sm font-normal text-(--ink)/85">
-                <HitText :text="snippet(hit.text)" />
+                <HitText :text="snippet(item.hit.text)" />
               </span>
             </button>
           </nav>
@@ -165,25 +163,34 @@
 
       <div class="[overflow-anchor:none]">
         <section
-          v-for="sec in sections"
+          v-for="(sec, secIndex) in sections"
           :key="sec.round.index"
           :data-round="sec.round.index"
-          class="group/round"
         >
-          <!-- 轮次分隔线，回溯按钮悬停该轮时出现 -->
+          <!-- 轮次分隔线，回溯按钮常驻；最顶上的一轮上方没有台词，不画分隔线和回溯 -->
           <div
-            v-if="sec.head && sec.round.index > 0"
+            v-if="secIndex > 0 && sec.head && sec.round.index > 0"
             class="flex items-center gap-3 pt-5 pb-3 text-xs text-(--muted)"
           >
             <span class="h-px flex-1 bg-linear-to-r from-transparent via-(--rule) to-transparent" />
+            <!-- 剧本模式下隐藏编辑与回溯。TODO+shadow01a：剧本模式的回溯太麻烦了，我们先放放。 -->
             <button
               v-if="sec.round.seq !== undefined && !gameStore.runningScript"
               type="button"
-              class="inline-flex items-center gap-1 rounded-md px-2 py-1 opacity-0 transition group-hover/round:opacity-100 hover:bg-red-400/15 hover:text-red-300 focus-visible:opacity-100 pointer-coarse:opacity-100"
+              class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm transition hover:bg-(--stage-accent)/15 hover:text-(--stage-accent)"
+              :title="$t('settings.history.editTip')"
+              @click="openEdit(sec.round.seq)"
+            >
+              <Pencil :size="16" /> {{ $t("settings.history.edit") }}
+            </button>
+            <button
+              v-if="sec.round.seq !== undefined && !gameStore.runningScript"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm transition hover:bg-red-400/15 hover:text-red-300"
               :title="$t('settings.history.backtrackTip')"
               @click="handleBacktrack(sec.round.seq)"
             >
-              <Undo2 :size="13" /> {{ $t("settings.history.backtrack") }}
+              <Undo2 :size="16" /> {{ $t("settings.history.backtrack") }}
             </button>
           </div>
 
@@ -237,11 +244,11 @@
                 <div v-if="block.thinking" class="mb-1.5">
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 text-xs text-(--muted) transition-colors hover:text-(--ink)"
+                    class="inline-flex items-center gap-1 text-sm text-(--muted) transition-colors hover:text-(--ink)"
                     @click="toggleThinking(block.key)"
                   >
                     <ChevronRight
-                      :size="13"
+                      :size="16"
                       class="transition-transform"
                       :class="{ 'rotate-90': expandedThinking.has(block.key) }"
                     />
@@ -252,10 +259,16 @@
                     }}
                   </button>
                   <div
-                    v-if="expandedThinking.has(block.key)"
-                    class="mt-1.5 max-h-64 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-y-auto rounded-lg border border-dashed border-(--rule) px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-(--muted)"
+                    class="grid transition-[grid-template-rows] duration-200 ease-out"
+                    :class="expandedThinking.has(block.key) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
                   >
-                    {{ block.thinking }}
+                    <div class="min-h-0 overflow-hidden">
+                      <div
+                        class="mt-1.5 max-h-64 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-y-auto rounded-lg border border-dashed border-(--rule) px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-(--muted)"
+                      >
+                        {{ block.thinking }}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -349,10 +362,11 @@
             <button
               v-if="showLatest"
               type="button"
-              class="pointer-events-auto absolute end-0 bottom-0 inline-flex items-center gap-1.5 rounded-full border border-(--rule) bg-(--note) px-3.5 py-2 text-sm text-(--ink) shadow-lg backdrop-blur transition-colors hover:border-(--stage-accent)/60 hover:text-(--stage-accent)"
+              class="pointer-events-auto absolute end-0 bottom-0 grid size-9 place-items-center rounded-full border border-(--rule) bg-(--note) text-(--ink) shadow-lg backdrop-blur transition-colors hover:border-(--stage-accent)/60 hover:text-(--stage-accent)"
+              :aria-label="$t('settings.history.backToLatest')"
               @click="scrollToBottom"
             >
-              <ArrowDown :size="15" /> {{ $t("settings.history.backToLatest") }}
+              <ArrowDown :size="16" />
             </button>
           </Transition>
         </div>
@@ -360,6 +374,122 @@
     </GlassSplit>
 
     <audio ref="audioRef" @ended="playingLine = null" @error="playingLine = null"></audio>
+
+    <!-- 台词编辑：固定尺寸，内容区内部滚动 -->
+    <Teleport to="body">
+      <div
+        v-if="editState"
+        class="glass-stage fixed inset-0 z-9999 flex items-center justify-center p-4"
+        :class="{ 'glass-stage-light': light }"
+        @click="closeEdit"
+      >
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm"></div>
+        <div
+          class="relative z-10 flex h-[540px] max-h-[85vh] w-[680px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-(--rule) bg-(--note) text-(--ink) shadow-2xl"
+          @click.stop
+        >
+          <div
+            class="flex-1 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] space-y-3 overflow-y-auto p-5"
+          >
+            <!-- 玩家发言 -->
+            <div>
+              <div class="mb-1 text-xs font-semibold text-(--muted)">
+                {{ editState.playerName }}
+              </div>
+              <textarea
+                v-model="editState.player"
+                rows="2"
+                class="stage-field resize-none"
+                :placeholder="$t('settings.history.editPlayer')"
+              ></textarea>
+            </div>
+
+            <!-- 角色台词：左侧情感，右侧台词与动作 -->
+            <div
+              v-for="line in visibleEditLines"
+              :key="line.key"
+              class="flex items-stretch gap-2.5"
+              :class="{ 'opacity-40': line.deleted }"
+            >
+              <div class="relative w-24 shrink-0">
+                <button
+                  type="button"
+                  class="absolute -start-1.5 -top-1.5 z-10 grid size-4 place-items-center rounded-full text-white shadow transition-colors"
+                  :class="line.deleted ? 'bg-(--improved)' : 'bg-red-500 hover:bg-red-400'"
+                  :title="
+                    line.deleted
+                      ? $t('settings.history.editRestoreLine')
+                      : $t('settings.history.editDeleteLine')
+                  "
+                  @click="toggleEditLineDeleted(line)"
+                >
+                  <X v-if="!line.deleted" :size="10" :stroke-width="3" />
+                  <RotateCcw v-else :size="10" :stroke-width="3" />
+                </button>
+                <input
+                  v-model="line.emotion"
+                  type="text"
+                  class="stage-field h-full w-full px-2 py-1.5 text-center text-sm"
+                  :placeholder="$t('settings.history.editEmotion')"
+                />
+              </div>
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <div
+                  class="truncate text-xs font-semibold"
+                  :style="{ color: roleColor(line.roleId) }"
+                >
+                  {{ line.name || $t("settings.history.mysteryVoice") }}
+                </div>
+                <textarea
+                  v-model="line.content"
+                  rows="2"
+                  class="stage-field resize-none"
+                  :placeholder="$t('settings.history.editContent')"
+                ></textarea>
+                <input
+                  v-model="line.action"
+                  type="text"
+                  class="stage-field px-3 py-1.5 text-sm"
+                  :placeholder="$t('settings.history.editAction')"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-(--rule) py-2 text-sm text-(--muted) transition-colors hover:border-(--stage-accent)/60 hover:text-(--stage-accent)"
+              @click="addEditLine"
+            >
+              <Plus :size="16" /> {{ $t("settings.history.editAddLine") }}
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3 border-t border-(--rule) px-5 py-3">
+            <p v-if="editError" role="alert" class="min-w-0 flex-1 truncate text-sm text-red-400">
+              {{ editError }}
+            </p>
+            <div class="ms-auto flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-(--rule) px-3 py-1.5 text-sm text-(--muted) transition-colors hover:bg-(--slip) hover:text-(--ink)"
+                @click="closeEdit"
+              >
+                {{ $t("settings.history.editCancel") }}
+              </button>
+              <button
+                type="button"
+                class="stage-btn-primary"
+                :disabled="editSaving"
+                @click="saveEdit"
+              >
+                <LoaderCircle v-if="editSaving" :size="15" class="animate-spin" />
+                {{ $t("settings.history.editSave") }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -385,6 +515,9 @@ import {
   ChevronUp,
   History,
   LoaderCircle,
+  Pencil,
+  Plus,
+  RotateCcw,
   Search,
   Undo2,
   Volume2,
@@ -398,6 +531,9 @@ import { convertInitLines, stripSystemBraces } from "@/stores/modules/game/actio
 import { eventQueue } from "@/core/events/event-queue";
 import { getVoiceAudio, type GameLineInit } from "@/api/services/game-info";
 import { hkify } from "@/locales";
+
+// 主页面固定深色玻璃；桌宠设置窗口按自身明暗主题传入 light
+withDefaults(defineProps<{ light?: boolean }>(), { light: false });
 
 type Kind = "player" | "character" | "narration";
 
@@ -438,6 +574,32 @@ interface Round {
   seq?: number;
 }
 
+/** 打开弹窗时的一条角色台词 */
+interface EditCharacterLine {
+  key: number;
+  name: string;
+  roleId: number | null;
+  emotion: string;
+  content: string;
+  action: string;
+  /** 打开弹窗时的正文；未改动则不回传，避免剥掉原文里的大括号内容 */
+  original: string;
+  originalEmotion: string;
+  originalAction: string;
+  /** 删除只置标记、不从数组移除，保证提交顺序始终对应本轮原有台词的顺序 */
+  deleted: boolean;
+  /** 是否是本弹窗新增的台词 */
+  added: boolean;
+}
+
+interface EditRoundState {
+  seq: number;
+  playerName: string;
+  player: string;
+  playerOriginal: string;
+  lines: EditCharacterLine[];
+}
+
 const gameStore = useGameStore();
 const uiStore = useUIStore();
 const dialogStore = useDialogStore();
@@ -445,6 +607,7 @@ const { t, locale } = useI18n();
 const audioRef = ref<HTMLAudioElement>();
 const split = useTemplateRef<InstanceType<typeof GlassSplit>>("split");
 const roundNav = useTemplateRef<HTMLElement>("roundNav");
+const indexPanel = useTemplateRef<HTMLElement>("indexPanel");
 const searchInput = useTemplateRef<HTMLInputElement>("searchInput");
 
 const narrationNames = new Set(["", "旁白", "系统", "Narrator", "System"]);
@@ -577,12 +740,15 @@ function parseSegments(
 }
 
 /** 主角用主题色，其余角色按 ID 取固定颜色 */
-function nameColor(block: HistoryBlock) {
-  const id = block.roleId;
+function roleColor(id?: number | null) {
   if (id == null || id === gameStore.mainRoleId || gameStore.mainRoleId < 0) {
     return "var(--stage-accent)";
   }
   return ROLE_COLORS[Math.abs(id) % ROLE_COLORS.length];
+}
+
+function nameColor(block: HistoryBlock) {
+  return roleColor(block.roleId);
 }
 
 // --- 说话人筛选 ---
@@ -611,7 +777,8 @@ const filteredBlocks = computed(() => {
 
 const indexRounds = computed(() => {
   const present = new Set(filteredBlocks.value.map((b) => b.round));
-  return parsed.value.rounds.filter((r) => present.has(r.index));
+  // 轮次目录同样倒序，最新一轮在最上面
+  return parsed.value.rounds.filter((r) => present.has(r.index)).reverse();
 });
 
 watch(speakers, (list) => {
@@ -655,9 +822,9 @@ async function openIndex() {
   narrowView.value = "menu";
   await nextTick();
   searchInput.value?.focus();
-  roundNav.value
-    ?.querySelector(`[data-index-round="${activeRound.value}"]`)
-    ?.scrollIntoView({ block: "nearest" });
+  // 打开时从顶部开始，不跟随当前阅读轮次
+  const aside = indexPanel.value?.parentElement;
+  if (aside) aside.scrollTop = 0;
 }
 
 function closeIndex() {
@@ -665,6 +832,13 @@ function closeIndex() {
   query.value = "";
 }
 const needle = computed(() => query.value.trim().toLowerCase());
+
+// 查询变化时回到顶部，结果列表始终从最新一条开始
+watch(needle, async () => {
+  await nextTick();
+  const aside = indexPanel.value?.parentElement;
+  if (aside) aside.scrollTop = 0;
+});
 
 const hits = computed(() => {
   if (!needle.value) return [];
@@ -678,7 +852,13 @@ const hits = computed(() => {
   return out;
 });
 const hitOffset = computed(() => Math.max(0, hits.value.length - HIT_LIMIT));
-const visibleHits = computed(() => hits.value.slice(hitOffset.value));
+/** 命中按时间倒序展示：只保留最近的若干条，最新在前 */
+const visibleHits = computed(() =>
+  hits.value
+    .slice(hitOffset.value)
+    .map((hit, i) => ({ hit, index: hitOffset.value + i }))
+    .reverse(),
+);
 /** 当前选中的搜索结果；等于结果数表示尚未选中，回车先跳到最近一条 */
 const hitIndex = ref(0);
 
@@ -740,6 +920,17 @@ function goHit(index: number) {
     `[data-line="${hit.line.absIndex}"]`,
     "center",
   );
+}
+
+/** 在命中列表里前后移动；尚未选中时先落到对应方向的最远端 */
+function stepHit(dir: -1 | 1) {
+  const total = hits.value.length;
+  if (!total) return;
+  if (hitIndex.value >= total) {
+    goHit(dir > 0 ? total - 1 : 0);
+    return;
+  }
+  goHit(hitIndex.value + dir);
 }
 
 // --- 滚动与定位 ---
@@ -941,24 +1132,7 @@ async function handleBacktrack(messageSeq: number) {
     const lines = await invoke<any[]>("rollback_conversation", { messageSeq });
 
     // 将后端返回值映射为 GameLineInit 形状后重建 dialogHistory
-    const messages = convertInitLines(
-      lines.map((l: any): GameLineInit => ({
-        content: l.content,
-        attribute: l.attribute,
-        sender_role_id: l.sender_role_id,
-        display_name: l.display_name,
-        original_emotion: l.original_emotion,
-        predicted_emotion: l.predicted_emotion,
-        action_content: l.action_content,
-        audio_file: l.audio_file,
-        perceived_role_ids: l.perceived_role_ids,
-        user_message_seq: l.user_message_seq,
-        thinking: l.thinking ?? null,
-        tts_content: l.tts_content ?? null,
-      })),
-    );
-
-    gameStore.setGameMessages(messages);
+    gameStore.setGameMessages(convertInitLines(lines.map(toGameLineInit)));
     resetAfterRollback();
   } catch (error: any) {
     console.error("回溯对话失败:", error);
@@ -970,6 +1144,23 @@ async function handleBacktrack(messageSeq: number) {
   }
 }
 
+function toGameLineInit(line: any): GameLineInit {
+  return {
+    content: line.content,
+    attribute: line.attribute,
+    sender_role_id: line.sender_role_id,
+    display_name: line.display_name,
+    original_emotion: line.original_emotion,
+    predicted_emotion: line.predicted_emotion,
+    action_content: line.action_content,
+    audio_file: line.audio_file,
+    perceived_role_ids: line.perceived_role_ids,
+    user_message_seq: line.user_message_seq,
+    thinking: line.thinking ?? null,
+    tts_content: line.tts_content ?? null,
+  };
+}
+
 /** 回溯成功后清理前端残留：清掉未点击的事件队列、停止当前语音、复位界面状态。
  *  `rollback_conversation` 已等待 generation_lock，不会再有本回合迟到事件，清队列是安全的。 */
 function resetAfterRollback() {
@@ -979,6 +1170,161 @@ function resetAfterRollback() {
   uiStore.showCharacterLine = "";
   uiStore.currentAvatarAudio = "None";
   gameStore.thinkingLength = 0;
+}
+
+// --- 编辑本轮台词 ---
+const editState = ref<EditRoundState | null>(null);
+const editSaving = ref(false);
+const editError = ref("");
+let editLineKey = 0;
+
+/** 已标记删除的行仍留在列表里变灰，避免删除后其它行挪位错开后端的位置对应 */
+const visibleEditLines = computed(() => editState.value?.lines ?? []);
+
+const editDirty = computed(() => {
+  const state = editState.value;
+  if (!state) return false;
+  if (state.player.trim() !== state.playerOriginal.trim()) return true;
+  return state.lines.some(
+    (line) =>
+      line.deleted ||
+      line.added ||
+      line.content !== line.original ||
+      line.emotion !== line.originalEmotion ||
+      line.action !== line.originalAction,
+  );
+});
+
+async function openEdit(messageSeq: number) {
+  const history = gameStore.dialogHistory;
+  const start = history.findIndex(
+    (msg) =>
+      msg.type === "message" &&
+      msg.userMessageSeq === messageSeq &&
+      !narrationNames.has(msg.displayName || ""),
+  );
+  if (start < 0) {
+    await dialogStore.alert(t("settings.history.editNotFound"));
+    return;
+  }
+
+  // 轮次内容到下一次玩家发言为止；旁白与系统提示不进入编辑列表
+  const lines: EditCharacterLine[] = [];
+  for (let i = start + 1; i < history.length; i++) {
+    const msg = history[i];
+    if (msg.type === "message") {
+      if (!narrationNames.has(msg.displayName || "")) break;
+      continue;
+    }
+    if (!msg.content || msg.senderRoleId == null || narrationNames.has(msg.displayName || ""))
+      continue;
+    lines.push({
+      key: editLineKey++,
+      name: msg.displayName || "",
+      roleId: msg.senderRoleId ?? null,
+      emotion: msg.emotion ?? "",
+      content: msg.content,
+      action: msg.motionText ?? "",
+      original: msg.content,
+      originalEmotion: msg.emotion ?? "",
+      originalAction: msg.motionText ?? "",
+      deleted: false,
+      added: false,
+    });
+  }
+
+  editError.value = "";
+  editState.value = {
+    seq: messageSeq,
+    playerName:
+      history[start].displayName ||
+      gameStore.userName ||
+      gameStore.mainRole?.roleName ||
+      t("settings.history.you"),
+    player: history[start].content,
+    playerOriginal: history[start].content,
+    lines,
+  };
+}
+
+async function closeEdit() {
+  if (editSaving.value) return;
+  const state = editState.value;
+  if (
+    state &&
+    editDirty.value &&
+    !(await dialogStore.confirm(t("settings.history.editDiscardConfirm")))
+  ) {
+    return;
+  }
+  editState.value = null;
+}
+
+function addEditLine() {
+  const state = editState.value;
+  if (!state) return;
+  const last = state.lines[state.lines.length - 1];
+  state.lines.push({
+    key: editLineKey++,
+    name: last?.name || gameStore.mainRole?.roleName || "",
+    roleId: last ? last.roleId : gameStore.mainRoleId >= 0 ? gameStore.mainRoleId : null,
+    emotion: "",
+    content: "",
+    original: "",
+    originalEmotion: "",
+    originalAction: "",
+    action: "",
+    deleted: false,
+    added: true,
+  });
+}
+
+/** 删除只标记不从数组移除，再点一次恢复，避免删错后无处挽回 */
+function toggleEditLineDeleted(line: EditCharacterLine) {
+  line.deleted = !line.deleted;
+}
+
+async function saveEdit() {
+  const state = editState.value;
+  if (!state || editSaving.value) return;
+
+  const player = state.player.trim();
+  if (!player) {
+    editError.value = t("settings.history.editPlayerRequired");
+    return;
+  }
+
+  editSaving.value = true;
+  editError.value = "";
+  try {
+    const lines = await invoke<any[]>("edit_round_lines", {
+      messageSeq: state.seq,
+      playerContent: player === state.playerOriginal ? null : player,
+      assistantLines: state.lines.map((line) => ({
+        sender_role_id: line.roleId,
+        display_name: line.name || null,
+        // 原有台词只是打开弹窗时取到的展示文本，未改动就不回传，避免剥掉原文里的大括号内容；
+        // 新增台词没有原文，一律回传（留空时后端按删除处理）
+        content: line.content === line.original && line.original ? null : line.content.trim(),
+        emotion: line.emotion,
+        action_content: line.action,
+        deleted: line.deleted,
+      })),
+    });
+
+    gameStore.setGameMessages(convertInitLines(lines.map(toGameLineInit)));
+    // 编辑不改变对话进度：只清掉队列里可能重复上屏的旧回复，保留主界面当前展示
+    eventQueue.clear();
+    eventQueue.resume();
+    editState.value = null;
+  } catch (error: any) {
+    console.error("编辑台词失败:", error);
+    editError.value = t("settings.history.editFailed", {
+      error: typeof error === "string" ? error : error.message,
+    });
+  } finally {
+    editSaving.value = false;
+  }
 }
 </script>
 

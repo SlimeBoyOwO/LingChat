@@ -3,7 +3,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 use crate::ai_service::game_system::auto_save;
-use crate::ai_service::game_system::game_status::GameStatusSnapshot;
+use crate::ai_service::game_system::game_status::{GameStatusSnapshot, PlayerReadAnchor};
 use crate::ai_service::game_system::player_identity::IdentityStore;
 use crate::api::game::WebInitData;
 use crate::api::game::build_web_init_data;
@@ -57,44 +57,40 @@ async fn save_screenshot_file(save_id: i32, source_path: &str) -> Result<(), Str
 
 fn resolve_script_progress(
     script_status: &crate::ai_service::types::ScriptStatus,
-    player_chapter: Option<&str>,
-    player_event_index: Option<i32>,
-    player_line_count: Option<i32>,
-    player_vars_json: Option<&str>,
+    anchor: Option<&PlayerReadAnchor>,
 ) -> (String, String, i32, String) {
-    let anchor = match (
-        player_chapter,
-        player_event_index,
-        player_line_count,
-        player_vars_json,
-    ) {
-        (Some(chapter), Some(event_index), Some(line_count), Some(vars_json)) => {
-            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(vars_json)
-                .ok()
-                .map(|vars| (chapter.to_string(), event_index, line_count, vars))
-        },
-        _ => None,
-    };
-
-    let (chapter, event_index, vars) = match anchor {
-        Some((chapter, event_index, line_count, mut vars)) => {
-            // 记录玩家已读到的台词条数（内部键），读档侧据此截断台词，加载时会剔除。
-            vars.insert("__line_count".to_string(), serde_json::json!(line_count));
-            (chapter, event_index, vars)
-        },
+    match anchor {
+        Some(anchor) => anchor.to_running_script_parts(script_status),
         None => (
+            script_status.path_key().replace('\\', "/"),
             script_status.current_chapter_key.clone(),
             script_status.current_event_process,
-            script_status.vars.clone(),
+            serde_json::to_string(&script_status.vars).unwrap_or_default(),
         ),
-    };
+    }
+}
 
-    (
-        script_status.path_key().replace('\\', "/"),
-        chapter,
-        event_index,
-        serde_json::to_string(&vars).unwrap_or_default(),
-    )
+/// 从手动存档命令的前端参数组装阅读锚点；四元组不齐时返回 None。
+fn anchor_from_params(
+    player_chapter: Option<String>,
+    player_event_index: Option<i32>,
+    player_line_count: Option<i32>,
+    player_vars_json: Option<String>,
+    player_current_line: Option<String>,
+    player_background: Option<String>,
+    player_present_role_ids: Option<Vec<i32>>,
+) -> Option<PlayerReadAnchor> {
+    let vars = serde_json::from_str(&player_vars_json?).ok()?;
+    Some(PlayerReadAnchor {
+        script_key: String::new(),
+        chapter: player_chapter?,
+        event_index: player_event_index?,
+        line_count: player_line_count?,
+        vars,
+        current_line: player_current_line.filter(|s| !s.trim().is_empty()),
+        background: player_background,
+        present_role_ids: player_present_role_ids,
+    })
 }
 
 // ========== Tauri 命令 ==========
@@ -191,12 +187,34 @@ pub async fn create_save(
     player_event_index: Option<i32>,
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
+    player_current_line: Option<String>,
+    player_background: Option<String>,
+    player_present_role_ids: Option<Vec<i32>>,
 ) -> Result<CreateSaveResponse, String> {
     let state = app.state::<AppState>();
     let db = &state.db;
 
     let mut service = state.ai_service.lock().await;
-    let lines = service.game_status.lock().await.line_list.clone();
+    let (mut lines, has_script) = {
+        let gs = service.game_status.lock().await;
+        (gs.line_list.clone(), gs.script_status.is_some())
+    };
+    let mut anchor = anchor_from_params(
+        player_chapter,
+        player_event_index,
+        player_line_count,
+        player_vars_json,
+        player_current_line,
+        player_background,
+        player_present_role_ids,
+    );
+    let baseline_hash = auto_save::hash_of_real_lines(&lines);
+
+    // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，
+    // 否则存档列表预览会剧透，读档时还得再截一次。
+    if has_script && let Some(anchor) = anchor.as_mut() {
+        anchor.truncate_to_read_position(&mut lines);
+    }
 
     // 1. 创建 save 行
     let save_model = SaveRepo::create_save(db, &title)
@@ -234,8 +252,16 @@ pub async fn create_save(
             .map_err(|e| format!("设置主角失败: {}", e))?;
     }
 
-    // 4. 写入 GameStatus 快照
-    let snapshot = service.game_status.lock().await.to_snapshot();
+    // 4. 写入 GameStatus 快照（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
+    let mut snapshot = service.game_status.lock().await.to_snapshot();
+    if let Some(anchor) = anchor.as_ref() {
+        if let Some(bg) = anchor.background.as_ref() {
+            snapshot.background = bg.clone();
+        }
+        if let Some(ids) = anchor.present_role_ids.as_ref() {
+            snapshot.present_role_ids = ids.clone();
+        }
+    }
     let snapshot_json =
         serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
     SaveRepo::update_save_status(db, save_id, &snapshot_json)
@@ -265,13 +291,8 @@ pub async fn create_save(
     let script_status_snapshot = service.game_status.lock().await.script_status.clone();
     match script_status_snapshot {
         Some(script_status) => {
-            let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(
-                &script_status,
-                player_chapter.as_deref(),
-                player_event_index,
-                player_line_count,
-                player_vars_json.as_deref(),
-            );
+            let (script_folder, chapter, event_index, vars_json) =
+                resolve_script_progress(&script_status, anchor.as_ref());
             let _ = SaveRepo::upsert_running_script(
                 db,
                 save_id,
@@ -291,7 +312,6 @@ pub async fn create_save(
         },
     }
 
-    let baseline_hash = auto_save::hash_of_real_lines(&lines);
     drop(service);
     state
         .auto_save_manager
@@ -488,7 +508,12 @@ pub async fn load_save(app: AppHandle, save_id: i32) -> Result<WebInitData, Stri
     }
     service.game_status.lock().await.apply_snapshot(&snapshot);
 
-    service.game_status.lock().await.script_status = resume_script.clone();
+    {
+        let mut gs = service.game_status.lock().await;
+        gs.script_status = resume_script.clone();
+        // 读档后玩家位置从头开始由前端重新推送，旧锚点属于上一局，必须清掉
+        gs.player_read_anchor = None;
+    }
 
     // 10. 返回前端初始化数据
     let result = build_web_init_data(&service, &app).await?;
@@ -515,11 +540,23 @@ pub async fn update_save(
     player_event_index: Option<i32>,
     player_line_count: Option<i32>,
     player_vars_json: Option<String>,
+    player_current_line: Option<String>,
+    player_background: Option<String>,
+    player_present_role_ids: Option<Vec<i32>>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
     let db = &state.db;
 
     let mut service = state.ai_service.lock().await;
+    let mut anchor = anchor_from_params(
+        player_chapter,
+        player_event_index,
+        player_line_count,
+        player_vars_json,
+        player_current_line,
+        player_background,
+        player_present_role_ids,
+    );
 
     // 1. 校验存档存在
     SaveRepo::get_save_by_id(db, save_id)
@@ -532,7 +569,17 @@ pub async fn update_save(
         let _ = save_screenshot_file(save_id, path).await;
     }
 
-    let lines = service.game_status.lock().await.line_list.clone();
+    let (mut lines, has_script) = {
+        let gs = service.game_status.lock().await;
+        (gs.line_list.clone(), gs.script_status.is_some())
+    };
+    let baseline_hash = auto_save::hash_of_real_lines(&lines);
+
+    // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，
+    // 否则存档列表预览会剧透，读档时还得再截一次。
+    if has_script && let Some(anchor) = anchor.as_mut() {
+        anchor.truncate_to_read_position(&mut lines);
+    }
 
     // 2. 同步台词（智能 diff）
     let synced_ids = SaveRepo::sync_lines(db, save_id, &lines, false)
@@ -548,8 +595,16 @@ pub async fn update_save(
         SaveRepo::bind_line_ids(&mut gs.line_list, &synced_ids);
     }
 
-    // 4. 更新 GameStatus 快照
-    let snapshot = service.game_status.lock().await.to_snapshot();
+    // 4. 更新 GameStatus 快照（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
+    let mut snapshot = service.game_status.lock().await.to_snapshot();
+    if let Some(anchor) = anchor.as_ref() {
+        if let Some(bg) = anchor.background.as_ref() {
+            snapshot.background = bg.clone();
+        }
+        if let Some(ids) = anchor.present_role_ids.as_ref() {
+            snapshot.present_role_ids = ids.clone();
+        }
+    }
     let snapshot_json =
         serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
     SaveRepo::update_save_status(db, save_id, &snapshot_json)
@@ -569,13 +624,8 @@ pub async fn update_save(
     let script_status_snapshot = service.game_status.lock().await.script_status.clone();
     match script_status_snapshot {
         Some(script_status) => {
-            let (script_folder, chapter, event_index, vars_json) = resolve_script_progress(
-                &script_status,
-                player_chapter.as_deref(),
-                player_event_index,
-                player_line_count,
-                player_vars_json.as_deref(),
-            );
+            let (script_folder, chapter, event_index, vars_json) =
+                resolve_script_progress(&script_status, anchor.as_ref());
             let _ = SaveRepo::upsert_running_script(
                 db,
                 save_id,
@@ -595,7 +645,6 @@ pub async fn update_save(
         },
     }
 
-    let baseline_hash = auto_save::hash_of_real_lines(&lines);
     drop(service);
     state
         .auto_save_manager
@@ -603,6 +652,45 @@ pub async fn update_save(
         .await
         .set_baseline(baseline_hash);
 
+    Ok(())
+}
+
+/// 前端推送玩家实际阅读位置（章节/事件下标/台词条数/变量/当前台词/画面）。
+/// 自动存档与快照据此记录恢复点，避免写入引擎预生成跑到的位置。
+#[tauri::command]
+pub async fn update_read_anchor(
+    app: AppHandle,
+    chapter: String,
+    event_index: i32,
+    line_count: i32,
+    vars_json: String,
+    current_line: Option<String>,
+    background: Option<String>,
+    present_role_ids: Option<Vec<i32>>,
+) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let service = state.ai_service.lock().await;
+    let mut gs = service.game_status.lock().await;
+
+    // 无剧本在跑时锚点无意义，丢弃，避免残留到下一局
+    let Some(script_key) = gs
+        .script_status
+        .as_ref()
+        .map(|s| s.path_key().replace('\\', "/"))
+    else {
+        return Ok(());
+    };
+
+    gs.player_read_anchor = Some(PlayerReadAnchor {
+        script_key,
+        chapter,
+        event_index,
+        line_count,
+        vars: serde_json::from_str(&vars_json).unwrap_or_default(),
+        current_line: current_line.filter(|s| !s.trim().is_empty()),
+        background,
+        present_role_ids,
+    });
     Ok(())
 }
 

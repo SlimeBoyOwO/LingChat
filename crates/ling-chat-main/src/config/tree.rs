@@ -254,20 +254,8 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
         feat_subs.insert(
             "记忆系统".to_string(),
             Subcategory {
-                description: "设定永久记忆效果；摘要压缩设置需重启，历史检索开关与超时设置保存后即时生效".to_string(),
+                description: "设定永久记忆效果；以下设置保存后即时生效".to_string(),
                 settings: vec![
-                    ConfigSetting {
-                        key: keys::MEMORY_RAG_ENABLED.to_string(),
-                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
-                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
-                        setting_type: "bool".to_string(),
-                    },
-                    ConfigSetting {
-                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
-                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
-                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
-                        setting_type: "text".to_string(),
-                    },
                     ConfigSetting {
                         key: keys::USE_PERSISTENT_MEMORY.to_string(),
                         value: read_setting(
@@ -281,13 +269,25 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "bool".to_string(),
                     },
                     ConfigSetting {
+                        key: keys::MEMORY_RAG_ENABLED.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_ENABLED, &app_defaults.memory_rag_enabled.to_string()),
+                        description: "自动回忆与历史记忆检索（立即生效，关闭后仍保留原有摘要与笔记）".to_string(),
+                        setting_type: "bool".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::MEMORY_RAG_TIMEOUT_MS.to_string(),
+                        value: read_setting(app, keys::MEMORY_RAG_TIMEOUT_MS, &app_defaults.memory_rag_timeout_ms.to_string()),
+                        description: "记忆检索等待上限（100–10000 毫秒，默认 2000；超时继续普通聊天）".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
                         key: keys::MEMORY_UPDATE_INTERVAL.to_string(),
                         value: read_setting(
                             app,
                             keys::MEMORY_UPDATE_INTERVAL,
                             &app_defaults.memory_update_interval.to_string(),
                         ),
-                        description: "触发记忆摘要的可见台词数（1–10000，默认 250，重启生效）"
+                        description: "触发记忆摘要的可见台词数（1–10000，默认 250）"
                             .to_string(),
                         setting_type: "text".to_string(),
                     },
@@ -298,7 +298,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                             keys::MEMORY_RECENT_WINDOW,
                             &app_defaults.memory_recent_window.to_string(),
                         ),
-                        description: "压缩后保留的该角色最近可见台词数（0–10000，默认 30，重启生效）"
+                        description: "压缩后保留的该角色最近可见台词数（0–10000，默认 30）"
                             .to_string(),
                         setting_type: "text".to_string(),
                     },
@@ -309,7 +309,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                             keys::MEMORY_INJECT_CONTINUE_USER,
                             &app_defaults.memory_inject_continue_user.to_string(),
                         ),
-                        description: "上下文窗口内没有玩家（user）消息时（工具调用挤满窗口等情况），裁切到下一条 assistant 并在其前面注入一条 user「继续」，兼容要求首条消息为 user 的 provider（如 Gemini）；关闭则只裁切、不注入（重启生效）"
+                        description: "上下文窗口内没有玩家（user）消息时（工具调用挤满窗口等情况），裁切到下一条 assistant 并在其前面注入一条 user「继续」，兼容要求首条消息为 user 的 provider（如 Gemini）；关闭则只裁切、不注入"
                             .to_string(),
                         setting_type: "bool".to_string(),
                     },
@@ -506,21 +506,6 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
             },
         );
 
-        tts_subs.insert(
-            "音频参数".to_string(),
-            Subcategory {
-                description:
-                    "TTS 音频输出格式与语言设置，对应原环境变量 TTS_AUDIO_FORMAT / VOICE_LANG"
-                        .to_string(),
-                settings: vec![ConfigSetting {
-                    key: keys::TTS_AUDIO_FORMAT.to_string(),
-                    value: read_setting(app, keys::TTS_AUDIO_FORMAT, &tts_defaults.audio_format),
-                    description: "音频文件格式（wav / mp3 / flac / ogg 等）".to_string(),
-                    setting_type: "text".to_string(),
-                }],
-            },
-        );
-
         tree.insert(
             "TTS 配置".to_string(),
             Category {
@@ -581,7 +566,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         key: keys::LOG_LLM_CALL_LOG.to_string(),
                         value: read_setting(app, keys::LOG_LLM_CALL_LOG, "false"),
                         description:
-                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）"
+                            "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（超过一天的自动清理）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },
@@ -589,7 +574,7 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         key: keys::LOG_GENAI_DEBUG.to_string(),
                         value: read_setting(app, keys::LOG_GENAI_DEBUG, "false"),
                         description:
-                            "开启 genai SDK 的调试日志（含请求/响应细节，保存后即时生效，默认关闭）"
+                            "开启 genai SDK 的调试日志（含请求/响应细节）"
                                 .to_string(),
                         setting_type: "bool".to_string(),
                     },

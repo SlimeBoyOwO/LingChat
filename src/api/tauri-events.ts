@@ -10,7 +10,7 @@ import { useSettingsStore } from "../stores/modules/settings";
 import { useLetterStore } from "../stores/modules/letter";
 import { isWeatherEffect } from "@/components/game/standard/particles";
 import { setWeatherAutoSync } from "./services/scene";
-import { applyWebInitData } from "../stores/modules/game/actions";
+import { applyWebInitData, convertInitLines } from "../stores/modules/game/actions";
 import { i18n } from "@/locales";
 import { useScriptEditorStore } from "../stores/modules/script-editor";
 import {
@@ -27,7 +27,7 @@ import { useDialogStore } from "../stores/modules/ui/dialog";
 import { useAsrStore } from "../stores/modules/settings/asr";
 import type { VadEvent } from "../api/services/asr";
 import type { SceneInfo } from "./services/scene";
-import type { WebInitData } from "./services/game-info";
+import type { WebInitData, GameLineInit } from "./services/game-info";
 import { getAffection, type AffectionChangedPayload } from "./services/affection";
 import { sendSystemNotification } from "@/composables/useSedentaryReminder";
 
@@ -233,6 +233,33 @@ export function initializeTauriEventListeners() {
   listen("status:reset", (event) => {
     console.log("[Tauri] 收到 status:reset", event.payload);
     eventQueue.addEvent(asEvent(event.payload, { type: "status_reset", defaultDuration: 0 }));
+  });
+
+  // 回溯成功：后端广播剩余台词。各窗口的 store 是独立实例，发起窗口之外的窗口
+  // 必须自行重建，否则历史会停在截断前的状态。
+  listen<GameLineInit[]>("chat:history-rolled-back", (event) => {
+    const lines = event.payload;
+    if (!Array.isArray(lines)) return;
+    const gameStore = useGameStore();
+    const uiStore = useUIStore();
+    gameStore.setGameMessages(convertInitLines(lines));
+    // clear() 会把队列置为暂停，主界面常驻时需要恢复消费
+    eventQueue.clear();
+    eventQueue.resume();
+    uiStore.showCharacterLine = "";
+    uiStore.currentAvatarAudio = "None";
+    gameStore.thinkingLength = 0;
+  });
+
+  // 台词编辑：只重建历史，不清当前展示的台词。队列里可能还压着已落库的旧回复，
+  // 清掉避免它们重新上屏；编辑不改变对话进度，主界面和桌宠的展示保持原样。
+  listen<GameLineInit[]>("chat:history-edited", (event) => {
+    const lines = event.payload;
+    if (!Array.isArray(lines)) return;
+    const gameStore = useGameStore();
+    gameStore.setGameMessages(convertInitLines(lines));
+    eventQueue.clear();
+    eventQueue.resume();
   });
 
   listen("tts:cleanup", (event) => {

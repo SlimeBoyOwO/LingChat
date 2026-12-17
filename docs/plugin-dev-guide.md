@@ -551,6 +551,108 @@ ws_send("gateway", "plain text")                          # str → 文本帧
 
 > server 模式会在本机监听端口。写 `0.0.0.0` 会把服务暴露到局域网 / 公网，请只在明确需要时这么做。
 
+## 插件自带的 wasm 组件
+
+插件可以把重计算部分编译成 wasm 组件（WebAssembly Component Model），从 Python 脚本里加载并调用。宿主本身不直接调用 wasm：工具注册、信号、启动链路都还是你写的 Python 脚本，wasm 只是脚本手里的一个计算器。
+
+### 能做什么，不能做什么
+
+- **可以**：加载插件目录内的 `.wasm` 组件并调用其导出函数；读 `data/` 里 manifest `read` 声明过的素材；读 `[[config]]` 配置与 `[[env]]` 白名单环境变量；通过 WASI 使用标准输出/标准错误、时钟、随机数与 HTTP 出站。
+- **不能**：访问文件系统（没有 `wasi:filesystem`，读素材只能走下面的 `assets` 接口）；开监听套接字（没有 `wasi:sockets`）；调 `call_tool` 或任何带副作用的宿主 API。
+- **iOS 不支持**（iOS 禁止第三方 JIT）。Android 与桌面端走同一实现，但第一版还没在 Android 真机实测过。
+- 句柄只在**本次脚本执行内**有效：每次调用新建解释器、新建句柄表，脚本跑完句柄随实例一起释放，不要把它存到别处。
+- 第一版没有流式回调、没有 Component 缓存。
+
+### 三个 API
+
+```python
+from plugin_host import wasm_start, wasm_call, wasm_close
+
+h = wasm_start("model.wasm")
+h = wasm_start("model.wasm", timeout_ms=120000, memory_limit_mb=512)
+r = wasm_call(h, "infer", {"text": "你好"})   # → {"ok": True, "result": ...}
+wasm_close(h)                                  # 不调也行，脚本结束时自动释放
+```
+
+- `path` 是相对插件目录的路径，必须落在插件目录内且扩展名是 `.wasm`。
+- `timeout_ms` 是**实例存活上限**（从 `wasm_start` 起算，跨多次 `wasm_call` 累计），不是单次调用上限；不传或传 0 用默认 60000，最大 300000。
+- `memory_limit_mb` 是实例全部线性内存的总上限，不传用 256，最大 1024。
+- `wasm_call(handle, func, args)`：`args` 序列化成 JSON 文本传给组件，组件返回的文本按 JSON 解析；解析失败就原样作为字符串放进 `result`。
+- 三个函数都返回 `{"ok": ...}` / `{"ok": False, "error": "..."}` 信封，**不抛异常**。超时、签名不符、句柄不存在、内存超限都有中文错误文案。
+
+### 导出约定
+
+组件导出的函数**按名动态查找**，约定签名是：
+
+```wit
+export run: func(input: string) -> string;
+```
+
+入参与返回都是 JSON 文本（`string`）。导出名随意，只要签名是 `(string) -> string`；签名不符时错误文案里会写出组件的实际签名。组件必须按 WASI Preview 2 编译（Rust 用 `wasm32-wasip2` target + `cargo component`），否则 WASI 接口的类型对不上，会在实例化时报错。
+
+### 组件能用的宿主接口
+
+自定义接口只有两个（完整定义见 `crates/ling-chat-plugins/wit/plugin-host.wit`），其余是标准 WASI 0.2.12：
+
+```wit
+package lingchat:plugin-wasm;
+
+interface config {
+  get: func(key: string) -> option<string>;
+}
+
+interface assets {
+  read-at: func(path: string, offset: u64, len: u32) -> result<list<u8>, string>;
+}
+```
+
+- `config.get(key)`：`[[config]]` 配置值的快照（非字符串已转成 JSON 文本）与 `[[env]]` 白名单环境变量，只读。
+- `assets.read-at(path, offset, len)`：按 `data/` 相对路径分段读取，与 `read_data_file` 共用同一套沙箱规则，**受 manifest `read` 声明约束**（未声明 = 拒绝）。
+- 标准 WASI：`wasi:cli`（stdin/stdout/stderr、environment、exit、terminal-*）、`wasi:clocks`、`wasi:random`、`wasi:io`、`wasi:http`（出站请求）。
+
+### 最小 Rust 组件
+
+一个完整可构建的示例（含 WIT 依赖与 `cargo component` 配置）在仓库的 `crates/ling-chat-plugins/tests/fixtures/echo/`。核心只有两件事：WIT 里声明 import 与 export，写一个实现了 `Guest` 的 struct：
+
+```wit
+package example:echo;
+
+world echo {
+    import lingchat:plugin-wasm/config;
+    export run: func(input: string) -> string;
+}
+```
+
+```rust
+use bindings::{Guest, lingchat::plugin_wasm::config};
+
+struct Component;
+
+impl Guest for Component {
+    fn run(input: String) -> String {
+        let greeting = config::get("greeting").unwrap_or_default();
+        format!("{{\"input\":{input},\"greeting\":{greeting:?}}}")
+    }
+}
+
+bindings::export!(Component with_types_in bindings);
+```
+
+构建：
+
+```bash
+rustup target add wasm32-wasip2
+cargo install cargo-component --locked
+cargo component build --release --target wasm32-wasip2
+# 产物：target/wasm32-wasip2/release/<crate>.wasm，放进插件目录即可
+```
+
+`cargo component` 需要把 WASI 0.2.12 的 WIT 依赖拷进项目的 `wit/deps/`（并删掉里面的 `@unstable(...)` 行），具体做法见示例目录旁边的 `tests/fixtures/README.md`。
+
+### 日志
+
+`plugin_host.log(level, message)` 与 wasm 组件的 stdout/stderr 写进**同一个文件**：`data/log/plugin/{plugin_id}_{uuidv7}.log`，一次脚本执行一个文件。超过设置里的「日志保留天数」会自动清理。
+
 ## 前置插件：`depends_on`
 
 ```toml
@@ -1194,6 +1296,7 @@ def run(ctx):
 - 标准库是 RustPython 自带的那份，不是本机 CPython：只有纯 Python 实现与已移植的原生模块，`math`、`cmath` 这类尚未移植，`import math` 会报 `No module named 'math'`。取整、开方这类简单计算自己写；需要复杂数学运算时用 `call_tool` 走宿主能力。
 - 环境变量只有 manifest `[[env]]` 白名单内的会注入 `ctx["env"]`
 - 脚本无法直接写文件系统、启动子进程、加载系统库；读也只有一个口子——`read_data_file`，且只能读 manifest `read` 声明过的 `data/` 子目录（未声明 = 一律拒绝，见「读游戏素材」一节）。唯一相关的能力是 `import` 插件目录内的模块与包（见「拆成多个文件与子目录」）：那份源码由宿主读进解释器，脚本自己依然碰不到文件。要在本机跑脚本，只能走显式声明的 `script_run` / `script_serve`，由宿主在插件目录与独立工作目录内启动 Node。
+- wasm 组件运行在 wasmtime 沙箱里：没有文件系统、没有网络监听；读素材只能走 `assets.read-at`（同样受 `read` 声明约束），只有出站 HTTP。`timeout_ms` / `memory_limit_mb` 限制实例的存活时间与内存，实例随本次脚本执行结束释放。iOS 不支持 wasm 组件。
 - 网络出站：`http_get` / `http_post` 可发往任意 URL；WebSocket client 连接受 manifest `ws_allow` 白名单约束（省略 `ws_allow` = 允许全网段），且脚本只能操作自己在 `[[ws]]` 里声明过的连接。
 - 每次调用新建解释器，无跨调用状态；超时（`timeout_ms`，上限 120000ms）后执行结果作废、本次调用终止。
 - **注意**：超时无法强制中断脚本所在的阻塞线程，死循环可能残留占用线程直至进程退出，插件作者（和你们的agent）应避免写死循环。

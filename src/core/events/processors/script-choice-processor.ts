@@ -13,11 +13,7 @@ export default class ChoiceProcessor implements IEventProcessor {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
 
-    // 更新游戏状态
-    if (gameStore.runningScript) {
-      gameStore.runningScript.choices = event.choices;
-    }
-
+    gameStore.currentChoices = event.choices;
     gameStore.currentStatus = "input";
   }
 }

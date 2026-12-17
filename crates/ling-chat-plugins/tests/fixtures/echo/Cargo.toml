@@ -1,0 +1,31 @@
+[package]
+name = "echo-fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 独立工作区，避免被仓库根 Cargo.toml 当成员一起编译。
+[workspace]
+
+[dependencies]
+wit-bindgen-rt = { version = "0.44.0", features = ["bitflags"] }
+
+[lib]
+crate-type = ["cdylib"]
+
+[package.metadata.component]
+package = "lingchat:plugin-fixture"
+
+[package.metadata.component.target]
+path = "wit"
+world = "echo"
+
+[package.metadata.component.target.dependencies]
+"lingchat:plugin-wasm" = { path = "wit/deps/plugin-host.wit" }
+"wasi:cli" = { path = "wit/deps/cli.wit" }
+"wasi:clocks" = { path = "wit/deps/clocks.wit" }
+"wasi:filesystem" = { path = "wit/deps/filesystem.wit" }
+"wasi:http" = { path = "wit/deps/http.wit" }
+"wasi:io" = { path = "wit/deps/io.wit" }
+"wasi:random" = { path = "wit/deps/random.wit" }
+"wasi:sockets" = { path = "wit/deps/sockets.wit" }

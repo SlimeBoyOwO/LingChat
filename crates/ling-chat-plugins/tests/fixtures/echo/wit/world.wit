@@ -1,0 +1,14 @@
+package lingchat:plugin-fixture;
+
+/// 集成测试用的最小组件：导出 `run(string) -> string`，顺带用一次宿主能力。
+world echo {
+    import wasi:cli/stdout@0.2.12;
+    import wasi:clocks/monotonic-clock@0.2.12;
+    import lingchat:plugin-wasm/config;
+    import lingchat:plugin-wasm/assets;
+
+    export run: func(input: string) -> string;
+    export spin: func(input: string) -> string;
+    export grow: func(input: string) -> string;
+    export no-args: func() -> string;
+}

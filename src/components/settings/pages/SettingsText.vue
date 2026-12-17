@@ -35,6 +35,15 @@
 
         <div class="mt-auto grid gap-2 pt-8">
           <button
+            v-if="!isFreeDialogMode"
+            type="button"
+            class="stage-btn w-full justify-start border-red-300/40 text-red-200 hover:bg-red-400/15 hover:text-red-100"
+            @click="handleExitScript"
+          >
+            <LogOut :size="16" class="shrink-0" />
+            {{ $t("settings.text.back.exitScript") }}
+          </button>
+          <button
             type="button"
             class="stage-btn w-full justify-start"
             :title="$t('settings.text.docs.desc')"
@@ -145,7 +154,8 @@
           </div>
         </section>
 
-        <section>
+        <!-- 剧本模式临时关闭台词合并，整个分组隐藏 -->
+        <section v-if="!gameStore.runningScript">
           <h3 class="stage-caption">{{ $t("settings.text.groups.merge") }}</h3>
           <div class="stage-list">
             <!-- 同角色连续短句自动合并续打，0 为关闭 -->
@@ -177,7 +187,8 @@
           </div>
         </section>
 
-        <section>
+        <!-- 剧本模式下回复台词数量不可调整，整个分组隐藏 -->
+        <section v-if="!gameStore.runningScript">
           <h3 class="stage-caption">{{ $t("settings.text.groups.conversation") }}</h3>
           <div class="stage-list">
             <!-- 回复台词数量是随存档保存的运行时状态，进入对话后才能调整 -->
@@ -202,17 +213,6 @@
                   {{ $t(opt.labelKey) }}
                 </button>
               </div>
-            </GlassRow>
-            <GlassRow
-              v-for="setting in envSettings"
-              :key="setting.key"
-              :title="$t('settings.text.memory.title')"
-              :desc="$t('settings.text.memory.desc')"
-            >
-              <Toggle
-                :checked="setting.value.toLowerCase() === 'true'"
-                @change="handleMemorySettingChange($event, setting)"
-              />
             </GlassRow>
           </div>
         </section>
@@ -297,12 +297,17 @@
             </button>
           </div>
         </GlassRow>
-        <!-- 生成中输入框化为胶囊可预输入下一句；关闭则沿用输入与回复互斥切换 -->
+        <!-- 生成中输入框化为胶囊可预输入下一句；关闭则沿用输入与回复互斥切换。
+             剧本模式强制旧版布局，开关禁用 -->
         <GlassRow
           :title="$t('settings.text.inputDock.title')"
           :desc="$t('settings.text.inputDock.desc')"
         >
-          <Toggle :checked="settingsStore.text.inputDock" @change="toggleInputDock" />
+          <Toggle
+            :checked="settingsStore.text.inputDock"
+            :disabled="!!gameStore.runningScript"
+            @change="toggleInputDock"
+          />
         </GlassRow>
         <!-- 轻量模式 demo：仅桌面端开发模式，用于验证隐藏到托盘后能回收多少内存 -->
         <GlassRow
@@ -357,10 +362,50 @@
                     <RefreshCw :size="15" />
                     {{ $t("settings.text.ttsCache.check") }}
                   </button>
+                  <button
+                    type="button"
+                    class="stage-btn"
+                    :disabled="isCompressing"
+                    @click="handleCompressTtsCache"
+                  >
+                    <FileArchive :size="15" />
+                    {{ $t("settings.text.ttsCache.compress") }}
+                  </button>
+                  <button type="button" class="stage-btn" @click="handleCleanOldTtsCache">
+                    <CalendarClock :size="15" />
+                    {{ $t("settings.text.ttsCache.cleanOld") }}
+                  </button>
                   <button type="button" class="stage-btn" @click="handleClearTtsCache">
                     <Trash2 :size="15" />
                     {{ $t("settings.text.ttsCache.clean") }}
                   </button>
+                </div>
+                <div v-if="isCompressing" class="space-y-1 pt-2">
+                  <div class="flex items-center gap-3">
+                    <div
+                      class="h-1 flex-1 overflow-hidden rounded-full bg-white/10"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      :aria-valuenow="compressPercent"
+                    >
+                      <div
+                        class="h-full rounded-full bg-(--stage-accent) transition-[width]"
+                        :style="{ width: `${compressPercent}%` }"
+                      ></div>
+                    </div>
+                    <span class="w-10 text-right text-xs text-(--muted) tabular-nums">
+                      {{ compressPercent }}%
+                    </span>
+                  </div>
+                  <p class="text-xs text-(--muted)">
+                    {{
+                      $t("settings.text.ttsCache.compressing", {
+                        done: compressDone,
+                        total: compressTotal,
+                      })
+                    }}
+                  </p>
                 </div>
               </div>
             </GlassRow>
@@ -584,8 +629,6 @@ import {
   type CodexUsage,
   type QuotaWindow,
 } from "@/api/services/codex";
-import type { ConfigItem } from "@/api/services/config";
-import { getEnvConfigByKey, saveEnvConfigSettings } from "@/api/services/config";
 import { unlockAchievement } from "@/api/services/achievement";
 import {
   clearImportedFontsCache,
@@ -596,7 +639,12 @@ import {
   type ImportedFontInfo,
 } from "@/api/services/font";
 import type { WebInitData } from "@/api/services/game-info";
-import { clearTtsCache, reactivateTTS } from "@/api/services/game-info";
+import {
+  clearTtsCache,
+  cleanOldTtsCache,
+  compressTtsCache,
+  reactivateTTS,
+} from "@/api/services/game-info";
 import LanSyncDialog from "@/components/LanSyncDialog.vue";
 import ResourceSyncDialog from "@/components/ResourceSyncDialog.vue";
 import { useLanSync } from "@/composables/useLanSync";
@@ -613,9 +661,12 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   BookOpen,
+  CalendarClock,
   ChevronLeft,
+  FileArchive,
   House,
   Import,
+  LogOut,
   MessageSquareText,
   Palette,
   Pipette,
@@ -657,12 +708,16 @@ const roleStore = useRoleArchiveStore();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
 const dialogStore = useDialogStore();
-const envSettings = ref<Record<string, ConfigItem>>({});
 const ttsCacheSize = ref("0 B");
 const ttsCacheFiles = ref(0);
 const ttsOrphanFiles = ref(0);
 const ttsOrphanSize = ref("0 B");
 const lastCleanupInfo = ref<{ deleted: number; timestamp: number } | null>(null);
+const isCompressing = ref(false);
+const compressPercent = ref(0);
+const compressDone = ref(0);
+const compressTotal = ref(0);
+let unlistenTtsCompress: UnlistenFn | null = null;
 let ttsCacheRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
 const DOCS_URL = "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/";
@@ -1030,6 +1085,66 @@ const handleClearHistory = async () => {
   }
 };
 
+/** 退出当前剧本：复用清理历史对话链路，停止剧本、重置角色/背景、进入不应期 */
+const handleExitScript = async () => {
+  const confirmed = await dialogStore.confirm(t("settings.text.exitScript.confirm"));
+  if (!confirmed) return;
+
+  // 静默退出：runningScript 置空时不触发剧本完成动画
+  gameStore.suppressScriptComplete = true;
+
+  // 清空事件队列（会暂停），待状态落地后再 resume，避免残留事件播进新会话
+  eventQueue.clear();
+
+  try {
+    // 复用 clear_conversation：内部已停剧本引擎、串行化等 LLM 生成完成、
+    // 重置角色为初始角色并重建场景/背景 init 数据
+    const data = await invoke<WebInitData>("clear_conversation");
+    applyWebInitData(gameStore.$state, data);
+    eventQueue.resume();
+
+    // 重置前端输入状态
+    gameStore.currentStatus = "input";
+    gameStore.currentLine = "";
+
+    // 重置 UI 状态：音乐、角色语音、环境音
+    uiStore.currentBackgroundMusic = "None";
+    uiStore.currentAvatarAudio = "None";
+    uiStore.bgMusicPaused = false;
+    uiStore.bgMusicStoped = true;
+    uiStore.clearAmbientTracks();
+
+    // 清除运行中的剧本状态（applyWebInitData 已置空，这里兜底）
+    gameStore.exitStoryMode();
+
+    // 进入 3 秒不应期，忽略后端推送的台词
+    eventQueue.setImmunePeriod(3000);
+    eventQueue.resume();
+
+    // 剧本完成动画的 watch 已在 applyWebInitData 后触发，恢复标记
+    await nextTick();
+    gameStore.suppressScriptComplete = false;
+
+    uiStore.showNotification({
+      type: "success",
+      title: t("settings.text.exitScript.successTitle"),
+      message: t("settings.text.exitScript.successMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  } catch (error: any) {
+    eventQueue.resume();
+    gameStore.suppressScriptComplete = false;
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.exitScript.errorTitle"),
+      message: error.message || t("settings.text.exitScript.errorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  }
+};
+
 onMounted(async () => {
   // 先挂档位事件：本页被 KeepAlive 缓存，插件连上 MC 改档位时 onMounted 不会再跑，
   // 只能靠后端广播把显示同步过来。
@@ -1040,9 +1155,12 @@ onMounted(async () => {
       replyLengthMode.value = mode;
     }
   });
-  loadConfig();
+  // 回复台词数量档位是运行时状态，单独走命令读取
+  void loadReplyLengthMode();
   checkTtsCache();
   loadLastTtsCleanup();
+  // 旧缓存压缩进度事件：完成后自动刷新缓存信息
+  unlistenTtsCompress = await listen<TtsCompressEvent>("tts:compress", onTtsCompress);
   // 系统字体列表改为展开下拉时再加载：几百个 option 在页面首次布局时会明显拖慢
   // 加载已导入字体列表
   void loadImportedFonts();
@@ -1093,6 +1211,8 @@ onUnmounted(() => {
   stopCodexQuotaPolling();
   unlistenReplyLength?.();
   unlistenReplyLength = null;
+  unlistenTtsCompress?.();
+  unlistenTtsCompress = null;
 });
 
 function loadLastTtsCleanup() {
@@ -1111,15 +1231,6 @@ function loadLastTtsCleanup() {
     console.error("读取 TTS 清理记录失败:", error);
   }
 }
-
-const loadConfig = async () => {
-  const configKeys = ["features.use_persistent_memory"];
-  for (const key of configKeys) {
-    envSettings.value[key] = await getEnvConfigByKey(key);
-  }
-  // 回复台词数量档位是运行时状态，单独走命令读取
-  void loadReplyLengthMode();
-};
 
 // 使用 settings store 的文字速度
 const textSpeed = computed({
@@ -1310,17 +1421,6 @@ const toggleInputDock = (data: boolean) => {
   settingsStore.update("text.inputDock", data);
 };
 
-const handleMemorySettingChange = (checked: boolean, setting: ConfigItem) => {
-  const newValue = checked ? "true" : "false";
-  setting.value = newValue;
-
-  const formData: Record<string, string> = {};
-  Object.entries(envSettings.value).forEach(([key, config]) => {
-    formData[key] = config.value;
-  });
-  saveEnvConfigSettings(formData);
-};
-
 const openWebsite = (url: string) => {
   openUrl(url);
 };
@@ -1331,6 +1431,30 @@ const refreshTTS = async () => {
     await dialogStore.alert(t("settings.text.refreshTts.success"));
   } catch (error) {
     await dialogStore.alert(t("settings.text.refreshTts.error"));
+  }
+};
+
+const handleCleanOldTtsCache = async () => {
+  try {
+    const result = await cleanOldTtsCache();
+    await checkTtsCache();
+    uiStore.showNotification({
+      type: result.success ? "success" : "warning",
+      title: result.success
+        ? t("settings.text.ttsCache.cleanSuccess")
+        : t("settings.text.ttsCache.cleanDone"),
+      message: result.message,
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  } catch (error: any) {
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.ttsCache.cleanErrorTitle"),
+      message: error.message || t("settings.text.ttsCache.cleanErrorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
   }
 };
 
@@ -1357,6 +1481,82 @@ const handleClearTtsCache = async () => {
     });
   }
 };
+
+/** 后端 tts:compress 进度事件载荷 */
+interface TtsCompressEvent {
+  type: string;
+  phase: "progress" | "done";
+  done: number;
+  total: number;
+  converted: number;
+  failed: number;
+  savedBytes: number;
+}
+
+const handleCompressTtsCache = async () => {
+  try {
+    isCompressing.value = true;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    const result = await compressTtsCache();
+    compressTotal.value = result.total;
+    if (result.total === 0) {
+      isCompressing.value = false;
+      uiStore.showNotification({
+        type: "success",
+        title: t("settings.text.ttsCache.compressDone"),
+        message: t("settings.text.ttsCache.compressNone"),
+        duration: 3000,
+        skipTipsCheck: true,
+      });
+    }
+  } catch (error: any) {
+    isCompressing.value = false;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    uiStore.showNotification({
+      type: "error",
+      title: t("settings.text.ttsCache.compressFailed"),
+      message: error.message || t("settings.text.ttsCache.compressErrorMessage"),
+      duration: 3000,
+      skipTipsCheck: true,
+    });
+  }
+};
+
+function onTtsCompress(event: { payload: TtsCompressEvent }) {
+  const p = event.payload;
+  if (p.total === 0) {
+    isCompressing.value = false;
+    compressPercent.value = 0;
+    compressDone.value = 0;
+    compressTotal.value = 0;
+    return;
+  }
+  compressDone.value = p.done;
+  compressTotal.value = p.total;
+  compressPercent.value = Math.min(100, Math.round((p.done / p.total) * 100));
+  if (p.phase === "done") {
+    isCompressing.value = false;
+    compressPercent.value = 100;
+    void checkTtsCache();
+    uiStore.showNotification({
+      type: p.failed > 0 ? "warning" : "success",
+      title: t("settings.text.ttsCache.compressDone"),
+      message: t("settings.text.ttsCache.compressSummary", {
+        converted: p.converted,
+        failed: p.failed,
+        saved: formatBytes(p.savedBytes),
+      }),
+      duration: 5000,
+      skipTipsCheck: true,
+    });
+  } else {
+    isCompressing.value = true;
+  }
+}
 
 async function checkTtsCache() {
   try {

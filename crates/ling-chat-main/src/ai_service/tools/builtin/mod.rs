@@ -17,6 +17,7 @@ pub mod read_media_file;
 pub mod scene;
 pub mod schedule;
 pub mod skill_files;
+pub mod stage;
 pub mod status;
 pub mod tool_search;
 pub mod weather;

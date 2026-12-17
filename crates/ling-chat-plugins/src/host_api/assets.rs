@@ -130,3 +130,44 @@ fn read_data_file_impl_in(
 pub(super) fn read_data_file(path: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
     Ok(value_to_pyobject(vm, &read_data_file_impl(&path)))
 }
+
+/// 按 `data/` 相对路径读取一段字节，供 wasm 组件的 `assets.read-at` 使用。
+///
+/// 路径与 `read` 声明的校验完全走 `resolve_data_path_in`，与 Python 侧同一套规则。
+pub(crate) fn read_slice_in(
+    base: &std::path::Path,
+    allow: &[String],
+    rel: &str,
+    offset: u64,
+    len: u64,
+) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let path = resolve_data_path_in(base, allow, rel)?;
+    let mut file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(e) => return Err(io_error_text(rel, &e)),
+    };
+    let meta = match file.metadata() {
+        Ok(meta) => meta,
+        Err(e) => return Err(io_error_text(rel, &e)),
+    };
+    if !meta.is_file() {
+        return Err("不是普通文件".to_string());
+    }
+    if offset >= meta.len() {
+        return Ok(Vec::new());
+    }
+    let want = len.min(meta.len() - offset);
+    if want > MAX_READ_BYTES {
+        return Err(format!("读取过长（{want} 字节，上限 {MAX_READ_BYTES}）"));
+    }
+    if let Err(e) = file.seek(SeekFrom::Start(offset)) {
+        return Err(io_error_text(rel, &e));
+    }
+    let mut buf = vec![0u8; want as usize];
+    if let Err(e) = file.read_exact(&mut buf) {
+        return Err(io_error_text(rel, &e));
+    }
+    Ok(buf)
+}

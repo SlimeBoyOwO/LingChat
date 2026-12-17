@@ -42,7 +42,10 @@ export function useCanDeliver() {
     // 而队列里还排着没播的台词——必须队列也真的空了才算说完。
     const queue = eventQueue.getState();
     const dialogueIdle =
-      gameStore.currentStatus === "input" && queue.queueLength === 0 && !queue.isProcessing;
+      !gameStore.freeDialogueInfo &&
+      gameStore.currentStatus === "input" &&
+      queue.queueLength === 0 &&
+      !queue.isProcessing;
     canDeliver.value = onChatRoute && !uiStore.showSettings && !_inputHasText && dialogueIdle;
   }
 
@@ -50,6 +53,7 @@ export function useCanDeliver() {
   watch(() => router.currentRoute.value.name, recompute, { immediate: true });
   watch(() => uiStore.showSettings, recompute);
   watch(() => gameStore.currentStatus, recompute);
+  watch(() => gameStore.freeDialogueInfo, recompute);
   // 队列的变化不会改 currentStatus 的场合（状态提前复位）：队列空了也要重判一次
   watch(() => eventQueue.version.value, recompute);
 

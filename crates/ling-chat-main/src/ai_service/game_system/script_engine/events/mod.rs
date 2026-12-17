@@ -41,41 +41,6 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::llm::LlmClient;
 
 // ============================================================
-// 剧本共享通道（剧本运行期间的用户输入/选择）
-// ============================================================
-
-/// 剧本运行期间用于用户输入/选择的通道。
-/// 存为 `Arc<Mutex<>>`，使后台任务与 Tauri 命令都能访问，而不必持有 `AIService` 的锁。
-pub struct ScriptChannels {
-    pub input_tx: Option<tokio::sync::oneshot::Sender<String>>,
-    pub choice_tx: Option<tokio::sync::oneshot::Sender<String>>,
-    /// 当前挂起的 `choices` 事件是否接受自由输入文本。
-    ///
-    /// 镜像正在执行的 [`choice_event::ChoiceEvent`] 的 `allow_free` 字段。
-    /// `script_submit_input` 据此判断：当选项挂起时，输入框里打的字可以转投
-    /// `choice_tx` 而不是被拒绝——否则选项永远无法解决，剧本永久阻塞。
-    pub choice_allow_free: bool,
-}
-
-impl Default for ScriptChannels {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ScriptChannels {
-    pub fn new() -> Self {
-        Self {
-            input_tx: None,
-            choice_tx: None,
-            choice_allow_free: false,
-        }
-    }
-}
-
-pub type SharedScriptChannels = Arc<Mutex<ScriptChannels>>;
-
-// ============================================================
 // ScriptContext —— 事件处理器所需的依赖打包
 // ============================================================
 
@@ -91,10 +56,6 @@ pub struct ScriptContext<'a> {
 
     /// `ai_dialogue` / `free_dialogue` / `chapter_end`(ai_judged) 用的 LLM 客户端，可能为空。
     pub llm: Option<&'a Arc<LlmClient>>,
-
-    /// 用户输入/选择事件的共享通道。
-    /// 持有的 `Arc` 克隆——处理器在 await 点前后加/解锁。
-    pub channels: SharedScriptChannels,
 
     /// 是否运行在编辑器试玩中。试玩产出的 `ai:reply` 会带 `preview_gen`
     /// 标记，前端据此丢弃中止后迟到的流式回复（见 `ReplyResponse.preview_gen`）。
@@ -156,14 +117,6 @@ pub fn create_event(event_type: &str, event_data: Value) -> Option<Box<dyn Scrip
 /// 只接受数字；负数允许（由前端按「等玩家」处理），但 None 表示「没写」。
 pub fn parse_duration(data: &Value) -> Option<f64> {
     data.get("duration").and_then(|v| v.as_f64())
-}
-
-/// 旁白 / 对白文本按行切分，跳过空行与纯空白行。
-pub fn split_script_text_lines(text: &str) -> Vec<&str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect()
 }
 
 // ============================================================

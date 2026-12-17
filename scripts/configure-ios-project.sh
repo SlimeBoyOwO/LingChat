@@ -99,9 +99,20 @@ else
     "run 'pnpm run init' first (generates src-tauri/icons/ios via 'tauri icon')" >&2
 fi
 
-# --- 6. Show the patched shell script for verification -----------------------
+# --- 6. Force deployment target to iOS 18.4 (Ogg Opus playback) --------------
+# TTS 语音统一落盘为 Ogg Opus，播放依赖 WebKit 的解码（Safari/WebKit 18.4+）。
+# XcodeGen 每次 `tauri ios init` 都会重置该值，此处兜底强制到 18.4。
+
+if grep -q "IPHONEOS_DEPLOYMENT_TARGET" "$PBXPROJ"; then
+  sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = [^;]+;/IPHONEOS_DEPLOYMENT_TARGET = 18.4;/g' "$PBXPROJ"
+  echo "[configure-ios] IPHONEOS_DEPLOYMENT_TARGET forced to 18.4 (Ogg Opus)"
+else
+  echo "[configure-ios] WARNING: IPHONEOS_DEPLOYMENT_TARGET not found in pbxproj" >&2
+fi
+
+# --- 7. Show the patched shell script for verification -----------------------
 
 echo "[configure-ios] Build Rust Code shellScript (first 220 chars):"
 grep -o 'shellScript = ".*' "$PBXPROJ" | head -3 | cut -c1-220 || true
 
-echo "[configure-ios] iOS project configured: iPhone + iPad, data dir visible in the Files app"
+echo "[configure-ios] iOS project configured: iPhone + iPad, deployment target 18.4, data dir visible in the Files app"

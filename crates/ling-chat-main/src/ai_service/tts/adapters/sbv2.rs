@@ -12,20 +12,13 @@ use crate::ai_service::tts::provider::TtsAdapter;
 #[derive(Debug, Clone)]
 pub struct Sbv2Adapter {
     api_url: String,
-    audio_format: String,
     model_name: String,
     speaker_id: i32,
     language: String,
 }
 
 impl Sbv2Adapter {
-    pub fn new(
-        api_url: String,
-        speaker_id: i32,
-        model_name: String,
-        audio_format: String,
-        lang: &str,
-    ) -> Self {
+    pub fn new(api_url: String, speaker_id: i32, model_name: String, lang: &str) -> Self {
         let language = match lang {
             "ja" => "JP",
             "zh" => "ZH",
@@ -35,7 +28,6 @@ impl Sbv2Adapter {
         let api_url = api_url.trim_end_matches('/').to_string();
         Self {
             api_url,
-            audio_format,
             model_name,
             speaker_id,
             language: language.to_string(),
@@ -46,14 +38,8 @@ impl Sbv2Adapter {
 #[async_trait]
 impl TtsAdapter for Sbv2Adapter {
     async fn generate_voice(&self, text: &str, _emo: &str) -> Result<Vec<u8>> {
-        let accept = match self.audio_format.as_str() {
-            "wav" => "audio/wav",
-            "flac" => "audio/flac",
-            "mp3" => "audio/mpeg",
-            "aac" => "audio/aac",
-            "ogg" => "audio/ogg",
-            _ => "audio/wav",
-        };
+        // 上游只请求 wav：落盘格式由 audio_transcode 统一决定，与上游无关。
+        const ACCEPT: &str = "audio/wav";
 
         let query: Vec<(&str, String)> = vec![
             ("encoding", "utf-8".to_string()),
@@ -74,7 +60,7 @@ impl TtsAdapter for Sbv2Adapter {
         let resp = http_client()
             .post(format!("{}/voice", self.api_url))
             .query(&query)
-            .header(reqwest::header::ACCEPT, accept)
+            .header(reqwest::header::ACCEPT, ACCEPT)
             .send()
             .await?;
         if !resp.status().is_success() {
@@ -86,7 +72,6 @@ impl TtsAdapter for Sbv2Adapter {
     fn get_params(&self) -> HashMap<String, JsonValue> {
         let mut m = HashMap::new();
         m.insert("api_url".into(), json!(self.api_url));
-        m.insert("audio_format".into(), json!(self.audio_format));
         m.insert("model_name".into(), json!(self.model_name));
         m.insert("speaker_id".into(), json!(self.speaker_id));
         m.insert("language".into(), json!(self.language));

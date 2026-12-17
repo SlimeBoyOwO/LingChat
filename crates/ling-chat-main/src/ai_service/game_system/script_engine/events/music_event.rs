@@ -1,4 +1,4 @@
-//! Music event — sets `game_status.background_music`.
+//! 解析剧本音乐素材并提交舞台事件。
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -7,13 +7,10 @@ use serde_json::Value;
 use crate::ai_service::game_system::script_engine::events::{
     ScriptContext, ScriptEvent, parse_duration, register_event,
 };
-use crate::ai_service::game_system::script_engine::responses::{
-    MusicPayload, event_names::SCRIPT_MUSIC,
-};
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
+use crate::ai_service::game_system::stage_events;
 
 pub struct MusicEvent {
     music_path: String,
@@ -54,14 +51,15 @@ impl ScriptEvent for MusicEvent {
         )
         .unwrap_or_default();
 
-        ctx.game_status.lock().await.background_music = resolved.clone();
-
-        let payload = MusicPayload {
-            music_path: resolved,
-            playback_speed: self.playback_speed,
-            duration: self.duration,
-        };
-        let _ = emit(ctx.app, SCRIPT_MUSIC, &payload);
+        let _ = stage_events::play_music(
+            ctx.app,
+            &ctx.game_status,
+            resolved,
+            self.playback_speed,
+            self.duration,
+            false,
+        )
+        .await;
 
         tracing::info!("[MusicEvent] BGM: {}", self.music_path);
         Ok(None)

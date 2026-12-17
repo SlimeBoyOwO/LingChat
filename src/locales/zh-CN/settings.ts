@@ -272,6 +272,21 @@ export default {
     backtrackConfirm: "确定要回溯到此对话吗？此操作将清除该消息及之后的所有对话，且不可撤销。",
     backtrackConfirmTitle: "回溯确认",
     backtrackFailed: "回溯失败：{error}",
+    edit: "编辑",
+    editTip: "编辑这一轮的台词",
+    editPlayer: "玩家发言",
+    editEmotion: "情感",
+    editContent: "台词内容",
+    editAction: "动作（可留空）",
+    editAddLine: "添加角色台词",
+    editDeleteLine: "删除这条台词",
+    editRestoreLine: "恢复这条台词",
+    editSave: "保存",
+    editCancel: "取消",
+    editFailed: "保存失败：{error}",
+    editPlayerRequired: "玩家发言不能为空",
+    editNotFound: "无法定位这一轮的玩家发言",
+    editDiscardConfirm: "要放弃本轮未保存的修改吗？",
     emotionTitle: "情感: {tag}",
     opening: "开场",
     rounds: "轮次目录",
@@ -563,7 +578,7 @@ export default {
       },
       features: {
         enable_emotion_classifier: "启用情感分类器（ONNX 模型，用于自动标注对话 emotion）",
-        use_persistent_memory: "开启后记忆会自动压缩，保存后需重启生效",
+        use_persistent_memory: "开启后记忆会自动压缩",
         memory_update_interval: "触发摘要的可见台词数（1–10000，默认 250）",
         memory_recent_window: "压缩后保留的角色可见台词数（0–10000，默认 30）",
         memory_inject_continue_user:
@@ -586,7 +601,6 @@ export default {
         opentts_api_key: "OpenTTS API 密钥",
         opentts_model: "OpenTTS 模型名称",
         opentts_voice: "OpenTTS voice / 音色标识",
-        audio_format: "音频文件格式（wav / mp3 / flac / ogg 等）",
       },
       workshop: {
         github_token:
@@ -595,9 +609,8 @@ export default {
       log: {
         enable: "是否将运行日志写入文件（位于 data/log/app/ 目录）",
         retention_days: "日志文件保留天数，超过的旧文件在启动时自动清理",
-        llm_call_log:
-          "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记，超过一天的自动清理，保存后即时生效，默认关闭）",
-        genai_debug: "开启 genai SDK 的调试日志（含请求/响应细节，保存后即时生效，默认关闭）",
+        llm_call_log: "把每次 LLM 调用的请求与回复合并记录到 data/log/llm/（流式与非流式都记）",
+        genai_debug: "开启 genai SDK 的调试日志（含请求/响应细节）",
       },
       display: {
         disable_splash_animation: "关闭首次启动的开屏动画（猫爪加载动画）",
@@ -1386,10 +1399,6 @@ export default {
       title: "输入框常驻模式",
       desc: "AI 思考与回复时输入框缓动化为胶囊贴在对话框底部，可提前输入下一句且不再失焦；关闭则沿用输入与回复互斥切换的旧布局",
     },
-    memory: {
-      title: "启用永久记忆",
-      desc: "开启后记忆将自动压缩，保存后需重启 LingChat 生效",
-    },
     voiceSound: {
       title: "对话音效开关",
       desc: "角色说话时播放随机对话音效（配置语音则不播放）",
@@ -1399,6 +1408,7 @@ export default {
       button: "返回主菜单",
       refreshTts: "刷新TTS服务",
       clearHistory: "清除历史对话",
+      exitScript: "退出当前剧本",
     },
     ttsCache: {
       title: "语音缓存",
@@ -1407,11 +1417,19 @@ export default {
       lastCleanup: "最近已自动清理 {count} 个孤立语音文件",
       orphan: "其中孤立文件 {count} 个（{size}）",
       check: "检查缓存",
+      compress: "压缩旧版缓存",
+      compressing: "已压缩 {done}/{total}",
+      cleanOld: "清理老旧缓存",
       clean: "清理孤立语音缓存",
       cleanSuccess: "清理成功",
       cleanDone: "清理完成",
       cleanErrorTitle: "清理失败",
       cleanErrorMessage: "清理TTS缓存失败",
+      compressDone: "压缩完成",
+      compressSummary: "转换 {converted} 个，失败 {failed} 个，节省 {saved}",
+      compressNone: "没有需要压缩的缓存文件",
+      compressFailed: "压缩失败",
+      compressErrorMessage: "压缩TTS缓存失败",
       unknown: "未知",
     },
     codexQuota: {
@@ -1460,6 +1478,14 @@ export default {
       errorTitle: "清除失败",
       errorMessage: "清除历史对话失败",
       desc: "清空当前自由对话的全部记录，建议先存档",
+    },
+    exitScript: {
+      confirm: "退出当前剧本将中断正在进行的剧情，建议先保存存档。\n\n确定要退出吗？",
+      successTitle: "已退出剧本",
+      successMessage: "已返回自由对话模式",
+      errorTitle: "退出失败",
+      errorMessage: "退出剧本时发生错误",
+      desc: "中断当前剧本并返回自由对话模式",
     },
     refreshTts: {
       success: "刷新TTS成功，将会在TTS可用的时候自动调用",

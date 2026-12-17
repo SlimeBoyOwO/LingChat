@@ -2,7 +2,7 @@
   "name": "ling-chat",
   "private": false,
   "version": "0.5.2",
-  "packageManager": "pnpm@12.14.0",
+  "packageManager": "pnpm@12.29.0",
   "type": "module",
   "scripts": {
     "init": "tauri icon src-tauri/icons/icon.png && node scripts/prepare-game-data.mjs && node scripts/prepare-desktop-resources.mjs && node scripts/download_emotion_model.mjs && node scripts/download_embedding_model.mjs",

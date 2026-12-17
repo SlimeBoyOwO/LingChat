@@ -1,6 +1,10 @@
 /** 抚摸交互的运行时：指针监听、晃动归属、闭眼、视线、音效与粒子撒点，舞台只管命中判定与画面反馈。 */
 
-import { useSettingsStore } from "@/stores/modules/settings";
+import {
+  createPetSound,
+  PARTICLE_TRAIL_DISTANCE,
+  PET_SOUND_INTERVAL_MS,
+} from "@/composables/usePetSound";
 import {
   gazeFromPointer,
   screenFallbackReferenceDistance,
@@ -49,17 +53,6 @@ export interface TouchSession {
   update(): void;
 }
 
-/** 粒子的间距，CSS 像素。按走过的距离撒而不是按时间撒，手停下就不再冒。 */
-const PARTICLE_TRAIL_DISTANCE = 46;
-
-/** 抚摸音效的播放间隔，毫秒 */
-const PET_SOUND_INTERVAL_MS = 300;
-
-/** 五声音阶的来回走向。跨度压在一个五度内，避免连着摸时越摸越尖。 */
-const PET_SOUND_RATES = [1, 1.1225, 1.2599, 1.4983, 1.2599, 1.1225];
-
-const PET_SOUND_URL = `${import.meta.env.BASE_URL}audio/pet.mp3`;
-
 /** 一次抚摸闭眼保持多久，毫秒。松手提前结束，不把这 2 秒补完。 */
 const EYE_CLOSE_HOLD_MS = 2000;
 
@@ -81,6 +74,7 @@ const INTERACTIVE_SELECTOR =
 
 export function createTouchSession(host: TouchHost): TouchSession {
   const stroke = createStrokeTracker();
+  const petSound = createPetSound();
   let pointer: { x: number; y: number } | null = null;
   let screenBox: ScreenBox | null = null;
   /** 由抚摸驱动焦点的角色，晃回正才交还，中途交还头会跳一下 */
@@ -90,7 +84,6 @@ export function createTouchSession(host: TouchHost): TouchSession {
   /** 待播的抚摸动作，等晃动回正再起，免得顶着最后那点偏角播完 */
   let pending: (TouchTarget & { since: number }) | null = null;
   let enabled = false;
-  let soundStep = 0;
   let soundElapsed = 0;
   let lid = 0;
   let lidUntil = 0;
@@ -106,15 +99,6 @@ export function createTouchSession(host: TouchHost): TouchSession {
 
   function setScreenBox(box: ScreenBox | null) {
     screenBox = box;
-  }
-
-  // 音量挂在气泡音效上，它就是这个项目里短音效的总线
-  function playSound() {
-    const voice = new Audio(PET_SOUND_URL);
-    voice.volume = useSettingsStore().bubbleVolume / 100;
-    voice.playbackRate = PET_SOUND_RATES[soundStep % PET_SOUND_RATES.length]!;
-    soundStep += 1;
-    void voice.play().catch(() => {}); // 没有用户手势时浏览器会拒绝播放，跳过这一声
   }
 
   function handleDown(event: PointerEvent) {
@@ -133,9 +117,9 @@ export function createTouchSession(host: TouchHost): TouchSession {
     trailX = event.clientX;
     trailY = event.clientY;
     trailDistance = 0;
-    soundStep = 0; // 每次摸都从根音起，听感一致
+    petSound.reset(); // 每次摸都从根音起，听感一致
     soundElapsed = 0;
-    playSound();
+    petSound.play();
     lidUntil = now + EYE_CLOSE_HOLD_MS;
   }
 
@@ -242,7 +226,7 @@ export function createTouchSession(host: TouchHost): TouchSession {
       soundElapsed += dt;
       if (soundElapsed >= PET_SOUND_INTERVAL_MS) {
         soundElapsed -= PET_SOUND_INTERVAL_MS;
-        playSound();
+        petSound.play();
       }
     } else {
       soundElapsed = 0;

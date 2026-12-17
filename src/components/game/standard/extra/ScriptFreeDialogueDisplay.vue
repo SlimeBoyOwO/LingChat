@@ -47,7 +47,10 @@
 
   <!-- 2. 左侧提示 (完全保持原样) -->
   <transition name="slide-tag">
-    <div v-if="shouldShowInfo" class="pointer-events-none fixed top-28 left-0 z-40">
+    <div
+      v-if="freeDialogueInfo && !uiStore.showSettings"
+      class="pointer-events-none fixed top-28 left-0 z-40"
+    >
       <!-- 带有右侧箭头切角的标签 -->
       <div
         class="relative flex items-center bg-slate-900/60 py-2 pr-10 pl-5 shadow-md backdrop-blur-md transition-all duration-300"
@@ -103,45 +106,17 @@ const uiStore = useUIStore();
 const showAnimation = ref(false);
 let animationTimeout: number | null = null;
 
-// 信息显示控制
-const showInfo = ref(false);
+const freeDialogueInfo = computed(() => gameStore.freeDialogueInfo);
 
-// 获取自由对话信息
-const freeDialogueInfo = computed(() => {
-  return (
-    gameStore.runningScript?.freeDialogueInfo || {
-      isFreeDialogue: false,
-      maxRounds: 0,
-      endLine: "",
-      currentRound: 0,
-    }
-  );
-});
-
-// 是否应该显示信息
-const shouldShowInfo = computed(() => {
-  return uiStore.showSettings ? false : showInfo.value;
-});
-
-// 监听自由对话状态变化
-// immediate：防御「事件先于本组件挂载到达」的边缘路径（如试玩开场即进入自由对话，
-// isFreeDialogue 初始即 true 时没有 false→true 变化可触发），挂载时直接按当前值显示
 watch(
-  () => freeDialogueInfo.value.isFreeDialogue,
-  (newVal, oldVal) => {
-    if (newVal === oldVal) return;
-
-    if (newVal && !oldVal) {
-      showAnimation.value = true;
-      showInfo.value = true;
-
-      // 高频事件，动画显示时间缩短至 1.8 秒
-      if (animationTimeout) clearTimeout(animationTimeout);
+  freeDialogueInfo,
+  (dialogue) => {
+    if (animationTimeout) clearTimeout(animationTimeout);
+    showAnimation.value = Boolean(dialogue);
+    if (dialogue) {
       animationTimeout = window.setTimeout(() => {
         showAnimation.value = false;
       }, 1800);
-    } else if (!newVal && oldVal) {
-      showInfo.value = false;
     }
   },
   { immediate: true },

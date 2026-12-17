@@ -207,6 +207,7 @@ impl AIService {
         gs.entry_greeting_done = false;
         gs.player = Default::default();
         gs.active_save_id = None;
+        gs.player_read_anchor = None;
         gs.letters.clear();
         // 好感度会话边界：存档全局变量里的 `affection.{role_id}` 是「上一个会话/存档」
         gs.global_variables.clear();
@@ -214,6 +215,8 @@ impl AIService {
         gs.clear_pending_recent_memories();
         gs.clear_pending_temporary_memories();
         gs.clear_pending_tool_hint();
+        gs.pending_choice = None;
+        gs.pending_input = None;
         // 会话边界代号：切换角色 / 读档 / 清空对话都会清空 GameStatus 并重建，
         gs.preview_generation = gs.preview_generation.wrapping_add(1);
     }

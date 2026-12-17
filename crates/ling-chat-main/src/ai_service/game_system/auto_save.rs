@@ -217,11 +217,29 @@ impl AutoSaveManager {
         // 3. 解析写目标（方案 A）：已绑档优先，否则解析自动存档位。
         //    已存在的档位此刻只取 id 不写库：标题/主角/时间戳要等台词写成功之后再刷
         //    （见 4b），否则写失败会把旧档刷新成"刚刚存过"的样子。
-        let (bound, lines, main_id) = {
+        let (bound, mut lines, main_id, mut anchor) = {
             let service = self.ai_service.lock().await;
             let gs = service.game_status.lock().await;
-            (gs.active_save_id, gs.line_list.clone(), gs.main_role_id)
+            let current_key = gs
+                .script_status
+                .as_ref()
+                .map(|s| s.path_key().replace('\\', "/"));
+            // 锚点必须属于当前剧本，否则是上一局残留，忽略
+            let anchor = gs
+                .player_read_anchor
+                .clone()
+                .filter(|a| Some(a.script_key.clone()) == current_key);
+            (
+                gs.active_save_id,
+                gs.line_list.clone(),
+                gs.main_role_id,
+                anchor,
+            )
         };
+        // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，避免列表预览剧透
+        if let Some(anchor) = anchor.as_mut() {
+            anchor.truncate_to_read_position(&mut lines);
+        }
         let (save_id, bound_target) = self.resolve_save_target(bound, &lines).await?;
 
         // 4. Perform the actual save
@@ -278,8 +296,16 @@ impl AutoSaveManager {
             }
         }
 
-        // 4d. Write GameStatus snapshot
-        let snapshot = service.game_status.lock().await.to_snapshot();
+        // 4d. Write GameStatus snapshot（画面按玩家位置覆盖，避免存下引擎预生成跑到的背景/在场人物）
+        let mut snapshot = service.game_status.lock().await.to_snapshot();
+        if let Some(anchor) = anchor.as_ref() {
+            if let Some(bg) = anchor.background.as_ref() {
+                snapshot.background = bg.clone();
+            }
+            if let Some(ids) = anchor.present_role_ids.as_ref() {
+                snapshot.present_role_ids = ids.clone();
+            }
+        }
         let snapshot_json =
             serde_json::to_string(&snapshot).map_err(|e| format!("序列化状态失败: {}", e))?;
         SaveRepo::update_save_status(&self.db, save_id, &snapshot_json)
@@ -299,25 +325,38 @@ impl AutoSaveManager {
         let script_status_snapshot = service.game_status.lock().await.script_status.clone();
         match script_status_snapshot {
             Some(script_status) => {
-                let vars_json = serde_json::to_string(&script_status.vars).unwrap_or_default();
-                // 与手动存档统一：写 path_key() 并归一化分隔符，读档时按同一规则回匹配
-                let script_folder = script_status.path_key().replace('\\', "/");
-                let _ = SaveRepo::upsert_running_script(
-                    &self.db,
-                    save_id,
-                    &script_folder,
-                    &vars_json,
-                    &script_status.current_chapter_key,
-                    script_status.current_event_process,
-                )
-                .await
-                .map_err(|e| {
-                    tracing::warn!("[AutoSave] 保存剧本状态失败: {}", e);
-                });
+                // 只按玩家阅读锚点写进度；拿不到锚点就保持原进度行不动——
+                // 引擎位置是预生成跑到的位置，覆盖它会把玩家的真实恢复点推后。
+                match anchor.as_ref() {
+                    Some(anchor) => {
+                        let (script_folder, chapter, event_index, vars_json) =
+                            anchor.to_running_script_parts(&script_status);
+                        let _ = SaveRepo::upsert_running_script(
+                            &self.db,
+                            save_id,
+                            &script_folder,
+                            &vars_json,
+                            &chapter,
+                            event_index,
+                        )
+                        .await
+                        .map_err(|e| {
+                            tracing::warn!("[AutoSave] 保存剧本状态失败: {}", e);
+                        });
+                    },
+                    None => {
+                        tracing::debug!(
+                            "[AutoSave] 无玩家阅读锚点，保持原剧本进度 save_id={save_id}"
+                        );
+                    },
+                }
             },
             None => {
-                // 当前无剧本在跑：清掉该存档早年关联的旧进度行，避免读档误续跑已结束的剧本
-                if let Err(e) = SaveRepo::clear_running_script(&self.db, save_id).await {
+                // 当前无剧本在跑：只清自动存档位自己的旧进度行。绑定档的进度是玩家的
+                // 手动恢复点，不能因为一次自动存档时剧本未运行就抹掉。
+                if !bound_target
+                    && let Err(e) = SaveRepo::clear_running_script(&self.db, save_id).await
+                {
                     tracing::warn!("[AutoSave] 清理旧剧本状态失败: {}", e);
                 }
             },
