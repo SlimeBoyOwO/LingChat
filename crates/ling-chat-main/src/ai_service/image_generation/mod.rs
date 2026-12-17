@@ -26,7 +26,7 @@ use crate::utils::proxy::build_proxied_client;
 
 pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
-pub use providers::NovelAiSettings;
+pub use providers::{ImageParameters, NovelAiSettings};
 
 static GENERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -50,11 +50,8 @@ pub struct ImageGenerationSettings {
     pub size: String,
     pub quality: String,
     pub codex_background: CodexImageBackground,
-    /// Codex 详细生成参数（输出格式、压缩、审核与输入保真度），对照 GPT Image 官方文档。
-    pub codex_output_format: String,
-    pub codex_output_compression: Option<u8>,
-    pub codex_moderation: String,
-    pub codex_input_fidelity: String,
+    #[serde(flatten)]
+    output: providers::CodexOutputOptions,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
 }
@@ -105,10 +102,7 @@ impl Default for ImageGenerationSettings {
             size: String::new(),
             quality: String::new(),
             codex_background: CodexImageBackground::default(),
-            codex_output_format: String::new(),
-            codex_output_compression: None,
-            codex_moderation: String::new(),
-            codex_input_fidelity: String::new(),
+            output: providers::CodexOutputOptions::default(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
         }
@@ -126,6 +120,7 @@ impl ImageGenerationSettings {
         self.models_url = self.models_url.trim().to_string();
         self.size = self.size.trim().to_string();
         if self.provider == "codex" {
+            self.output.normalize();
             let size = self.size.to_ascii_lowercase().replace('×', "x");
             if let Some((width, height)) = size.split_once('x')
                 && let (Ok(width), Ok(height)) =
@@ -137,24 +132,6 @@ impl ImageGenerationSettings {
             }
         }
         self.quality = self.quality.trim().to_string();
-        if self.provider == "codex" {
-            self.codex_output_format = self.codex_output_format.trim().to_ascii_lowercase();
-            if !matches!(self.codex_output_format.as_str(), "jpeg" | "webp") {
-                self.codex_output_format.clear();
-            }
-            self.codex_output_compression = self
-                .codex_output_compression
-                .filter(|_| !self.codex_output_format.is_empty())
-                .map(|value| value.min(100));
-            self.codex_moderation = self.codex_moderation.trim().to_ascii_lowercase();
-            if self.codex_moderation != "low" {
-                self.codex_moderation.clear();
-            }
-            self.codex_input_fidelity = self.codex_input_fidelity.trim().to_ascii_lowercase();
-            if !matches!(self.codex_input_fidelity.as_str(), "low" | "high") {
-                self.codex_input_fidelity.clear();
-            }
-        }
         self.timeout_secs = self.timeout_secs.clamp(30, 900);
         self.novelai.normalize();
     }
@@ -192,50 +169,12 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
-    /// 单次生成参数覆盖；省略的字段沿用供应商配置（NovelAI）。
-    #[serde(default)]
-    pub parameters: Option<NovelAiParameters>,
-    /// Codex 单次生成参数覆盖；省略的字段沿用供应商配置，不回写。
-    #[serde(default)]
-    pub codex_parameters: Option<CodexParameters>,
     /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
     #[serde(skip)]
     pub character_prompts: Vec<String>,
-}
-
-/// 单次生成参数覆盖；省略的字段沿用供应商配置。
-#[derive(Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct NovelAiParameters {
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-    pub steps: Option<u32>,
-    pub scale: Option<f64>,
-    pub sampler: Option<String>,
-    pub seed: Option<u32>,
-    pub cfg_rescale: Option<f64>,
-    pub skip_cfg_above_sigma: Option<f64>,
-    pub noise_schedule: Option<String>,
-    pub sm: Option<bool>,
-    pub sm_dyn: Option<bool>,
-    pub strength: Option<f64>,
-    pub noise: Option<f64>,
-}
-
-/// Codex 单次生成参数覆盖；省略的字段沿用供应商配置。
-#[derive(Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct CodexParameters {
-    pub size: Option<String>,
-    pub quality: Option<String>,
-    pub background: Option<CodexImageBackground>,
-    pub output_format: Option<String>,
-    pub output_compression: Option<u8>,
-    pub moderation: Option<String>,
-    pub input_fidelity: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -250,34 +189,11 @@ pub async fn generate(
     app: &AppHandle,
     request: GenerateImageRequest,
     expected_id: Option<&str>,
+    parameters: Option<ImageParameters>,
 ) -> Result<GeneratedImage> {
     let mut settings = profiles::load(app).settings_for(expected_id)?.clone();
-    if settings.provider == "codex"
-        && let Some(overrides) = &request.codex_parameters
-    {
-        if let Some(size) = &overrides.size {
-            settings.size = size.clone();
-        }
-        if let Some(quality) = &overrides.quality {
-            settings.quality = quality.clone();
-        }
-        if let Some(background) = overrides.background {
-            settings.codex_background = background;
-        }
-        if let Some(format) = &overrides.output_format {
-            settings.codex_output_format = format.clone();
-        }
-        if let Some(compression) = overrides.output_compression {
-            settings.codex_output_compression = Some(compression);
-        }
-        if let Some(moderation) = &overrides.moderation {
-            settings.codex_moderation = moderation.clone();
-        }
-        if let Some(fidelity) = &overrides.input_fidelity {
-            settings.codex_input_fidelity = fidelity.clone();
-        }
-        settings.normalize();
-        settings.validate()?;
+    if let Some(parameters) = parameters {
+        parameters.apply(&mut settings)?;
     }
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;

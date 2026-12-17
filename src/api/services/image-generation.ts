@@ -76,6 +76,9 @@ export interface CodexGenerationParameters {
   moderation?: string | null;
   input_fidelity?: string | null;
 }
+export type ImageGenerationParameters =
+  { novelai: NovelAiGenerationParameters } | { codex: CodexGenerationParameters };
+
 export interface ImageProviderInfo {
   id: string;
   label: string;
@@ -129,19 +132,17 @@ export const generateImage = (
   referenceImage: string | null = null,
   negativePrompt: string | null = null,
   expectedProfileId?: string,
-  parameters?: NovelAiGenerationParameters,
-  codexParameters?: CodexGenerationParameters,
+  parameters?: ImageGenerationParameters,
 ) =>
   invoke<GeneratedImage>("generate_image", {
     expectedProfileId,
+    parameters,
     request: {
       prompt,
       name,
       apply_background: applyBackground,
       reference_image: referenceImage,
       negative_prompt: negativePrompt,
-      parameters,
-      codex_parameters: codexParameters,
     },
   });
 export interface AlbumPhoto {

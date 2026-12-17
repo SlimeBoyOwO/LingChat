@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use base64::Engine;
 use regex::Regex;
 use reqwest::Client;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::CodexImageBackground;
@@ -20,11 +21,125 @@ use crate::ai_service::llm::codex_auth;
 const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
 const CODEX_CATALOG: &str = "https://developers.openai.com/api/docs/models";
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct CodexOutputOptions {
+    #[serde(rename = "codex_output_format")]
+    output_format: String,
+    #[serde(rename = "codex_output_compression")]
+    output_compression: Option<u8>,
+    #[serde(rename = "codex_moderation")]
+    moderation: String,
+    #[serde(rename = "codex_input_fidelity")]
+    input_fidelity: String,
+}
+
+impl CodexOutputOptions {
+    pub(crate) fn normalize(&mut self) {
+        self.output_format = self.output_format.trim().to_ascii_lowercase();
+        if !matches!(self.output_format.as_str(), "jpeg" | "webp") {
+            self.output_format.clear();
+        }
+        self.output_compression = self
+            .output_compression
+            .filter(|_| !self.output_format.is_empty())
+            .map(|value| value.min(100));
+        self.moderation = self.moderation.trim().to_ascii_lowercase();
+        if self.moderation != "low" {
+            self.moderation.clear();
+        }
+        self.input_fidelity = self.input_fidelity.trim().to_ascii_lowercase();
+        if !matches!(self.input_fidelity.as_str(), "low" | "high") {
+            self.input_fidelity.clear();
+        }
+    }
+
+    fn write_to(&self, body: &mut Value) {
+        if !self.output_format.is_empty() {
+            body["output_format"] = json!(self.output_format);
+            if let Some(compression) = self.output_compression {
+                body["output_compression"] = json!(compression);
+            }
+        }
+        if !self.moderation.is_empty() {
+            body["moderation"] = json!(self.moderation);
+        }
+        if body["images"].is_array() && !self.input_fidelity.is_empty() {
+            body["input_fidelity"] = json!(self.input_fidelity);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodexParameters {
+    size: Option<String>,
+    quality: Option<String>,
+    background: Option<CodexImageBackground>,
+    output_format: Option<String>,
+    output_compression: Option<u8>,
+    moderation: Option<String>,
+    input_fidelity: Option<String>,
+}
+
+impl CodexParameters {
+    pub(super) fn apply(self, settings: &mut ImageGenerationSettings) {
+        if let Some(size) = self.size {
+            settings.size = size;
+        }
+        if let Some(quality) = self.quality {
+            settings.quality = quality;
+        }
+        if let Some(background) = self.background {
+            settings.codex_background = background;
+        }
+        let output = &mut settings.output;
+        if let Some(format) = self.output_format {
+            output.output_format = format;
+        }
+        output.output_compression = self.output_compression.or(output.output_compression);
+        if let Some(moderation) = self.moderation {
+            output.moderation = moderation;
+        }
+        if let Some(fidelity) = self.input_fidelity {
+            output.input_fidelity = fidelity;
+        }
+    }
+}
+
 pub struct CodexImageProvider {
     settings: ImageGenerationSettings,
 }
 
 impl CodexImageProvider {
+    fn validate_output(&self, model: &str) -> Result<()> {
+        let output = &self.settings.output;
+        ensure!(
+            self.settings.codex_background != CodexImageBackground::Transparent
+                || output.output_format != "jpeg",
+            "透明背景仅支持 PNG/WebP 输出格式，请调整输出格式或背景"
+        );
+        let auto_fidelity = model == "gpt-image-2"
+            || model.starts_with("gpt-image-2-")
+            || model.starts_with("gpt-image-2.");
+        ensure!(
+            output.input_fidelity.is_empty() || !auto_fidelity,
+            "当前 Codex 模型自动以高保真处理输入图，无需设置输入保真度"
+        );
+        Ok(())
+    }
+
+    fn with_provider_options(&self, mut body: Value, model: &str) -> Result<Value> {
+        let background = self.settings.codex_background;
+        self.validate_output(model)?;
+        self.settings.output.write_to(&mut body);
+        if body["background"] == "auto" {
+            validate_background(model, background)?;
+            body["background"] = json!(background);
+        }
+        Ok(body)
+    }
+
     pub fn new(settings: &ImageGenerationSettings) -> Self {
         Self {
             settings: settings.clone(),
@@ -35,13 +150,8 @@ impl CodexImageProvider {
 #[async_trait]
 impl ImageProvider for CodexImageProvider {
     fn validate(&self) -> Result<()> {
-        validate_background(&self.settings.model, self.settings.codex_background)?;
-        validate_output_options(
-            self.settings.codex_background,
-            &self.settings.codex_output_format,
-            &self.settings.codex_input_fidelity,
-            &self.settings.model,
-        )
+        validate_background(&self.settings.model, self.settings.codex_background)
+            .and_then(|_| self.validate_output(&self.settings.model))
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
@@ -109,30 +219,12 @@ impl ImageProvider for CodexImageProvider {
         if let Some(image) = reference {
             body["images"] = json!([{"image_url": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(image))}]);
         }
-        // GPT Image 文档的详细参数：输出格式/压缩、审核级别；输入保真度仅编辑请求可传。
-        let settings = &self.settings;
-        if !settings.codex_output_format.is_empty() {
-            body["output_format"] = json!(settings.codex_output_format);
-            if let Some(compression) = settings.codex_output_compression {
-                body["output_compression"] = json!(compression);
-            }
-        }
-        if !settings.codex_moderation.is_empty() {
-            body["moderation"] = json!(settings.codex_moderation);
-        }
-        if reference.is_some() && !settings.codex_input_fidelity.is_empty() {
-            body["input_fidelity"] = json!(settings.codex_input_fidelity);
-        }
         let response = http
             .post(format!("{CODEX_BASE}/{route}"))
             .bearer_auth(&credential.access)
             .header("chatgpt-account-id", credential.account_id)
             .header("originator", "codex_cli_rs")
-            .json(&with_provider_background(
-                body,
-                model,
-                self.settings.codex_background,
-            )?)
+            .json(&self.with_provider_options(body, model)?)
             .send()
             .await
             .context("发送图片生成请求失败")?;
@@ -175,39 +267,4 @@ fn validate_background(model: &str, background: CodexImageBackground) -> Result<
         "当前 Codex 模型不支持透明背景，请选择自动或不透明"
     );
     Ok(())
-}
-
-fn validate_output_options(
-    background: CodexImageBackground,
-    output_format: &str,
-    input_fidelity: &str,
-    model: &str,
-) -> Result<()> {
-    ensure!(
-        background != CodexImageBackground::Transparent
-            || output_format.is_empty()
-            || matches!(output_format, "png" | "webp"),
-        "透明背景仅支持 PNG/WebP 输出格式，请调整输出格式或背景"
-    );
-    // gpt-image-2 及以上自动高保真处理输入图，接口不允许再传 input_fidelity。
-    let auto_fidelity = model == "gpt-image-2"
-        || model.starts_with("gpt-image-2-")
-        || model.starts_with("gpt-image-2.");
-    ensure!(
-        input_fidelity.is_empty() || !auto_fidelity,
-        "当前 Codex 模型自动以高保真处理输入图，无需设置输入保真度"
-    );
-    Ok(())
-}
-
-fn with_provider_background(
-    mut body: Value,
-    model: &str,
-    background: CodexImageBackground,
-) -> Result<Value> {
-    if body["background"] == "auto" {
-        validate_background(model, background)?;
-        body["background"] = json!(background);
-    }
-    Ok(body)
 }

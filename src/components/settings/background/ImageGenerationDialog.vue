@@ -440,7 +440,7 @@ import ToolTextarea from "@/components/settings/tools/fields/ToolTextarea.vue";
 import ToolToggleRow from "@/components/settings/tools/ToolToggleRow.vue";
 import {
   generateImage,
-  type CodexGenerationParameters,
+  type ImageGenerationParameters,
   type GeneratedImage,
   type NovelAiGenerationParameters,
 } from "@/api/services/image-generation";
@@ -498,19 +498,6 @@ function emptyCodexRows(): CodexOptionValues {
   };
 }
 const codexRows = ref<CodexOptionValues>(emptyCodexRows());
-function codexParameters(): CodexGenerationParameters | undefined {
-  if (!isCodex.value) return undefined;
-  const rows = codexRows.value;
-  const parameters: CodexGenerationParameters = {};
-  if (rows.size != null) parameters.size = rows.size;
-  if (rows.quality != null) parameters.quality = rows.quality;
-  if (rows.background != null) parameters.background = rows.background;
-  if (rows.output_format != null) parameters.output_format = rows.output_format;
-  if (rows.output_compression != null) parameters.output_compression = rows.output_compression;
-  if (rows.moderation != null) parameters.moderation = rows.moderation;
-  if (rows.input_fidelity != null) parameters.input_fidelity = rows.input_fidelity;
-  return Object.keys(parameters).length ? parameters : undefined;
-}
 function setParam(key: keyof NovelAiGenerationParameters, value: string | number) {
   const numeric = typeof value === "number" && Number.isFinite(value) ? value : null;
   switch (key) {
@@ -600,31 +587,14 @@ function setSmeaChoice(value: string) {
     paramOverrides.value.sm_dyn = value === "dyn";
   }
 }
-function generationParameters(): NovelAiGenerationParameters | undefined {
-  if (!isNovelAi.value) return undefined;
-  const parameters: NovelAiGenerationParameters = {};
-  for (const key of [
-    "width",
-    "height",
-    "steps",
-    "scale",
-    "seed",
-    "cfg_rescale",
-    "skip_cfg_above_sigma",
-    "strength",
-    "noise",
-  ] as const) {
-    const value = paramOverrides.value[key];
-    if (typeof value === "number") parameters[key] = value;
+function generationParameters(): ImageGenerationParameters | undefined {
+  if (isCodex.value && Object.values(codexRows.value).some((value) => value != null)) {
+    return { codex: codexRows.value };
   }
-  const sampler = paramOverrides.value.sampler?.trim();
-  if (sampler) parameters.sampler = sampler;
-  const noiseSchedule = paramOverrides.value.noise_schedule?.trim();
-  if (noiseSchedule) parameters.noise_schedule = noiseSchedule;
-  if (typeof paramOverrides.value.sm === "boolean") parameters.sm = paramOverrides.value.sm;
-  if (typeof paramOverrides.value.sm_dyn === "boolean")
-    parameters.sm_dyn = paramOverrides.value.sm_dyn;
-  return Object.keys(parameters).length ? parameters : undefined;
+  if (isNovelAi.value && Object.values(paramOverrides.value).some((value) => value != null)) {
+    return { novelai: paramOverrides.value };
+  }
+  return undefined;
 }
 const name = ref("");
 const prompt = ref("");
@@ -679,7 +649,6 @@ async function generate() {
       isNovelAi.value ? negativeOverride.value : null,
       active.value.id,
       generationParameters(),
-      codexParameters(),
     );
     emit("generated", result.value);
   } catch (cause) {

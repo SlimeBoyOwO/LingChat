@@ -182,6 +182,46 @@ pub struct NovelAiMetadata {
     pub streaming_models: Vec<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NovelAiParameters {
+    width: Option<u32>,
+    height: Option<u32>,
+    steps: Option<u32>,
+    scale: Option<f64>,
+    sampler: Option<String>,
+    seed: Option<u32>,
+    cfg_rescale: Option<f64>,
+    skip_cfg_above_sigma: Option<f64>,
+    noise_schedule: Option<String>,
+    sm: Option<bool>,
+    sm_dyn: Option<bool>,
+    strength: Option<f64>,
+    noise: Option<f64>,
+}
+
+impl NovelAiParameters {
+    pub(super) fn apply(self, settings: &mut NovelAiSettings) {
+        settings.width = self.width.unwrap_or(settings.width);
+        settings.height = self.height.unwrap_or(settings.height);
+        settings.steps = self.steps.unwrap_or(settings.steps);
+        settings.scale = self.scale.unwrap_or(settings.scale);
+        settings.seed = self.seed.or(settings.seed);
+        settings.cfg_rescale = self.cfg_rescale.unwrap_or(settings.cfg_rescale);
+        settings.skip_cfg_above_sigma = self.skip_cfg_above_sigma.or(settings.skip_cfg_above_sigma);
+        settings.sm = self.sm.unwrap_or(settings.sm);
+        settings.sm_dyn = self.sm_dyn.unwrap_or(settings.sm_dyn);
+        settings.strength = self.strength.unwrap_or(settings.strength);
+        settings.noise = self.noise.unwrap_or(settings.noise);
+        if let Some(sampler) = self.sampler.filter(|s| !s.trim().is_empty()) {
+            settings.sampler = sampler;
+        }
+        if let Some(schedule) = self.noise_schedule.filter(|s| !s.trim().is_empty()) {
+            settings.noise_schedule = schedule;
+        }
+    }
+}
+
 pub struct NovelAiProvider {
     settings: NovelAiSettings,
 }
@@ -226,52 +266,6 @@ impl ImageProvider for NovelAiProvider {
         if let Some(negative) = request.negative_prompt.as_deref() {
             settings.negative_prompt = negative.trim().into();
         }
-        if let Some(parameters) = &request.parameters {
-            if let Some(width) = parameters.width {
-                settings.width = width;
-            }
-            if let Some(height) = parameters.height {
-                settings.height = height;
-            }
-            if let Some(steps) = parameters.steps {
-                settings.steps = steps;
-            }
-            if let Some(scale) = parameters.scale {
-                settings.scale = scale;
-            }
-            if let Some(sampler) = parameters.sampler.as_deref()
-                && !sampler.trim().is_empty()
-            {
-                settings.sampler = sampler.trim().into();
-            }
-            if let Some(seed) = parameters.seed {
-                settings.seed = Some(seed);
-            }
-            if let Some(cfg_rescale) = parameters.cfg_rescale {
-                settings.cfg_rescale = cfg_rescale;
-            }
-            if let Some(sigma) = parameters.skip_cfg_above_sigma {
-                settings.skip_cfg_above_sigma = Some(sigma);
-            }
-            if let Some(schedule) = parameters.noise_schedule.as_deref()
-                && !schedule.trim().is_empty()
-            {
-                settings.noise_schedule = schedule.trim().into();
-            }
-            if let Some(sm) = parameters.sm {
-                settings.sm = sm;
-            }
-            if let Some(sm_dyn) = parameters.sm_dyn {
-                settings.sm_dyn = sm_dyn;
-            }
-            if let Some(strength) = parameters.strength {
-                settings.strength = strength;
-            }
-            if let Some(noise) = parameters.noise {
-                settings.noise = noise;
-            }
-        }
-        settings.validate()?;
         generate(
             http,
             &settings,
