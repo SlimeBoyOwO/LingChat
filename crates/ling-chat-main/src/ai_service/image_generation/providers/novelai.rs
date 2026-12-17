@@ -15,14 +15,13 @@ use serde_json::{Value, json};
 
 use super::super::catalog::{cache_key, cached_catalog};
 use super::super::http::{MAX_RESPONSE_BYTES, limited_body, validate_base_url, validate_url};
-use super::super::photography::{PhotoPrompt, PhotoPromptFormat, PhotoSubject, PreparedPhoto};
-use super::super::provider::{ImageModelCatalog, ImagePromptHints, ImageProvider};
-use super::super::{GenerateImageRequest, ImageGenerationSettings, PhotographySettings};
+use super::super::provider::{
+    ImageModelCatalog, ImagePromptFormat, ImagePromptHints, ImageProvider,
+};
+use super::super::{GenerateImageRequest, ImageGenerationSettings};
 
 const API_BASE: &str = "https://image.novelai.net";
 const FRONTEND: &str = "https://novelai.net/image";
-/// 准确参考一次最多带的角色数。
-const MAX_PHOTO_REFERENCES: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -184,68 +183,8 @@ impl ImageProvider for NovelAiProvider {
         }
     }
 
-    fn supports_character_references(&self) -> bool {
-        true
-    }
-
-    fn photography_prompt_format(&self) -> Result<PhotoPromptFormat> {
-        Ok(PhotoPromptFormat::Tags)
-    }
-
-    async fn prepare_photo(
-        &mut self,
-        photo: &PhotographySettings,
-        prompt: &PhotoPrompt,
-        subjects: &[PhotoSubject],
-    ) -> Result<PreparedPhoto> {
-        let tags = prompt.tags()?;
-        ensure!(!tags.is_empty(), "请先构图或填写 tags");
-        let prompted: Vec<_> = tags
-            .characters
-            .iter()
-            .filter(|character| !character.tags.trim().is_empty())
-            .collect();
-        let mut references = Vec::new();
-        if photo.use_references {
-            // 参考图按逐角色提示词的顺序排列，未构图的角色排在最后。
-            let mut ordered: Vec<_> = subjects.iter().collect();
-            ordered.sort_by_key(|subject| {
-                prompted
-                    .iter()
-                    .position(|character| character.role_id == subject.role_id)
-                    .unwrap_or(usize::MAX)
-            });
-            for subject in ordered.into_iter().take(MAX_PHOTO_REFERENCES) {
-                let path = subject.portrait_path()?;
-                let bytes = tokio::fs::read(path)
-                    .await
-                    .with_context(|| format!("读取 {} 的立绘失败", subject.name))?;
-                references.push(bytes);
-            }
-        }
-        let prefix = photo
-            .prefix_tags
-            .trim()
-            .trim_end_matches([',', '，'])
-            .trim_end();
-        let scene = tags.scene.trim();
-        let prompt = if prefix.is_empty() {
-            scene.to_owned()
-        } else {
-            format!("{prefix}, {scene}")
-        };
-        self.settings.width = photo.width;
-        self.settings.height = photo.height;
-        Ok(PreparedPhoto {
-            album_prompt: tags.describe(&prompt),
-            request: GenerateImageRequest {
-                prompt,
-                character_prompts: prompted.iter().map(|c| c.tags.trim().to_owned()).collect(),
-                character_references: references,
-                ..Default::default()
-            },
-            timeout_secs: None,
-        })
+    fn prompt_format(&self) -> Option<ImagePromptFormat> {
+        Some(ImagePromptFormat::Tags { max_references: 4 })
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {

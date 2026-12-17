@@ -5,9 +5,8 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::Serialize;
 
-use super::photography::{PhotoPrompt, PhotoPromptFormat, PhotoSubject, PreparedPhoto};
+use super::GenerateImageRequest;
 use super::providers::novelai::NovelAiMetadata;
-use super::{GenerateImageRequest, PhotographySettings};
 
 #[derive(Serialize)]
 pub struct ImageProviderInfo {
@@ -24,6 +23,12 @@ pub struct ImageModelCatalog {
     pub warning: String,
     pub allow_automatic: bool,
     pub novelai_metadata: Option<NovelAiMetadata>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ImagePromptFormat {
+    Tags { max_references: usize },
+    Description { max_references: usize },
 }
 
 pub struct ImagePromptHints {
@@ -53,18 +58,15 @@ pub(super) trait ImageProvider: Send + Sync {
         ImagePromptHints::default()
     }
 
-    fn supports_character_references(&self) -> bool {
-        false
+    fn prompt_format(&self) -> Option<ImagePromptFormat>;
+
+    fn max_character_references(&self) -> usize {
+        match self.prompt_format() {
+            Some(ImagePromptFormat::Tags { max_references })
+            | Some(ImagePromptFormat::Description { max_references }) => max_references,
+            _ => 0,
+        }
     }
-
-    fn photography_prompt_format(&self) -> Result<PhotoPromptFormat>;
-
-    async fn prepare_photo(
-        &mut self,
-        settings: &PhotographySettings,
-        prompt: &PhotoPrompt,
-        subjects: &[PhotoSubject],
-    ) -> Result<PreparedPhoto>;
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog>;
 

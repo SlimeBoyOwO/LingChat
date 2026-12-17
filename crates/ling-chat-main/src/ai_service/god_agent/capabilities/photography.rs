@@ -2,11 +2,17 @@
 //! 使用生图适配器提供的格式构图。
 //! 手动触发，结果先暂存，收藏才入相册。
 
+mod description;
+mod prompt;
+mod settings;
+mod tags;
+
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::Engine;
+use serde::Serialize;
 use tauri::AppHandle;
 use tokio::sync::Mutex;
 
@@ -15,12 +21,42 @@ use super::super::core::{GodAgentCore, tail_lines};
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::image_generation::album::{self, AlbumCharacter, AlbumLine, AlbumPhoto};
-use crate::ai_service::image_generation::photography::{PhotoPrompt, PhotoSubject};
-use crate::ai_service::image_generation::{self, photography};
+use crate::ai_service::image_generation::{self, ImageGenerationSettings, ImagePromptFormat};
 use crate::ai_service::llm::slot_snapshot;
 use crate::ai_service::types::{GameLine, LlmMessage};
 use crate::db::entities::line::LineAttribute;
 use crate::utils::image::image_bytes_to_native_data_url;
+
+pub use prompt::PhotoPrompt;
+pub use settings::{PhotographyChange, PhotographySettings};
+
+/// 可入镜的在场角色。
+#[derive(Clone, Serialize)]
+pub struct PhotoSubject {
+    pub role_id: i32,
+    pub name: String,
+    pub folder: String,
+    pub clothes: String,
+    /// 角色卡里当前服装的文字描述。
+    #[serde(skip)]
+    pub outfit: String,
+}
+
+impl PhotoSubject {
+    pub(crate) fn portrait_path(&self) -> Result<String> {
+        crate::api::character::get_avatar_file(
+            self.folder.clone(),
+            "正常".into(),
+            self.clothes.clone(),
+        )
+        .map_err(|e| anyhow!("找不到 {} 的立绘：{e}", self.name))
+    }
+}
+
+fn prompt_format(settings: &ImageGenerationSettings) -> Result<ImagePromptFormat> {
+    image_generation::prompt_format(settings)?
+        .context("摄影需要 NovelAI、Codex 订阅或已选择 GPT Image 模型的兼容供应商")
+}
 
 /// 构图所需的现场快照，在 GameStatus 锁内采集。
 pub struct PhotoView {
@@ -282,7 +318,7 @@ pub async fn compose(
     expected_profile_id: &str,
 ) -> Result<PhotoPrompt> {
     let library = image_generation::profiles::load(app);
-    let format = photography::prompt_format(library.settings_for(Some(expected_profile_id))?)?;
+    let format = prompt_format(library.settings_for(Some(expected_profile_id))?)?;
     let llm = slot_snapshot(core.slot(GodTier::Medium))
         .await
         .ok_or_else(|| anyhow!("上帝Agent LLM 未配置"))?;
@@ -351,9 +387,11 @@ pub async fn shoot(
     expected_profile_id: &str,
 ) -> Result<String> {
     let library = image_generation::profiles::load(app);
-    let settings = library.settings_for(Some(expected_profile_id))?;
-    let (png, album_prompt) =
-        photography::render_photo(settings, &library.photography, prompt, subjects).await?;
+    let mut settings = library.settings_for(Some(expected_profile_id))?.clone();
+    let (request, album_prompt) = prompt
+        .prepare(&mut settings, &library.photography, subjects)
+        .await?;
+    let (png, _) = image_generation::render(settings, &request).await?;
     let url = format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&png)

@@ -6,7 +6,10 @@ use serde_json::Value as JsonValue;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use super::{CodexPhotographySettings, ImageGenerationSettings, PhotographySettings};
+use super::ImageGenerationSettings;
+use crate::ai_service::god_agent::capabilities::photography::{
+    PhotographyChange, PhotographySettings,
+};
 use crate::ai_service::llm::provider_config::{load_role_assignment, save_role_assignment};
 use crate::config::{self, keys};
 
@@ -147,20 +150,7 @@ impl ImageProfiles {
                     self.active_id = self.profiles.first().map(|p| p.id.clone());
                 }
             },
-            ProfileChange::Photography { mut settings } => {
-                settings.codex = self.photography.codex.clone();
-                settings.normalize();
-                self.photography = settings;
-            },
-            ProfileChange::CodexPhotography { id, mut settings } => {
-                let profile = self
-                    .active()
-                    .filter(|profile| profile.id == id && profile.settings.provider == "codex")
-                    .ok_or_else(|| anyhow!("摄影供应商已更改，请重新打开拍摄设置"))?;
-                settings.normalize();
-                settings.validate(&profile.settings.model)?;
-                self.photography.codex = settings;
-            },
+            ProfileChange::Photography(change) => change.apply(self)?,
             ProfileChange::PhotoReferences {
                 id,
                 reference_type,
@@ -208,17 +198,12 @@ pub enum ProfileChange {
     Delete {
         id: String,
     },
-    Photography {
-        settings: PhotographySettings,
-    },
-    CodexPhotography {
-        id: String,
-        settings: CodexPhotographySettings,
-    },
     PhotoReferences {
         id: String,
         reference_type: Option<String>,
         reference_strength: Option<f64>,
         reference_fidelity: Option<f64>,
     },
+    #[serde(untagged)]
+    Photography(PhotographyChange),
 }

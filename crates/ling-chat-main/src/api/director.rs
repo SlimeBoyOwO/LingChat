@@ -8,12 +8,13 @@ use tauri::{AppHandle, State};
 
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
-use crate::ai_service::god_agent::capabilities::photography::{self, PhotoView};
+use crate::ai_service::god_agent::capabilities::photography::{
+    self, PhotoPrompt, PhotoSubject, PhotoView,
+};
 use crate::ai_service::god_agent::director::{
     DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
 };
 use crate::ai_service::image_generation::album::AlbumPhoto;
-use crate::ai_service::image_generation::photography::{PhotoPrompt, PhotoSubject};
 use crate::ai_service::llm::slot_snapshot;
 
 /// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。

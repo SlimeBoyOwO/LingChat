@@ -1,9 +1,12 @@
-//! 摄影的提示词格式和渲染入口。供应商适配器负责准备各自的请求。
+//! 摄影构图指令和可编辑的构图结果。
 
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::{GenerateImageRequest, ImageGenerationSettings, PhotographySettings, factory};
+use super::{PhotoSubject, PhotographySettings, description, prompt_format, tags};
+use crate::ai_service::image_generation::{
+    GenerateImageRequest, ImageGenerationSettings, ImagePromptFormat,
+};
 
 const NOVELAI_PROMPT: &str = "你是一个摄影Agent，需要在当前对话场景中，输出 AI Tag 描绘出当前场景的图片，其中：
 
@@ -25,49 +28,18 @@ const CHATGPT_IMAGE_PROMPT: &str = "你是摄影 Agent。为当前对话中的�
 按入镜顺序从左到右写清每个人可见的辨识特征。用具体形状和颜色描述立绘里的脸型和瞳色、发型和发色渐变、发饰，以及角、翅膀、尾巴等标志性特征。写清当前服装的轮廓、主辅配色和醒目的饰件。用各自的立绘和服装描述区分人物，缺少依据的特征省略。明确换装时写出新服装，保留角色自身的辨识特征。
 选择能看清动作和人物关系的镜头距离、角度和取景，再补充环境和光线。立绘提供外观、比例、线条和上色风格，截图提供场景信息，人物姿势由当前事件和拍摄要求决定。没有入镜角色时只描述场景。画面不出现游戏界面、台词文字或水印。";
 
-const PROMPT_MISMATCH: &str = "请重新构图或填写当前生图供应商所需的提示词";
-
-/// 可入镜的在场角色。
-#[derive(Clone, Serialize)]
-pub struct PhotoSubject {
-    pub role_id: i32,
-    pub name: String,
-    pub folder: String,
-    pub clothes: String,
-    /// 角色卡里当前服装的文字描述。
-    #[serde(skip)]
-    pub outfit: String,
-}
-
-impl PhotoSubject {
-    pub(crate) fn portrait_path(&self) -> Result<String> {
-        crate::api::character::get_avatar_file(
-            self.folder.clone(),
-            "正常".into(),
-            self.clothes.clone(),
-        )
-        .map_err(|e| anyhow!("找不到 {} 的立绘：{e}", self.name))
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum PhotoPromptFormat {
-    Tags,
-    Description,
-}
-
-impl PhotoPromptFormat {
-    pub(crate) fn instructions(self) -> &'static str {
+impl ImagePromptFormat {
+    pub(super) fn instructions(self) -> &'static str {
         match self {
-            Self::Tags => NOVELAI_PROMPT,
-            Self::Description => CHATGPT_IMAGE_PROMPT,
+            Self::Tags { .. } => NOVELAI_PROMPT,
+            Self::Description { .. } => CHATGPT_IMAGE_PROMPT,
         }
     }
 
-    pub(crate) fn parse(self, output: String, cast: &[&PhotoSubject]) -> PhotoPrompt {
+    pub(super) fn parse(self, output: String, cast: &[&PhotoSubject]) -> PhotoPrompt {
         match self {
-            Self::Tags => PhotoPrompt::Tags(parse_tags(&output, cast)),
-            Self::Description => PhotoPrompt::Description {
+            Self::Tags { .. } => PhotoPrompt::Tags(parse_tags(&output, cast)),
+            Self::Description { .. } => PhotoPrompt::Description {
                 description: output,
             },
         }
@@ -158,57 +130,21 @@ fn parse_tags(output: &str, cast: &[&PhotoSubject]) -> PhotoTags {
 }
 
 impl PhotoPrompt {
-    pub(super) fn tags(&self) -> Result<&PhotoTags> {
-        match self {
-            Self::Tags(tags) => Ok(tags),
-            Self::Description { .. } => bail!(PROMPT_MISMATCH),
+    pub(super) async fn prepare(
+        &self,
+        settings: &mut ImageGenerationSettings,
+        photo: &PhotographySettings,
+        subjects: &[PhotoSubject],
+    ) -> Result<(GenerateImageRequest, String)> {
+        match (prompt_format(settings)?, self) {
+            (ImagePromptFormat::Tags { max_references }, Self::Tags(tags)) => {
+                tags::prepare(settings, photo, tags, subjects, max_references).await
+            },
+            (
+                ImagePromptFormat::Description { max_references },
+                Self::Description { description },
+            ) => description::prepare(settings, photo, description, subjects, max_references).await,
+            _ => bail!("请重新构图或填写当前生图供应商所需的提示词"),
         }
     }
-}
-
-pub(super) struct PreparedPhoto {
-    pub request: GenerateImageRequest,
-    pub album_prompt: String,
-    pub timeout_secs: Option<u64>,
-}
-
-impl PreparedPhoto {
-    pub(super) fn from_description(prompt: &PhotoPrompt) -> Result<Self> {
-        let PhotoPrompt::Description { description } = prompt else {
-            bail!(PROMPT_MISMATCH);
-        };
-        let description = description.trim();
-        ensure!(!description.is_empty(), "请先构图或填写画面描述");
-        Ok(Self {
-            request: GenerateImageRequest {
-                prompt: description.into(),
-                ..Default::default()
-            },
-            album_prompt: description.into(),
-            timeout_secs: None,
-        })
-    }
-}
-
-pub(crate) fn prompt_format(settings: &ImageGenerationSettings) -> Result<PhotoPromptFormat> {
-    factory::create_image_provider(settings)?.photography_prompt_format()
-}
-
-/// 渲染并返回相册中要保存的提示词。
-pub(crate) async fn render_photo(
-    settings: &ImageGenerationSettings,
-    photo: &PhotographySettings,
-    prompt: &PhotoPrompt,
-    subjects: &[PhotoSubject],
-) -> Result<(Vec<u8>, String)> {
-    let mut provider = factory::create_image_provider(settings)?;
-    let prepared = provider.prepare_photo(photo, prompt, subjects).await?;
-    let (png, _) = super::render_with_provider(
-        provider.as_ref(),
-        &settings.model,
-        prepared.timeout_secs.unwrap_or(settings.timeout_secs),
-        &prepared.request,
-    )
-    .await?;
-    Ok((png, prepared.album_prompt))
 }

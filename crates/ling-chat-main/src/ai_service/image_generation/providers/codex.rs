@@ -10,16 +10,11 @@ use regex::Regex;
 use reqwest::Client;
 use serde_json::{Value, json};
 
+use super::super::CodexImageBackground;
 use super::super::catalog::{cache_key, cached_catalog, fetch_api_catalog};
-use super::super::codex_photography::{
-    CODEX_MAX_REFERENCE_BYTES, CODEX_MAX_REFERENCES, CodexPhotographySettings, prepare_references,
-};
 use super::super::http::{limited_body, read_openai_image, validate_url};
-use super::super::photography::{PhotoPrompt, PhotoPromptFormat, PhotoSubject, PreparedPhoto};
-use super::super::provider::{ImageModelCatalog, ImageProvider};
-use super::super::{
-    CodexImageBackground, GenerateImageRequest, ImageGenerationSettings, PhotographySettings,
-};
+use super::super::provider::{ImageModelCatalog, ImagePromptFormat, ImageProvider};
+use super::super::{GenerateImageRequest, ImageGenerationSettings};
 use crate::ai_service::llm::codex_auth;
 
 const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
@@ -27,14 +22,12 @@ const CODEX_CATALOG: &str = "https://developers.openai.com/api/docs/models";
 
 pub struct CodexImageProvider {
     settings: ImageGenerationSettings,
-    photography_options: Option<CodexPhotographySettings>,
 }
 
 impl CodexImageProvider {
     pub fn new(settings: &ImageGenerationSettings) -> Self {
         Self {
             settings: settings.clone(),
-            photography_options: None,
         }
     }
 }
@@ -42,34 +35,12 @@ impl CodexImageProvider {
 #[async_trait]
 impl ImageProvider for CodexImageProvider {
     fn validate(&self) -> Result<()> {
+        validate_size(&self.settings.model, &self.settings.size)?;
         validate_background(&self.settings.model, self.settings.codex_background)
     }
 
-    fn supports_character_references(&self) -> bool {
-        true
-    }
-
-    fn photography_prompt_format(&self) -> Result<PhotoPromptFormat> {
-        Ok(PhotoPromptFormat::Description)
-    }
-
-    async fn prepare_photo(
-        &mut self,
-        photo: &PhotographySettings,
-        prompt: &PhotoPrompt,
-        subjects: &[PhotoSubject],
-    ) -> Result<PreparedPhoto> {
-        let mut prepared = PreparedPhoto::from_description(prompt)?;
-        photo.codex.validate(&self.settings.model)?;
-        if photo.use_codex_references {
-            prepare_references(&mut prepared.request, subjects).await?;
-        }
-        prepared.timeout_secs = photo.codex.timeout_secs;
-        self.photography_options = Some(photo.codex.clone());
-        let subject_count = subjects.len();
-        let reference_count = prepared.request.character_references.len();
-        tracing::info!("[摄影] Codex 拍摄：入镜 {subject_count} 人，附立绘 {reference_count} 张");
-        Ok(prepared)
+    fn prompt_format(&self) -> Option<ImagePromptFormat> {
+        Some(ImagePromptFormat::Description { max_references: 5 })
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
@@ -114,16 +85,38 @@ impl ImageProvider for CodexImageProvider {
         request: &GenerateImageRequest,
         reference: Option<&[u8]>,
     ) -> Result<String> {
-        let (route, body) = image_request(
-            &self.settings,
-            self.photography_options.as_ref(),
-            model,
-            request,
-            reference,
-        )?;
+        if self.settings.model.is_empty() {
+            validate_size(model, &self.settings.size)?;
+        }
         let credential = codex_auth::get_valid_credential(http)
             .await?
             .context("请先在大模型管理中登录 Codex 订阅")?;
+        let route = if reference.is_some() || !request.character_references.is_empty() {
+            "images/edits"
+        } else {
+            "images/generations"
+        };
+        let mut body = json!({
+            "prompt": request.prompt.trim(), "model": model,
+            "background": "auto", "size": "auto", "quality": "auto"
+        });
+        for (field, value) in [
+            ("size", &self.settings.size),
+            ("quality", &self.settings.quality),
+        ] {
+            if !value.is_empty() {
+                body[field] = json!(value);
+            }
+        }
+        let encoder = base64::engine::general_purpose::STANDARD;
+        let images: Vec<_> = reference
+            .into_iter()
+            .chain(request.character_references.iter().map(Vec::as_slice))
+            .map(|image| json!({"image_url": format!("data:image/png;base64,{}", encoder.encode(image))}))
+            .collect();
+        if !images.is_empty() {
+            body["images"] = json!(images);
+        }
         let response = http
             .post(format!("{CODEX_BASE}/{route}"))
             .bearer_auth(&credential.access)
@@ -139,56 +132,6 @@ impl ImageProvider for CodexImageProvider {
             .context("发送图片生成请求失败")?;
         read_openai_image(http, response, &credential.access).await
     }
-}
-
-fn image_request(
-    settings: &ImageGenerationSettings,
-    photography_options: Option<&CodexPhotographySettings>,
-    model: &str,
-    request: &GenerateImageRequest,
-    reference: Option<&[u8]>,
-) -> Result<(&'static str, Value)> {
-    let mut body = json!({
-        "prompt": request.prompt.trim(), "model": model,
-        "background": "auto", "size": "auto", "quality": "auto"
-    });
-    for (field, value) in [("size", &settings.size), ("quality", &settings.quality)] {
-        if !value.is_empty() {
-            body[field] = json!(value);
-        }
-    }
-    if let Some(photo) = photography_options {
-        photo.validate(model)?;
-        if !photo.size.is_empty() {
-            body["size"] = json!(photo.size);
-        }
-        if let Some(quality) = photo.quality {
-            body["quality"] = json!(quality);
-        }
-        body["background"] = json!(photo.background);
-    }
-    let references: Vec<&[u8]> = reference
-        .into_iter()
-        .chain(request.character_references.iter().map(Vec::as_slice))
-        .collect();
-    if references.is_empty() {
-        return Ok(("images/generations", body));
-    }
-    if !request.character_references.is_empty() {
-        ensure!(
-            references.len() <= CODEX_MAX_REFERENCES
-                && references.iter().map(|image| image.len()).sum::<usize>()
-                    <= CODEX_MAX_REFERENCE_BYTES,
-            "Codex 角色参考图超过数量或大小限制"
-        );
-    }
-    let encoder = base64::engine::general_purpose::STANDARD;
-    let images: Vec<Value> = references
-        .iter()
-        .map(|image| json!({"image_url": format!("data:image/png;base64,{}", encoder.encode(image))}))
-        .collect();
-    body["images"] = json!(images);
-    Ok(("images/edits", body))
 }
 
 fn parse_official_catalog(html: &str) -> Result<Vec<String>> {
@@ -217,6 +160,33 @@ fn parse_official_catalog(html: &str) -> Result<Vec<String>> {
         "官方目录未返回图片模型，请重试或手动填写；没有使用内置模型列表"
     );
     Ok(models)
+}
+
+fn validate_size(model: &str, size: &str) -> Result<()> {
+    if matches!(size, "" | "auto") {
+        return Ok(());
+    }
+    let (width, height) = size
+        .split_once('x')
+        .and_then(|(width, height)| Some((width.parse::<u32>().ok()?, height.parse::<u32>().ok()?)))
+        .context("请按宽度×高度填写 Codex 分辨率，例如 1536×864")?;
+    let legacy_model = model == "chatgpt-image-latest"
+        || (model.starts_with("gpt-image-")
+            && matches!(model.split('-').nth(2), Some("1" | "1.5")));
+    ensure!(
+        !legacy_model || matches!((width, height), (1024, 1024) | (1024, 1536) | (1536, 1024)),
+        "当前 Codex 模型只支持 1024×1024、1024×1536 和 1536×1024"
+    );
+    ensure!(
+        width <= 3840
+            && height <= 3840
+            && width % 16 == 0
+            && height % 16 == 0
+            && width.max(height) <= 3 * width.min(height)
+            && (655_360..=8_294_400).contains(&(width * height)),
+        "Codex 分辨率两边须为不超过 3840 的 16 倍数，宽高比在 1:3 至 3:1，总像素须为 655,360 至 8,294,400"
+    );
+    Ok(())
 }
 
 fn validate_background(model: &str, background: CodexImageBackground) -> Result<()> {
