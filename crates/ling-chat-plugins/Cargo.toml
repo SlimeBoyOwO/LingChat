@@ -26,6 +26,7 @@ base64 = { workspace = true }
 uuid = { workspace = true }
 toml = { workspace = true }
 anyhow = { workspace = true }
+chrono = { workspace = true }
 tracing = { workspace = true }
 
 # 插件系统：嵌入 RustPython 跑插件 Python 脚本（受限沙箱）。
@@ -38,6 +39,13 @@ rustpython-vm = { version = "0.5", default-features = false, features = [
 ] }
 rustpython-pylib = { version = "0.5", features = ["freeze-stdlib"] }
 rustpython-derive = "0.5"
+
+# Cranelift 需要 JIT 与 64 位后端，iOS 禁止 JIT 故整体门控掉，由 src/wasm/stub.rs 兜底。
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-http = { workspace = true }
+wasmtime-wasi-io = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -172,3 +172,57 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 生成移动端版本清单 android-latest.json，写入仓库根作为固定端点。
+      # 应用端 check_mobile_update 依次拉 GitHub Release 与 ModelScope 镜像，先成功者为准。
+      - name: 生成 android-latest.json
+        env:
+          TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          VERSION="${TAG#v}"
+          APK_NAME="LingChat-${TAG}-universal.apk"
+          MS_URL="https://www.modelscope.cn/models/lingchat-research-studio/LingChat-release-mirror/resolve/master/${TAG}/${APK_NAME}"
+          GH_URL="https://github.com/SlimeBoyOwO/LingChat/releases/tag/${TAG}"
+          NOTES="${{ github.event.inputs.release_title }}"
+
+          python3 - <<PY
+          import json, os
+          manifest = {
+              "version": "${VERSION}",
+              "notes": "${NOTES}",
+              "apk_url": "${MS_URL}",
+              "release_url": "${GH_URL}",
+          }
+          with open("android-latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print("生成 android-latest.json:")
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+
+      # 同步 APK 到 ModelScope 镜像的版本目录。SDK 覆盖上传，无需先删旧文件。
+      # GitHub Release 是主渠道，这里失败只告警不阻断发布。
+      - name: 上传 APK 到 ModelScope 镜像
+        if: always()
+        continue-on-error: true
+        env:
+          MODELSCOPE_ACCESS_TOKEN: ${{ secrets.MODELSCOPE_ACCESS_TOKEN }}
+          TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          APK_PATH="src-tauri/gen/android/app/build/outputs/apk/universal/release/LingChat-${TAG}-universal.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "未找到 APK，跳过"
+            exit 0
+          fi
+
+          mkdir -p ms_ver
+          cp "$APK_PATH" ms_ver/
+          cp android-latest.json ms_ver/
+
+          python3 -m venv .ms-venv
+          .ms-venv/bin/pip install --quiet --upgrade pip modelscope
+          .ms-venv/bin/python scripts/modelscope_publish.py ms_ver "$TAG"
+
+          # 同步一份清单到仓库根，供应用端镜像回退端点命中
+          mkdir -p ms_root
+          cp android-latest.json ms_root/
+          .ms-venv/bin/python scripts/modelscope_publish.py ms_root ""

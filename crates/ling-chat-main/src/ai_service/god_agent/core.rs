@@ -48,14 +48,15 @@ impl GodAgentCore {
         llm: LlmSlot,
         config: GodAgentConfig,
     ) -> Self {
+        let registry = Arc::new(god_agent_registry());
         Self {
-            director: DirectorAgent::new(medium_llm.clone()),
+            director: DirectorAgent::new(medium_llm.clone(), registry.clone()),
             tasks: DirectorTaskManager::new(),
             llm,
             medium_llm,
             basic_llm,
             config: std::sync::RwLock::new(config),
-            registry: Arc::new(god_agent_registry()),
+            registry,
         }
     }
 

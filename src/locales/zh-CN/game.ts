@@ -76,6 +76,10 @@ export default {
     next: "下一首",
     noMusic: "未选择音乐",
   },
+  // 切歌时右下角滑入的曲名提示
+  bgmToast: {
+    text: "♫ BGM：{name}",
+  },
   soundPanel: {
     trigger: "声效",
     bgm: "背景音乐",

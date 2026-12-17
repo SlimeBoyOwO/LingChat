@@ -55,10 +55,7 @@
           :title="$t('settings.sound.smart.agent')"
           :desc="$t('settings.sound.smart.agentDesc')"
         >
-          <Toggle
-            :checked="config.agent.enabled"
-            @change="(v: boolean) => (config.agent.enabled = v)"
-          />
+          <Toggle :checked="config.agent.enabled" @change="setAgentEnabled" />
         </GlassRow>
       </div>
       <div
@@ -171,6 +168,7 @@ import {
 import { PARTICLE_EFFECTS, WEATHER_EFFECTS } from "@/components/game/standard/particles";
 import { particleIcon, weatherIcon } from "@/components/game/standard/particles/icons";
 import { listScenes, type SceneInfo } from "@/api/services/scene";
+import { unlockAchievement } from "@/api/services/achievement";
 
 export type SmartMusicTab = "time" | "agent" | "weather" | "particle" | "scene";
 
@@ -248,8 +246,14 @@ function editSlot(index: number) {
     allowAmbient: false,
     apply: (v) => {
       slot.music = v.music;
+      if (v.music.length) unlockAchievement("time_slot_music").catch(console.error);
     },
   };
+}
+
+function setAgentEnabled(value: boolean) {
+  config.value.agent.enabled = value;
+  if (value) unlockAchievement("ai_ambient_music").catch(console.error);
 }
 
 type AgentField = { key: "interval" | "window" | "ragThreshold"; min: number; max: number };

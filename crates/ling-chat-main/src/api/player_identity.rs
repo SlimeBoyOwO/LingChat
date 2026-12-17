@@ -187,9 +187,7 @@ pub async fn save_player_identity(
         .map_err(|e| format!("查询玩家角色失败: {e}"))?
         .ok_or_else(|| "玩家角色未同步".to_string())?;
     let role_id = role.id;
-    if existing.is_none() {
-        crate::achievements::unlock_by_id(&app, "custom_identity").await;
-    }
+    crate::achievements::unlock_by_id(&app, "custom_identity").await;
 
     let relations: HashMap<i32, RoleRelation> = identity
         .relations
@@ -619,9 +617,22 @@ pub async fn save_role_relations(
     let stored = RoleRepo::load_relations(&state.db, role_id)
         .await
         .map_err(|e| format!("读取角色关系失败: {e}"))?;
+    // 只有认知文本真的新增或改写才算，单纯保存原样不触发成就
+    let cognition_changed = next.iter().any(|(target, value)| {
+        let text = value.text.trim();
+        !text.is_empty()
+            && stored
+                .get(target)
+                .map(|row| row.text.trim())
+                .unwrap_or_default()
+                != text
+    });
     RoleRepo::replace_relations(&state.db, role_id, &next)
         .await
         .map_err(|e| format!("保存角色关系失败: {e}"))?;
+    if cognition_changed {
+        crate::achievements::spawn_unlock(&app, "character_cognition");
+    }
 
     let service = state.ai_service.lock().await;
     let mut gs = service.game_status.lock().await;

@@ -1,10 +1,10 @@
-//! 上帝 Agent 的两个决策工具：`select_next_speaker`（选下一个发言者）与
-//! `update_affection`（好感度定期评估的落地）。
+//! 上帝 Agent 的工具：选人、好感度、工具推荐，以及导演可用的舞台事件工具。
 //!
 //! 它们不进聊天的 `built_in_registry`，而是由 [`god_agent_registry`] 单独注册，
-//! 避免出现在工具权限页与 `tool_permissions.toml` 里——这两个能力由上帝 Agent
-//! 自己的 LLM 驱动，不由用户侧聊天 LLM 选择，没有权限矩阵语义。
-//! 音乐工具（`builtin::music`）例外：聊天与上帝 Agent 两边都注册，供智能音乐选曲复用。
+//! 避免出现在工具权限页与 `tool_permissions.toml` 里——这些能力由上帝 Agent
+//! 自己的 LLM 驱动，不由用户侧聊天 LLM 选择，没有权限矩阵语义。各分支按允许的
+//! 工具名取子集。音乐工具（`builtin::music`）例外：聊天与上帝 Agent 两边都注册，
+//! 供智能音乐选曲复用。
 //!
 //! 两者都用宽松参数模式：模型常常把整数写成 "6"/6.0，或把参数包成
 //! `{"arguments": {...}}` / 双编码 JSON 字符串，工具内自行容错解析。
@@ -46,6 +46,21 @@ pub fn god_agent_registry() -> ToolRegistry {
     registry
         .register(Arc::new(super::music::SwitchMusic { by_agent: true }))
         .expect("注册 switch_music 失败");
+    registry
+        .register(Arc::new(super::stage::AddNarration))
+        .expect("注册 add_narration 失败");
+    registry
+        .register(Arc::new(super::stage::AddChoices))
+        .expect("注册 add_choices 失败");
+    registry
+        .register(Arc::new(super::stage::PlayMusic))
+        .expect("注册 play_music 失败");
+    registry
+        .register(Arc::new(super::stage::AiDialogue))
+        .expect("注册 ai_dialogue 失败");
+    registry
+        .register(Arc::new(super::stage::FreeDialogueTool))
+        .expect("注册 free_dialogue 失败");
     registry
 }
 
@@ -258,6 +273,13 @@ impl Tool for UpdateAffection {
             return Ok(json!({"ok": false, "skipped": true, "role_id": role_id}));
         }
 
+        // 好感度成就按「本次调整跨过阈值」判定：默认好感度较高的角色不会被一开局就送成就
+        let previous_average = gs
+            .role_manager
+            .get_loaded(role_id)
+            .map(|role| role.affection.average())
+            .unwrap_or_default();
+
         let Some((values, negative)) =
             gs.role_manager
                 .adjust_affection(role_id, &deltas, &negative_deltas)
@@ -265,6 +287,20 @@ impl Tool for UpdateAffection {
             // 角色未加载：与内存调整的既有语义一致，静默跳过。
             return Ok(json!({"ok": false, "skipped": true, "role_id": role_id}));
         };
+
+        let average = values.average();
+        for (threshold, id) in [
+            (10, "affection_10"),
+            (30, "affection_30"),
+            (60, "affection_60"),
+            (80, "affection_80"),
+            (100, "affection_100"),
+            (200, "affection_200"),
+        ] {
+            if previous_average < threshold && average >= threshold {
+                crate::achievements::spawn_unlock(&app, id);
+            }
+        }
 
         // 持久化到本存档的全局变量 JSON（跟随存档保存）。这是好感度唯一的落盘点。
         let player_role_id = gs.player.player_role_id;

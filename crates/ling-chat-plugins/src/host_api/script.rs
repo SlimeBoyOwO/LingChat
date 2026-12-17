@@ -47,7 +47,7 @@ fn runs() -> &'static Mutex<HashMap<String, ScriptRun>> {
 }
 
 /// 插件目录（脚本必须在这里面）。
-fn plugin_root(app: &AppHandle, plugin_id: &str) -> Result<PathBuf, String> {
+pub(crate) fn plugin_root(app: &AppHandle, plugin_id: &str) -> Result<PathBuf, String> {
     let manager = app.state::<Arc<PluginManager>>().inner().clone();
     let dir = manager
         .plugin_dir(plugin_id)
@@ -56,7 +56,7 @@ fn plugin_root(app: &AppHandle, plugin_id: &str) -> Result<PathBuf, String> {
         .map_err(|error| format!("插件目录无效：{error}"))
 }
 
-fn safe_relative(raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn safe_relative(raw: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw.trim());
     if raw.trim().is_empty()
         || path.is_absolute()
@@ -72,24 +72,39 @@ fn safe_relative(raw: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-fn resolve_script(root: &Path, script: &str) -> Result<PathBuf, String> {
-    let relative = safe_relative(script)?;
+/// 把插件给的相对路径解析成插件目录内的真实文件，扩展名必须在 `exts` 里。
+pub(crate) fn resolve_with_exts(
+    root: &Path,
+    raw: &str,
+    exts: &[&str],
+    kind: &str,
+) -> Result<PathBuf, String> {
+    let relative = safe_relative(raw)?;
     let path = root
         .join(relative)
         .canonicalize()
-        .map_err(|error| format!("找不到脚本 {script}：{error}"))?;
+        .map_err(|error| format!("找不到{kind} {raw}：{error}"))?;
     if !path.starts_with(root) || !path.is_file() {
-        return Err(format!("脚本不在插件目录内：{script}"));
+        return Err(format!("{kind}不在插件目录内：{raw}"));
     }
     let extension = path
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if !matches!(extension.as_str(), "mjs" | "js" | "cjs") {
-        return Err("脚本运行时当前只支持 .mjs / .js / .cjs".to_string());
+    if !exts.contains(&extension.as_str()) {
+        let allowed = exts
+            .iter()
+            .map(|e| format!(".{e}"))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        return Err(format!("{kind}只支持 {allowed}"));
     }
     Ok(path)
+}
+
+fn resolve_script(root: &Path, script: &str) -> Result<PathBuf, String> {
+    resolve_with_exts(root, script, &["mjs", "js", "cjs"], "脚本")
 }
 
 fn new_workdir(plugin_id: &str) -> Result<PathBuf, String> {

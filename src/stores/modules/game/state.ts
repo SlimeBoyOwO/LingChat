@@ -23,18 +23,16 @@ export interface GameMessage {
 }
 
 export interface FreeDialogueInfo {
-  isFreeDialogue: boolean;
+  waitingForInput: boolean;
   maxRounds: number;
-  endLine: string;
+  endLine?: string;
   currentRound: number;
 }
 
 export interface ScriptInfo {
   scriptName: string;
   currentChapterName: string;
-  choices: ScriptChoiceItem[];
   isRunning: boolean;
-  freeDialogueInfo: FreeDialogueInfo;
 }
 
 /** 六维好感度向量（与 Rust AffectionVector 同 snake_case 键名），各项 0~100 */
@@ -94,6 +92,12 @@ export interface GameRole {
 
 export interface GameState {
   runningScript: ScriptInfo | null;
+  /** 剧本与导演共用的自由对话状态 */
+  freeDialogueInfo: FreeDialogueInfo | null;
+  /** 当前等待玩家点选的选项，剧本与自由对话共用 */
+  currentChoices: ScriptChoiceItem[];
+  /** 剧本静默退出标记：设为 true 时剧本完成动画不触发（退出当前剧本时抑制） */
+  suppressScriptComplete: boolean;
 
   gameRoles: Record<number, GameRole>;
   presentRoleIds: number[];
@@ -147,6 +151,9 @@ export interface GameState {
 
 export const state: GameState = {
   runningScript: null,
+  freeDialogueInfo: null,
+  currentChoices: [],
+  suppressScriptComplete: false,
 
   gameRoles: {},
   presentRoleIds: [],

@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import { useSettingsStore } from "../settings";
 import { saveBgmState } from "../../../api/services/music";
 import { saveAmbientState } from "../../../api/services/ambient";
+import { audioLabel } from "@/composables/useSmartMusic";
 import { i18n } from "@/locales";
 import { isWeatherEffect } from "@/components/game/standard/particles";
 
@@ -480,7 +481,13 @@ export const useUIStore = defineStore("ui", {
     /**
      * 显示信息通知
      */
-    showInfo(options: { title?: string; message?: string; avatarUrl?: string; duration?: number }) {
+    showInfo(options: {
+      title?: string;
+      message?: string;
+      avatarUrl?: string;
+      duration?: number;
+      skipTipsCheck?: boolean;
+    }) {
       this.showNotification({ ...options, type: "info" });
     },
 
@@ -622,12 +629,17 @@ export const useUIStore = defineStore("ui", {
 
     // ========== 会话状态持久化 ==========
 
-    /** 持久化 BGM 状态（防抖 500ms），由 $subscribe 自动触发 */
+    /** 轻量模式只影响当前播放，保留玩家手动设置的暂停状态。 */
     persistBgmState() {
-      if (bgmSaveTimer) clearTimeout(bgmSaveTimer);
-      bgmSaveTimer = setTimeout(() => {
-        saveBgmState(this.currentBackgroundMusic, this.bgMusicPaused, this.bgMusicMode);
-      }, 500);
+      const track = this.currentBackgroundMusic;
+      return saveBgmState(
+        track,
+        this.bgMusicPaused,
+        this.bgMusicMode,
+        !track || track === "None" || this.bgMusicStoped
+          ? null
+          : [audioLabel(track), this.bgMusicPaused || this.liteMode, this.bgMusicPlaybackRate],
+      );
     },
 
     /** 持久化环境音轨道（防抖 500ms），由 $subscribe 自动触发 */
@@ -644,7 +656,6 @@ export const useUIStore = defineStore("ui", {
 let initialized = false;
 
 // 防抖定时器（模块级，避免污染 store state）
-let bgmSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let ambientSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 初始化函数：在首次使用时调用
@@ -679,22 +690,33 @@ export function initUIStore() {
   // 订阅 BGM / 环境音状态变更，自动持久化到 settings.json。
   // 注意：Pinia 的 mutation.events 仅在 Vue DevTools 激活时填充，
   // 所以不能依赖它来判断变更。这里直接用前后值比较，每次 mutation
-  // 都检查，实际写盘由 500ms 防抖控制。
+  // 都检查。BGM 变化立即同步，写盘由 Tauri Store 防抖。
   let prevBgmTrack = store.currentBackgroundMusic;
   let prevBgmPaused = store.bgMusicPaused;
   let prevBgmMode = store.bgMusicMode;
+  let prevBgmRate = store.bgMusicPlaybackRate;
+  let prevBgmStopped = store.bgMusicStoped;
+  let prevLiteMode = store.liteMode;
   let prevAmbientJson = JSON.stringify(store.ambientTracks);
+
+  if (prevBgmTrack && prevBgmTrack !== "None") void store.persistBgmState();
 
   store.$subscribe((_mutation, state) => {
     if (
       state.currentBackgroundMusic !== prevBgmTrack ||
       state.bgMusicPaused !== prevBgmPaused ||
-      state.bgMusicMode !== prevBgmMode
+      state.bgMusicMode !== prevBgmMode ||
+      state.bgMusicPlaybackRate !== prevBgmRate ||
+      state.bgMusicStoped !== prevBgmStopped ||
+      state.liteMode !== prevLiteMode
     ) {
-      store.persistBgmState();
+      void store.persistBgmState();
       prevBgmTrack = state.currentBackgroundMusic;
       prevBgmPaused = state.bgMusicPaused;
       prevBgmMode = state.bgMusicMode;
+      prevBgmRate = state.bgMusicPlaybackRate;
+      prevBgmStopped = state.bgMusicStoped;
+      prevLiteMode = state.liteMode;
     }
     const curAmbientJson = JSON.stringify(state.ambientTracks);
     if (curAmbientJson !== prevAmbientJson) {

@@ -2,15 +2,18 @@
 //!
 //! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向。它与上帝 Agent 共用同一个
 //! LLM 槽位，会话绑定当前存档（自由对话只在内存），每轮现装配一次现场上下文。
-//! 本期不接剧本事件工具，但工具调用的事件与消息字段先保留，步骤二直接补运行回路。
+//! 可调用舞台事件工具（插入旁白、给出玩家选项、播放背景音乐、安排角色发言与自由对话），工具轮次与结果随会话落库。
 
+pub mod context;
 pub mod core;
+pub mod runner;
 
 use serde::Serialize;
 
 use crate::ai_service::types::ToolCall;
 
-pub use core::{AssembledSystem, DirectorAgent, DirectorSession, TurnContext};
+pub use context::AssembledSystem;
+pub use core::{DirectorAgent, DirectorSession, TurnContext};
 
 /// 一次导演对话请求的事件流，经 `tauri::ipc::Channel` 推送前端。
 #[derive(Debug, Clone, Serialize)]

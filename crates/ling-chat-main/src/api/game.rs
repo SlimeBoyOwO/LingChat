@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sea_orm::*;
 use serde::Serialize;
@@ -16,6 +18,7 @@ use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
+use crate::ai_service::message_system::responses;
 use crate::ai_service::types::{
     AffectionVector, CharacterSettings, GameLine, LineAttributeExt, LineBase, Live2dSettings,
     NegativeVector,
@@ -277,6 +280,247 @@ pub async fn clear_tts_cache(app: AppHandle) -> Result<serde_json::Value, String
     }))
 }
 
+/// 老旧语音缓存阈值：14 天前的文件视为可清理。
+const OLD_VOICE_CACHE_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// 从文件名里的 UUID v7 解析创建时间；非 v7（旧版 v4 uuid 或非 uuid 命名）返回 None。
+fn voice_time_from_name(name: &str) -> Option<SystemTime> {
+    let stem = name.split("_part_").next()?;
+    let uuid = uuid::Uuid::parse_str(stem).ok()?;
+    if uuid.get_version_num() != 7 {
+        return None;
+    }
+    let (secs, nanos) = uuid.get_timestamp()?.to_unix();
+    Some(UNIX_EPOCH + Duration::new(secs, nanos))
+}
+
+/// 取语音文件的创建时间：优先看文件名中的 UUID v7 时间戳，否则看文件修改时间。
+fn voice_file_time(path: &std::path::Path, name: &str) -> Option<SystemTime> {
+    voice_time_from_name(name).or_else(|| std::fs::metadata(path).ok()?.modified().ok())
+}
+
+/// 清理老旧语音缓存：删除 14 天前的语音文件，不区分是否被台词引用。
+#[tauri::command]
+pub async fn clean_old_tts_cache() -> Result<serde_json::Value, String> {
+    let voice_dir = crate::api::data_dir().join("voice");
+    if !voice_dir.exists() {
+        return Ok(serde_json::json!({
+            "success": true,
+            "message": "TTS 缓存目录不存在，无需清理",
+            "deleted": 0,
+            "failed": 0,
+        }));
+    }
+
+    let now = SystemTime::now();
+    let mut deleted: u64 = 0;
+    let mut failed: u64 = 0;
+
+    if let Ok(entries) = std::fs::read_dir(&voice_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(created) = voice_file_time(&path, &name) else {
+                continue;
+            };
+            // 时间在未来（时钟回拨等）时视为新文件，跳过
+            let Ok(age) = now.duration_since(created) else {
+                continue;
+            };
+            if age <= OLD_VOICE_CACHE_AGE {
+                continue;
+            }
+            match std::fs::remove_file(&path) {
+                Ok(()) => deleted += 1,
+                Err(e) => {
+                    tracing::warn!("删除老旧 TTS 缓存文件失败 {:?}: {}", path, e);
+                    failed += 1;
+                },
+            }
+        }
+    }
+
+    tracing::info!("老旧 TTS 缓存清理完成: 删除 {deleted} 个, 失败 {failed} 个");
+    Ok(serde_json::json!({
+        "success": failed == 0,
+        "message": format!("已清理 {deleted} 个 14 天前的语音缓存文件"),
+        "deleted": deleted,
+        "failed": failed,
+    }))
+}
+
+/// 判断字节是否值得压缩：已是 Opus 或 mp3 的跳过，其余音频一律压。
+fn is_compressible(bytes: &[u8]) -> bool {
+    if crate::utils::audio_transcode::is_opus(bytes) {
+        return false;
+    }
+    match infer::get(bytes) {
+        Some(kind) if kind.matcher_type() == infer::MatcherType::Audio => {
+            !matches!(kind.extension(), "mp3")
+        },
+        _ => true,
+    }
+}
+
+/// 压缩旧版语音缓存：把 wav/flac 等非 Opus 音频转为 Ogg Opus 落盘，并同步数据库引用。
+#[tauri::command]
+pub async fn compress_tts_cache(app: AppHandle) -> Result<serde_json::Value, String> {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("正在压缩旧版语音缓存中，请稍候".to_string());
+    }
+
+    let state = app.state::<AppState>();
+    let db = state.db.clone();
+
+    let voice_dir = crate::api::data_dir().join("voice");
+    if !voice_dir.exists() {
+        RUNNING.store(false, Ordering::SeqCst);
+        return Ok(serde_json::json!({
+            "success": true,
+            "message": "TTS 缓存目录不存在，无需压缩",
+            "total": 0,
+        }));
+    }
+
+    // 同步扫描待压缩文件，得出总数供前端展示进度
+    let mut targets: Vec<(std::path::PathBuf, String, u64)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&voice_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if !is_compressible(&bytes) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            targets.push((path, name, size));
+        }
+    }
+    let total = targets.len() as u64;
+    tracing::info!("开始压缩旧版语音缓存: 待压缩 {total} 个文件");
+
+    let referenced = match get_referenced_voice_files(&db).await {
+        Ok(r) => r,
+        Err(e) => {
+            RUNNING.store(false, Ordering::SeqCst);
+            return Err(e);
+        },
+    };
+
+    // 实际压缩放到后台任务，避免阻塞命令调用
+    tokio::spawn(async move {
+        let mut done = 0u64;
+        let mut converted = 0u64;
+        let mut failed = 0u64;
+        let mut saved_bytes = 0u64;
+        let started = Instant::now();
+        events::emit_tts_compress(
+            &app,
+            &responses::TtsCompressResponse::new("progress", 0, total, 0, 0, 0),
+        );
+
+        for (path, name, old_size) in targets {
+            let result = tokio::task::spawn_blocking({
+                let path = path.clone();
+                move || -> anyhow::Result<Vec<u8>> {
+                    let bytes = std::fs::read(&path)?;
+                    crate::utils::audio_transcode::to_opus(&bytes)
+                }
+            })
+            .await;
+
+            done += 1;
+            match result {
+                Ok(Ok(opus)) => {
+                    let new_path = path.with_extension("opus");
+                    if std::fs::write(&new_path, &opus).is_err() {
+                        failed += 1;
+                    } else {
+                        let new_name = new_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string();
+                        saved_bytes =
+                            saved_bytes.saturating_add(old_size.saturating_sub(opus.len() as u64));
+                        // 旧文件被台词引用时，先更新数据库引用再删除，保证存档语音不悬空
+                        let db_ok = if referenced.contains(&name) {
+                            line::Entity::update_many()
+                                .col_expr(
+                                    line::Column::AudioFile,
+                                    sea_orm::sea_query::Expr::val(new_name),
+                                )
+                                .filter(line::Column::AudioFile.eq(&name))
+                                .exec(&db)
+                                .await
+                                .map(|_| true)
+                                .unwrap_or(false)
+                        } else {
+                            true
+                        };
+                        if db_ok && std::fs::remove_file(&path).is_ok() {
+                            converted += 1;
+                        } else {
+                            failed += 1;
+                        }
+                    }
+                },
+                _ => failed += 1,
+            }
+
+            // 进度事件节流：每完成 8 个或每 400ms 发一次，先到者触发
+            if done % 8 == 0 || started.elapsed() >= Duration::from_millis(400) {
+                events::emit_tts_compress(
+                    &app,
+                    &responses::TtsCompressResponse::new(
+                        "progress",
+                        done,
+                        total,
+                        converted,
+                        failed,
+                        saved_bytes,
+                    ),
+                );
+            }
+        }
+
+        events::emit_tts_compress(
+            &app,
+            &responses::TtsCompressResponse::new(
+                "done",
+                done,
+                total,
+                converted,
+                failed,
+                saved_bytes,
+            ),
+        );
+        RUNNING.store(false, Ordering::SeqCst);
+        tracing::info!(
+            "语音缓存压缩完成: 共 {} 个, 转换 {} 个, 失败 {} 个, 节省 {} 字节",
+            total,
+            converted,
+            failed,
+            saved_bytes
+        );
+    });
+
+    Ok(serde_json::json!({
+        "success": true,
+        "message": format!("开始压缩旧版语音缓存，共 {} 个文件", total),
+        "total": total,
+    }))
+}
+
 /// 实时切换指定角色的语音语言，无需保存 settings.yml。
 #[tauri::command]
 pub async fn update_voice_lang(
@@ -403,6 +647,7 @@ pub async fn select_character(app: AppHandle, character_id: i32) -> Result<WebIn
         let service = state.ai_service.lock().await;
         build_web_init_data(&service, &app).await?
     };
+    crate::achievements::unlock_by_id(&app, "first_character_switch").await;
     Ok(init)
 }
 
@@ -782,6 +1027,7 @@ pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue
             .map_err(|e| format!("添加系统台词失败: {}", e))?;
     }
 
+    crate::achievements::spawn_unlock(&app, "multi_character");
     Ok(serde_json::json!({"success": true, "message": format!("{} 已加入对话", role_name)}))
 }
 

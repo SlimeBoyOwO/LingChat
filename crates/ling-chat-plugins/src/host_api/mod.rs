@@ -7,15 +7,17 @@
 //!
 //! 新增宿主能力时：实现写进对应能力文件，在下面的 `plugin_host` 里挂一行转发。
 
-mod assets;
+pub(crate) mod assets;
 mod character;
 mod context;
 mod conversation;
 mod director_task;
 mod guard;
 mod http;
+mod log;
 pub(crate) mod script;
 pub(crate) mod view;
+mod wasm;
 mod websocket;
 
 use std::collections::HashMap;
@@ -25,10 +27,12 @@ use rustpython_derive::pymodule;
 use rustpython_vm::{PyObjectRef, VirtualMachine, builtins::PyListRef, function::KwArgs, py_serde};
 
 pub(crate) use assets::check_relative_data_path;
+pub(crate) use guard::current_plugin;
 pub(crate) use guard::{
     set_capture_allow, set_current_plugin, set_director_task_allow, set_plugin_view_allow,
     set_proactive_allow, set_read_allow, set_script_run_allow, set_send_allow,
 };
+pub(crate) use log::{SessionLog, current_session_log, set_session_log};
 
 /// 插件脚本在独立线程执行，线程上无 tokio runtime 上下文；
 /// 需要异步能力（reqwest / 宿主 async 命令）时，用这个独立多线程 runtime 驱动。
@@ -507,6 +511,61 @@ mod plugin_host {
     #[pyfunction]
     fn ws_status(kwargs: KwArgs<PyObjectRef>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
         super::websocket::ws_status(kwargs, vm)
+    }
+
+    /// 往本次脚本执行的会话日志写一行。
+    ///
+    /// 用法：`log("info", "拿到 3 条结果")`；`level` 取 `debug` / `info` / `warn` / `error`。
+    ///
+    /// 落盘位置 `data/log/plugin/{plugin_id}_{uuidv7}.log`，一次脚本执行一个文件，
+    /// 与插件自带 wasm 组件的标准输出/标准错误汇在同一份里。超过日志保留天数自动清理。
+    ///
+    /// 返回：成功 `{ "ok": true }`；失败 `{ "ok": false, "error": "..." }`（不抛异常）。
+    #[pyfunction]
+    fn log(level: String, message: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        Ok(super::log::log(level, message, vm))
+    }
+
+    /// 加载插件目录内的一个 wasm 组件，返回本次脚本执行内的句柄。
+    ///
+    /// 用法：`h = wasm_start("model.wasm")`；`wasm_start("model.wasm", timeout_ms=120000, memory_limit_mb=512)`。
+    ///
+    /// `path` 是相对插件目录的路径，必须落在插件目录内且扩展名为 `.wasm`。
+    /// `timeout_ms` 是实例的存活上限（从本次 `wasm_start` 起算，跨多次 `wasm_call` 累计），0 用默认值。
+    /// `memory_limit_mb` 是实例全部线性内存的总上限，缺省 256。iOS 上不支持。
+    ///
+    /// 返回：成功 `{ "ok": true, "handle": 1 }`；失败 `{ "ok": false, "error": "..." }`。
+    #[pyfunction]
+    fn wasm_start(
+        path: String,
+        kwargs: KwArgs<PyObjectRef>,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::wasm::wasm_start(path, kwargs, vm)
+    }
+
+    /// 按名调用组件的导出函数，入参与返回都是 JSON。
+    ///
+    /// 用法：`r = wasm_call(h, "infer", {"text": "你好", "lang": "zh"})`。
+    /// 约定的导出签名是 `(string) -> string`；签名不符时错误里会写出组件的实际签名。
+    ///
+    /// 返回：成功 `{ "ok": true, "result": <组件返回的 JSON> }`；失败 `{ "ok": false, "error": "..." }`。
+    #[pyfunction]
+    fn wasm_call(
+        handle: u32,
+        func: String,
+        args: PyObjectRef,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        super::wasm::wasm_call(handle, func, args, vm)
+    }
+
+    /// 释放 wasm 实例。不调也没事，句柄随本次脚本执行结束自动释放。
+    ///
+    /// 返回：成功 `{ "ok": true }`；失败 `{ "ok": false, "error": "..." }`。
+    #[pyfunction]
+    fn wasm_close(handle: u32, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        super::wasm::wasm_close(handle, vm)
     }
 }
 

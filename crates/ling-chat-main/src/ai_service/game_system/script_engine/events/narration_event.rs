@@ -5,14 +5,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::ai_service::game_system::script_engine::events::{
-    ScriptContext, ScriptEvent, parse_duration, register_event, split_script_text_lines,
+    ScriptContext, ScriptEvent, parse_duration, register_event,
 };
-use crate::ai_service::game_system::script_engine::responses::{
-    NarrationPayload, event_names::SCRIPT_NARRATION,
-};
-use crate::ai_service::game_system::status_ops::PromptLine;
-use crate::ai_service::message_system::events::emit;
-use crate::utils::prompt::PromptRole;
+use crate::ai_service::game_system::stage_events::{self, Narration};
 
 pub struct NarrationEvent {
     text: String,
@@ -40,26 +35,18 @@ impl NarrationEvent {
 #[async_trait]
 impl ScriptEvent for NarrationEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
-        for line in split_script_text_lines(&self.text) {
-            let payload = NarrationPayload {
-                text: line.to_string(),
+        stage_events::narrate(
+            ctx.app,
+            &ctx.game_status,
+            ctx.db,
+            Narration {
+                text: self.text.clone(),
                 display_name: self.display_name.clone(),
                 duration: self.duration,
-            };
-            let _ = emit(ctx.app, SCRIPT_NARRATION, &payload);
-
-            // 逐行写入台词表，否则历史记录与读档后整段旁白会并成一句
-            let mut prompt_line = PromptLine::new(PromptRole::Narrator, line).sender(Some(0));
-            if let Some(name) = self.display_name.clone() {
-                prompt_line = prompt_line.display_name(name);
-            }
-            ctx.game_status
-                .lock()
-                .await
-                .add_line(ctx.db, prompt_line.into_base())
-                .await?;
-        }
-
+                final_on_last: false,
+            },
+        )
+        .await?;
         Ok(None)
     }
 

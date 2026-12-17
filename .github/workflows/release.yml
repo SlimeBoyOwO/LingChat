@@ -210,6 +210,16 @@ jobs:
       - name: 显示产物结构
         run: ls -R artifacts
 
+      # 生成 tauri 自动更新清单 latest.json。url 指向 ModelScope 镜像里的安装包，
+      # 让客户端从国内镜像拉大包；清单本身仍由 GitHub Release 端点托管分发。
+      - name: 生成 latest.json
+        env:
+          TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          node scripts/generate-latest-json.mjs "${TAG#v}" "LingChat ${TAG}" \
+            --bundle-dir artifacts/builds \
+            --url-prefix "https://www.modelscope.cn/models/lingchat-research-studio/LingChat-release-mirror/resolve/master/${TAG}"
+
       - name: 创建 GitHub Release 并上传所有文件
         uses: softprops/action-gh-release@v2
         with:
@@ -235,3 +245,39 @@ jobs:
           files: |
             artifacts/data/*
             artifacts/builds/**
+            artifacts/latest.json
+
+      # 同步安装包到 ModelScope 镜像。GitHub Release 是主渠道，这里失败只告警不阻断发布。
+      - name: 上传产物到 ModelScope 镜像
+        if: always()
+        continue-on-error: true
+        env:
+          MODELSCOPE_ACCESS_TOKEN: ${{ secrets.MODELSCOPE_ACCESS_TOKEN }}
+          TAG: ${{ github.event.inputs.tag_name }}
+        run: |
+          mkdir -p ms_upload
+          # 安装包与 tauri 更新签名
+          find artifacts/builds -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \
+            -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.tar.gz' \
+            -o -name '*.sig' \) -exec cp {} ms_upload/ \;
+          # 数据清单与资源包，供资源同步与更新校验
+          cp artifacts/data/data_manifest.json ms_upload/ 2>/dev/null || true
+          cp artifacts/data/data_files.zip ms_upload/ 2>/dev/null || true
+          # tauri 自动更新清单
+          cp artifacts/latest.json ms_upload/ 2>/dev/null || true
+          echo "待上传:"; ls -la ms_upload
+          if [ -z "$(ls -A ms_upload)" ]; then
+            echo "没有产物，跳过"
+            exit 0
+          fi
+
+          python3 -m venv .ms-venv
+          .ms-venv/bin/pip install --quiet --upgrade pip modelscope
+          .ms-venv/bin/python scripts/modelscope_publish.py ms_upload "$TAG"
+
+          # 同步一份更新清单到仓库根，供应用端 GitHub 主源不可达时回退命中
+          if [ -f artifacts/latest.json ]; then
+            mkdir -p ms_root
+            cp artifacts/latest.json ms_root/
+            .ms-venv/bin/python scripts/modelscope_publish.py ms_root ""
+          fi

@@ -12,7 +12,7 @@ export default class InputProcessor implements IEventProcessor {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
 
-    // 更新游戏状态
+    if (gameStore.freeDialogueInfo) gameStore.freeDialogueInfo.waitingForInput = true;
     gameStore.currentStatus = "input";
     uiStore.showPlayerHintLine = event.hint;
     uiStore.showCharacterLine = "";

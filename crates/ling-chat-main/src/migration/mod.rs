@@ -55,6 +55,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000002_index_save_update_date::Migration),
             // 约化记忆：角色笔记 + 原子记忆单元。
             Box::new(m20261208_000001_create_memory_note::Migration),
+            // 台词表父链索引：删除台词时 SQLite 的外键检查依赖它。
+            Box::new(m20261210_000001_index_line_parent_line_id::Migration),
         ]
     }
 }
@@ -81,6 +83,7 @@ pub mod m20261126_000001_create_save_letter;
 pub mod m20261130_000001_add_perf_indexes;
 pub mod m20261130_000002_index_save_update_date;
 pub mod m20261208_000001_create_memory_note;
+pub mod m20261210_000001_index_line_parent_line_id;
 
 /// 预览版记忆索引与存档笔记已被约化记忆取代：删掉其迁移记录，并一并删除旧表。
 async fn reset_preview_memory_index(

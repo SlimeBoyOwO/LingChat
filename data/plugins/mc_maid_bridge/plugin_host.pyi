@@ -183,3 +183,27 @@ def ws_request(
     会阻塞到响应或超时，timeout_ms 要明显小于工具自身的 timeout_ms。
     返回 {ok, response} 或 {ok: False, error}（未连接 / 超时 / 连接断开已归一化）。
     """
+
+def log(level: str, message: str) -> Dict[str, Any]:
+    """往本次脚本执行的会话日志写一行。level 取 debug / info / warn / error。
+    落盘位置 data/log/plugin/{plugin_id}_{uuidv7}.log，一次脚本执行一个文件，
+    wasm 组件的 stdout/stderr 也写进同一份。成功 {ok}；会话日志不可用 {ok: False, error}。"""
+
+def wasm_start(
+    path: str,
+    *,
+    timeout_ms: int = ...,
+    memory_limit_mb: int = ...,
+) -> Dict[str, Any]:
+    """加载插件目录内的 wasm 组件，返回本次脚本执行内的句柄。path 必须在插件目录内且
+    扩展名为 .wasm。timeout_ms 是实例存活上限（从 wasm_start 起算、跨多次 wasm_call
+    累计，默认 60000，最大 300000）；memory_limit_mb 是全部线性内存的总上限（默认 256，最大 1024）。
+    iOS 不支持。成功 {ok, handle}；失败 {ok: False, error}。"""
+
+def wasm_call(handle: int, func: str, args: Any) -> Dict[str, Any]:
+    """按名调用组件导出函数。args 序列化成 JSON 文本传入，返回文本按 JSON 解析。
+    导出签名约定为 (string) -> string，不符时错误里带组件实际签名。
+    成功 {ok, result}；失败 {ok: False, error}。"""
+
+def wasm_close(handle: int) -> Dict[str, Any]:
+    """释放 wasm 实例。不调也行，句柄随本次脚本执行结束自动释放。返回 {ok}。"""

@@ -494,6 +494,7 @@ pub async fn set_scene_location_type(
     ) {
         tracing::warn!("emit scene:location-updated 失败: {e}");
     }
+    crate::achievements::spawn_unlock(&app, "scene_location");
     Ok(())
 }
 
@@ -927,7 +928,13 @@ pub async fn describe_scene_image(
     let bytes = tokio::fs::read(&image_path)
         .await
         .map_err(|e| format!("读取背景图失败：{e}"))?;
-    crate::ai_service::god_agent::capabilities::vision::describe_scene(&app, &bytes, name.trim())
-        .await
-        .map_err(|e| format!("生成场景描述失败：{e}"))
+    let description = crate::ai_service::god_agent::capabilities::vision::describe_scene(
+        &app,
+        &bytes,
+        name.trim(),
+    )
+    .await
+    .map_err(|e| format!("生成场景描述失败：{e}"))?;
+    crate::achievements::spawn_unlock(&app, "scene_ai_description");
+    Ok(description)
 }

@@ -294,6 +294,7 @@ impl Tool for AddNote {
         .map_err(|e| ToolError::Execution(e.to_string()))?;
         state.memory_recall.invalidate_global(author.role_id);
         spawn_note_split(app.clone(), author, id, title, content);
+        crate::achievements::spawn_unlock(&app, "memory_role_note");
         Ok(json!({"ok": true, "id": id}))
     }
 }

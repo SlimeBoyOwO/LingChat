@@ -137,6 +137,8 @@ impl MessageGenerator {
         };
         // 今日首聊天气先入列，再取 memory，保证本轮上下文就能看到这条提醒
         self.inject_weather_first_talk(&mut gs).await;
+        // 台词入列时不再逐条重建记忆，统一在本轮请求前刷新一次
+        gs.refresh_memories(&self.deps.db).await?;
         let (mut context, display_name, user_message) = {
             let role = gs.get_role(&self.deps.db, rid).await?;
             // 好感度不再逐轮注入上下文；变化时以旁白台词写入历史（见 maybe_evaluate_affection）
