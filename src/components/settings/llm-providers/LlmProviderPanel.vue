@@ -107,7 +107,7 @@
                   class="stage-field min-w-0 flex-1 cursor-pointer"
                 >
                   <option
-                    v-if="isMiniMax && editing.model && !selectedModel"
+                    v-if="capabilities.modelDiscovery && editing.model && !selectedModel"
                     :value="editing.model"
                   >
                     {{ editing.model }}
@@ -126,14 +126,12 @@
                   type="text"
                   class="stage-field min-w-0 flex-1"
                   :placeholder="modelPlaceholder"
-                  @input="clearMiniMaxEffort"
+                  @input="clearDiscoveredEffort"
                 />
                 <button
                   type="button"
                   class="stage-btn shrink-0"
-                  :disabled="
-                    loadingModels || invalidCodexVersion || (isMiniMax && !editing.api_key.trim())
-                  "
+                  :disabled="loadingModels || invalidCodexVersion || discoveryBlockedByKey"
                   @click="fetchProviderModels"
                 >
                   <RefreshCw :size="15" :class="{ 'animate-spin': loadingModels }" />
@@ -151,11 +149,8 @@
               >
                 {{ modelsMessage }}
               </p>
-              <p
-                v-else-if="isMiniMax && !editing.api_key.trim()"
-                class="mt-1.5 text-xs text-(--muted)"
-              >
-                {{ $t("settings.llmProviders.form.minimaxConnectHint") }}
+              <p v-else-if="discoveryBlockedByKey" class="mt-1.5 text-xs text-(--muted)">
+                {{ $t("settings.llmProviders.form.discoveryKeyHint") }}
               </p>
             </template>
           </GlassRow>
@@ -173,9 +168,9 @@
             </select>
           </GlassRow>
           <GlassRow
-            v-else-if="isMiniMax && selectedModel"
+            v-else-if="capabilities.modelDiscovery && selectedModel"
             :title="$t('settings.llmProviders.form.reasoningEffort')"
-            :desc="$t('settings.llmProviders.form.minimaxEffortUnavailable')"
+            :desc="$t('settings.llmProviders.form.effortUnavailable')"
           />
 
           <!-- API Key（Codex 走 OAuth 订阅登录，无需 API Key） -->
@@ -192,8 +187,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 class="stage-field pe-11"
-                @input="resetMiniMaxModels"
-                @change="autoDiscoverMiniMax"
+                @input="resetDiscoveredModels"
+                @change="autoDiscoverModels"
               />
               <button
                 type="button"
@@ -281,9 +276,9 @@
               v-model="editing.base_url"
               type="text"
               class="stage-field"
-              :placeholder="isMiniMax ? minimaxBaseUrl : 'https://api.deepseek.com'"
-              @input="resetMiniMaxModels"
-              @change="autoDiscoverMiniMax"
+              :placeholder="presetBaseUrl"
+              @input="resetDiscoveredModels"
+              @change="autoDiscoverModels"
             />
           </GlassRow>
         </GlassSection>
@@ -496,7 +491,7 @@ import {
   type CodexAuthStatus,
   type DeviceLoginStart,
 } from "@/api/services/codex";
-import { llmPresets as presets, minimaxBaseUrl, type LlmPreset } from "@/constants/llm-presets";
+import { llmPresets as presets, capabilitiesFor, type LlmPreset } from "@/constants/llm-presets";
 import ProviderPanelHeader from "./ProviderPanelHeader.vue";
 import { scrollAreaClass, type ProviderPanel } from "./shared";
 
@@ -570,8 +565,21 @@ const audioCapable = computed(() => ["openai", "lmstudio", "gemini"].includes(ed
 const isOAuthProvider = computed(
   () => editing.provider === "kimicode" || editing.provider === "codex",
 );
-const isMiniMax = computed(() => editing.provider === "minimax");
-const hasModelDiscovery = computed(() => isOAuthProvider.value || isMiniMax.value);
+// 提供商差异统一走能力表（constants/llm-presets.ts），组件不再按提供商名字写分支
+const capabilities = computed(() => capabilitiesFor(editing.provider));
+const hasModelDiscovery = computed(
+  () => isOAuthProvider.value || capabilities.value.modelDiscovery,
+);
+// 获取模型前必须先填 Key 的提供商：空 Key 时禁用刷新并给出提示
+const discoveryBlockedByKey = computed(
+  () => capabilities.value.discoveryRequiresKey && !editing.api_key.trim(),
+);
+// 预设的默认地址（无预设时回退 DeepSeek 官方地址）
+const presetBaseUrl = computed(
+  () =>
+    presets.find((preset) => preset.provider === editing.provider)?.base_url ||
+    "https://api.deepseek.com",
+);
 const selectedModel = computed(() =>
   availableModels.value.find((model) => model.id === editing.model),
 );
@@ -595,7 +603,7 @@ const showReasoningEffort = computed(() => reasoningEffortOptions.value.length >
 const reasoningDefaultLabel = computed(() => {
   const label = t("settings.llmProviders.form.reasoningDefault");
   const effort = selectedModel.value?.think_efforts?.default_effort;
-  return isMiniMax.value && effort ? `${label} · ${effortLabel(effort)}` : label;
+  return effort ? `${label} · ${effortLabel(effort)}` : label;
 });
 
 // 非 OAuth 提供商的思考等级固定档位（仅开启思考模式时生效）
@@ -621,7 +629,7 @@ watch(
   ([, model], [, previousModel]) => {
     if (hasModelDiscovery.value && availableModels.value.length === 0) return;
     const options = hasModelDiscovery.value ? reasoningEffortOptions.value : thinkingLevelOptions;
-    if (isMiniMax.value && !options.length && model === previousModel) return;
+    if (capabilities.value.modelDiscovery && !options.length && model === previousModel) return;
     if (
       !options.length ||
       (editing.reasoning_effort && !options.includes(editing.reasoning_effort))
@@ -639,20 +647,23 @@ function resetModelList() {
   modelsError.value = false;
 }
 
-function resetMiniMaxModels() {
-  if (isMiniMax.value) resetModelList();
+function resetDiscoveredModels() {
+  if (capabilities.value.modelDiscovery) resetModelList();
 }
 
-function clearMiniMaxEffort() {
-  if (isMiniMax.value) editing.reasoning_effort = null;
+function clearDiscoveredEffort() {
+  if (capabilities.value.modelDiscovery) editing.reasoning_effort = null;
 }
 
-function autoDiscoverMiniMax() {
-  if (isMiniMax.value && editing.api_key.trim()) void fetchProviderModels();
+function autoDiscoverModels() {
+  if (capabilities.value.modelDiscovery && editing.api_key.trim()) void fetchProviderModels();
 }
 
 function setProvider(provider: string) {
-  if (provider !== editing.provider && (provider === "minimax" || isMiniMax.value)) {
+  if (
+    provider !== editing.provider &&
+    (capabilitiesFor(provider).clearKeyOnSwitch || capabilities.value.clearKeyOnSwitch)
+  ) {
     editing.api_key = "";
     editing.reasoning_effort = null;
   }
@@ -663,7 +674,7 @@ function isPresetActive(preset: LlmPreset) {
   return (
     editing.label === preset.label &&
     editing.provider === preset.provider &&
-    (editing.model === preset.model || preset.provider === "minimax")
+    (editing.model === preset.model || preset.model === "")
   );
 }
 
@@ -679,7 +690,7 @@ function applyPreset(preset: LlmPreset) {
     fetchProviderModels();
     refreshCodexStatus();
   }
-  autoDiscoverMiniMax();
+  autoDiscoverModels();
 }
 
 // LM Studio 本质是 OpenAI 协议，这里只帮用户预填默认地址和假 key
@@ -697,9 +708,11 @@ function onProviderChange(event: Event) {
     editing.model = "kimi-for-coding";
     editing.base_url = "https://api.kimi.com/coding";
     kimicodeAutoFilled.value = true;
-  } else if (editing.provider === "minimax") {
-    editing.model = "";
-    editing.base_url = minimaxBaseUrl;
+  } else if (capabilities.value.modelDiscovery) {
+    // 在线发现模型的提供商：预填预设默认值（模型留空待发现），地址取预设
+    const preset = presets.find((item) => item.provider === editing.provider);
+    editing.model = preset?.model ?? "";
+    editing.base_url = preset?.base_url ?? "";
   } else if (editing.provider === "codex") {
     // Codex：OAuth 订阅，无需 key/base_url；模型从登录账号在线发现
     editing.model = "gpt-5.6-sol";
@@ -753,12 +766,7 @@ function llmErrorText(error: any): string {
 }
 
 async function fetchProviderModels() {
-  if (
-    loadingModels.value ||
-    invalidCodexVersion.value ||
-    (isMiniMax.value && !editing.api_key.trim())
-  )
-    return;
+  if (loadingModels.value || invalidCodexVersion.value || discoveryBlockedByKey.value) return;
   const requestId = ++modelRequestId;
   loadingModels.value = true;
   modelsMessage.value = "";
@@ -770,7 +778,7 @@ async function fetchProviderModels() {
     availableModels.value = models;
     if (
       !editing.model.trim() ||
-      (!isMiniMax.value && !models.some((model) => model.id === editing.model))
+      (!capabilities.value.modelDiscovery && !models.some((model) => model.id === editing.model))
     ) {
       editing.model = models[0]?.id ?? editing.model;
     }
@@ -899,7 +907,7 @@ if (props.panel.kind === "edit") {
   codexClientVersion.value = source ? (store.codexClientVersions[source.id] ?? "") : "";
   // Kimi Code 已有密钥时自动拉取模型列表，以便按模型能力显示推理深度
   if (editing.provider === "kimicode" && editing.api_key.trim()) fetchProviderModels();
-  autoDiscoverMiniMax();
+  autoDiscoverModels();
   if (editing.provider === "codex") {
     fetchProviderModels();
     refreshCodexStatus();

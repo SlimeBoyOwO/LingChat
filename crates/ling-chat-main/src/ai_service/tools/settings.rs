@@ -208,12 +208,8 @@ pub struct WebSearchSettings {
     /// "keenable"（Keenable 联网搜索；API Key 为空时走免费公共端点）
     /// "custom"（用户配置的 Kimi /search 兼容端点）
     pub provider: String,
-    /// API Key（Bearer 认证）。
+    /// API Key（Bearer 认证）；minimax 留空时复用当前官方 MiniMax 对话凭据。
     pub api_key: String,
-    /// 网页搜索专用的 MiniMax 订阅 API Key。
-    pub minimax_api_key: String,
-    /// 旧版选定的 MiniMax 配置，作为对话模型不可用时的凭据来源。
-    pub minimax_provider_id: String,
     /// 搜索端点（bocha/deepseek/kimi 固定走官方端点，不读此字段；仅 custom 模式需要）。
     pub base_url: String,
     /// 是否通过本地 HTTP 代理（如 v2rayN）访问搜索端点。
@@ -233,8 +229,6 @@ impl Default for WebSearchSettings {
             enabled: false,
             provider: "keenable".to_string(),
             api_key: String::new(),
-            minimax_api_key: String::new(),
-            minimax_provider_id: String::new(),
             base_url: "https://api.kimi.com/coding/v1/search".to_string(),
             proxy_enabled: false,
             proxy_addr: "http://127.0.0.1:10808".to_string(),
@@ -589,6 +583,7 @@ impl ToolSettingsFile {
                     ToolAccessMode::Manual
                 };
             }
+            migrate_legacy_minimax_search_key(&text, &mut settings.tools.web_search);
             settings.normalize();
             return Ok(settings);
         }
@@ -597,7 +592,29 @@ impl ToolSettingsFile {
         settings.save(data_dir)?;
         Ok(settings)
     }
+}
 
+/// 旧版网页搜索把 MiniMax 订阅 Key 存在专属字段 minimax_api_key：
+/// 提供商为 minimax 且通用 api_key 为空时搬入通用字段，避免旧配置升级后丢凭据。
+fn migrate_legacy_minimax_search_key(text: &str, settings: &mut WebSearchSettings) {
+    if !settings.provider.eq_ignore_ascii_case("minimax") || !settings.api_key.trim().is_empty() {
+        return;
+    }
+    let Ok(value) = toml::from_str::<toml::Value>(text) else {
+        return;
+    };
+    let legacy = value
+        .get("web_search")
+        .and_then(|section| section.get("minimax_api_key"))
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|key| !key.is_empty());
+    if let Some(key) = legacy {
+        settings.api_key = key.to_owned();
+    }
+}
+
+impl ToolSettingsFile {
     /// 原子写入 `data/tool_settings.toml`。
     fn save(&self, data_dir: &Path) -> Result<()> {
         let path = data_dir.join(SETTINGS_FILE_NAME);
@@ -664,7 +681,7 @@ mod tests {
 
     use super::{
         DEFAULT_ROLE_GROUP, EmbeddingSettings, PLUGIN_TOOL_GROUP, TOOL_GROUPS,
-        ToolPermissionConfig, ToolSettings,
+        ToolPermissionConfig, ToolSettings, WebSearchSettings, migrate_legacy_minimax_search_key,
     };
     use crate::ai_service::message_system::generator::GeneratorSource;
     use crate::ai_service::tools::permissions::{
@@ -704,6 +721,32 @@ mod tests {
         }
         all_names.insert("web_search".into());
         config.allowed_tools(GeneratorSource::UserChat, Some("alice"), &all_names)
+    }
+
+    #[test]
+    fn legacy_minimax_search_key_migrates_to_generic_field() {
+        let text = "[web_search]\nprovider = \"minimax\"\nminimax_api_key = \"sk-legacy\"\n";
+        let mut settings = WebSearchSettings {
+            provider: "minimax".into(),
+            ..WebSearchSettings::default()
+        };
+        migrate_legacy_minimax_search_key(text, &mut settings);
+        assert_eq!(settings.api_key, "sk-legacy");
+
+        // 通用字段已有值时不覆盖；非 minimax 提供商不搬移。
+        let mut filled = WebSearchSettings {
+            provider: "minimax".into(),
+            api_key: "sk-current".into(),
+            ..WebSearchSettings::default()
+        };
+        migrate_legacy_minimax_search_key(text, &mut filled);
+        assert_eq!(filled.api_key, "sk-current");
+        let mut other = WebSearchSettings {
+            provider: "bocha".into(),
+            ..WebSearchSettings::default()
+        };
+        migrate_legacy_minimax_search_key(text, &mut other);
+        assert!(other.api_key.is_empty());
     }
 
     #[test]

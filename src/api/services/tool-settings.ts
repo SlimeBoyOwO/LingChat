@@ -8,8 +8,6 @@ export interface WebSearchSettings {
   /** 搜索服务提供商。仅 custom 用 base_url。 */
   provider: string;
   api_key: string;
-  minimax_api_key: string;
-  minimax_provider_id: string;
   base_url: string;
   proxy_enabled: boolean;
   proxy_addr: string;

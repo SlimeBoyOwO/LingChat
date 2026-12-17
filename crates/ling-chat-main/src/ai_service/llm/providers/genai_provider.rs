@@ -542,14 +542,14 @@ impl GenaiProvider {
     ) -> Result<ChunkStream> {
         let chat_req = self.build_chat_request(messages, tools)?;
         let opts = self.build_chat_options(tool_choice, tag);
-        let (opts, mut search_results) = if self.minimax_api.is_some()
+        // 服务端网页搜索：挂原始帧观察，搜索完成时由提供商模块直发通用工具通知。
+        let opts = if self.minimax_api.is_some()
             && tools
                 .is_some_and(|tools| tools.iter().any(|tool| tool.function.name == "web_search"))
         {
-            let (opts, results) = minimax_search::subscribe(opts);
-            (opts, Some(results))
+            minimax_search::subscribe(opts)
         } else {
-            (opts, None)
+            opts
         };
         self.record_request(&chat_req, &opts);
         // 诊断日志：记录实际 ChatOptions，帮助排查 MiniMax 等兼容问题。
@@ -581,21 +581,7 @@ impl GenaiProvider {
 
         let output = async_stream::try_stream! {
             loop {
-                let event = if let Some(results) = &mut search_results {
-                    let event = tokio::select! {
-                        Some(search) = results.recv() => {
-                            yield LlmChunk::MiniMaxWebSearch(search);
-                            continue;
-                        }
-                        event = inner.next() => event,
-                    };
-                    while let Ok(search) = results.try_recv() {
-                        yield LlmChunk::MiniMaxWebSearch(search);
-                    }
-                    event
-                } else {
-                    inner.next().await
-                };
+                let event = inner.next().await;
                 let Some(event) = event else {
                     break;
                 };

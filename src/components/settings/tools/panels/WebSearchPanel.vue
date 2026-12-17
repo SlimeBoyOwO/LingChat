@@ -127,12 +127,9 @@ const store = useToolSettingsStore();
 const android = isAndroid();
 const testing = ref(false);
 const { status, show: showStatus } = useTransientStatus(5000, "var(--improved)");
-const apiKeyField = computed(() =>
-  settings.value.web_search.provider === "minimax" ? "minimax_api_key" : "api_key",
-);
 const searchApiKey = computed({
-  get: () => settings.value.web_search[apiKeyField.value],
-  set: (key: string) => (settings.value.web_search[apiKeyField.value] = key),
+  get: () => settings.value.web_search.api_key,
+  set: (key: string) => (settings.value.web_search.api_key = key),
 });
 
 const apiKeyPlaceholder = computed(() => {

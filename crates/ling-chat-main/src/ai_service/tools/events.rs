@@ -1,10 +1,8 @@
 //! 工具调用相关的前端事件：开始/结束、参数生成进度、调用结果提示。
 
 use serde::Serialize;
-use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
-use crate::ai_service::llm::MiniMaxWebSearch;
 use crate::ai_service::message_system::responses::event_names;
 
 /// 向前端广播工具开始/结束事件，call_id 用于正确处理连续或并发调用。
@@ -112,29 +110,6 @@ pub(crate) fn emit_tool_call_event(
             error,
             arguments: arguments_detail,
             result: result_detail,
-        },
-    );
-}
-
-pub(crate) fn emit_minimax_web_search_event(app: &AppHandle, search: &MiniMaxWebSearch) {
-    let error = search
-        .error_code
-        .as_ref()
-        .map(|code| format!("MiniMax 服务端搜索失败（{code}）"));
-    let result = match &search.error_code {
-        Some(code) => json!({ "error_code": code }),
-        None => json!({ "result_count": search.result_count, "results": search.results }),
-    };
-    emit_tool_call_notice(
-        app,
-        ToolCallNotice {
-            call_id: &search.call_id,
-            tool: "minimax_web_search",
-            ok: error.is_none(),
-            summary: search.query.clone(),
-            error,
-            arguments: json!({ "query": search.query }).to_string(),
-            result: result.to_string(),
         },
     );
 }

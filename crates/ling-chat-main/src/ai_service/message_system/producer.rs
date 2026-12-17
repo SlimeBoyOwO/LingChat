@@ -231,9 +231,7 @@ impl StreamProducer {
                 PresentationChunk::Chunk(LlmChunk::ToolCalls(_)) => {
                     return Err(anyhow::anyhow!("工具调用片段不应进入正式回复流"));
                 },
-                PresentationChunk::Chunk(
-                    LlmChunk::ToolCallProgress { .. } | LlmChunk::MiniMaxWebSearch(_),
-                ) => {
+                PresentationChunk::Chunk(LlmChunk::ToolCallProgress { .. }) => {
                     // 工具提示由工具循环处理。
                 },
                 PresentationChunk::Chunk(LlmChunk::StreamEnd { usage, .. }) => {

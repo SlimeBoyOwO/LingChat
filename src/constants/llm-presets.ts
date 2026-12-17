@@ -102,3 +102,30 @@ export const llmPresets: LlmPreset[] = [
     base_url: "",
   },
 ];
+
+/**
+ * 提供商能力差异表：设置面板按能力渲染，不按提供商名字写分支。
+ * 新增带特殊能力的提供商时在此登记一行即可，组件代码无需改动。
+ * - modelDiscovery:      模型列表在线获取（而非手填模型名）
+ * - discoveryRequiresKey: 获取模型前必须先填 API Key
+ * - clearKeyOnSwitch:    切入/切出该提供商时清空 Key 与推理档位，避免跨提供商误用凭据
+ */
+export interface LlmProviderCapabilities {
+  modelDiscovery: boolean;
+  discoveryRequiresKey: boolean;
+  clearKeyOnSwitch: boolean;
+}
+
+const defaultCapabilities: LlmProviderCapabilities = {
+  modelDiscovery: false,
+  discoveryRequiresKey: false,
+  clearKeyOnSwitch: false,
+};
+
+const providerCapabilities: Record<string, Partial<LlmProviderCapabilities>> = {
+  minimax: { modelDiscovery: true, discoveryRequiresKey: true, clearKeyOnSwitch: true },
+};
+
+export function capabilitiesFor(provider: string): LlmProviderCapabilities {
+  return { ...defaultCapabilities, ...providerCapabilities[provider] };
+}

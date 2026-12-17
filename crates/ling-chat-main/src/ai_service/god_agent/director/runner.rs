@@ -9,7 +9,6 @@ use tauri::ipc::Channel;
 
 use crate::ai_service::llm::{LlmChunk, LlmUsage, slot_snapshot};
 use crate::ai_service::tools::builtin::stage::DIRECTOR_TOOLS;
-use crate::ai_service::tools::events::emit_minimax_web_search_event;
 use crate::ai_service::tools::executor::{ToolContext, ToolExecutor, tool_result_ok};
 use crate::ai_service::types::{LlmMessage, ToolCall};
 
@@ -91,10 +90,6 @@ impl DirectorAgent {
                                     }
                                     LlmChunk::ToolCalls(list) => calls.extend(list),
                                     LlmChunk::ToolCallProgress { .. } => {}
-                                    // 服务端搜索不进正文流，转成前端调用提示展示
-                                    LlmChunk::MiniMaxWebSearch(search) => {
-                                        emit_minimax_web_search_event(&app, &search)
-                                    }
                                     LlmChunk::StreamEnd { usage: end, .. } => usage = end,
                                 },
                             }
