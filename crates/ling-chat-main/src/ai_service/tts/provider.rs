@@ -8,6 +8,8 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde_json::Value as JsonValue;
 
+use crate::utils::audio_transcode;
+
 use super::adapters::aivis::AivisAdapter;
 use super::adapters::bv2::Bv2Adapter;
 use super::adapters::cosyvoice::CosyvoiceAdapter;
@@ -43,7 +45,6 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 /// 对应 Python `TTS` 类。
 #[derive(Clone)]
 pub struct TtsProvider {
-    pub audio_format: String,
     enable: Arc<AtomicBool>,
     recovery_in_flight: Arc<AtomicBool>,
     /// 连续失败计数；任意一次成功即归零。达到 [`MAX_CONSECUTIVE_FAILURES`] 才禁用。
@@ -65,7 +66,6 @@ pub struct TtsProvider {
 impl Default for TtsProvider {
     fn default() -> Self {
         Self {
-            audio_format: String::new(),
             enable: Arc::new(AtomicBool::new(true)),
             recovery_in_flight: Arc::new(AtomicBool::new(false)),
             consecutive_failures: Arc::new(AtomicU32::new(0)),
@@ -87,7 +87,6 @@ impl Default for TtsProvider {
 impl std::fmt::Debug for TtsProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TtsProvider")
-            .field("audio_format", &self.audio_format)
             .field("enable", &self.enable)
             .field("recovery_in_flight", &self.recovery_in_flight)
             .field("consecutive_failures", &self.consecutive_failures)
@@ -107,11 +106,9 @@ impl std::fmt::Debug for TtsProvider {
 }
 
 impl TtsProvider {
-    pub fn new(audio_format: impl Into<String>) -> Self {
+    pub fn new() -> Self {
         Self {
-            audio_format: audio_format.into(),
             enable: Arc::new(AtomicBool::new(true)),
-            recovery_in_flight: Arc::new(AtomicBool::new(false)),
             ..Default::default()
         }
     }
@@ -222,31 +219,52 @@ impl TtsProvider {
         Ok(adapter)
     }
 
-    /// 合成并把字节写入 `file_path`。
+    /// 合成、转 Opus 后写入 `base_path` 加上真实扩展名的路径，返回落盘文件名。
+    ///
+    /// `base_path` 不带扩展名：扩展名由落盘格式决定，避免文件名与实际字节不符。
+    /// 转码失败时回退写原始字节并按其格式命名，出声优先于格式。
     ///
     /// 连续失败 [`MAX_CONSECUTIVE_FAILURES`] 次才禁用 TTS —— 单句失败只回报错误，
-    /// 后面的句子仍会正常尝试合成。
+    /// 后面的句子仍会正常尝试合成。转码失败不计入。
     pub async fn generate_voice(
         &self,
         text: &str,
-        file_path: &std::path::Path,
+        base_path: &std::path::Path,
         tts_type: &str,
         emo: &str,
-    ) -> Result<()> {
+    ) -> Result<String> {
         if !self.is_enabled() {
             return Err(anyhow!("TTS 服务未启用"));
         }
         if text.trim().is_empty() {
             tracing::debug!("TTS 输入文本为空，跳过");
-            return Ok(());
+            return Err(anyhow!("TTS 输入文本为空"));
         }
         let adapter = self.select(tts_type)?;
         match adapter.generate_voice(text, emo).await {
-            Ok(bytes) => {
+            Ok(raw) => {
                 self.consecutive_failures.store(0, Ordering::Relaxed);
-                tokio::fs::write(file_path, &bytes).await?;
+                let raw_for_encode = raw.clone();
+                let opus =
+                    tokio::task::spawn_blocking(move || audio_transcode::to_opus(&raw_for_encode))
+                        .await
+                        .unwrap_or_else(|e| Err(anyhow!("Opus 转码任务异常: {e}")));
+                let (bytes, ext) = match opus {
+                    Ok(opus) => (opus, audio_transcode::OPUS_EXTENSION),
+                    Err(e) => {
+                        tracing::warn!("语音转 Opus 失败，按原始格式落盘: {e}");
+                        let ext = detected_extension(&raw);
+                        (raw, ext)
+                    },
+                };
+                let file_path = base_path.with_extension(ext);
+                tokio::fs::write(&file_path, &bytes).await?;
                 tracing::debug!("TTS 生成成功: {}", file_path.display());
-                Ok(())
+                Ok(file_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string())
             },
             Err(e) => {
                 let failures = self.consecutive_failures.fetch_add(1, Ordering::AcqRel) + 1;
@@ -262,5 +280,15 @@ impl TtsProvider {
                 Err(e)
             },
         }
+    }
+}
+
+/// 转码失败时按字节实际格式判断扩展名，保证文件名与内容一致；不可知时按 wav。
+fn detected_extension(bytes: &[u8]) -> &'static str {
+    match infer::get(bytes).map(|k| (k.matcher_type(), k.extension())) {
+        Some((infer::MatcherType::Audio, "mp3")) => "mp3",
+        Some((infer::MatcherType::Audio, "flac")) => "flac",
+        Some((infer::MatcherType::Audio, "ogg")) => "ogg",
+        _ => "wav",
     }
 }

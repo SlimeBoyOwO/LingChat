@@ -7,8 +7,12 @@ use rand::RngExt;
 use regex::Regex;
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::game_system::script_engine::events::ScriptContext;
+use crate::ai_service::game_system::stage_events::{Dialogue, DialogueOptions};
+use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::types::{GameRole, LineAttributeExt, LineBase, ScriptStatus};
 use crate::db::entities::line::LineAttribute;
 
@@ -48,6 +52,39 @@ pub async fn get_role<'a>(
         .ok_or_else(|| anyhow!("角色 {} 未在数据库中找到", character))?;
 
     game_status.get_role(db, role_id).await
+}
+
+/// 解析剧本角色，为单轮和多轮对话准备相同的生成参数。
+pub async fn prepare_dialogue(
+    ctx: &ScriptContext<'_>,
+    character: &str,
+    source: GeneratorSource,
+) -> Result<Dialogue> {
+    let role_id = {
+        let mut gs = ctx.game_status.lock().await;
+        let status = gs
+            .script_status
+            .clone()
+            .ok_or_else(|| anyhow!("ScriptStatus 未设置"))?;
+        get_role(&mut gs, ctx.db, &status, character)
+            .await?
+            .role_id
+            .ok_or_else(|| anyhow!("角色 ID 未设置"))?
+    };
+    Dialogue::new(
+        ctx.app,
+        &ctx.game_status,
+        role_id,
+        source,
+        ctx.is_preview,
+        CancellationToken::new(),
+        DialogueOptions {
+            validate_role: None,
+            temporary_prompt: false,
+            require_reply: false,
+        },
+    )
+    .await
 }
 
 // ============================================================

@@ -52,7 +52,6 @@ pub struct VoiceMaker {
     /// 中文方言（仅 cosyvoice + lang=zh 时生效；空 = 普通话）
     voice_dialect: Option<String>,
     temp_dir: PathBuf,
-    audio_format: String,
     availability: TtsAvailability,
     tts_config: TtsConfig,
     /// Local TTS 共享运行时（进程内引擎 + 路径 + 全局开关）。由
@@ -155,16 +154,13 @@ fn cosyvoice_supported_language(lang: &str) -> bool {
 }
 
 impl VoiceMaker {
-    pub fn new(temp_dir: PathBuf, audio_format: impl Into<String>, tts_config: TtsConfig) -> Self {
-        let audio_format = audio_format.into();
-        let provider = TtsProvider::new(&audio_format);
+    pub fn new(temp_dir: PathBuf, tts_config: TtsConfig) -> Self {
         Self {
-            provider,
+            provider: TtsProvider::new(),
             tts_type: String::new(),
             lang: "ja".into(),
             voice_dialect: None,
             temp_dir,
-            audio_format,
             availability: TtsAvailability::default(),
             tts_config,
             local_runtime: None,
@@ -201,10 +197,6 @@ impl VoiceMaker {
 
     pub fn temp_dir(&self) -> &Path {
         &self.temp_dir
-    }
-
-    pub fn audio_format(&self) -> &str {
-        &self.audio_format
     }
 
     pub fn reactivate(&self) {
@@ -274,7 +266,6 @@ impl VoiceMaker {
                     self.provider.sva = Some(Arc::new(VitsAdapter::new(
                         self.tts_config.simple_vits_api_url.clone(),
                         id,
-                        self.audio_format.clone(),
                         lang.into(),
                     )));
                 }
@@ -290,7 +281,6 @@ impl VoiceMaker {
                     self.tts_config.sbv2_api_url.clone(),
                     id,
                     model_name,
-                    self.audio_format.clone(),
                     &self.lang,
                 )));
             },
@@ -360,7 +350,6 @@ impl VoiceMaker {
                 self.provider.bv2 = Some(Arc::new(Bv2Adapter::new(
                     self.tts_config.bv2_api_url.clone(),
                     id,
-                    self.audio_format.clone(),
                     self.lang.clone(),
                 )));
             },
@@ -422,7 +411,6 @@ impl VoiceMaker {
                     self.tts_config.aivis_api_key.clone(),
                     model_uuid,
                     None,
-                    self.audio_format.clone(),
                     "ja".into(),
                 ) {
                     Ok(a) => self.provider.aivis = Some(Arc::new(a)),
@@ -459,7 +447,7 @@ impl VoiceMaker {
                         api_key,
                         model,
                         voice,
-                        self.audio_format.clone(),
+                        "wav".to_string(),
                         self.lang.clone(),
                     ) {
                         Ok(a) => self.provider.opentts = Some(Arc::new(a)),
@@ -471,9 +459,6 @@ impl VoiceMaker {
                 }
             },
             "fishs2" if self.availability.fish_s2 => {
-                // s2.cpp 固定返回 WAV；确保缓存文件扩展名与实际内容一致。
-                self.audio_format = "wav".to_string();
-                self.provider.audio_format = "wav".to_string();
                 let voice = if non_empty(&cfg.fish_s2_voice) {
                     cfg.fish_s2_voice.clone().unwrap_or_default()
                 } else {
@@ -550,7 +535,7 @@ impl VoiceMaker {
         lang: impl Into<String>,
     ) {
         self.lang = lang.into();
-        self.provider = TtsProvider::new(&self.audio_format);
+        self.provider = TtsProvider::new();
         match self.set_tts_settings(cfg, tts_type, name) {
             Err(e) => {
                 tracing::warn!("切换语音语言后重新初始化 TTS 失败: {e}");
@@ -624,8 +609,8 @@ impl VoiceMaker {
             None
         };
 
-        let mut futs = Vec::new();
-        for seg in segments.iter_mut() {
+        let mut jobs = Vec::new();
+        for seg in segments.iter() {
             let Some(text) = segment_text_for_lang(&self.lang, seg).map(str::to_owned) else {
                 continue;
             };
@@ -633,19 +618,20 @@ impl VoiceMaker {
             // 会消费 emo，其余适配器忽略该参数）。
             let emo = seg.predicted.clone();
 
-            let file_name = if seg.voice_file.is_empty() {
-                format!(
-                    "{}_part_{}.{}",
-                    uuid::Uuid::new_v4(),
-                    seg.index,
-                    self.audio_format
-                )
+            // 只取 file_stem：已有 uuid 部分保留，扩展名交给 provider 按落盘格式决定。
+            let stem = if seg.voice_file.is_empty() {
+                format!("{}_part_{}", uuid::Uuid::now_v7(), seg.index)
             } else {
-                seg.voice_file.clone()
+                std::path::Path::new(&seg.voice_file)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| format!("{}_part_{}", uuid::Uuid::now_v7(), seg.index))
             };
-            let file_path = self.temp_dir.join(&file_name);
-            seg.voice_file = file_path.to_string_lossy().to_string();
+            jobs.push((seg.index, self.temp_dir.join(stem), text, emo));
+        }
 
+        let mut futs = Vec::new();
+        for (index, base, text, emo) in jobs {
             let mut provider = self.provider.clone();
             let tts_type = if use_cloud_fallback {
                 if let Some(adapter) = fallback_adapter.clone() {
@@ -659,18 +645,27 @@ impl VoiceMaker {
             } else {
                 self.tts_type.clone()
             };
-            let index = seg.index;
             futs.push(async move {
-                if let Err(e) = provider
-                    .generate_voice(&text, &file_path, &tts_type, &emo)
-                    .await
-                {
-                    tracing::error!("片段 {index} 语音生成失败: {e}");
+                match provider.generate_voice(&text, &base, &tts_type, &emo).await {
+                    Ok(name) => (index, Some(name)),
+                    Err(e) => {
+                        tracing::error!("片段 {index} 语音生成失败: {e}");
+                        (index, None)
+                    },
                 }
             });
         }
-        if !futs.is_empty() {
-            join_all(futs).await;
+
+        for (index, name) in join_all(futs).await {
+            let Some(seg) = segments.iter_mut().find(|s| s.index == index) else {
+                continue;
+            };
+            match name {
+                Some(name) => {
+                    seg.voice_file = self.temp_dir.join(name).to_string_lossy().to_string()
+                },
+                None => seg.voice_file = String::new(),
+            }
         }
     }
 }

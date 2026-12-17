@@ -1,0 +1,34 @@
+package lingchat:plugin-wasm;
+
+/// 宿主配置：插件 manifest 的 `[config]` 与白名单环境变量。
+interface config {
+  get: func(key: string) -> option<string>;
+}
+
+/// 读素材：按 `data/` 相对路径分段读取，仍受插件 manifest 的 read 声明约束。
+interface assets {
+  read-at: func(path: string, offset: u64, len: u32) -> result<list<u8>, string>;
+}
+
+/// 宿主提供给插件 wasm 组件的能力面。
+///
+/// 只声明 import：组件导出什么函数由宿主在运行时按名查找，约定签名为
+/// `(string) -> string`（入参与返回都是 JSON 文本）。
+/// 不 include wasi:filesystem / wasi:sockets：素材读取走 assets，网络只给 wasi:http。
+world plugin-host {
+  import wasi:cli/environment@0.2.12;
+  import wasi:cli/exit@0.2.12;
+  import wasi:cli/stdin@0.2.12;
+  import wasi:cli/stdout@0.2.12;
+  import wasi:cli/stderr@0.2.12;
+  import wasi:clocks/wall-clock@0.2.12;
+  import wasi:clocks/monotonic-clock@0.2.12;
+  import wasi:random/random@0.2.12;
+  import wasi:io/poll@0.2.12;
+  import wasi:io/streams@0.2.12;
+  import wasi:io/error@0.2.12;
+  import wasi:http/types@0.2.12;
+  import wasi:http/outgoing-handler@0.2.12;
+  import config;
+  import assets;
+}

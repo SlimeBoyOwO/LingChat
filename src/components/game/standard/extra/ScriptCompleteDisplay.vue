@@ -98,6 +98,8 @@ watch(
   (newVal, oldVal) => {
     // 从有剧本变成无剧本时触发
     if (!newVal && oldVal) {
+      // 主动退出剧本不弹完成动画（exitScript 走 clear_conversation，也是从有到无）
+      if (gameStore.suppressScriptComplete) return;
       // 提取剧本名称，根据你的数据结构调整
       completedScriptName.value = oldVal.scriptName || "Unknown Script";
 

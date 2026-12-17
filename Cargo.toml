@@ -40,7 +40,7 @@ sea-orm = { version = "2", features = [
     "with-chrono",
 ] }
 chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v7"] }
 base64 = "0.23"
 anyhow = "1"
 tracing = "0.1"
@@ -49,6 +49,15 @@ tracing-subscriber = { version = "0.3", features = [
     "ansi",
     "chrono",
 ] }
+
+# wasm 组件运行时。51.0.1 是安全下限（GHSA-6gh3-x826-qmwh），勿降。
+wasmtime = "51.0.1"
+wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2"] }
+wasmtime-wasi-http = { version = "51.0.1", default-features = false, features = [
+    "p2",
+    "default-send-request",
+] }
+wasmtime-wasi-io = { version = "51.0.1", default-features = false, features = ["std"] }
 
 # [patch] 与 [profile] 只能放在 workspace 根：成员 crate 里的这两段会被 Cargo 静默忽略。
 # esaxx-rs 的 patch 路径相对本文件，故补 src-tauri/ 前缀。

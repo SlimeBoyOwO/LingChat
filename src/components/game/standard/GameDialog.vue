@@ -185,9 +185,10 @@
         </div>
 
         <!-- 关系未填时的提示条：位于输入区上方，点击打开引导模态。
-             背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。 -->
+             背景保持不透明，避免分割线/背景图从半透明底色里透出来切断文字。
+             剧本模式下隐藏（剧本由作者编排，不需要玩家补认知）。 -->
         <button
-          v-if="!relationGuardReady"
+          v-if="!relationGuardReady && !gameStore.runningScript"
           class="relative z-10 mx-auto my-1.5 block max-w-[92%] cursor-pointer rounded-full border border-amber-300/50 bg-amber-950 px-4 py-1.5 text-center text-xs font-medium text-amber-50 shadow-lg shadow-black/40 transition-colors hover:bg-amber-900"
           @click="openRelationModal"
         >
@@ -372,7 +373,8 @@ const settingsStore = useSettingsStore();
 
 // 输入框常驻模式（设置-文本）：思考/回复/展示等非输入态都收缩成底部胶囊，
 // 「正在思考中」的提示改由上方输出框承载，避免输入区塌成一条后无从可输入
-const dockMode = computed(() => settingsStore.text.inputDock);
+// 剧本模式下临时使用旧版对话框样式，不受玩家设置影响
+const dockMode = computed(() => settingsStore.text.inputDock && !gameStore.runningScript);
 const isDocked = computed(() => dockMode.value && gameStore.currentStatus !== "input");
 // 回复区是否展开：回应态展开；常驻模式下思考态也展开，用思考提示占位
 const showDisplay = computed(
@@ -558,13 +560,15 @@ function stopMotionTyping() {
 // 追加路径。解决快速连发时 i+2/i+3 在 i+1 处理前就入队、被 addEvent 的队列守卫
 // 挡住、导致最多只融合两句的问题。
 function rearmNextMerge(appendedLine: string) {
-  if (settingsStore.text.mergeLineThreshold <= 0) {
+  // 剧本模式临时关闭合并（与 event-queue 的武装判定保持一致）
+  const mergeThreshold = gameStore.runningScript ? 0 : settingsStore.text.mergeLineThreshold;
+  if (mergeThreshold <= 0) {
     return;
   }
   const next = eventQueue.peek();
   if (!next || next.type !== "reply") return;
   if (next.roleId !== gameStore.currentInteractRoleId) return;
-  if (dialogueMerge.mergedLength + next.message.length > settingsStore.text.mergeLineThreshold) {
+  if (dialogueMerge.mergedLength + next.message.length > mergeThreshold) {
     // console.log(
     //   "原来的台词长度是:",
     //   dialogueMerge.mergedLength,
@@ -740,7 +744,13 @@ const dialogActions = computed<DialogAction[]>(() => [
   // 移动端选择器返回的是 content URI，后端无法按路径读取，本期只在桌面端提供
   ...(isMobilePlatform()
     ? []
-    : [{ key: "attach", isAttachment: true, disabled: Boolean(gameStore.runningScript) }]),
+    : [
+        {
+          key: "attach",
+          isAttachment: true,
+          disabled: Boolean(gameStore.runningScript || gameStore.freeDialogueInfo),
+        },
+      ]),
   { key: "quickSave", icon: "download", title: t("game.dialog.quickSave"), onClick: quickSave },
   {
     key: "quickLoad",

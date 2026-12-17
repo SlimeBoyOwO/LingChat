@@ -18,7 +18,6 @@ pub mod utils;
 pub mod validate;
 
 // Re-export key types
-pub use events::{ScriptChannels, SharedScriptChannels};
 pub use script_manager::ScriptManager;
 
 /// Initialize the script event registry by calling all event modules' `register()`.

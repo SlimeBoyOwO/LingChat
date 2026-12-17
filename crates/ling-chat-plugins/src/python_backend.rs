@@ -421,6 +421,8 @@ fn run_entry(
         let _plugin_view_guard = host_api::set_plugin_view_allow(run_env.plugin_view);
         // ws_send / ws_open / ws_close 按当前插件定位连接
         let _plugin_guard = host_api::set_current_plugin(&run_env.plugin_id);
+        // 本次执行的日志文件（plugin_host.log 与 wasm 组件的 stdout/stderr 共用）
+        let _log_guard = host_api::set_session_log(&run_env.plugin_id);
         // 兄弟模块与包要在脚本顶层 import，所以导入钩子必须先装好
         install_plugin_importer(vm, &root)
             .map_err(|e| format!("插件导入钩子初始化失败: {}", exc_message(vm, &e)))?;

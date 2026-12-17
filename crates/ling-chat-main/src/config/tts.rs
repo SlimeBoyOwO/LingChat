@@ -61,9 +61,6 @@ pub struct TtsConfig {
     #[serde(default = "default_opentts_voice")]
     pub opentts_voice: String,
 
-    /// TTS 音频文件格式（wav / mp3 / flac 等）
-    #[serde(default = "default_audio_format")]
-    pub audio_format: String,
     /// TTS 语音语言（ja / zh / auto）
     #[serde(default = "default_voice_lang")]
     pub voice_lang: String,
@@ -129,9 +126,6 @@ pub fn default_opentts_model() -> String {
 pub fn default_opentts_voice() -> String {
     "speech:pai:7s86w73x9i:vkgcswgqicskwpdwevri".into()
 }
-pub fn default_audio_format() -> String {
-    "wav".into()
-}
 pub fn default_voice_lang() -> String {
     "ja".into()
 }
@@ -158,7 +152,6 @@ impl Default for TtsConfig {
             opentts_api_key: None,
             opentts_model: default_opentts_model(),
             opentts_voice: default_opentts_voice(),
-            audio_format: default_audio_format(),
             voice_lang: default_voice_lang(),
             cosyvoice_api_key: None,
             cosyvoice_models: default_cosyvoice_models(),
@@ -224,7 +217,6 @@ impl TtsConfig {
             },
             opentts_model: get_string(keys::OPENTTS_MODEL, &default_opentts_model()),
             opentts_voice: get_string(keys::OPENTTS_VOICE, &default_opentts_voice()),
-            audio_format: get_string(keys::TTS_AUDIO_FORMAT, &default_audio_format()),
             voice_lang: get_string(keys::VOICE_LANG, &default_voice_lang()),
             cosyvoice_api_key: {
                 let s = get_string(keys::COSYVOICE_API_KEY, "");

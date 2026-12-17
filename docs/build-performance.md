@@ -3,7 +3,7 @@
 > 记录 #603（内置 TTS 推理 GPU 加速，提交 `85ae3757`）之后 Rust 侧增量编译明显变慢的
 > 排查结论与优化措施。
 >
-> 相关文件：`Cargo.toml`（仓库根 workspace）、`.cargo/config.toml`、`src-tauri/.cargo/config.toml`、
+> 相关文件：`Cargo.toml`（仓库根 workspace）、`.cargo/config.toml`、
 > `docs/ios-build.md`。
 >
 > **2026-10 更新**：后端已拆为 Cargo workspace（仓库根 `Cargo.toml` + `crates/ling-chat-main`
@@ -25,8 +25,11 @@
 | --- | ------------------------------------------------------ | ------------------------- |
 | 1   | `crate-type` 去掉 `staticlib`                          | `src-tauri/Cargo.toml`    |
 | 2   | 依赖与 proc-macro 不生成调试符号                       | 仓库根 `Cargo.toml`       |
-| 3   | Windows 链接器改用 `rust-lld`                          | 两份 `.cargo/config.toml` |
+| 3   | Windows 链接器改用 `rust-lld`                          | `.cargo/config.toml`      |
 | 4   | 两份 `.cargo/config.toml` 加同步警告（防止静默不一致） | 两份 `.cargo/config.toml` |
+
+第 4 项已于 2026-12-13 撤销：`src-tauri/.cargo/config.toml` 已删除，只保留仓库根一份
+（见 4.4）。
 
 ## 2. 效果
 
@@ -157,7 +160,7 @@ debug = false
 
 放在**仓库根 `Cargo.toml`**（workspace 根）而不是 `.cargo/config.toml` 有两个原因：
 `package` 覆盖本来就只支持 manifest；且 workspace 根的 profile 不受 cwd 影响，
-天然绕开「两份 config 要同步」的问题（见 4.4）。注意放在成员 crate（如
+天然绕开「config 随 cwd 拼接」的问题（见 4.4）。注意放在成员 crate（如
 `src-tauri/Cargo.toml`）里的 profile 会被 Cargo **静默忽略**。
 
 ### 4.3 Windows 链接器改用 `rust-lld`
@@ -171,16 +174,25 @@ linker = "rust-lld"
 指纹失效并触发全量重编，而 linker 只在最终链接时生效，不影响各依赖的 rlib。
 `rust-lld` 随工具链分发，本机与 CI 都无需额外安装。
 
-### 4.4 两份 `.cargo/config.toml` 的同步警告
+### 4.4 只允许一份 `.cargo/config.toml`
 
-Cargo 解析配置是**从 cwd 向上查找**，不是从 manifest 向上。因此：
+Cargo 解析配置是**从 cwd 向上查找**，不是从 manifest 向上，且 `[target.*] rustflags`
+在多份配置之间是**拼接**而不是覆盖。因此：
 
 - 在仓库根跑 `cargo …`（workspace 根，CI 的做法）→ 只读仓库根那份
-- `cd src-tauri && cargo …` → 先读 `src-tauri/.cargo/config.toml`，再读仓库根那份（越近优先级越高）
+- `cd src-tauri && cargo …` → 先读 `src-tauri/.cargo/config.toml`，再读仓库根那份，
+  两份的 `rustflags` 被拼成两遍
 
-两份都在实际生效，只改一份会让「从 src-tauri 跑」与「从仓库根跑」的编译行为静默不一致。
-已在两份文件顶部互相加注释警示。注意 profile 覆盖**不支持** config.toml，只能放仓库根
-`Cargo.toml`（见 4.2）。
+同一 crate 在两种 cwd 下因此拿到不同的 rustflags，构建指纹不一致。安卓构建正是撞在这
+上面：CLI 的首轮编译在仓库根，Gradle 的 `rustBuild*` 任务（`buildSrc` 里的 `BuildTask`
+回调 `tauri android android-studio-script`）工作目录是 `src-tauri`，于是第二阶段整轮
+Rust 重编，实测多花 3m52s。曾试图「两份保持一致」来消除不一致，实际效果是每次安卓构建
+都产生两份不同的指纹、多编一次。
+
+现已删除 `src-tauri/.cargo/config.toml`，仓库根那份是唯一声明处。删除是安全的：CI 的
+cargo 全部在仓库根执行（`dev-build.yml`、`release.yml`、`build-android.yml` 走
+`pnpm android:build`），没有任何环节依赖 `src-tauri` 目录下的那份配置。注意 profile 覆盖
+**不支持** config.toml，只能放仓库根 `Cargo.toml`（见 4.2）。
 
 ## 5. 如何复现测量
 
@@ -255,7 +267,7 @@ Get-Process rust-analyzer | Select-Object Id,@{n='GB';e={[math]::Round($_.Workin
 构建失败时看起来仍像成功。判断成败要用 `${PIPESTATUS[0]}`（bash）或
 `$LASTEXITCODE`（PowerShell）。
 
-### 7.4 修改 profile 时要同时改两份 config
+### 7.4 不要在 `src-tauri/` 下再放 `.cargo/config.toml`
 
 见 §4.4。新增 `package."*"` / `build-override` 之类的覆盖则放进
 仓库根 `Cargo.toml`。

@@ -541,6 +541,7 @@ pub async fn edit_global_memory_note(
             .await
             .map_err(|error| format!("新建手记失败: {error}"))?;
             state.memory_recall.invalidate_global(role_id);
+            crate::achievements::spawn_unlock(&app, "memory_manual_note");
             crate::ai_service::tools::builtin::memory::split_note_for_role(
                 app, role_id, note_id, title, content,
             )

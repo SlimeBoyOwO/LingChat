@@ -14,10 +14,20 @@
     :loop="uiStore.bgMusicMode === 'loop-single' || autoLoopSingle"
     @ended="handleTrackEnd"
   />
+
+  <!-- 切歌提示：右下角贴底右对齐滑入一行曲名，短暂停留后滑回 -->
+  <Transition name="bgm-toast">
+    <div
+      v-if="toastVisible"
+      class="pointer-events-none fixed right-[calc(12px+var(--safe-area-inset-right))] bottom-[calc(8px+var(--safe-area-inset-bottom))] z-1000 max-w-[60vw] truncate text-xs tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]"
+    >
+      {{ $t("game.bgmToast.text", { name: toastName }) }}
+    </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { musicGetAll, refreshAudioVolumeScale, volumeScaleOf } from "@/api/services/music";
@@ -73,6 +83,49 @@ watch(
   { immediate: true },
 );
 
+// ─── 切歌提示 ───────────────────────────────────────────
+const toastVisible = ref(false);
+const toastName = ref("");
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastSeq = 0;
+
+// 曲名优先取音乐库的别名/文件名，查不到时退回原始文件名
+async function resolveTrackName(url: string): Promise<string> {
+  try {
+    const list = await musicGetAll();
+    const matched = list.find((item) => item.url === url);
+    if (matched?.alias || matched?.name) return matched.alias || matched.name;
+  } catch (e) {
+    console.warn("切歌提示：读取音乐列表失败:", e);
+  }
+  const fileName = decodeURIComponent(url.split("/").pop() || "");
+  return fileName.replace(/\.[^/.]+$/, "") || fileName;
+}
+
+watch(
+  () => uiStore.currentBackgroundMusic,
+  async (src) => {
+    const seq = ++toastSeq;
+    if (!src || src === "None") {
+      toastVisible.value = false;
+      return;
+    }
+    const name = await resolveTrackName(src);
+    // 期间又切了歌，这条提示已过期
+    if (seq !== toastSeq) return;
+    toastName.value = name;
+    toastVisible.value = true;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastVisible.value = false;
+    }, 2800);
+  },
+);
+
+onUnmounted(() => {
+  if (toastTimer) clearTimeout(toastTimer);
+});
+
 // 当前曲目自然播完（单曲循环由 AudioAcrossFade 内部处理，不会走到这里）→ 按播放模式接下一首。
 // 原先这段逻辑在声音设置页里，只有设置页打开时才生效
 const player = ref<InstanceType<typeof AudioAcrossFade> | null>(null);
@@ -124,3 +177,18 @@ const handleTrackEnd = async () => {
   playOrReplay(next.url);
 };
 </script>
+
+<style scoped>
+.bgm-toast-enter-active,
+.bgm-toast-leave-active {
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease;
+}
+
+.bgm-toast-enter-from,
+.bgm-toast-leave-to {
+  transform: translateX(calc(100% + 40px));
+  opacity: 0;
+}
+</style>

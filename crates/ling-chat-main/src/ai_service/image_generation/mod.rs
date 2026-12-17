@@ -217,6 +217,7 @@ pub async fn generate(
     if request.apply_background {
         world_actions::switch_scene(app, Some(scene.id.clone())).await;
     }
+    crate::achievements::spawn_unlock(app, "scene_ai_generated");
     let result = GeneratedImage {
         path: path.to_string_lossy().into_owned(),
         model,

@@ -86,8 +86,7 @@ pub struct GeneratorDeps {
     /// 本轮 user 行的下标。提示行在 `process_message` 之前写好的路径由调用方传入，
     /// 普通聊天保持 None。
     pub round_anchor_hint: Option<usize>,
-    /// 本轮生成的协作式取消令牌。仅玩家主动发言的自由聊天回合注入真实令牌，
-    /// 其余来源填 `CancellationToken::new()`（永不触发）。
+    /// 本轮生成的协作式取消令牌。自由聊天和导演工具传入回合令牌，剧本使用 `CancellationToken::new()`（永不触发）。
     pub cancel_token: CancellationToken,
 }
 

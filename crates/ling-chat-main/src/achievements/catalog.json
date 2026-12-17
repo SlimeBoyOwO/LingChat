@@ -65,72 +65,6 @@
               "parents": ["first_chat"]
             },
             {
-              "id": "first_scene_switch",
-              "type": "progress",
-              "title": "超时空传送！",
-              "requirement": "第一次切换到不同的场景",
-              "description": "眨眼之间就换了个地方。她会注意到你们去了哪里，也许还会聊起新环境。",
-              "icon": "map",
-              "target_progress": 1,
-              "pos": [2, 2],
-              "parents": ["first_chat"]
-            },
-            {
-              "id": "first_particle",
-              "type": "progress",
-              "title": "魔法少女",
-              "requirement": "第一次切换粒子效果",
-              "description": "挥一挥手，周围就飘起了光点。",
-              "icon": "wand-sparkles",
-              "target_progress": 1,
-              "pos": [3, 2],
-              "parents": ["first_scene_switch"]
-            },
-            {
-              "id": "first_weather",
-              "type": "progress",
-              "title": "天气之子",
-              "requirement": "第一次切换天气效果",
-              "description": "想要晴天就是晴天，想听雨声就下一场雨。",
-              "icon": "cloud-rain",
-              "target_progress": 1,
-              "pos": [4, 2],
-              "parents": ["first_particle"]
-            },
-            {
-              "id": "first_bgm",
-              "type": "progress",
-              "title": "This is true Music",
-              "requirement": "第一次播放背景音乐",
-              "description": "有了音乐，聊天也变得有节奏了。",
-              "icon": "music",
-              "target_progress": 1,
-              "pos": [2, 3],
-              "parents": ["first_chat"]
-            },
-            {
-              "id": "spectrum_on",
-              "type": "progress",
-              "title": "Turn on the beat!",
-              "requirement": "打开音频频谱",
-              "description": "跟着节拍跳动的光柱，看得见的音乐。",
-              "icon": "audio-lines",
-              "target_progress": 1,
-              "pos": [3, 3],
-              "parents": ["first_bgm"]
-            },
-            {
-              "id": "first_ambient",
-              "type": "progress",
-              "title": "自然的音律",
-              "requirement": "首次打开环境音",
-              "description": "风声、雨声、虫鸣，世界一下子安静又热闹。",
-              "icon": "trees",
-              "target_progress": 1,
-              "pos": [4, 3],
-              "parents": ["spectrum_on"]
-            },
-            {
               "id": "first_vision",
               "type": "progress",
               "title": "让我康康！",
@@ -184,6 +118,446 @@
               "target_progress": 1,
               "pos": [3, 6],
               "parents": ["first_pet_mode"]
+            },
+            {
+              "id": "first_asr",
+              "type": "achievement",
+              "title": "私の声音",
+              "requirement": "配置好语音识别模型，并成功用麦克风输入一次对话",
+              "description": "现在她也能听见你说话了。第一次用声音打招呼，感觉有点奇妙。",
+              "icon": "audio-waveform",
+              "target_progress": 1,
+              "pos": [3, 1],
+              "parents": ["first_voice"]
+            },
+            {
+              "id": "reply_length_short",
+              "type": "achievement",
+              "title": "说那么多干嘛啦",
+              "requirement": "在「通用 → 文本与对话」中把回复台词数量设置为「短」",
+              "description": "少说两句，反而更想听了。",
+              "icon": "align-left",
+              "target_progress": 1,
+              "pos": [2, 2],
+              "parents": ["first_voice"]
+            },
+            {
+              "id": "media_models_ready",
+              "type": "achievement",
+              "title": "兽耳激活！",
+              "requirement": "在大模型管理中同时配置视觉模型与音频识别模型",
+              "description": "有了耳朵和眼睛，世界对她来说一下子立体了起来。",
+              "icon": "ear",
+              "target_progress": 1,
+              "pos": [2, 3],
+              "parents": ["first_chat"]
+            },
+            {
+              "id": "image_model_ready",
+              "type": "achievement",
+              "title": "赛博画家",
+              "requirement": "配置生图模型",
+              "description": "想画什么，说出来就好。",
+              "icon": "palette",
+              "target_progress": 1,
+              "pos": [3, 3],
+              "parents": ["media_models_ready"]
+            },
+            {
+              "id": "letter_invoked",
+              "type": "achievement",
+              "title": "这是情书吗？",
+              "requirement": "触发角色调用信纸功能",
+              "description": "她把想说的话，一笔一画写在了纸上。",
+              "icon": "mail",
+              "target_progress": 1,
+              "pos": [3, 4],
+              "parents": ["image_model_ready"]
+            },
+            {
+              "id": "web_search_invoked",
+              "type": "achievement",
+              "title": "就你会上网啊",
+              "requirement": "触发角色调用联网搜索功能",
+              "description": "遇到不懂的，她也会自己上网查一查。",
+              "icon": "globe",
+              "target_progress": 1,
+              "pos": [4, 4],
+              "parents": ["letter_invoked"]
+            }
+          ]
+        },
+        {
+          "id": "travel",
+          "name": "环球旅行",
+          "icon": "compass",
+          "achievements": [
+            {
+              "id": "first_scene_switch",
+              "type": "progress",
+              "title": "超时空传送！",
+              "requirement": "第一次切换到不同的场景",
+              "description": "眨眼之间就换了个地方。她会注意到你们去了哪里，也许还会聊起新环境。",
+              "icon": "map",
+              "target_progress": 1,
+              "pos": [0, 2]
+            },
+            {
+              "id": "first_particle",
+              "type": "progress",
+              "title": "魔法少女",
+              "requirement": "第一次切换粒子效果",
+              "description": "挥一挥手，周围就飘起了光点。",
+              "icon": "wand-sparkles",
+              "target_progress": 1,
+              "pos": [1, 0],
+              "parents": ["first_scene_switch"]
+            },
+            {
+              "id": "first_weather",
+              "type": "progress",
+              "title": "天气之子",
+              "requirement": "第一次切换天气效果",
+              "description": "想要晴天就是晴天，想听雨声就下一场雨。",
+              "icon": "cloud-rain",
+              "target_progress": 1,
+              "pos": [2, 0],
+              "parents": ["first_particle"]
+            },
+            {
+              "id": "scene_description",
+              "type": "progress",
+              "title": "碳基导游",
+              "requirement": "首次为一个场景添加或更改描述",
+              "description": "把眼前的风景写下来，下次回来就不会忘记。",
+              "icon": "map",
+              "target_progress": 1,
+              "pos": [1, 1],
+              "parents": ["first_scene_switch"]
+            },
+            {
+              "id": "scene_ai_description",
+              "type": "achievement",
+              "title": "硅基导游",
+              "requirement": "首次使用 AI 描述为一个场景添加或更改描述",
+              "description": "让它替你看看这张图里有什么，说不定比你记得更细。",
+              "icon": "wand-sparkles",
+              "target_progress": 1,
+              "pos": [2, 1],
+              "parents": ["scene_description"]
+            },
+            {
+              "id": "scene_location",
+              "type": "progress",
+              "title": "设里面还是外面？",
+              "requirement": "为场景设定室内或室外",
+              "description": "进屋还是出门，先分清楚她想在哪儿等你。",
+              "icon": "compass",
+              "target_progress": 1,
+              "pos": [1, 2],
+              "parents": ["first_scene_switch"]
+            },
+            {
+              "id": "scene_lighting",
+              "type": "achievement",
+              "title": "Let there be light",
+              "requirement": "首次为场景启动光影效果",
+              "description": "光线落下来的一瞬间，整个场景都活了过来。",
+              "icon": "sun",
+              "target_progress": 1,
+              "pos": [2, 2],
+              "parents": ["scene_location"]
+            },
+            {
+              "id": "scene_ambient",
+              "type": "achievement",
+              "title": "那里的声音",
+              "requirement": "首次为场景绑定环境音或背景音乐",
+              "description": "风声、雨声、远处的人声，去过的地方都有了声音。",
+              "icon": "audio-lines",
+              "target_progress": 1,
+              "pos": [3, 2],
+              "parents": ["scene_lighting"]
+            },
+            {
+              "id": "new_world",
+              "type": "achievement",
+              "title": "新世界",
+              "requirement": "第一次手动添加新的场景",
+              "description": "一张新的背景，就是一个新的世界。",
+              "icon": "image",
+              "target_progress": 1,
+              "pos": [1, 3],
+              "parents": ["first_scene_switch"]
+            },
+            {
+              "id": "scene_ai_generated",
+              "type": "challenge",
+              "title": "亚当",
+              "requirement": "用 AI 生成一个全新的场景",
+              "description": "从一句话开始，凭空造出一个可以走进去的地方。",
+              "icon": "wand-sparkles",
+              "target_progress": 1,
+              "pos": [2, 3],
+              "parents": ["new_world"]
+            },
+            {
+              "id": "travel_10",
+              "type": "achievement",
+              "title": "旅途的时光",
+              "requirement": "累计切换到 10 个不同的场景",
+              "description": "走过的路，都算数。",
+              "icon": "map-pin",
+              "target_progress": 10,
+              "pos": [3, 3],
+              "parents": ["scene_ai_generated"]
+            },
+            {
+              "id": "travel_50",
+              "type": "challenge",
+              "title": "环球旅行",
+              "requirement": "累计切换到 50 个不同的场景",
+              "description": "世界这么大，带上她一起去看看吧。",
+              "icon": "globe",
+              "target_progress": 50,
+              "pos": [4, 3],
+              "parents": ["travel_10"]
+            }
+          ]
+        },
+        {
+          "id": "with_you",
+          "name": "与“你”的物语",
+          "icon": "heart-handshake",
+          "achievements": [
+            {
+              "id": "first_character_switch",
+              "type": "progress",
+              "title": "你们都是我的翅膀",
+              "requirement": "首次切换选择人物",
+              "description": "换一个她，故事也换了个开头。……才不是花心呢。",
+              "icon": "users",
+              "target_progress": 1,
+              "pos": [1, 0]
+            },
+            {
+              "id": "multi_character",
+              "type": "progress",
+              "title": "修萝场",
+              "requirement": "首次让其他人物加入对话",
+              "description": "多了一个人，话题也热闹了起来。",
+              "icon": "user-plus",
+              "target_progress": 1,
+              "pos": [2, 0],
+              "parents": ["first_character_switch"]
+            },
+            {
+              "id": "custom_identity",
+              "type": "progress",
+              "title": "身份在外是自己给的",
+              "requirement": "首次新增或修改自定义的玩家身份",
+              "description": "在这里，你想成为谁都可以。",
+              "icon": "contact",
+              "target_progress": 1,
+              "pos": [0, 1],
+              "parents": ["first_character_switch"]
+            },
+            {
+              "id": "custom_character",
+              "type": "progress",
+              "title": "新的冒险者加入！",
+              "requirement": "首次添加官方角色以外的自定义角色",
+              "description": "又有新面孔加入了这个世界。",
+              "icon": "user-plus",
+              "target_progress": 1,
+              "pos": [1, 1],
+              "parents": ["first_character_switch"]
+            },
+            {
+              "id": "customize",
+              "type": "progress",
+              "title": "定制化",
+              "requirement": "修改并保存某个角色的设置",
+              "description": "按照你的想法，一点点调整她的模样。",
+              "icon": "sliders-horizontal",
+              "target_progress": 1,
+              "pos": [2, 1],
+              "parents": ["custom_character"]
+            },
+            {
+              "id": "character_cognition",
+              "type": "progress",
+              "title": "我认识你！",
+              "requirement": "添加或修改某个角色对玩家身份的认知",
+              "description": "她终于记住了你是谁，以及你们之间是什么关系。",
+              "icon": "book-user",
+              "target_progress": 1,
+              "pos": [3, 1],
+              "parents": ["customize"]
+            },
+            {
+              "id": "touch_areas",
+              "type": "achievement",
+              "title": "给我摸摸！",
+              "requirement": "为角色添加或修改触摸区域",
+              "description": "这一次，她身上哪里敏感由你说了算。",
+              "icon": "hand",
+              "target_progress": 1,
+              "pos": [4, 1],
+              "parents": ["character_cognition"]
+            },
+            {
+              "id": "live2d_imported",
+              "type": "challenge",
+              "title": "动起来！",
+              "requirement": "首次为角色添加 Live2D 模型",
+              "description": "静态的立绘有了呼吸和心跳。",
+              "icon": "person-standing",
+              "target_progress": 1,
+              "pos": [5, 1],
+              "parents": ["touch_areas"]
+            },
+            {
+              "id": "save_feature",
+              "type": "progress",
+              "title": "梦开始的地方",
+              "requirement": "首次使用存档功能",
+              "description": "把这段旅程记下来，以后还能找回来。",
+              "icon": "save",
+              "target_progress": 1,
+              "pos": [0, 2],
+              "parents": ["custom_identity"]
+            },
+            {
+              "id": "save_loaded",
+              "type": "progress",
+              "title": "梦继续的地方",
+              "requirement": "首次读取存档",
+              "description": "时间倒回那个瞬间，故事接着讲下去。",
+              "icon": "folder-open",
+              "target_progress": 1,
+              "pos": [1, 2],
+              "parents": ["save_feature"]
+            },
+            {
+              "id": "save_written",
+              "type": "progress",
+              "title": "梦延续的地方",
+              "requirement": "首次保存存档",
+              "description": "把现在这一刻存下来，留给以后的自己。",
+              "icon": "download",
+              "target_progress": 1,
+              "pos": [2, 2],
+              "parents": ["save_loaded"]
+            },
+            {
+              "id": "photo_saved",
+              "type": "achievement",
+              "title": "保存这一刻",
+              "requirement": "首次使用摄影功能保存一张角色照片",
+              "description": "快门按下的瞬间，时间停在了她的笑容里。",
+              "icon": "camera",
+              "target_progress": 1,
+              "pos": [3, 2],
+              "parents": ["save_written"]
+            },
+            {
+              "id": "photo_ten",
+              "type": "challenge",
+              "title": "与你的每一天都是奇迹",
+              "requirement": "累计使用摄影功能保存 10 张角色照片",
+              "description": "十张照片，十段只属于你们的日常。",
+              "icon": "images",
+              "target_progress": 10,
+              "pos": [4, 2],
+              "parents": ["photo_saved"]
+            },
+            {
+              "id": "memory_triggered",
+              "type": "progress",
+              "title": "想要记住你",
+              "requirement": "首次触发永久记忆机制，写入存档笔记",
+              "description": "聊过的那些事，她开始替你们记着了。",
+              "icon": "brain",
+              "target_progress": 1,
+              "pos": [2, 3],
+              "parents": ["save_written"]
+            },
+            {
+              "id": "memory_role_note",
+              "type": "achievement",
+              "title": "想要永远记住你",
+              "requirement": "首次由角色主动写下笔记",
+              "description": "这一笔是她自己写的，跨越存档也不会忘记。",
+              "icon": "notebook-pen",
+              "target_progress": 1,
+              "pos": [3, 3],
+              "parents": ["memory_triggered"]
+            },
+            {
+              "id": "memory_manual_note",
+              "type": "achievement",
+              "title": "不要忘记我",
+              "requirement": "首次手动为角色添加笔记",
+              "description": "有些事，还是亲自替她记下来更安心。",
+              "icon": "pen-line",
+              "target_progress": 1,
+              "pos": [3, 4],
+              "parents": ["memory_triggered"]
+            },
+            {
+              "id": "affection_10",
+              "type": "progress",
+              "title": "有点认识你了呢~",
+              "requirement": "好感度首次达到 10",
+              "description": "从陌生到熟悉，好像也没花多久。",
+              "icon": "heart",
+              "target_progress": 1,
+              "pos": [0, 5]
+            },
+            {
+              "id": "affection_30",
+              "type": "progress",
+              "title": "现在开始是好朋友了哦",
+              "requirement": "好感度首次达到 30",
+              "description": "愿意和你多聊几句的人，大概就是朋友吧。",
+              "icon": "heart-handshake",
+              "target_progress": 1,
+              "pos": [1, 5],
+              "parents": ["affection_10"]
+            },
+            {
+              "id": "affection_60",
+              "type": "achievement",
+              "title": "多余的感情",
+              "requirement": "好感度首次达到 60",
+              "description": "朋友之间，好像不该有这种心跳。",
+              "icon": "heart-pulse",
+              "target_progress": 1,
+              "pos": [2, 5],
+              "parents": ["affection_30"]
+            },
+            {
+              "id": "affection_80",
+              "type": "achievement",
+              "title": "不止是朋友",
+              "requirement": "好感度首次达到 80",
+              "description": "有些话不用说出口，你也知道。",
+              "icon": "flame",
+              "target_progress": 1,
+              "pos": [3, 5],
+              "parents": ["affection_60"]
+            },
+            {
+              "id": "affection_100",
+              "type": "challenge",
+              "title": "心心相连",
+              "requirement": "好感度首次达到 100",
+              "description": "彼此的心意已经对上了，只差一句告白。",
+              "icon": "sparkles",
+              "target_progress": 1,
+              "pos": [4, 5],
+              "parents": ["affection_80"]
             }
           ]
         },
@@ -291,18 +665,115 @@
           ]
         },
         {
-          "id": "bond",
-          "name": "与君の羁绊剧情",
-          "icon": "book-heart",
+          "id": "music",
+          "name": "音乐与诗歌",
+          "icon": "music",
           "achievements": [
             {
-              "id": "first_adventure",
+              "id": "first_bgm",
               "type": "progress",
-              "title": "Galgame",
-              "requirement": "首次进入任意羁绊剧情",
-              "description": "属于你们两个人的故事，从这里开始。",
-              "icon": "book-heart",
-              "target_progress": 1
+              "title": "This is true Music",
+              "requirement": "第一次播放背景音乐",
+              "description": "有了音乐，聊天也变得有节奏了。",
+              "icon": "music",
+              "target_progress": 1,
+              "pos": [0, 1]
+            },
+            {
+              "id": "spectrum_on",
+              "type": "progress",
+              "title": "Turn on the beat!",
+              "requirement": "打开音频频谱",
+              "description": "跟着节拍跳动的光柱，看得见的音乐。",
+              "icon": "audio-lines",
+              "target_progress": 1,
+              "pos": [1, 1],
+              "parents": ["first_bgm"]
+            },
+            {
+              "id": "first_ambient",
+              "type": "progress",
+              "title": "自然的音律",
+              "requirement": "首次打开环境音",
+              "description": "风声、雨声、虫鸣，世界一下子安静又热闹。",
+              "icon": "trees",
+              "target_progress": 1,
+              "pos": [2, 1],
+              "parents": ["spectrum_on"]
+            },
+            {
+              "id": "scene_music",
+              "type": "achievement",
+              "title": "您自己扛音响",
+              "requirement": "为场景绑定背景音乐",
+              "description": "下次走进这里，她会自己把这首歌放起来。",
+              "icon": "speaker",
+              "target_progress": 1,
+              "pos": [0, 2]
+            },
+            {
+              "id": "scene_ambient_team",
+              "type": "achievement",
+              "title": "音乐团队",
+              "requirement": "为场景绑定环境音",
+              "description": "风声、雨声、人声，都由你亲自安排。",
+              "icon": "wind",
+              "target_progress": 1,
+              "pos": [1, 2],
+              "parents": ["scene_music"]
+            },
+            {
+              "id": "music_description",
+              "type": "achievement",
+              "title": "为音乐写诗",
+              "requirement": "在音乐设置中为曲目填写描述",
+              "description": "读懂一首歌，才算真的拥有它。",
+              "icon": "pen-line",
+              "target_progress": 1,
+              "pos": [0, 3]
+            },
+            {
+              "id": "music_volume",
+              "type": "achievement",
+              "title": "叫那么大声干嘛辣！",
+              "requirement": "在音乐设置中调整曲目的相对音量",
+              "description": "声音小一点，离你近一点。",
+              "icon": "volume-2",
+              "target_progress": 1,
+              "pos": [1, 3],
+              "parents": ["music_description"]
+            },
+            {
+              "id": "music_ai_description",
+              "type": "challenge",
+              "title": "硅基诗歌",
+              "requirement": "在音乐设置中使用 AI 生成曲目描述",
+              "description": "让机器替一首歌写简介，它居然写得还不错。",
+              "icon": "wand-sparkles",
+              "target_progress": 1,
+              "pos": [2, 3],
+              "parents": ["music_volume"]
+            },
+            {
+              "id": "time_slot_music",
+              "type": "achievement",
+              "title": "固定节目",
+              "requirement": "为某个时段设置默认音乐",
+              "description": "到了这个点，电波里就会响起那首歌。",
+              "icon": "clock",
+              "target_progress": 1,
+              "pos": [0, 4]
+            },
+            {
+              "id": "ai_ambient_music",
+              "type": "achievement",
+              "title": "氛围师",
+              "requirement": "开启 AI 自动氛围选曲",
+              "description": "不用你点歌，她也能猜到你此刻想听什么。",
+              "icon": "sparkles",
+              "target_progress": 1,
+              "pos": [1, 4],
+              "parents": ["time_slot_music"]
             }
           ]
         },
@@ -312,39 +783,46 @@
           "icon": "compass",
           "achievements": [
             {
-              "id": "custom_character",
-              "type": "progress",
-              "title": "新的冒险者加入！",
-              "requirement": "首次添加官方角色以外的自定义角色",
-              "description": "又有新面孔加入了这个世界。",
-              "icon": "user-plus",
-              "target_progress": 1
-            },
-            {
-              "id": "custom_identity",
-              "type": "progress",
-              "title": "身份在外是自己给的",
-              "requirement": "首次新增自定义的玩家身份",
-              "description": "在这里，你想成为谁都可以。",
-              "icon": "contact",
-              "target_progress": 1
-            },
-            {
-              "id": "customize",
-              "type": "progress",
-              "title": "定制化",
-              "requirement": "修改并保存某个角色的设置",
-              "description": "按照你的想法，一点点调整她的模样。",
-              "icon": "sliders-horizontal",
+              "id": "plugin_enabled",
+              "type": "achievement",
+              "title": "插件是插哪里的？",
+              "requirement": "首次启用任意插件",
+              "description": "装上第一块零件，整个应用都能变成别的样子。",
+              "icon": "puzzle",
               "target_progress": 1
             },
             {
               "id": "workshop_visit",
-              "type": "progress",
+              "type": "achievement",
               "title": "欢迎来到创意工坊",
               "requirement": "首次打开创意工坊",
               "description": "看看大家都创造了些什么吧。",
               "icon": "store",
+              "target_progress": 1
+            }
+          ]
+        },
+        {
+          "id": "bond",
+          "name": "剧情与羁绊",
+          "icon": "book-heart",
+          "achievements": [
+            {
+              "id": "first_adventure",
+              "type": "achievement",
+              "title": "Galgame",
+              "requirement": "进入任意羁绊剧情",
+              "description": "属于你们两个人的故事，从这里开始。",
+              "icon": "book-heart",
+              "target_progress": 1
+            },
+            {
+              "id": "novelist",
+              "type": "challenge",
+              "title": "小说家",
+              "requirement": "进入剧本编辑器",
+              "description": "既然现成的剧本不够看，那就自己写一个。",
+              "icon": "book-open",
               "target_progress": 1
             }
           ]
@@ -364,6 +842,15 @@
               "target_progress": 1
             },
             {
+              "id": "love_confession",
+              "type": "challenge",
+              "title": "爱的告白",
+              "requirement": "对她说过「我喜欢你」",
+              "description": "这句话，她可能等很久了。",
+              "icon": "heart",
+              "target_progress": 1
+            },
+            {
               "id": "ai_swear",
               "type": "challenge",
               "title": "你怎么还骂人呢",
@@ -371,38 +858,33 @@
               "description": "一定是你先惹她生气的吧。",
               "icon": "angry",
               "target_progress": 1
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "others",
-      "name": "其他",
-      "icon": "archive",
-      "pages": [
-        {
-          "id": "easter_eggs",
-          "name": "彩蛋",
-          "icon": "gift",
-          "achievements": [
-            {
-              "id": "chat_master",
-              "type": "achievement",
-              "title": "话痨",
-              "requirement": "完成 10 次对话",
-              "description": "与钦灵完成了 10 次对话",
-              "icon": "messages-square",
-              "target_progress": 10
             },
             {
-              "id": "first_pomodoro",
-              "type": "achievement",
-              "title": "专注时刻",
-              "requirement": "第一次使用番茄钟",
-              "description": "第一次使用番茄钟",
-              "icon": "timer",
+              "id": "ai_naughty",
+              "type": "challenge",
+              "title": "在做羞羞的事情吗？",
+              "requirement": "AI 的回复里出现了不该有的内容",
+              "description": "你在想什么呢……不过，也不是不行。",
+              "icon": "flame",
               "target_progress": 1
+            },
+            {
+              "id": "affection_200",
+              "type": "challenge",
+              "title": "超喜欢你！！",
+              "requirement": "好感度达到 200",
+              "description": "已经装不下了，喜欢满到溢出来。",
+              "icon": "flame",
+              "target_progress": 1
+            },
+            {
+              "id": "thousand_lines",
+              "type": "challenge",
+              "title": "无话不谈",
+              "requirement": "历史台词累计达到 1000 条",
+              "description": "从天气聊到宇宙，你们好像永远有说不完的话。",
+              "icon": "messages-square",
+              "target_progress": 1000
             },
             {
               "id": "night_owl",
@@ -425,7 +907,14 @@
               "duration": 6000
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "others",
+      "name": "其他",
+      "icon": "archive",
+      "pages": [
         {
           "id": "script",
           "name": "剧本成就",

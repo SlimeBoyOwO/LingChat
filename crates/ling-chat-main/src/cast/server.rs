@@ -388,8 +388,11 @@ pub async fn broadcast_voice_play(file: &str) -> Result<(), String> {
 
 /// GET /voice/{file} — 提供 TTS 语音文件（`<data_dir>/voice/`）供投屏设备拉流播放。
 ///
-/// 设备出声延迟优化：PCM WAV 统一降采样为 16kHz mono 16-bit（[`normalize_voice_wav`]），
-/// 下载体积约减半（32k）~减 2.7 倍（44.1k），配合设备端按真实采样率播放；
+/// 设备端播放器只吃 PCM 与 mp3，所以出口按内容嗅探后归一化：
+/// - mp3：透传，设备原生解码、`audio.info()` 能正确探测采样率；
+/// - Ogg Opus：解回 16kHz mono 16-bit WAV，设备端无需支持 Opus；解不动时原样给，让设备自行尝试；
+/// - 其余（历史 WAV 缓存）：[`normalize_voice_wav`] 降采样为 16kHz mono 16-bit，
+///   下载体积约减半（32k）~减 2.7 倍（44.1k）。
 /// 本地桌面端播放不受影响（放的是原始文件，只改这个 HTTP 出口）。
 async fn voice_handler(Path(file): Path<String>) -> Response {
     let base = crate::api::voice_dir();
@@ -405,13 +408,22 @@ async fn voice_handler(Path(file): Path<String>) -> Response {
         Ok(b) => b,
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
-    // mp3 由设备原生解码、audio.info() 能正确探测采样率，透传；WAV 降采样
-    let (bytes, mime) = match std::path::Path::new(&file)
+    let is_mp3 = std::path::Path::new(&file)
         .extension()
         .and_then(|e| e.to_str())
-    {
-        Some("mp3") => (raw, "audio/mpeg"),
-        _ => (normalize_voice_wav(&raw).unwrap_or(raw), "audio/wav"),
+        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
+    let (bytes, mime) = if is_mp3 {
+        (raw, "audio/mpeg")
+    } else if crate::utils::audio_transcode::is_opus(&raw) {
+        match crate::utils::audio_transcode::opus_to_wav16k(&raw) {
+            Ok(wav) => (wav, "audio/wav"),
+            Err(e) => {
+                tracing::warn!("[Cast] Opus 语音解回 WAV 失败，原样下发: {e}");
+                (raw, "audio/ogg")
+            },
+        }
+    } else {
+        (normalize_voice_wav(&raw).unwrap_or(raw), "audio/wav")
     };
     Response::builder()
         .header(header::CONTENT_TYPE, mime)

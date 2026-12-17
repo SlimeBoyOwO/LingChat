@@ -18,6 +18,8 @@ pub mod event_names {
     pub const AI_THINKING_PROGRESS: &str = "ai:thinking_progress";
     /// TTS 语音缓存（孤立文件）清理结果。
     pub const TTS_CLEANUP: &str = "tts:cleanup";
+    /// 旧版 TTS 缓存压缩为 Opus 的进度与结果。
+    pub const TTS_COMPRESS: &str = "tts:compress";
     /// AI 侧错误（鉴权失败 / 网络错误等）。
     pub const AI_ERROR: &str = "ai:error";
     /// 工具调用结果（成功/失败、工具名、参数摘要）。
@@ -168,6 +170,43 @@ impl TtsCleanupResponse {
             deleted,
             orphan_files,
             orphan_size,
+        }
+    }
+}
+
+/// 旧版 TTS 缓存批量转 Opus 的进度。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsCompressResponse {
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// "progress" | "done"
+    pub phase: String,
+    pub done: u64,
+    pub total: u64,
+    pub converted: u64,
+    pub failed: u64,
+    /// 已节省的字节数，失败文件不计入。
+    pub saved_bytes: u64,
+}
+
+impl TtsCompressResponse {
+    pub fn new(
+        phase: &str,
+        done: u64,
+        total: u64,
+        converted: u64,
+        failed: u64,
+        saved_bytes: u64,
+    ) -> Self {
+        Self {
+            type_: "tts_compress".to_string(),
+            phase: phase.to_string(),
+            done,
+            total,
+            converted,
+            failed,
+            saved_bytes,
         }
     }
 }

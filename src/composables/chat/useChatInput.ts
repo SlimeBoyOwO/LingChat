@@ -358,7 +358,11 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   function send() {
     const trimmed = text.value.trim();
-    const files = gameStore.runningScript ? [] : attachments.value;
+    const choicePending = gameStore.currentChoices.length > 0;
+    const dialogue = gameStore.freeDialogueInfo;
+    if (dialogue && !dialogue.waitingForInput) return;
+    const stageInput = gameStore.runningScript || dialogue || choicePending;
+    const files = stageInput ? [] : attachments.value;
     if (!trimmed && files.length === 0) return;
 
     // 检查对话模型是否已选择
@@ -379,20 +383,18 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
         trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
     });
 
-    // 剧本模式提交给引擎，否则走自由对话
-    if (gameStore.runningScript) {
+    // 剧本、导演自由对话与可自由输入的选项共用舞台输入入口。
+    if (stageInput) {
       lastSent.value = null;
-      const script = gameStore.runningScript;
-      const wasChoice = script.choices.length > 0;
+      if (dialogue) dialogue.waitingForInput = false;
+      const wasChoice = choicePending;
       invoke("script_submit_input", { input: trimmed })
         .then(() => {
-          script.choices = [];
-          if (script.freeDialogueInfo.isFreeDialogue) {
-            script.freeDialogueInfo.currentRound++;
-          }
+          gameStore.currentChoices = [];
+          if (dialogue) dialogue.currentRound++;
         })
         .catch((error) => {
-          console.error("发送脚本输入失败:", error);
+          console.error("发送舞台输入失败:", error);
           gameStore.currentStatus = "input";
           uiStore.showNotification({
             type: "warning",

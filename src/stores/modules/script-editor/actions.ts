@@ -78,6 +78,8 @@ function capturePreviewGameState() {
   const gameStore = useGameStore();
   return {
     runningScript: gameStore.runningScript,
+    freeDialogueInfo: gameStore.freeDialogueInfo,
+    currentChoices: [...gameStore.currentChoices],
     presentRoleIds: [...gameStore.presentRoleIds],
     currentInteractRoleId: gameStore.currentInteractRoleId,
     mainRoleId: gameStore.mainRoleId,
@@ -144,6 +146,8 @@ let previewSceneSnapshot: PreviewSceneSnapshot | null = null;
 function restorePreviewGameState(s: PreviewGameSnapshot) {
   const gameStore = useGameStore();
   gameStore.runningScript = s.runningScript;
+  gameStore.freeDialogueInfo = s.freeDialogueInfo;
+  gameStore.currentChoices = s.currentChoices;
   gameStore.presentRoleIds = s.presentRoleIds;
   gameStore.currentInteractRoleId = s.currentInteractRoleId;
   gameStore.mainRoleId = s.mainRoleId;
@@ -713,11 +717,11 @@ export const useEditorActions = (s: StateRefs, g: Getters) => {
 
   /**
    * 试玩开场「搭新场」：备份当前游戏态/场景态 → 清空事件队列 → 清舞台 →
-   * 重建带初始 freeDialogueInfo 的 runningScript。
+   * 重置自由对话状态，重建 runningScript。
    *
    * 必须在 `api.startPreview`（引擎在 invoke 内部就 spawn 并开始 emit 事件）之前
    * 完成，否则窗口期内到达的 script:free-dialogue（switch=true）等事件会因
-   * runningScript 尚不存在 / 队列随后被 clear 清空而被丢弃——自由对话的轮数/结束语
+   * 队列随后被 clear 清空而被丢弃——自由对话的轮数/结束语
    * 提示将永不显示，开头的 chapter-change/background/narration 也会丢。
    * 与正式游玩「enterStoryMode 先建状态、startScript 再启引擎」的顺序对齐。
    */
@@ -735,19 +739,13 @@ export const useEditorActions = (s: StateRefs, g: Getters) => {
     gameStore.dialogHistory = [];
     gameStore.currentLine = "";
     gameStore.currentStatus = "presenting";
-    // 试玩需要 runningScript 非空：choice 处理器要求它存在才会显示选项（issue #4）。
+    gameStore.currentChoices = [];
+    gameStore.freeDialogueInfo = null;
     // 不复用 enterStoryMode：它有 bgMusicMode 等 UI 副作用，这里只要一个最小标记。
     gameStore.runningScript = {
       scriptName: s.detail.value?.package.scriptName ?? "",
       currentChapterName: "",
-      choices: [],
       isRunning: true,
-      freeDialogueInfo: {
-        isFreeDialogue: false,
-        maxRounds: -1,
-        currentRound: 0,
-        endLine: "",
-      },
     };
   }
 

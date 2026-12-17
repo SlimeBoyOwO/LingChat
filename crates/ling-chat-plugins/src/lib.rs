@@ -28,6 +28,7 @@ pub(crate) mod manifest;
 pub(crate) mod python_backend;
 pub(crate) mod resources;
 pub(crate) mod tool;
+pub(crate) mod wasm;
 pub(crate) mod ws;
 
 use std::sync::OnceLock;

@@ -126,7 +126,6 @@ pub const OPENTTS_MODEL: &str = "tts.opentts_model";
 pub const OPENTTS_VOICE: &str = "tts.opentts_voice";
 
 // ========== TTS 音频参数 ==========
-pub const TTS_AUDIO_FORMAT: &str = "tts.audio_format";
 pub const VOICE_LANG: &str = "tts.voice_lang";
 
 // ========== TTS 云端语音克隆(CosyVoice) ==========

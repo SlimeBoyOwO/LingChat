@@ -197,6 +197,7 @@ import {
   type AchievementPage,
 } from "@/stores/modules/ui/achievement";
 import { resetAchievements } from "@/api/services/achievement";
+import { clearVisitedScenes } from "@/composables/settings/useSceneLibrary";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { i18n } from "@/locales";
 import { journalEdge } from "@/utils/journalEdge";
@@ -321,6 +322,8 @@ async function resetCurrentPage() {
   if (!(await ask(message))) return;
   try {
     await resetAchievements(page.achievements.map((a) => a.id));
+    // 「不同场景」计数依赖前端去重记录，重置本页时一并清空
+    if (page.id === "travel") clearVisitedScenes();
   } catch (error) {
     console.error("重置成就进度失败:", error);
   }

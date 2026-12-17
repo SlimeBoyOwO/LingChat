@@ -17,6 +17,10 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 
+	<!-- iOS 最低部署版本：TTS 语音落盘为 Ogg Opus，播放需 Safari/WebKit 18.4+ -->
+	<key>MinimumOSVersion</key>
+	<string>18.4</string>
+
 	<!--
 		设备族（iPhone/iPad）不在这里声明：UIDeviceFamily 是派生子键，
 		tauri-cli 合并 Info.plist 时以 TARGETED_DEVICE_FAMILY build setting
