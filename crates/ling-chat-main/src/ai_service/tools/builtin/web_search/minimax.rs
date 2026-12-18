@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{SEARCH_TIMEOUT, WebSearchTool, classify_request_error};
-use crate::ai_service::llm::minimax_api_origin;
+use crate::ai_service::llm::minimax_search_endpoint;
 use crate::ai_service::llm::provider_config::{LlmProviderConfig, resolve_chat_provider};
 use crate::ai_service::tools::executor::{ToolContext, ToolError, ToolResult};
 use crate::ai_service::tools::settings::WebSearchSettings;
@@ -44,8 +44,8 @@ fn credentials(
         if !profile.provider.eq_ignore_ascii_case("minimax") || key.is_empty() {
             return None;
         }
-        let origin = minimax_api_origin(&profile.base_url)?;
-        Some((origin, key.to_owned()))
+        let endpoint = minimax_search_endpoint(&profile.base_url)?;
+        Some((endpoint, key.to_owned()))
     };
     if let Some(app) = context.app.as_ref()
         && let Some(credential) = resolve_chat_provider(app).and_then(from_profile)
@@ -53,9 +53,9 @@ fn credentials(
         return Ok(credential);
     }
     if !manual_key.is_empty()
-        && let Some(origin) = minimax_api_origin("")
+        && let Some(endpoint) = minimax_search_endpoint("")
     {
-        return Ok((origin, manual_key.to_owned()));
+        return Ok((endpoint, manual_key.to_owned()));
     }
     Err(ToolError::Execution(
         "请填写 MiniMax 订阅 API Key，或将当前对话模型设为已配置订阅 Key 的官方 MiniMax".into(),
@@ -67,8 +67,7 @@ pub(super) async fn execute(
     query: &str,
     config: &WebSearchSettings,
 ) -> Result<ToolResult, ToolError> {
-    let (mut endpoint, key) = credentials(context, config)?;
-    endpoint.set_path("/v1/coding_plan/search");
+    let (endpoint, key) = credentials(context, config)?;
 
     let response = WebSearchTool::build_client(config)?
         .post(endpoint)

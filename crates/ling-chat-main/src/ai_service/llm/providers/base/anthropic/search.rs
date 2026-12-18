@@ -1,4 +1,4 @@
-//! 按调用 ID 配对服务端搜索请求和结果。
+//! 按调用 ID 配对 Anthropic 消息流里的服务端搜索请求和结果。
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -8,7 +8,6 @@ use genai::chat::{ChatOptions, RawFrameRef};
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{Value, json};
-
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::ai_service::llm::{ChunkStream, LlmChunk};
@@ -76,6 +75,9 @@ pub(super) fn with_results(
 
 impl SearchFrames {
     fn read(&mut self, frame: RawFrameRef<'_>) -> Option<LlmChunk> {
+        if self.pending.is_empty() && frame.event == Some("content_block_delta") {
+            return None;
+        }
         if frame.event.is_some_and(|event| {
             !matches!(
                 event,
@@ -138,7 +140,7 @@ impl SearchFrames {
                 preview(&content["error_code"], 128).unwrap_or_else(|| "unknown".into());
             json!({
                 "ok": false,
-                "error": { "code": error_code, "message": format!("MiniMax 服务端搜索失败（{error_code}）") }
+                "error": { "code": error_code, "message": format!("服务端搜索失败（{error_code}）") }
             })
         } else {
             return None;

@@ -148,10 +148,7 @@ impl GenaiProvider {
 
     pub(super) fn from_client(cfg: &LlmConfig, client: GenaiClient) -> Self {
         Self {
-            is_anthropic: matches!(
-                client.adapter_kind(),
-                Some(AdapterKind::Anthropic | AdapterKind::MiniMax)
-            ),
+            is_anthropic: client.adapter_kind() == Some(AdapterKind::Anthropic),
             client,
             model: cfg.model.clone(),
             provider: cfg.provider.to_lowercase(),
@@ -514,7 +511,7 @@ impl GenaiProvider {
     ) -> Result<ChunkStream> {
         let chat_req = self.build_chat_request(messages, tools)?;
         self.record_request(&chat_req, &opts);
-        // 诊断日志：记录实际 ChatOptions，帮助排查 MiniMax 等兼容问题。
+        // 诊断日志：记录实际 ChatOptions。
         // ChatOptions 字段为 public，直接访问；ToolChoice 转为字符串避免序列化依赖。
         let tool_choice_str = opts.tool_choice.as_ref().map(|tc| match tc {
             ToolChoice::Auto => "auto",
