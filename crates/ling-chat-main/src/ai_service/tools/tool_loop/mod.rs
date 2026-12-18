@@ -26,7 +26,9 @@ use crate::ai_service::message_system::producer::{PresentationChunk, Presentatio
 use crate::ai_service::types::{LlmMessage, ToolCall};
 use crate::utils::prompt::{ReplyLengthMode, scan_reply_shape};
 
-use super::events::{ToolCallProgressEndGuard, emit_tool_call_progress_event};
+use super::events::{
+    ToolCallProgressEndGuard, emit_server_tool_result, emit_tool_call_progress_event,
+};
 use super::registry::ToolRegistry;
 use core::{
     RoundAction, RoundOutput, RoundTools, ToolLoopDriver, ToolLoopEvent, ToolLoopOptions,
@@ -262,6 +264,9 @@ pub async fn stream_with_tool_loop(
                 },
                 ToolLoopEvent::RoundStreamEnd => {
                     drop(progress_guard.take());
+                },
+                ToolLoopEvent::Chunk(LlmChunk::ServerToolResult { call, result }) => {
+                    emit_server_tool_result(&event_app, &call, &result);
                 },
                 ToolLoopEvent::Chunk(chunk) => {
                     if progress_guard.is_none() {

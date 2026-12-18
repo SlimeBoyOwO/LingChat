@@ -35,8 +35,7 @@ pub struct GenaiProvider {
     reasoning_effort: Option<String>,
     /// 见 vision::audio_needs_data_url
     audio_as_data_url: bool,
-    /// 走 genai 原生 Anthropic 通道（当前仅 provider=minimax）：不注入 OpenAI 私有
-    /// thinking 字段，且图片必须拆成 base64 内联（adapter 丢弃 URL 图片）。
+    /// Anthropic 通道要求图片内联，思考参数由适配器配置。
     is_anthropic: bool,
 }
 
@@ -86,7 +85,6 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 
 impl GenaiProvider {
     pub fn new(cfg: &LlmConfig, http: Client) -> Result<Self> {
-        let model = cfg.model.clone();
         let mut builder = GenaiClient::builder().with_reqwest(http);
 
         match cfg.provider.to_lowercase().as_str() {
@@ -142,35 +140,24 @@ impl GenaiProvider {
                         });
                 }
             },
-            "minimax" => {
-                let key = cfg.api_key.clone();
-                let base = if cfg.base_url.is_empty() {
-                    "https://api.minimaxi.com/anthropic/v1/".to_string()
-                } else {
-                    normalize_base_url(&cfg.base_url)
-                };
-                builder = builder
-                    .with_adapter_kind(AdapterKind::MiniMax)
-                    .with_auth_resolver_fn(move |_| Ok(Some(AuthData::from_single(key))))
-                    .with_service_target_resolver_fn(move |mut t: ServiceTarget| {
-                        t.endpoint = Endpoint::from_owned(base);
-                        Ok(t)
-                    });
-            },
             other => return Err(anyhow!("GenaiProvider 不支持的 provider: {other}")),
         }
 
-        Ok(Self {
-            client: builder.build()?,
-            model,
+        Ok(Self::from_client(cfg, builder.build()?))
+    }
+
+    pub(super) fn from_client(cfg: &LlmConfig, client: GenaiClient) -> Self {
+        Self {
+            is_anthropic: client.adapter_kind() == Some(AdapterKind::Anthropic),
+            client,
+            model: cfg.model.clone(),
             provider: cfg.provider.to_lowercase(),
             temperature: cfg.temperature,
             top_p: cfg.top_p,
             enable_thinking: cfg.enable_thinking,
             reasoning_effort: cfg.reasoning_effort.clone(),
             audio_as_data_url: audio_needs_data_url(&cfg.base_url),
-            is_anthropic: cfg.provider.eq_ignore_ascii_case("minimax"),
-        })
+        }
     }
 
     // ── 工具方法 ──────────────────────────────────────────────────
@@ -378,7 +365,7 @@ impl GenaiProvider {
         out
     }
 
-    fn build_chat_options(
+    pub(super) fn build_chat_options(
         &self,
         tool_choice: Option<&str>,
         tag: Option<&ConversationTag>,
@@ -399,7 +386,7 @@ impl GenaiProvider {
 
         // 用户配置的思考等级（low/medium/high/xhigh/max）：仅开启思考模式时生效。
         // 显式设置 effort 还会让 OpenAI 系 adapter 保留完整模型名，天然规避 #787 的剥名。
-        let user_effort = if self.enable_thinking {
+        let user_effort = if !self.is_anthropic && self.enable_thinking {
             self.reasoning_effort
                 .as_deref()
                 .and_then(ReasoningEffort::from_keyword)
@@ -423,13 +410,8 @@ impl GenaiProvider {
             opts = opts.with_reasoning_effort(ReasoningEffort::Budget(0));
         }
 
-        // DeepSeek Reasoner 等模型在 thinking 字段缺失时默认启用思考，
-        // 对 OpenAI 兼容通道始终注入 thinking 字段；不支持该字段的 provider 会忽略，无害。
-        //
-        // provider=minimax 走 genai 原生 Anthropic 通道：思考由 adapter 经
-        // output_config.effort 处理，不在此注入 OpenAI 私有 thinking 字段
-        //（MiniMax Anthropic 端点会拒绝），也不发 prompt_cache_key。
         if !self.is_anthropic {
+            // DeepSeek Reasoner 在 thinking 缺失时默认开启，OpenAI 兼容通道显式传入开关。
             let thinking_type = if self.enable_thinking {
                 "enabled"
             } else {
@@ -521,17 +503,15 @@ impl GenaiProvider {
         }
     }
 
-    async fn complete_stream_inner(
+    pub(super) async fn complete_stream_inner(
         &self,
         messages: &[LlmMessage],
         tools: Option<&[ToolDefinition]>,
-        tool_choice: Option<&str>,
-        tag: Option<&ConversationTag>,
+        opts: ChatOptions,
     ) -> Result<ChunkStream> {
         let chat_req = self.build_chat_request(messages, tools)?;
-        let opts = self.build_chat_options(tool_choice, tag);
         self.record_request(&chat_req, &opts);
-        // 诊断日志：记录实际 ChatOptions，帮助排查 MiniMax 等兼容问题。
+        // 诊断日志：记录实际 ChatOptions。
         // ChatOptions 字段为 public，直接访问；ToolChoice 转为字符串避免序列化依赖。
         let tool_choice_str = opts.tool_choice.as_ref().map(|tc| match tc {
             ToolChoice::Auto => "auto",
@@ -632,7 +612,8 @@ impl LlmProvider for GenaiProvider {
         messages: &[LlmMessage],
         tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
-        self.complete_stream_inner(messages, None, None, tag).await
+        self.complete_stream_inner(messages, None, self.build_chat_options(None, tag))
+            .await
     }
 
     fn supports_streaming_tools(&self) -> bool {
@@ -647,8 +628,12 @@ impl LlmProvider for GenaiProvider {
         tool_choice: Option<&str>,
         tag: Option<&ConversationTag>,
     ) -> Result<ChunkStream> {
-        self.complete_stream_inner(messages, Some(tools), tool_choice, tag)
-            .await
+        self.complete_stream_inner(
+            messages,
+            Some(tools),
+            self.build_chat_options(tool_choice, tag),
+        )
+        .await
     }
 
     async fn complete_with_tools(

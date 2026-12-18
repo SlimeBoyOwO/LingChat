@@ -9,8 +9,9 @@
 
     <GlassRow :title="t('ui.toolCalls.provider')">
       <select
-        v-model="settings.web_search.provider"
+        :value="settings.web_search.provider"
         class="stage-field w-auto min-w-48 cursor-pointer py-2"
+        @change="changeProvider"
       >
         <option value="keenable">{{ t("ui.toolCalls.providerKeenable") }}</option>
         <option value="kimi">Kimi /search</option>
@@ -18,6 +19,7 @@
         <option value="deepseek">{{ t("ui.toolCalls.providerDeepSeek") }}</option>
         <option value="tavily">Tavily</option>
         <option value="codex">{{ t("ui.toolCalls.providerCodex") }}</option>
+        <option value="minimax">{{ t("ui.toolCalls.providerMiniMax") }}</option>
         <option value="custom">{{ t("ui.toolCalls.providerCustom") }}</option>
       </select>
     </GlassRow>
@@ -110,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { LoaderCircle, Search } from "@lucide/vue";
 import { testWebSearch, type ToolSettings } from "@/api/services/tool-settings";
@@ -131,6 +133,7 @@ const apiKeyPlaceholder = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "deepseek") return t("ui.toolCalls.dsApiKeyPlaceholder");
   if (provider === "kimi") return t("ui.toolCalls.kimiApiKeyPlaceholder");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxApiKeyPlaceholder");
   if (provider === "keenable") return t("ui.toolCalls.keenableApiKeyPlaceholder");
   return t("ui.toolCalls.apiKeyPlaceholder");
 });
@@ -139,17 +142,19 @@ const providerHint = computed(() => {
   const provider = settings.value.web_search.provider;
   if (provider === "keenable") return t("ui.toolCalls.keenableHint");
   if (provider === "kimi") return t("ui.toolCalls.kimiHint");
+  if (provider === "minimax") return t("ui.toolCalls.minimaxHint");
   if (provider === "deepseek") return t("ui.toolCalls.dsHint");
   return undefined;
 });
 
-// DeepSeek / Keenable 使用官方搜索端点，base_url 对它们是无效字段，切过去就清掉。
-watch(
-  () => settings.value.web_search.provider,
-  (provider) => {
-    if (provider === "deepseek" || provider === "keenable") settings.value.web_search.base_url = "";
-  },
-);
+function changeProvider(event: Event) {
+  const search = settings.value.web_search;
+  const provider = (event.target as HTMLSelectElement).value;
+  if (search.provider === provider) return;
+  search.api_key = "";
+  search.provider = provider;
+  if (provider === "deepseek" || provider === "keenable") search.base_url = "";
+}
 
 async function runTest() {
   if (testing.value) return;

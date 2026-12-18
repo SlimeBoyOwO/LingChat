@@ -72,11 +72,11 @@ export const llmPresets: LlmPreset[] = [
     base_url: "https://open.bigmodel.cn/api/paas/v4",
   },
   {
-    key: "minimax-m31-flash",
-    label: "MiniMax M3.1 Flash",
+    key: "minimax",
+    label: "MiniMax",
     provider: "minimax",
-    model: "MiniMax-M3.1-Flash",
-    base_url: "https://api.minimaxi.com/anthropic/v1",
+    model: "",
+    base_url: "https://api.minimax.cn/anthropic/v1",
   },
   {
     key: "ollama",
@@ -100,3 +100,10 @@ export const llmPresets: LlmPreset[] = [
     base_url: "",
   },
 ];
+
+/** 支持在线模型目录的提供商及其认证方式。 */
+export const modelCatalogAuth: Partial<Record<string, "apiKey" | "oauth">> = {
+  codex: "oauth",
+  kimicode: "apiKey",
+  minimax: "apiKey",
+};

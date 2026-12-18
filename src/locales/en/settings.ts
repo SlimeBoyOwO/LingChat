@@ -1458,6 +1458,8 @@ export default {
       modelPlaceholderLmstudio: "e.g. llama-3.2-3b-instruct",
       modelPlaceholderDefault: "e.g. gpt-4o",
       fetchModels: "Auto-fetch",
+      discoveryKeyHint: "Enter an API key to load the official model list.",
+      effortUnavailable: "The official catalog has no reasoning levels for this model.",
       fetchingModels: "Fetching...",
       reasoningEffort: "Reasoning Effort (supported by some models)",
       reasoningDefault: "Default (follow model)",

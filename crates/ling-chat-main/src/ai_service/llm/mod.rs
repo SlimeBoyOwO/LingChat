@@ -18,7 +18,7 @@ pub use factory::create_llm_client;
 pub use provider::{LlmModelInfo, LlmProvider, LlmResponseWithTools};
 
 // 云端嵌入后端复用同一套 base_url 规范化，避免尾斜杠拼接踩同一个坑。
-pub(crate) use providers::normalize_base_url;
+pub(crate) use providers::{minimax_search_endpoint, normalize_base_url};
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -111,6 +111,11 @@ pub enum LlmChunk {
     /// 工具调用参数的流式生成进度（工具名 + 已生成字符数）。
     /// 仅用于前端实时状态提示（如「正在写入：写入文件（N 字）」），不进正文/记忆。
     ToolCallProgress { name: String, chars: usize },
+    /// 服务端已执行的工具，只展示结果，不进入本地执行队列。
+    ServerToolResult {
+        call: crate::ai_service::types::ToolCall,
+        result: String,
+    },
     /// 流终止信号：归一化停止原因（"stop" / "max_tokens" / "tool_calls" / …）。
     /// 由 provider 在流末尾发射，消费方按需忽略（剧本导师用它检测截断）。
     /// `usage` 为本轮累计 token 用量；provider 未上报时为 None。
@@ -209,7 +214,7 @@ impl StreamRecorder {
                 LlmChunk::Content(text) => self.content.push_str(text),
                 LlmChunk::Reasoning(text) => self.reasoning.push_str(text),
                 LlmChunk::ToolCalls(calls) => self.tool_calls.extend(calls.iter().cloned()),
-                LlmChunk::ToolCallProgress { .. } => {},
+                LlmChunk::ToolCallProgress { .. } | LlmChunk::ServerToolResult { .. } => {},
                 LlmChunk::StreamEnd { reason, usage } => {
                     self.finish_reason = reason.clone();
                     self.usage = *usage;

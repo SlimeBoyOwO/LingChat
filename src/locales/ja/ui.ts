@@ -321,6 +321,10 @@ export default {
     provider: "検索プロバイダー",
     providerCustom: "カスタム端点",
     providerCodex: "OpenAI Codex（サブスク・キー不要）",
+    providerMiniMax: "MiniMax（サブスクリプション）",
+    minimaxHint:
+      "入力したサブスクリプションキーを検索で優先して使用します。空欄の場合は、現在の公式 MiniMax チャットモデルのキーを再利用します。",
+    minimaxApiKeyPlaceholder: "現在の MiniMax キーを再利用する場合は空欄",
     providerKeenable: "Keenable（キー不要）",
     codexHint:
       "「LLM プロバイダ」でログイン済みの Codex サブスクリプションで検索します。API Key の入力は不要です",

@@ -64,7 +64,7 @@ const FENCE_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum ToolLoopEvent {
     /// 一轮请求开始。
     RoundStart,
-    /// 流式输出片段（正文、思考链、工具进度、StreamEnd）。
+    /// 流式输出片段，包括工具进度和服务端已完成的工具结果。
     Chunk(LlmChunk),
     /// 一轮流式输出结束。
     RoundStreamEnd,
@@ -238,7 +238,9 @@ where
                                 output.usage = usage;
                                 yield ToolLoopEvent::Chunk(LlmChunk::StreamEnd { reason, usage });
                             }
-                            other => yield ToolLoopEvent::Chunk(other),
+                            LlmChunk::ToolCallProgress { .. } | LlmChunk::ServerToolResult { .. } => {
+                                yield ToolLoopEvent::Chunk(chunk);
+                            }
                         },
                     }
                 },
@@ -533,6 +535,45 @@ mod tests {
             }
         }
         panic!("工具循环没有发出终止事件");
+    }
+
+    #[tokio::test]
+    async fn server_tool_result_is_forwarded_without_local_execution() {
+        let call = test_call("hosted");
+        let provider = MockProvider::new(vec![vec![
+            LlmChunk::ServerToolResult {
+                call: call.clone(),
+                result: "ok".into(),
+            },
+            LlmChunk::Content("已完成".into()),
+        ]]);
+        let mut stream = Box::pin(run_tool_loop(
+            test_client(provider.clone()),
+            TestDriver { executed: 0 },
+            vec![LlmMessage::user("开始")],
+            ToolLoopOptions {
+                max_tool_rounds: 1,
+                conversation: None,
+                cancel: CancellationToken::new(),
+            },
+        ));
+        let mut results = Vec::new();
+        while let Some(event) = stream.next().await {
+            match event {
+                ToolLoopEvent::Chunk(LlmChunk::ServerToolResult { call, result }) => {
+                    results.push((call, result));
+                },
+                ToolLoopEvent::Terminated(ToolLoopTermination::Finished(output)) => {
+                    assert_eq!(results, vec![(call, "ok".into())]);
+                    assert_eq!(output.content, "已完成");
+                    assert!(output.calls.is_empty());
+                    assert_eq!(provider.requests().len(), 1);
+                    return;
+                },
+                _ => {},
+            }
+        }
+        panic!("服务端工具结果未正常结束");
     }
 
     #[tokio::test]

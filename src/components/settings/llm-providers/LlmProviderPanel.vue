@@ -41,7 +41,7 @@
 
           <GlassRow :title="$t('settings.llmProviders.form.providerType')">
             <select
-              v-model="editing.provider"
+              :value="editing.provider"
               class="stage-field w-52 cursor-pointer py-2"
               @change="onProviderChange"
             >
@@ -89,7 +89,7 @@
 
           <GlassRow :title="$t('settings.llmProviders.form.modelName')" stack>
             <input
-              v-if="!isOAuthProvider"
+              v-if="!catalogAuth"
               v-model="editing.model"
               type="text"
               class="stage-field"
@@ -99,7 +99,6 @@
                   : $t('settings.llmProviders.form.modelPlaceholderDefault')
               "
             />
-            <!-- OAuth 提供商：模型在线发现 -->
             <template v-else>
               <div class="flex gap-2">
                 <select
@@ -107,8 +106,15 @@
                   v-model="editing.model"
                   class="stage-field min-w-0 flex-1 cursor-pointer"
                 >
+                  <option v-if="editing.model && !selectedModel" :value="editing.model">
+                    {{ editing.model }}
+                  </option>
                   <option v-for="model in availableModels" :key="model.id" :value="model.id">
-                    {{ model.display_name ? `${model.display_name} (${model.id})` : model.id }}
+                    {{
+                      model.display_name && model.display_name !== model.id
+                        ? `${model.display_name} (${model.id})`
+                        : model.id
+                    }}
                   </option>
                 </select>
                 <input
@@ -116,12 +122,13 @@
                   v-model="editing.model"
                   type="text"
                   class="stage-field min-w-0 flex-1"
-                  :placeholder="editing.provider === 'codex' ? 'gpt-5.6-sol' : 'kimi-for-coding'"
+                  :placeholder="modelPlaceholder"
+                  @input="editing.reasoning_effort = null"
                 />
                 <button
                   type="button"
                   class="stage-btn shrink-0"
-                  :disabled="loadingModels || invalidCodexVersion"
+                  :disabled="loadingModels || invalidCodexVersion || discoveryBlockedByKey"
                   @click="fetchProviderModels"
                 >
                   <RefreshCw :size="15" :class="{ 'animate-spin': loadingModels }" />
@@ -139,6 +146,9 @@
               >
                 {{ modelsMessage }}
               </p>
+              <p v-else-if="discoveryBlockedByKey" class="mt-1.5 text-xs text-(--muted)">
+                {{ $t("settings.llmProviders.form.discoveryKeyHint") }}
+              </p>
             </template>
           </GlassRow>
 
@@ -148,16 +158,21 @@
             :title="$t('settings.llmProviders.form.reasoningEffort')"
           >
             <select v-model="editing.reasoning_effort" class="stage-field w-52 cursor-pointer py-2">
-              <option :value="null">{{ $t("settings.llmProviders.form.reasoningDefault") }}</option>
+              <option :value="null">{{ reasoningDefaultLabel }}</option>
               <option v-for="effort in reasoningEffortOptions" :key="effort" :value="effort">
                 {{ effortLabel(effort) }}
               </option>
             </select>
           </GlassRow>
+          <GlassRow
+            v-else-if="selectedModel"
+            :title="$t('settings.llmProviders.form.reasoningEffort')"
+            :desc="$t('settings.llmProviders.form.effortUnavailable')"
+          />
 
           <!-- API Key（Codex 走 OAuth 订阅登录，无需 API Key） -->
           <GlassRow
-            v-if="editing.provider !== 'codex'"
+            v-if="catalogAuth !== 'oauth'"
             :title="$t('settings.llmProviders.form.apiKey')"
             stack
           >
@@ -169,6 +184,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 class="stage-field pe-11"
+                @input="resetModelList"
+                @change="autoDiscoverModels"
               />
               <button
                 type="button"
@@ -251,12 +268,13 @@
             </div>
           </GlassRow>
 
-          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.baseUrl')" stack>
+          <GlassRow v-if="!fixedEndpoint" :title="$t('settings.llmProviders.form.baseUrl')" stack>
             <input
               v-model="editing.base_url"
               type="text"
               class="stage-field"
-              placeholder="https://api.deepseek.com"
+              :placeholder="providerPreset?.base_url || 'https://api.deepseek.com'"
+              @input="resetModelList"
             />
           </GlassRow>
         </GlassSection>
@@ -303,8 +321,8 @@
             />
           </GlassRow>
 
-          <!-- 思考等级：仅在开启思考模式时可调整（OAuth 提供商走上方按模型能力渲染的下拉） -->
-          <GlassRow v-if="!isOAuthProvider" :title="$t('settings.llmProviders.form.thinkingLevel')">
+          <!-- 仅手动配置的提供商在这里使用通用思考等级。 -->
+          <GlassRow v-if="!catalogAuth" :title="$t('settings.llmProviders.form.thinkingLevel')">
             <select
               v-model="editing.reasoning_effort"
               :disabled="!editing.enable_thinking"
@@ -466,7 +484,7 @@ import {
   type CodexAuthStatus,
   type DeviceLoginStart,
 } from "@/api/services/codex";
-import { llmPresets as presets, type LlmPreset } from "@/constants/llm-presets";
+import { llmPresets as presets, modelCatalogAuth, type LlmPreset } from "@/constants/llm-presets";
 import ProviderPanelHeader from "./ProviderPanelHeader.vue";
 import { scrollAreaClass, type ProviderPanel } from "./shared";
 
@@ -482,7 +500,6 @@ const showApiKey = ref(false);
 const saveMessage = ref("");
 const saveError = ref(false);
 const lmstudioAutoFilled = ref(false);
-const kimicodeAutoFilled = ref(false);
 const availableModels = ref<LlmModelInfo[]>([]);
 const loadingModels = ref(false);
 let modelRequestId = 0;
@@ -536,26 +553,40 @@ function emptyProvider(): LlmProviderConfig {
 
 const audioCapable = computed(() => ["openai", "lmstudio", "gemini"].includes(editing.provider));
 
-// OAuth 订阅类提供商（Kimi Code / OpenAI Codex）：免填 base_url，模型走自动发现
-const isOAuthProvider = computed(
+const fixedEndpoint = computed(
   () => editing.provider === "kimicode" || editing.provider === "codex",
 );
+const catalogAuth = computed(() => modelCatalogAuth[editing.provider]);
+const discoveryBlockedByKey = computed(
+  () => catalogAuth.value === "apiKey" && !editing.api_key.trim(),
+);
+const providerPreset = computed(() =>
+  presets.find((preset) => preset.provider === editing.provider),
+);
+const selectedModel = computed(() =>
+  availableModels.value.find((model) => model.id === editing.model),
+);
+const modelPlaceholder = computed(() => {
+  if (editing.provider === "kimicode") return "kimi-for-coding";
+  return providerPreset.value?.model || t("settings.llmProviders.form.modelPlaceholderDefault");
+});
 const invalidCodexVersion = computed(() => {
   if (editing.provider !== "codex") return false;
   const version = codexClientVersion.value.trim();
   return version !== "" && version.toLowerCase() !== "auto" && !/^\d+\.\d+\.\d+$/.test(version);
 });
 
-// 推理深度档位完全由模型声明的 think_efforts.valid_efforts 驱动：
-// 列表非空时按其渲染档位；为空（思考常开、不可调档）或列表尚未加载时不显示
-const reasoningEffortOptions = computed<string[]>(() => {
-  if (!isOAuthProvider.value) return [];
-  const info = availableModels.value.find((m) => m.id === editing.model);
-  return info?.think_efforts?.valid_efforts ?? [];
-});
+const reasoningEffortOptions = computed(
+  () => selectedModel.value?.think_efforts?.valid_efforts ?? [],
+);
 const showReasoningEffort = computed(() => reasoningEffortOptions.value.length > 0);
+const reasoningDefaultLabel = computed(() => {
+  const label = t("settings.llmProviders.form.reasoningDefault");
+  const effort = selectedModel.value?.think_efforts?.default_effort;
+  return effort ? `${label} · ${effortLabel(effort)}` : label;
+});
 
-// 非 OAuth 提供商的思考等级固定档位（仅开启思考模式时生效）
+// 手动配置的思考等级仅在开启思考模式时生效。
 const thinkingLevelOptions = ["low", "medium", "high", "xhigh", "max"];
 
 function effortLabel(effort: string): string {
@@ -571,17 +602,16 @@ function effortLabel(effort: string): string {
   return labels[effort] ?? effort;
 }
 
-// 切到不可调档的模型/提供商，或已选档位不在新模型的档位列表中时清空，避免残留值发往其他模型；
-// OAuth 模型列表尚未加载时无法判断能力，先保留已配置值
-watch([() => editing.provider, () => editing.model, reasoningEffortOptions], () => {
-  if (isOAuthProvider.value && availableModels.value.length === 0) return;
-  const options = isOAuthProvider.value ? reasoningEffortOptions.value : thinkingLevelOptions;
+// 目录未加载或档位暂时不可用时，刷新同一模型保留已保存的档位。
+watch([() => editing.model, reasoningEffortOptions], ([model, efforts], [previousModel]) => {
+  if (!editing.reasoning_effort) return;
   if (
-    options.length === 0 ||
-    (editing.reasoning_effort && !options.includes(editing.reasoning_effort))
-  ) {
-    editing.reasoning_effort = null;
-  }
+    catalogAuth.value &&
+    (!availableModels.value.length || (!efforts.length && model === previousModel))
+  )
+    return;
+  const options = catalogAuth.value ? efforts : thinkingLevelOptions;
+  if (!options.includes(editing.reasoning_effort)) editing.reasoning_effort = null;
 });
 
 function resetModelList() {
@@ -592,31 +622,46 @@ function resetModelList() {
   modelsError.value = false;
 }
 
+function autoDiscoverModels() {
+  if (catalogAuth.value) void fetchProviderModels();
+  if (editing.provider === "codex") void refreshCodexStatus();
+}
+
+function setProvider(provider: string) {
+  resetModelList();
+  if (provider !== editing.provider) {
+    if (catalogAuth.value) {
+      editing.model = "";
+      editing.base_url = "";
+    }
+    editing.api_key = "";
+    editing.reasoning_effort = null;
+    showApiKey.value = false;
+  }
+  editing.provider = provider;
+}
+
 function isPresetActive(preset: LlmPreset) {
   return (
     editing.label === preset.label &&
     editing.provider === preset.provider &&
-    editing.model === preset.model
+    (editing.model === preset.model || preset.model === "")
   );
 }
 
 function applyPreset(preset: LlmPreset) {
   editing.label = preset.label;
-  editing.provider = preset.provider;
+  setProvider(preset.provider);
+  if (editing.base_url !== preset.base_url) editing.api_key = "";
   editing.model = preset.model;
   editing.base_url = preset.base_url;
   lmstudioAutoFilled.value = false;
-  kimicodeAutoFilled.value = false;
-  resetModelList();
-  if (preset.provider === "codex") {
-    fetchProviderModels();
-    refreshCodexStatus();
-  }
+  autoDiscoverModels();
 }
 
 // LM Studio 本质是 OpenAI 协议，这里只帮用户预填默认地址和假 key
-function onProviderChange() {
-  resetModelList();
+function onProviderChange(event: Event) {
+  setProvider((event.target as HTMLSelectElement).value);
   if (editing.provider === "deepseek") {
     editing.model = "deepseek-flash";
     editing.base_url = "https://api.deepseek.com";
@@ -627,31 +672,14 @@ function onProviderChange() {
   } else if (editing.provider === "kimicode") {
     editing.model = "kimi-for-coding";
     editing.base_url = "https://api.kimi.com/coding";
-    kimicodeAutoFilled.value = true;
-  } else if (editing.provider === "minimax") {
-    // MiniMax 走 Anthropic 兼容通道，国内站默认端点；切到国际站手动改 base_url 即可
-    editing.model = "MiniMax-M3.1-Flash";
-    editing.base_url = "https://api.minimaxi.com/anthropic/v1";
-  } else if (editing.provider === "codex") {
-    // Codex：OAuth 订阅，无需 key/base_url；模型从登录账号在线发现
-    editing.model = "gpt-5.6-sol";
-    editing.base_url = "";
-    editing.api_key = "";
-    fetchProviderModels();
-    refreshCodexStatus();
-  } else {
-    // 仅清除自动填入的默认值，不误伤用户手写的相同值
-    if (lmstudioAutoFilled.value) {
-      if (editing.base_url === "http://localhost:1234/v1") editing.base_url = "";
-      if (editing.api_key === "sk-lingchat70") editing.api_key = "";
-      lmstudioAutoFilled.value = false;
-    }
-    if (kimicodeAutoFilled.value) {
-      if (editing.model === "kimi-for-coding") editing.model = "";
-      if (editing.base_url === "https://api.kimi.com/coding") editing.base_url = "";
-      kimicodeAutoFilled.value = false;
-    }
+  } else if (catalogAuth.value) {
+    editing.model = providerPreset.value?.model ?? "";
+    editing.base_url = providerPreset.value?.base_url ?? "";
+  } else if (lmstudioAutoFilled.value) {
+    if (editing.base_url === "http://localhost:1234/v1") editing.base_url = "";
+    lmstudioAutoFilled.value = false;
   }
+  autoDiscoverModels();
 }
 
 async function saveCurrent() {
@@ -685,7 +713,7 @@ function llmErrorText(error: any): string {
 }
 
 async function fetchProviderModels() {
-  if (loadingModels.value || invalidCodexVersion.value) return;
+  if (loadingModels.value || invalidCodexVersion.value || discoveryBlockedByKey.value) return;
   const requestId = ++modelRequestId;
   loadingModels.value = true;
   modelsMessage.value = "";
@@ -695,7 +723,9 @@ async function fetchProviderModels() {
     const models = await listLlmModels({ ...editing }, version);
     if (requestId !== modelRequestId) return;
     availableModels.value = models;
-    if (!models.some((model) => model.id === editing.model)) {
+    const saved = props.panel.kind === "edit" ? props.panel.provider : null;
+    const isSavedModel = saved?.provider === editing.provider && saved.model === editing.model;
+    if (!editing.model.trim() || (!isSavedModel && !selectedModel.value && fixedEndpoint.value)) {
       editing.model = models[0]?.id ?? editing.model;
     }
     modelsMessage.value = t("settings.llmProviders.msg.modelsFetched", { count: models.length });
@@ -821,12 +851,7 @@ if (props.panel.kind === "edit") {
   const source = props.panel.provider;
   Object.assign(editing, source ?? { category: props.panel.category });
   codexClientVersion.value = source ? (store.codexClientVersions[source.id] ?? "") : "";
-  // Kimi Code 已有密钥时自动拉取模型列表，以便按模型能力显示推理深度
-  if (editing.provider === "kimicode" && editing.api_key.trim()) fetchProviderModels();
-  if (editing.provider === "codex") {
-    fetchProviderModels();
-    refreshCodexStatus();
-  }
+  autoDiscoverModels();
 }
 
 onUnmounted(() => {

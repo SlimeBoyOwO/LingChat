@@ -889,6 +889,11 @@ async fn stream_completion(
                         cached_tokens: u.cached_tokens,
                     });
                 },
+                LlmChunk::ServerToolResult { call, result } => {
+                    crate::ai_service::tools::events::emit_server_tool_result(
+                        &ctx.app, &call, &result,
+                    );
+                },
                 LlmChunk::ToolCallProgress { .. } => {},
             }
         }

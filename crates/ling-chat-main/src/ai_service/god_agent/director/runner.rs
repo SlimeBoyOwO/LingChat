@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ai_service::llm::{LlmChunk, slot_snapshot};
 use crate::ai_service::tools::builtin::stage::DIRECTOR_TOOLS;
+use crate::ai_service::tools::events::emit_server_tool_result;
 use crate::ai_service::tools::executor::{ToolContext, ToolExecutor, tool_result_ok};
 use crate::ai_service::tools::tool_loop::core::{
     RoundAction, RoundOutput, RoundTools, ToolLoopDriver, ToolLoopEvent, ToolLoopOptions,
@@ -178,7 +179,7 @@ impl DirectorAgent {
         let driver = DirectorToolLoopDriver {
             agent: self,
             db: &db,
-            app,
+            app: app.clone(),
             channel: &channel,
             turn: &turn,
             allowed,
@@ -203,6 +204,9 @@ impl DirectorAgent {
                 },
                 ToolLoopEvent::Chunk(LlmChunk::Reasoning(content)) => {
                     let _ = channel.send(DirectorAgentEvent::Reasoning { content });
+                },
+                ToolLoopEvent::Chunk(LlmChunk::ServerToolResult { call, result }) => {
+                    emit_server_tool_result(&app, &call, &result);
                 },
                 ToolLoopEvent::Chunk(_)
                 | ToolLoopEvent::RoundStart
