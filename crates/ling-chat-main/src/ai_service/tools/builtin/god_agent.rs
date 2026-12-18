@@ -53,6 +53,18 @@ pub fn god_agent_registry() -> ToolRegistry {
         .register(Arc::new(super::stage::AddChoices))
         .expect("注册 add_choices 失败");
     registry
+        .register(Arc::new(super::stage::SearchScenes))
+        .expect("注册 search_scenes 失败");
+    registry
+        .register(Arc::new(super::stage::SetScene))
+        .expect("注册 set_scene 失败");
+    registry
+        .register(Arc::new(super::stage::SetWeather))
+        .expect("注册 set_weather 失败");
+    registry
+        .register(Arc::new(super::stage::SetParticle))
+        .expect("注册 set_particle 失败");
+    registry
         .register(Arc::new(super::stage::PlayMusic))
         .expect("注册 play_music 失败");
     registry

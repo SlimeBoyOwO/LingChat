@@ -99,6 +99,7 @@ export default {
       modifyCharacter: "角色调整",
       background: "背景",
       backgroundEffect: "背景特效",
+      weather: "天气",
       presentPic: "插图",
       music: "背景音乐",
       sound: "音效",

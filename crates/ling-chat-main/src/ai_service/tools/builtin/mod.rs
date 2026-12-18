@@ -1,8 +1,8 @@
 //! 内置工具定义。
 //!
-//! 每个文件一组同类工具（时钟、日程、记忆、场景、角色、文件等），本模块只负责
-//! 声明子模块并汇总出聊天侧使用的注册表；工具系统的运行部件（注册表、执行器、
-//! 检索、工具闭环）都在上一级模块。
+//! 每个文件一组同类工具（时钟、日程、记忆、场景、角色、文件等），本模块声明子模块、
+//! 汇总出聊天侧使用的注册表，并提供多个工具共用的文本语料向量检索；工具系统的运行
+//! 部件（注册表、执行器、检索、工具闭环）都在上一级模块。
 
 pub mod background_effect;
 pub mod character;
@@ -23,10 +23,14 @@ pub mod tool_search;
 pub mod weather;
 pub mod web_search;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::Result;
+use tauri::Manager;
 
+use crate::AppState;
+use crate::ai_service::embedding::{Embedder, cosine_similarity};
 use crate::ai_service::tools::permissions::CONFIG_FILE_NAME;
 use crate::ai_service::tools::permissions::ToolPermissionConfig;
 use crate::ai_service::tools::registry::ToolRegistry;
@@ -50,6 +54,66 @@ use skill_files::{
 use status::{CurrentStatus, SceneStatus};
 use weather::WeatherTool;
 use web_search::WebSearchTool;
+
+/// 文本语料向量缓存：文本 -> 归一化向量。语料文本变化后旧条目自然不再命中。
+static CORPUS_VECTORS: LazyLock<Mutex<HashMap<String, Vec<f32>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// 按与查询的语义相似度给文本语料排序，返回前 top_k 的下标。
+/// 嵌入后端不可用或计算失败时返回 None，调用方回退为全部候选。
+pub(crate) async fn rank_texts_by_embedding(
+    app: &tauri::AppHandle,
+    query: &str,
+    texts: &[String],
+    top_k: usize,
+) -> Option<Vec<usize>> {
+    let engine = app.state::<AppState>().embedding.clone();
+    if !engine.is_enabled() {
+        return None;
+    }
+    let texts = texts.to_vec();
+    let query = query.to_string();
+    let ranked = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<usize>> {
+        let pending: Vec<String> = {
+            let cache = CORPUS_VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
+            texts
+                .iter()
+                .filter(|text| !cache.contains_key(*text))
+                .cloned()
+                .collect()
+        };
+        if !pending.is_empty() {
+            let vectors = engine.embed_batch(&pending)?;
+            let mut cache = CORPUS_VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
+            cache.extend(pending.into_iter().zip(vectors));
+        }
+        let query_vec = engine.embed(&query)?;
+        let cache = CORPUS_VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut scored: Vec<(usize, f32)> = texts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, text)| {
+                cache
+                    .get(text)
+                    .map(|v| (i, cosine_similarity(&query_vec, v)))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        Ok(scored.into_iter().take(top_k).map(|(i, _)| i).collect())
+    })
+    .await;
+    match ranked {
+        Ok(Ok(indices)) => Some(indices),
+        Ok(Err(e)) => {
+            tracing::warn!("[RAG] 语料检索失败，回退为全部候选: {e:#}");
+            None
+        },
+        Err(e) => {
+            tracing::warn!("[RAG] 语料检索任务异常: {e}");
+            None
+        },
+    }
+}
 
 /// 创建并注册所有内置聊天工具。
 pub fn built_in_registry(

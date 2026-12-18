@@ -42,6 +42,7 @@ export enum WebSocketMessageTypes {
   SCRIPT_PROGRESS = "progress", // 剧本阅读锚点（引擎事件进度广播）
 
   SCRIPT_BACKGROUND_EFFECT = "background_effect",
+  SCRIPT_WEATHER = "weather",
   SCRIPT_MUSIC = "music",
   SCRIPT_SOUND = "sound",
   // 环境音事件（多轨并行，与BGM共存）

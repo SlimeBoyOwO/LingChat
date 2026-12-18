@@ -32,7 +32,12 @@ import {
 } from "./state";
 import type { UndoFrame } from "./state";
 import { useEditorGetters } from "./getters";
-import { particleEffectOptions, canonicalEffectKey } from "@/components/game/standard/particles";
+import {
+  particleEffectOptions,
+  weatherEffectOptions,
+  canonicalEffectKey,
+  canonicalWeatherKey,
+} from "@/components/game/standard/particles";
 
 /** 编辑器消息文案走 i18n（对齐 stores/ui 的做法） */
 const t = i18n.global.t;
@@ -53,6 +58,12 @@ function applyFrontendOverrides(
     ?.fields.find((f) => f.key === "effect");
   if (effectField) {
     effectField.options = particleEffectOptions();
+  }
+  const weatherField = schema.events
+    .find((e) => e.typeKey === "weather")
+    ?.fields.find((f) => f.key === "effect");
+  if (weatherField) {
+    weatherField.options = weatherEffectOptions();
   }
 }
 
@@ -318,6 +329,12 @@ export const useEditorActions = (s: StateRefs, g: Getters) => {
       for (const ev of content.events) {
         if (ev.type === "background_effect" && typeof ev.effect === "string") {
           const canon = canonicalEffectKey(ev.effect);
+          if (canon && canon !== ev.effect) {
+            ev.effect = canon;
+            effectCorrected = true;
+          }
+        } else if (ev.type === "weather" && typeof ev.effect === "string") {
+          const canon = canonicalWeatherKey(ev.effect);
           if (canon && canon !== ev.effect) {
             ev.effect = canon;
             effectCorrected = true;

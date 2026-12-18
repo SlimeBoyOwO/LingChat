@@ -8,9 +8,35 @@
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
+use crate::ai_service::game_system::script_engine::events::known_effects;
 use crate::ai_service::types::ToolDefinition;
 
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
+
+/// 规范化并校验特效名：已知特效按大小写纠错，none/空统一为 "None"；
+/// 不在 allowed 里返回执行错误。
+pub(crate) fn resolve_effect(raw: &str, allowed: &[&str]) -> Result<String, ToolError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return Ok("None".to_string());
+    }
+    if let Some(canonical) = known_effects::KNOWN_EFFECTS
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(trimmed))
+    {
+        if !allowed.contains(canonical) {
+            return Err(ToolError::Execution(format!(
+                "特效「{canonical}」不在当前事件的可用范围，可用值：{}（或 None 清除）",
+                allowed.join(", ")
+            )));
+        }
+        return Ok((*canonical).to_string());
+    }
+    Err(ToolError::Execution(format!(
+        "未知特效「{trimmed}」，可用值：{}（或 None 清除）",
+        allowed.join(", ")
+    )))
+}
 
 /// set_background_effect：设置背景粒子特效。
 pub struct SetBackgroundEffect;
@@ -69,22 +95,8 @@ impl Tool for SetBackgroundEffect {
 
         let app = context.require_app()?;
 
-        use crate::ai_service::game_system::script_engine::events::known_effects;
-
-        // 大小写纠错：'rain' → 'Rain'，避免模型随手写出前端渲染不出的变体
-        let effect = known_effects::KNOWN_EFFECTS
-            .iter()
-            .find(|k| k.eq_ignore_ascii_case(&effect))
-            .copied()
-            .map(str::to_string)
-            .unwrap_or(effect);
-        let clearing = ["none", "None", ""].contains(&effect.as_str());
-        if !clearing && !known_effects::KNOWN_EFFECTS.contains(&effect.as_str()) {
-            return Err(ToolError::Execution(format!(
-                "未知特效「{effect}」，可用值：{}（或 none 清除）",
-                known_effects::KNOWN_EFFECTS.join(", ")
-            )));
-        }
+        // 大小写纠错并把 none/空统一成 "None"，避免前端渲染不出的变体
+        let effect = resolve_effect(&effect, known_effects::KNOWN_EFFECTS)?;
 
         // 注意：这里刻意不走剧本引擎的 script:background-effect 通道——那个事件
         // 会被前端放进对话事件队列顺序消费，还会翻转 currentStatus；聊天中的
