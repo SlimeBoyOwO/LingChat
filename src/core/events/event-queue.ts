@@ -36,6 +36,11 @@ export class EventQueue {
       dialogueMerge.armed = false;
     }
 
+    // 任何非 reply/thinking 事件到达都打断合并链，避免旁白或玩家台词被拼进角色台词。
+    if (event.type !== "reply" && event.type !== "thinking") {
+      dialogueMerge.armed = false;
+    }
+
     // 台词合并判定：新 reply 到达时，若当前展示的 i 句仍在展示、同角色、够短、
     // 且队列无挡路事件（i+1 就是下一条要处理的）→ 武装，
     // 由 MainChat 在 i 展示完成时自动续打（merge 优先于 AUTO）、GameDialog 走追加路径。
@@ -57,6 +62,8 @@ export class EventQueue {
       if (
         mergeThreshold > 0 &&
         stillShowing &&
+        dialogueMerge.displayedKind === "reply" &&
+        event.roleId === dialogueMerge.displayedRoleId &&
         event.roleId === gameStore.currentInteractRoleId &&
         dialogueMerge.mergedLength + event.message.length <= mergeThreshold &&
         !this.queue.some((e) => e.type !== "thinking")
@@ -196,6 +203,8 @@ export class EventQueue {
   private resetToInputState() {
     this.currentEvent = null;
     dialogueMerge.armed = false;
+    dialogueMerge.displayedKind = "other";
+    dialogueMerge.displayedRoleId = -1;
 
     const gameStore = useGameStore();
     gameStore.currentStatus = "input";

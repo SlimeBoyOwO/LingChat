@@ -47,6 +47,8 @@ const RECENT_BLOCK_LIMIT: usize = 6000;
 const SYSTEM_CHAR_LIMIT: usize = 10000;
 /// 会话历史进入请求的字符预算。
 const HISTORY_CHAR_LIMIT: usize = 12000;
+/// 除 system 外进入请求的最多消息条数。
+const MAX_HISTORY_MESSAGES: usize = 200;
 /// 最多列出多少位在场角色。
 const MAX_LISTED_ROLES: usize = 12;
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。
@@ -150,7 +152,9 @@ fn compose_request(
 ) -> (Vec<LlmMessage>, DirectorContext) {
     let history: Vec<LlmMessage> = messages.iter().map(DirectorMessage::to_llm).collect();
     let sanitized = sanitize_tool_pairing(&history);
-    let (kept, dropped_messages) = trim_history(&sanitized, HISTORY_CHAR_LIMIT);
+    let (windowed, dropped_by_count) = trim_history_by_count(&sanitized, MAX_HISTORY_MESSAGES);
+    let (kept, dropped_by_chars) = trim_history(&windowed, HISTORY_CHAR_LIMIT);
+    let dropped_messages = dropped_by_count + dropped_by_chars;
     let history_chars: usize = kept.iter().map(|m| m.content.chars().count()).sum();
 
     let mut request = Vec::with_capacity(kept.len() + 1);
@@ -451,8 +455,8 @@ fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
     out
 }
 
-/// 历史超出预算时，从最旧的整块开始丢（一块 = 单条消息，或 assistant + 其工具结果）。
-fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
+/// 把消息切成不可拆的块：单条消息，或 assistant 的 tool_calls 加其全部 tool 结果。
+fn history_blocks(messages: &[LlmMessage]) -> Vec<(usize, usize)> {
     let mut blocks: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < messages.len() {
@@ -465,6 +469,41 @@ fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usi
         }
         blocks.push((start, i));
     }
+    blocks
+}
+
+/// 按消息条数保留最近的一段，从最旧的整块开始丢。
+fn trim_history_by_count(messages: &[LlmMessage], max_messages: usize) -> (Vec<LlmMessage>, usize) {
+    if messages.len() <= max_messages {
+        return (messages.to_vec(), 0);
+    }
+    let blocks = history_blocks(messages);
+    if blocks.is_empty() {
+        return (Vec::new(), 0);
+    }
+
+    let mut total = 0usize;
+    let mut keep_from = blocks.len();
+    for (idx, (start, end)) in blocks.iter().enumerate().rev() {
+        let len = end - start;
+        // 最新一块无条件保留，否则窗口过小时一条都发不出去
+        if total + len > max_messages && keep_from < blocks.len() {
+            break;
+        }
+        total += len;
+        keep_from = idx;
+    }
+    let dropped: usize = blocks
+        .iter()
+        .take(keep_from)
+        .map(|(start, end)| end - start)
+        .sum();
+    (messages[blocks[keep_from].0..].to_vec(), dropped)
+}
+
+/// 历史超出预算时，从最旧的整块开始丢。
+fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
+    let blocks = history_blocks(messages);
     if blocks.is_empty() {
         return (Vec::new(), 0);
     }

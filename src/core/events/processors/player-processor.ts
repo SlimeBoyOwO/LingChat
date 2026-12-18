@@ -1,5 +1,6 @@
 import type { IEventProcessor } from "../event-processor";
 import type { ScriptPlayerEvent } from "../../../types";
+import { dialogueMerge } from "../dialogue-merge";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 
@@ -11,6 +12,10 @@ export default class PlayerProcessor implements IEventProcessor {
   async processEvent(event: ScriptPlayerEvent): Promise<void> {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
+
+    dialogueMerge.armed = false;
+    dialogueMerge.displayedKind = "player";
+    dialogueMerge.displayedRoleId = -1;
 
     // 更新游戏状态显示对话
     gameStore.currentStatus = "responding";

@@ -41,6 +41,14 @@ impl ScriptEvent for InputEvent {
         .await?;
         let mut gs = ctx.game_status.lock().await;
         record_input(&mut gs, ctx.db, &input).await?;
+        let name = gs.player.user_name.clone();
+        let _ = crate::ai_service::game_system::stage_events::emit_player_line(
+            ctx.app,
+            &input,
+            Some(&name),
+            Some(0.0),
+            false,
+        );
         Ok(None)
     }
 

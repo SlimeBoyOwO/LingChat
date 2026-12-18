@@ -560,6 +560,8 @@ function stopMotionTyping() {
 // 追加路径。解决快速连发时 i+2/i+3 在 i+1 处理前就入队、被 addEvent 的队列守卫
 // 挡住、导致最多只融合两句的问题。
 function rearmNextMerge(appendedLine: string) {
+  // 只有当前展示的是同角色对话才允许续接；旁白等事件不武装下一条
+  if (dialogueMerge.displayedKind !== "reply") return;
   // 剧本模式临时关闭合并（与 event-queue 的武装判定保持一致）
   const mergeThreshold = gameStore.runningScript ? 0 : settingsStore.text.mergeLineThreshold;
   if (mergeThreshold <= 0) {
@@ -567,7 +569,7 @@ function rearmNextMerge(appendedLine: string) {
   }
   const next = eventQueue.peek();
   if (!next || next.type !== "reply") return;
-  if (next.roleId !== gameStore.currentInteractRoleId) return;
+  if (next.roleId !== dialogueMerge.displayedRoleId) return;
   if (dialogueMerge.mergedLength + next.message.length > mergeThreshold) {
     // console.log(
     //   "原来的台词长度是:",
@@ -856,7 +858,7 @@ watch([() => uiStore.showCharacterLine, () => gameStore.currentStatus], ([newLin
     // 合并续打：i+1 到达时 event-queue 已武装（i 仍打字/播音频），MainChat 在 i
     // 展示完成后自动推进队列，这里对 i+1 走追加路径——不重置显示区、续打新增文本。
     // 同一容器里已有内容时，新段前加空格隔离，避免两句黏在一起。
-    if (dialogueMerge.armed) {
+    if (dialogueMerge.armed && dialogueMerge.displayedKind === "reply") {
       dialogueMerge.armed = false;
       const newSegs: DisplaySegment[] = [];
       const appendMerged = (kind: DisplaySegment["kind"], text: string, separator: string) => {
@@ -886,7 +888,7 @@ watch([() => uiStore.showCharacterLine, () => gameStore.currentStatus], ([newLin
       // 链式合并：刚追加的这行若仍满足合并条件、且队头下一条也是同角色短句，
       // 继续武装，让 MainChat 在本行展示完成后再次自动续打下一条——突破只融合两句的限制。
       dialogueMerge.mergedLength += newLine.length;
-      rearmNextMerge(newLine);
+      if (dialogueMerge.displayedKind === "reply") rearmNextMerge(newLine);
     } else {
       // 全新台词：重置显示区 + 从 0 打字（台词与动作区并行逐字打字）
       segments = buildSegments(newLine);
@@ -896,7 +898,7 @@ watch([() => uiStore.showCharacterLine, () => gameStore.currentStatus], ([newLin
       if (uiStore.showCharacterMotionText) {
         startMotionTyping(uiStore.showCharacterMotionText, uiStore.typeWriterSpeed);
       }
-      rearmNextMerge(newLine);
+      if (dialogueMerge.displayedKind === "reply") rearmNextMerge(newLine);
     }
   } else if (newStatus === "input") {
     stopTyping();

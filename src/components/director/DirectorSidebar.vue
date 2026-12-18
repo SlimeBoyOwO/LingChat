@@ -186,8 +186,15 @@ watch(
 );
 
 watch(
-  () => [gameStore.mainRole?.character_folder, gameStore.currentSaveId],
-  () => void store.resetPhoto(),
+  [
+    () => gameStore.mainRole?.character_folder,
+    () => gameStore.currentSaveId,
+    () => gameStore.dialogHistory,
+  ],
+  () => {
+    void store.resetPhoto();
+    if (store.ready) void store.loadState();
+  },
 );
 </script>
 

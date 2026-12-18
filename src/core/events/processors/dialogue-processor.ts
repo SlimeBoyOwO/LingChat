@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { dialogueMerge } from "@/core/events/dialogue-merge";
 import type { IEventProcessor } from "../event-processor";
 import type { ScriptDialogueEvent } from "../../../types";
 import { useGameStore } from "../../../stores/modules/game";
@@ -32,6 +33,8 @@ export default class DialogueProcessor implements IEventProcessor {
       console.warn("角色修改的角色似乎并没有被初始化");
       return;
     }
+    dialogueMerge.displayedKind = "reply";
+    dialogueMerge.displayedRoleId = event.roleId;
 
     // 用实际展示的历史边界区分回复，不依赖可能被队列跳过的 thinking 事件。
     // 玩家新消息、历史被替换、上一轮结束或消息序号变化，都重新计算情绪次数。

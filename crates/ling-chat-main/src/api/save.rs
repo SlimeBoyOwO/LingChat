@@ -195,9 +195,14 @@ pub async fn create_save(
     let db = &state.db;
 
     let mut service = state.ai_service.lock().await;
-    let (mut lines, has_script) = {
+    let (mut lines, has_script, director_source, generation) = {
         let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
+        (
+            gs.line_list.clone(),
+            gs.script_status.is_some(),
+            gs.active_save_id,
+            gs.session_generation,
+        )
     };
     let mut anchor = anchor_from_params(
         player_chapter,
@@ -313,6 +318,7 @@ pub async fn create_save(
     }
 
     drop(service);
+    persist_director(&state, director_source, generation, save_id).await;
     state
         .auto_save_manager
         .lock()
@@ -569,9 +575,14 @@ pub async fn update_save(
         let _ = save_screenshot_file(save_id, path).await;
     }
 
-    let (mut lines, has_script) = {
+    let (mut lines, has_script, director_source, generation) = {
         let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
+        (
+            gs.line_list.clone(),
+            gs.script_status.is_some(),
+            gs.active_save_id,
+            gs.session_generation,
+        )
     };
     let baseline_hash = auto_save::hash_of_real_lines(&lines);
 
@@ -646,6 +657,7 @@ pub async fn update_save(
     }
 
     drop(service);
+    persist_director(&state, director_source, generation, save_id).await;
     state
         .auto_save_manager
         .lock()
@@ -653,6 +665,25 @@ pub async fn update_save(
         .set_baseline(baseline_hash);
 
     Ok(())
+}
+
+/// 把当前局面的导演会话写入目标存档；失败只告警，不影响存档主流程。
+async fn persist_director(
+    state: &AppState,
+    source_save_id: Option<i32>,
+    generation: u64,
+    target_save_id: i32,
+) {
+    let Some(core) = state.god_agent.clone() else {
+        return;
+    };
+    if let Err(e) = core
+        .director
+        .persist_for_game(&state.db, source_save_id, generation, target_save_id)
+        .await
+    {
+        tracing::warn!("[Director] 导演会话落档失败: {e}");
+    }
 }
 
 /// 前端推送玩家实际阅读位置（章节/事件下标/台词条数/变量/当前台词/画面）。

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tokio::sync::Mutex;
 
 use crate::ai_service::service::SharedAIService;
@@ -217,7 +217,7 @@ impl AutoSaveManager {
         // 3. 解析写目标（方案 A）：已绑档优先，否则解析自动存档位。
         //    已存在的档位此刻只取 id 不写库：标题/主角/时间戳要等台词写成功之后再刷
         //    （见 4b），否则写失败会把旧档刷新成"刚刚存过"的样子。
-        let (bound, mut lines, main_id, mut anchor) = {
+        let (bound, mut lines, main_id, mut anchor, generation) = {
             let service = self.ai_service.lock().await;
             let gs = service.game_status.lock().await;
             let current_key = gs
@@ -234,6 +234,7 @@ impl AutoSaveManager {
                 gs.line_list.clone(),
                 gs.main_role_id,
                 anchor,
+                gs.session_generation,
             )
         };
         // 只落库玩家已读到的台词：引擎预生成的未读台词不进存档，避免列表预览剧透
@@ -363,6 +364,16 @@ impl AutoSaveManager {
         }
 
         drop(service);
+
+        // 导演会话随自动存档一起落库
+        if let Some(core) = self.app.state::<crate::AppState>().god_agent.clone()
+            && let Err(e) = core
+                .director
+                .persist_for_game(&self.db, bound, generation, save_id)
+                .await
+        {
+            tracing::warn!("[AutoSave] 导演会话落档失败: {e}");
+        }
 
         // 5. Update tracking state
         self.last_saved_hash = Some(current_hash);

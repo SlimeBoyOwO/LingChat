@@ -178,9 +178,9 @@ export const useDirectorStore = defineStore("director", {
   },
 
   actions: {
-    /** 首次挂载拉状态；已就绪后不重复拉，避免抹掉进行中的流式内容。 */
+    /** 挂载或打开面板时拉状态；生成中不打断当前回合。 */
     async init() {
-      if (this.ready) return;
+      if (this.running || this.streaming) return;
       await this.loadState();
     },
 

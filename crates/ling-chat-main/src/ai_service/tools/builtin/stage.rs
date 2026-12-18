@@ -282,7 +282,7 @@ impl Tool for AddNarration {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             ADD_NARRATION,
-            "在当前画面上插入一段旁白，逐行显示并写入对话记录。旁白不是角色台词，也不替玩家做决定。",
+            "在当前画面上插入一段旁白，逐行显示并写入对话记录。旁白不是角色台词，也不替玩家做决定。旁白台词直接输入正文，不需要{}符号",
             json!({
                 "type": "object",
                 "properties": {

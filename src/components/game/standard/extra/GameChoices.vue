@@ -110,16 +110,8 @@ const displayChoices = computed(() => {
   return gameStore.currentChoices;
 });
 
-// 处理玩家选择
+// 处理玩家选择；玩家台词由后端事件统一回显
 function selectChoice(choice: string) {
-  // 剧本模式沿用本地回显；自由对话的实际内容由后端的选项效果决定
-  if (gameStore.runningScript) {
-    gameStore.appendGameMessage({
-      type: "message",
-      displayName: gameStore.userName,
-      content: choice,
-    });
-  }
   invoke("submit_choice", { choice });
   gameStore.currentChoices = [];
 }
