@@ -92,7 +92,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 ## 关键注意事项
 
 - `src-tauri/build.rs` 和 `.cargo/config.toml` 包含平台链接变通方案，不要移除它们
-- `[lib] crate-type` 为 `["cdylib", "rlib"]`：省略 `staticlib`，因为否则桌面构建会在每次增量构建时重新归档约 1.4 GB 的 `ling_chat_lib.lib`。**手动 iOS 构建必须把 `"staticlib"` 加回来**——见 `docs/ios-build.md`
+- `[lib] crate-type` 默认只有 `["rlib"]`：`staticlib`（iOS）与 `cdylib`（Android）会让桌面每次增量构建多归档约 1.4 GB 的 `.lib` 或多链接一份 dll。`pnpm ios:build` 与 `pnpm android:*` 会临时加回对应类型；**手动 iOS/Android 构建必须手动加回 `"staticlib"` / `"cdylib"`**——见 `docs/ios-build.md`、`docs/android/migration.md`
 - 移动端构建需要 `custom-protocol` Cargo feature（在 `[features]` 下声明）
 
 ## 参考文档

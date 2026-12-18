@@ -14,12 +14,12 @@ edition = "2024"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "ling_chat_lib"
-# staticlib 只有 iOS 需要（Xcode 链接 libling_chat_lib.a），cdylib 供 Android，
-# rlib 供桌面端与 bin 自身。桌面开发只用到 rlib，但 staticlib 会让每次增量构建
-# 都重新归档一个 ~1.4 GB 的 .lib。
-# pnpm ios:build 会临时加回 staticlib 并在结束后恢复；直接调用 tauri ios build
-# 时仍需手动加回，详见 docs/ios-build.md。
-crate-type = ["cdylib", "rlib"]
+# 桌面端与 bin 自身只用 rlib。staticlib 只服务 iOS（Xcode 链接 libling_chat_lib.a），
+# cdylib 只服务 Android（jniLibs 引用 libling_chat_lib.so），留在默认配置里会让每次
+# 增量构建多归档一个 ~1.4 GB 的 .lib 或多链接一份 dll。
+# pnpm ios:build 临时加回 staticlib，pnpm android:* 经 scripts/with-android-cdylib.mjs
+# 临时加回 cdylib，结束后恢复；直接调用 tauri ios/android 命令时需手动加回。
+crate-type = ["rlib"]
 
 [features]
 # 移动端（Android/iOS）构建时必须启用：让 webview 从应用内嵌资产加载前端

@@ -6398,8 +6398,7 @@ dependencies = [
 [[package]]
 name = "ort-sys"
 version = "2.0.0-rc.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d22b0417f1838db5a3ac0b3f98dfe39f6fb73624aa0a27c6bbb5040b9c7db2b"
+source = "git+https://gh-proxy.org/github.com/pykeio/ort?rev=b5e369143b052b631c1772f595a544c0bb96cda5#b5e369143b052b631c1772f595a544c0bb96cda5"
 dependencies = [
  "glob",
  "hmac-sha256",

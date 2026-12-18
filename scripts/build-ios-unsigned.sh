@@ -70,7 +70,7 @@ node - "$CARGO_MANIFEST" <<'NODE'
 const fs = require("node:fs");
 const manifestPath = process.argv[2];
 const manifest = fs.readFileSync(manifestPath, "utf8");
-const desktopTypes = 'crate-type = ["cdylib", "rlib"]';
+const desktopTypes = 'crate-type = ["rlib"]';
 const iosTypes = 'crate-type = ["staticlib", "cdylib", "rlib"]';
 
 if (manifest.includes(desktopTypes)) {
