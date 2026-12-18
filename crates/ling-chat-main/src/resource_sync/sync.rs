@@ -11,8 +11,8 @@ use crate::manifest::DataManifest;
 
 use super::ResourceSyncResult;
 
-/// 首次全量播种：将 `.official/` 下的默认资源目录（`game_data/`、`skills/`）复制到
-/// `data/` 同名目录，以及 `.official/data_manifest.json` 复制到 `data/data_manifest.json`。
+/// 首次播种：仅将 .official/ 中尚不存在的文件复制到 data/，
+/// 不覆盖已有文件，也不删除源文件。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn seed_full_from_official(data_dir: &Path, official_dir: &Path) -> anyhow::Result<()> {
     let manifest_src = official_dir.join("data_manifest.json");
@@ -29,8 +29,8 @@ pub fn seed_full_from_official(data_dir: &Path, official_dir: &Path) -> anyhow::
         info!("Seeded {sub} from {} to {}", src.display(), dst.display());
     }
 
-    // 2. 复制 manifest
-    if manifest_src.exists() {
+    // 2. 复制 manifest（已存在则不覆盖）
+    if manifest_src.exists() && !manifest_dst.exists() {
         std::fs::copy(&manifest_src, &manifest_dst)?;
         info!("Seeded manifest to {}", manifest_dst.display());
     }
@@ -39,8 +39,7 @@ pub fn seed_full_from_official(data_dir: &Path, official_dir: &Path) -> anyhow::
     Ok(())
 }
 
-/// 从 .official/game_data/ 复制用户选中的文件到 data/game_data/，
-/// 更新本地 manifest，最后删除 .official/。
+/// 从 .official/game_data/ 复制用户选中的文件到 data/game_data/，更新本地 manifest。
 pub fn apply_selected_files(
     data_dir: &Path,
     selected_files: &[String],
@@ -107,10 +106,8 @@ pub fn apply_selected_files(
     local_manifest.data_version = official_manifest.data_version;
     local_manifest.save(&local_manifest_path)?;
 
-    // 清理 .official/
-    std::fs::remove_dir_all(&official_dir)?;
     info!(
-        "Synced {} files, .official removed, data_version={}",
+        "Synced {} files, data_version={}",
         synced, local_manifest.data_version
     );
 
@@ -136,7 +133,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<()> {
         let dst_path = dst.join(entry.file_name());
         if file_type.is_dir() {
             copy_dir_recursive(&src_path, &dst_path)?;
-        } else {
+        } else if !dst_path.exists() {
             std::fs::copy(&src_path, &dst_path)?;
         }
     }
