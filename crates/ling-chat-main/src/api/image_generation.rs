@@ -1,7 +1,7 @@
 use crate::ai_service::image_generation::album::{self, AlbumPhoto};
 use crate::ai_service::image_generation::{
     self, GenerateImageRequest, GeneratedImage, ImageGenerationSettings, ImageModelCatalog,
-    ImageProviderInfo,
+    ImageParameters, ImageProviderInfo,
 };
 use image_generation::profiles::{self, ImageProfiles, ProfileChange};
 use serde::Serialize;
@@ -58,8 +58,9 @@ pub async fn generate_image(
     app: AppHandle,
     request: GenerateImageRequest,
     expected_profile_id: Option<String>,
+    parameters: Option<ImageParameters>,
 ) -> Result<GeneratedImage, String> {
-    image_generation::generate(&app, request, expected_profile_id.as_deref())
+    image_generation::generate(&app, request, expected_profile_id.as_deref(), parameters)
         .await
         .map_err(|e| e.to_string())
 }

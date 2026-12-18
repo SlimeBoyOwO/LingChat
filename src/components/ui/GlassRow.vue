@@ -4,7 +4,10 @@
     :class="stack ? 'flex-col' : 'flex-wrap items-center'"
   >
     <div class="min-w-0" :class="{ 'flex-1 basis-60': !stack }">
-      <p class="text-sm font-medium text-(--ink)">{{ title }}</p>
+      <p class="flex items-center gap-1.5 text-sm font-medium text-(--ink)">
+        <span>{{ title }}</span>
+        <slot name="help" />
+      </p>
       <p v-if="desc" class="mt-1 text-xs leading-relaxed text-(--muted)">{{ desc }}</p>
     </div>
     <div class="min-w-0" :class="stack ? 'w-full' : 'shrink-0'">
