@@ -25,7 +25,6 @@
     "core:window:allow-inner-size",
     "opener:default",
     "dialog:allow-open",
-    "screenshots:default",
     "fs:default",
     "dialog:default",
     "notification:default",

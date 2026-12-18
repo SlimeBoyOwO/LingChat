@@ -49,7 +49,6 @@ tauri-plugin-store = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-notification = "2.4"
-tauri-plugin-screenshots = { path = "plugins/tauri-plugin-screenshots" }
 tauri-plugin-android-fs = "28"
 # 开发期 MCP 调试桥：mcp-debug feature 下编译，向外部 MCP 客户端暴露
 # 截图、DOM、IPC 监控等调试能力。不要进发布构建。

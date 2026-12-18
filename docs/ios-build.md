@@ -38,9 +38,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
   `gen/apple` 是本地持久产物（gitignored），工程已存在时会跳过 `ios init`，
   不同步图标会停留在旧版本（实测曾出现 iOS 显示旧版 logo、Android 显示新版蓝猫
   图标的不一致）。若同步时提示目录缺失，先执行 `pnpm run init` 生成图标。
-- 截图插件（`tauri-plugin-screenshots`）依赖的 `xcap` 不支持 iOS，已在插件内打桩：
-  iOS 构建时排除 xcap，所有截图命令返回「不支持」错误（`screenshots:default`
-  权限仍可正常解析，capabilities 无需改动）。
+- 截图用的 `xcap` 不支持 iOS：主 crate 的 `Cargo.toml` 按 target cfg 只在桌面端引入
+  xcap，iOS 构建时截图相关函数打桩返回「不支持」错误。
 
 ## 前置条件（macOS）
 

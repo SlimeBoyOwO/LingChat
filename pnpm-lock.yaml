@@ -248,9 +248,6 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
-      tauri-plugin-screenshots-api:
-        specifier: file:./src-tauri/plugins/tauri-plugin-screenshots
-        version: file:src-tauri/plugins/tauri-plugin-screenshots
       untitled-pixi-live2d-engine:
         specifier: ^1.4.0
         version: 1.4.0(@pixi/sound@6.0.3(pixi.js@8.23.0))(pixi.js@8.23.0)
@@ -1788,9 +1785,6 @@ packages:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
 
-  tauri-plugin-screenshots-api@file:src-tauri/plugins/tauri-plugin-screenshots:
-    resolution: {directory: src-tauri/plugins/tauri-plugin-screenshots, type: directory}
-
   tiny-lru@11.4.7:
     resolution: {integrity: sha512-w/Te7uMUVeH0CR8vZIjr+XiN41V+30lkDdK+NRIDCUYKKuL9VcmaUEmaPISuwGhLlrTGh5yu18lENtR9axSxYw==}
     engines: {node: '>=12'}
@@ -3320,10 +3314,6 @@ snapshots:
   tailwindcss@4.3.5: {}
 
   tapable@2.3.4: {}
-
-  tauri-plugin-screenshots-api@file:src-tauri/plugins/tauri-plugin-screenshots:
-    dependencies:
-      '@tauri-apps/api': 2.12.5
 
   tiny-lru@11.4.7: {}
 

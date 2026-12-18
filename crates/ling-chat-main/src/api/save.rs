@@ -788,38 +788,35 @@ pub async fn save_screenshot(save_id: i32, screenshot_path: String) -> Result<()
     save_screenshot_file(save_id, &screenshot_path).await
 }
 
-#[cfg(target_os = "windows")]
 #[tauri::command]
 pub async fn capture_main_window_screenshot(app: AppHandle) -> Result<String, String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
+    #[cfg(desktop)]
+    {
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| "main window not found".to_string())?;
+        let title = window
+            .title()
+            .map_err(|e| format!("获取窗口标题失败: {}", e))?;
 
-    let hwnd = window
-        .hwnd()
-        .map_err(|e| format!("获取窗口句柄失败: {}", e))?;
+        let image = crate::utils::screen_capture::capture_own_window_by_title(&title)?;
 
-    // HWND.0 → *mut c_void → usize → u32（Windows 句柄是 32 位值）
-    let id = hwnd.0 as usize as u32;
+        let temp_dir = std::env::temp_dir();
+        let temp_path = temp_dir.join(format!("lingchat_screenshot_{}.png", std::process::id()));
+        image
+            .save(&temp_path)
+            .map_err(|e| format!("保存截图失败: {}", e))?;
 
-    let image = tauri_plugin_screenshots::windows::capture_own_window(id)?;
+        tracing::info!(
+            "[capture_main_window_screenshot] Captured → {}",
+            temp_path.display()
+        );
+        Ok(temp_path.to_string_lossy().to_string())
+    }
 
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join(format!("lingchat_screenshot_{}.png", std::process::id()));
-    image
-        .save(&temp_path)
-        .map_err(|e| format!("保存截图失败: {}", e))?;
-
-    tracing::info!(
-        "[capture_main_window_screenshot] Captured → {}",
-        temp_path.display()
-    );
-    Ok(temp_path.to_string_lossy().to_string())
-}
-
-/// 非 Windows 平台的占位实现（该命令始终可注册，但在非 Windows 上返回错误）。
-#[cfg(not(target_os = "windows"))]
-#[tauri::command]
-pub async fn capture_main_window_screenshot(_app: AppHandle) -> Result<String, String> {
-    Err("capture_main_window_screenshot is only available on Windows".to_string())
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("capture_main_window_screenshot is not supported on this platform".to_string())
+    }
 }
