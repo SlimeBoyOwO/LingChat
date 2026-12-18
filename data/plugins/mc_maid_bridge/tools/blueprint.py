@@ -8,7 +8,8 @@
   在沙箱里跑 skill 的 `run-build.mjs` 得到 NBT，再用 `scripts/site-preview.mjs` 拆成施工
   格子并与地形拼成预览，最后用 skill 的预览服务开应用内窗口。构建或校验失败重试一次。
 
-施工格子（`out/cells.json`，坐标相对锚点）这一期只留在工作目录里，下一期再交给 `maid_build`。
+适配脚本把施工格子（相对锚点）随标准输出交回来，这里用 `tools.building.send_build` 发给
+模组 `maid_build`，图纸坐标对准当初选址的那一格地面。
 """
 
 import json
@@ -16,6 +17,7 @@ import json
 from plugin_host import (
     add_prompt_line,
     director_task_start,
+    director_task_status,
     director_task_take,
     open_plugin_view,
     script_run,
@@ -25,8 +27,7 @@ from plugin_host import (
 
 from bridge import ask, ready
 from naming import names, narrate
-from tools.common import LOOK_TIMEOUT_MS
-from tools.context import snapshot
+from tools.building import blueprint, send_build
 from wording import as_int, item_name
 
 KIND = "building"
@@ -41,6 +42,8 @@ LEVEL_LIMITS = {"small": 9, "medium": 17, "large": 33, "custom": 33}
 DEFAULT_LEVEL = "medium"
 MAX_CELLS = 2048
 MAX_ATTEMPTS = 2
+# 这些拒绝原因下图纸会留在模组里，处理好之后可以接着盖，不必重新构思。
+KEEP_BLUEPRINT = ("抱着", "昏迷", "活动范围", "加载")
 
 # 建造区在建筑高度之外往下多留几层：y=BASE-1 是主人指着的那一格地面，再往下给地基。
 BASE = 4
@@ -97,6 +100,28 @@ def plan_building(ctx):
     if error:
         return {"ok": False, "error": error}
 
+    # 已经在构思或正在盖的时候不再接新的：重复投递只会把上一座顶掉
+    maid_name, player_name = names()
+    status = director_task_status()
+    task = status.get("task") if status.get("ok") else None
+    if (
+        isinstance(task, dict)
+        and (task.get("kind") or "").strip() == KIND
+        and (task.get("status") or "").strip() == "running"
+    ):
+        return {"ok": True, "message": f"{maid_name}已经在构思了，等这一轮想完再说。"}
+    state, building = blueprint()
+    if state == "running":
+        return {
+            "ok": True,
+            "message": f"已经有蓝图了，{maid_name}正照着蓝图盖{building}，不用再构思，等这座盖完再说。",
+        }
+    if state == "pending":
+        return {
+            "ok": True,
+            "message": f"已经有{building}的蓝图了，只是还没开工；处理好之后叫她接着盖就行，不用再构思。",
+        }
+
     zone = [scale["width"], scale["height"] + BASE, scale["depth"]]
     site, error = _scan(maid, {"looked": True}, zone)
     if error:
@@ -110,47 +135,46 @@ def plan_building(ctx):
         "anchor": site.get("anchor"),
         "dimension": site.get("dimension") or "",
     }
-    error = _start(plan, site, _inventory(maid))
+    error = _start(plan, site)
     if error:
         return {"ok": False, "error": error}
 
-    maid_name, player_name = names()
     return {
         "ok": True,
         "message": (
-            f"{maid_name}把{player_name}想要的建筑和指着的那片地告诉了导演，蓝图还在设计。"
-            "设计好会弹出预览窗口。"
+            f"{maid_name}把{player_name}想要的建筑和那片地记在心里，正仔细构思怎么盖。"
+            "想好会照着构思开工，也会弹出预览给你看。"
         ),
     }
 
 
 def on_task_done(ctx, payload):
-    """导演任务结束：取 recipe、跑构建、拼预览、开窗口，并写一条旁白。返回旁白文本。"""
-    _, player = names()
+    """导演任务结束：取 recipe、跑构建、拼预览、交给模组施工，并写一条旁白。返回旁白文本。"""
+    maid_name, player = names()
     status = (payload.get("status") or "").strip()
     if status == "failed":
         error = (payload.get("error") or "").strip()
-        return f"［建筑］导演这次没能把{player}要的建筑设计出来：{error or '没有给出原因'}。"
+        return f"［建筑］工具执行失败：{error or '建筑构思没有完成，也没有给出原因'}。"
     if status != "done":
         return ""
 
     taken = director_task_take(task_id=(payload.get("taskId") or "").strip())
     if not taken.get("ok"):
-        return f"［建筑］导演的蓝图没能取到：{taken.get('error') or '原因不明'}。"
+        return f"［建筑］工具执行失败：取不到建筑图纸（{taken.get('error') or '原因不明'}）。"
     plan = taken.get("context")
     recipe = taken.get("result")
     summary = (taken.get("summary") or "").strip()
     if not isinstance(plan, dict) or not isinstance(plan.get("anchor"), dict):
-        return "［建筑］导演交回了蓝图，但找不到当初选好的那片地，没法预览。"
+        return "［建筑］工具执行失败：图纸里找不到当初选好的那片地。"
     if not isinstance(recipe, str) or not recipe.strip():
         return _retry_or_fail(ctx, plan, "", "提交的 recipe 是空的", None)
 
     maid, error = ready(ctx)
     if not maid:
-        return f"［建筑］导演把蓝图设计好了，但现在{error}，没法对照现场预览。"
+        return f"［建筑］工具执行失败：{error}。"
     site, error = _scan(maid, plan["anchor"], plan["zone"])
     if error:
-        return f"［建筑］导演把蓝图设计好了，但重新看那片地时出了问题：{error}。"
+        return f"［建筑］工具执行失败：{error}。"
 
     built = script_run(
         RUN_BUILD,
@@ -178,8 +202,25 @@ def on_task_done(ctx, payload):
     stats = _last_json(adapted.get("stdout"))
     print(f"[mc_maid_bridge] 建筑蓝图已生成：{stats.get('cells')} 格，施工清单在 {adapted.get('workdir')}/out/cells.json")
 
-    text = f"［建筑］导演把蓝图设计好了：{summary or '一座建筑'}"
+    text = f"［建筑］{maid_name}先把要盖的建筑在脑子里仔细过了一遍：{summary or '一座建筑'}"
     text += f"（{as_int(stats.get('cells'), 0)} 块，{_materials_text(stats.get('materials'))}）。"
+    # 先发施工再开预览：预览窗口会抢焦点，单机游戏失焦就可能暂停，而暂停时模组
+    # 不处理任何请求；先开窗口再发建造帧，等于把开工拖到超时。
+    cells = stats.get("build")
+    if not isinstance(cells, list) or not cells:
+        return text + f"施工清单是空的，{maid_name}没有开工。"
+    frame, error = send_build(
+        maid, _short_name(summary), site.get("anchor") or plan["anchor"], cells
+    )
+    if error:
+        text += f"{maid_name}没能开工：{error}。"
+        if any(word in error for word in KEEP_BLUEPRINT):
+            text += "图纸先留在她那儿，处理好之后叫她接着盖就能开工。"
+    elif frame.get("resumed"):
+        text += f"{maid_name}回到之前没盖完的工地接着盖了。"
+    else:
+        text += f"{maid_name}照着构思开工了，盖好了或者卡住会开口。"
+
     preview = (adapted.get("files") or {}).get("out/preview.nbt")
     error = _open_preview(preview, summary)
     if error:
@@ -189,13 +230,13 @@ def on_task_done(ctx, payload):
     return text
 
 
-def _start(plan, site, inventory, problem="", recipe=""):
+def _start(plan, site, problem="", recipe=""):
     """投递一次导演任务。返回错误说明，成功时为空串。"""
     result = director_task_start(
         KIND,
         {
             "system_prompt": _system_prompt(plan),
-            "prompt": _request_prompt(plan, site, inventory, problem, recipe),
+            "prompt": _request_prompt(plan, site, problem, recipe),
             "include_recent": True,
             "tier": "advanced",
             "skills": [SKILL],
@@ -204,7 +245,7 @@ def _start(plan, site, inventory, problem="", recipe=""):
         },
     )
     if not result.get("ok"):
-        return result.get("error") or "导演任务没能开始"
+        return result.get("error") or "建筑构思没能开始"
     return ""
 
 
@@ -213,21 +254,19 @@ def _retry_or_fail(ctx, plan, recipe, problem, site):
     attempt = as_int(plan.get("attempt"), 1)
     print(f"[mc_maid_bridge] 建筑 recipe 第 {attempt} 次没通过：{problem[:300]}")
     if attempt >= MAX_ATTEMPTS:
-        return f"［建筑］导演改了一次还是没能画出能用的蓝图：{problem[:200]}。"
+        return f"［建筑］工具执行失败：这样构思了两次还是没能得到能用的图纸（{problem[:200]}）。"
     if site is None:
         maid, error = ready(ctx)
         if not maid:
-            return f"［建筑］导演的蓝图有问题，但现在{error}，没法让导演重画。"
+            return f"［建筑］工具执行失败：{error}。"
         site, error = _scan(maid, plan["anchor"], plan["zone"])
         if error:
-            return f"［建筑］导演的蓝图有问题，重新看那片地时又出了问题：{error}。"
-    else:
-        maid, _ = ready(ctx)
+            return f"［建筑］工具执行失败：{error}。"
     retry = dict(plan)
     retry["attempt"] = attempt + 1
-    error = _start(retry, site, _inventory(maid) if maid else [], problem, recipe)
+    error = _start(retry, site, problem, recipe)
     if error:
-        return f"［建筑］导演的蓝图有问题，想让导演重画时没能开始：{error}。"
+        return f"［建筑］工具执行失败：重新构思时没能开始（{error}）。"
     return ""
 
 
@@ -391,26 +430,6 @@ def _site_text(plan, site):
     return "\n".join(parts)
 
 
-def _inventory(maid):
-    """她背包里有什么，给导演挑材料用；查不到就当没有。"""
-    data, error = snapshot(maid, LOOK_TIMEOUT_MS, "query", "brief")
-    if error or not isinstance(data, dict):
-        return []
-    items = data.get("backpack")
-    return items[:36] if isinstance(items, list) else []
-
-
-def _inventory_text(items):
-    listed = []
-    for one in items or []:
-        if not isinstance(one, dict):
-            continue
-        raw = (one.get("item") or "").strip()
-        if raw:
-            listed.append(f"{raw}×{as_int(one.get('count'), 1)}")
-    return "、".join(listed) if listed else "没有材料"
-
-
 def _system_prompt(plan):
     zone = plan["zone"]
     scale = plan["scale"]
@@ -431,7 +450,7 @@ def _system_prompt(plan):
         f"- 规模 {scale['level']}：建筑本身不超过 {scale['width']}×{scale['height']}×{scale['depth']}（宽×高×深）。\n"
         f"- 全部非空气方块不超过 {MAX_CELLS} 块；墙与屋顶做空心，少用大块实心体。\n"
         "- 只用原版方块；不要用岩浆、火、TNT、命令方块这类危险或非生存方块。\n"
-        "- 尽量用她背包里已有的方块；不够时照样设计，施工时再补料。\n"
+        "- 材料不用考虑她的背包，按建筑本身需要挑方块。\n"
         "\n"
         "【流程】\n"
         "1. 需要查 helper 细节时用 skill_read 读 references/recipe-api.md；不要读 default-pack-block-states.md。\n"
@@ -440,8 +459,8 @@ def _system_prompt(plan):
     )
 
 
-def _request_prompt(plan, site, inventory, problem, recipe):
-    """本次任务的用户消息：愿望、规模、现场与背包；重试时附上一版的问题。最近对话由宿主追加。"""
+def _request_prompt(plan, site, problem, recipe):
+    """本次任务的用户消息：愿望、规模与现场；重试时附上一版的问题。最近对话由宿主追加。"""
     zone = plan["zone"]
     scale = plan["scale"]
     parts = [
@@ -449,7 +468,6 @@ def _request_prompt(plan, site, inventory, problem, recipe):
         f"【规模】\n{scale['level']}，建筑不超过 {scale['width']}×{scale['height']}×{scale['depth']}；"
         f"建造区 [{zone[0]}, {zone[1]}, {zone[2]}]。",
         _site_text(plan, site),
-        f"【她的背包】\n{_inventory_text(inventory)}",
     ]
     if problem:
         parts.append(f"【上一版的问题】\n{problem[:2000]}")
@@ -510,6 +528,17 @@ def _last_json(stdout):
             if isinstance(value, dict):
                 return value
     return {}
+
+
+def _short_name(summary):
+    """导演摘要的第一句当建筑名：施工旁白会把它夹在句子里，带逗号读着别扭。"""
+    name = (summary or "").strip()
+    for mark in ("，", "。", "；", ",", ";", "."):
+        cut = name.find(mark)
+        if cut > 0:
+            name = name[:cut].strip()
+            break
+    return name[:40] or "刚构思好的建筑"
 
 
 def _materials_text(materials):

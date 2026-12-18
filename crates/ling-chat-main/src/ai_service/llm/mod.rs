@@ -242,6 +242,19 @@ impl Drop for StreamRecorder {
     }
 }
 
+/// 请求失败后的重试间隔；用完最后一次仍失败就原样返回错误。
+const RETRY_DELAYS_MS: [u64; 10] = [
+    1_000, 1_000, 1_000, 3_000, 5_000, 30_000, 30_000, 30_000, 60_000, 60_000,
+];
+
+/// 本次失败对应的等待时间；不可重试或次数已用完时返回 None。
+fn retry_delay(attempt: usize, err: &anyhow::Error) -> Option<Duration> {
+    if attempt >= RETRY_DELAYS_MS.len() || !error::is_retryable(err) {
+        return None;
+    }
+    Some(Duration::from_millis(RETRY_DELAYS_MS[attempt]))
+}
+
 /// LLM 客户端：薄包装，把协议细节委托给内部的 `LlmProvider`。
 pub struct LlmClient {
     cfg: LlmConfig,
@@ -290,7 +303,21 @@ impl LlmClient {
         } else {
             Value::Null
         };
-        let result = self.provider.complete(&self.http, messages, tag).await;
+        let mut attempt = 0usize;
+        let result = loop {
+            match self.provider.complete(&self.http, messages, tag).await {
+                Ok(text) => break Ok(text),
+                Err(err) => match retry_delay(attempt, &err) {
+                    Some(delay) => {
+                        attempt += 1;
+                        let delay_ms = delay.as_millis();
+                        tracing::warn!(attempt, delay_ms, error = %err, "LLM 请求失败，等待后重试");
+                        tokio::time::sleep(delay).await;
+                    },
+                    None => break Err(err),
+                },
+            }
+        };
         if let Some(call) = &call {
             let response = match &result {
                 Ok(text) => json!({ "content": text }),
@@ -337,17 +364,38 @@ impl LlmClient {
         } else {
             Value::Null
         };
-        let mut inner = match tools {
-            Some((definitions, tool_choice)) => {
-                self.provider
-                    .complete_stream_with_tools(&self.http, messages, definitions, tool_choice, tag)
-                    .await?
-            },
-            None => {
-                self.provider
-                    .complete_stream(&self.http, messages, tag)
-                    .await?
-            },
+        let mut attempt = 0usize;
+        let mut inner = loop {
+            let result = match tools {
+                Some((definitions, tool_choice)) => {
+                    self.provider
+                        .complete_stream_with_tools(
+                            &self.http,
+                            messages,
+                            definitions,
+                            tool_choice,
+                            tag,
+                        )
+                        .await
+                },
+                None => {
+                    self.provider
+                        .complete_stream(&self.http, messages, tag)
+                        .await
+                },
+            };
+            match result {
+                Ok(stream) => break stream,
+                Err(err) => match retry_delay(attempt, &err) {
+                    Some(delay) => {
+                        attempt += 1;
+                        let delay_ms = delay.as_millis();
+                        tracing::warn!(attempt, delay_ms, error = %err, "LLM 流式请求失败，等待后重试");
+                        tokio::time::sleep(delay).await;
+                    },
+                    None => return Err(err),
+                },
+            }
         };
         let timeout_secs = self.cfg.timeout_secs;
         let idle_timeout = Duration::from_secs(timeout_secs);
@@ -404,10 +452,25 @@ impl LlmClient {
         } else {
             Value::Null
         };
-        let result = self
-            .provider
-            .complete_with_tools(&self.http, messages, tools, tool_choice, tag)
-            .await;
+        let mut attempt = 0usize;
+        let result = loop {
+            match self
+                .provider
+                .complete_with_tools(&self.http, messages, tools, tool_choice, tag)
+                .await
+            {
+                Ok(response) => break Ok(response),
+                Err(err) => match retry_delay(attempt, &err) {
+                    Some(delay) => {
+                        attempt += 1;
+                        let delay_ms = delay.as_millis();
+                        tracing::warn!(attempt, delay_ms, error = %err, "LLM 工具调用失败，等待后重试");
+                        tokio::time::sleep(delay).await;
+                    },
+                    None => break Err(err),
+                },
+            }
+        };
         if let Some(call) = &call {
             let response = match &result {
                 Ok(resp) => json!({

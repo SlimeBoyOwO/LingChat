@@ -76,6 +76,10 @@ pub enum EffectOrigin {
     ManualWeather,
     /// 聊天模型调用工具
     Ai,
+    /// 导演设置粒子层
+    AiParticle,
+    /// 导演设置天气层
+    AiWeather,
     /// 天气自动同步
     Weather,
 }
@@ -87,35 +91,47 @@ fn is_clearing_effect(effect: &str) -> bool {
 
 /// 应用粒子特效。
 ///
-/// 落在哪一层由特效名决定：天气名进 `weather_effect`，其余进 `background_effect`，
-/// 与前端按注册表分流的规则一致。清空按来源清对应的层：AI 清两层，设置页与天气同步
-/// 只清自己那一层。payload 字段保持各来源原样，前端按字段分流。
+/// 落在哪一层由来源决定：AiParticle/AiWeather 只动各自的层；其余按特效名分流，
+/// 天气名进 `weather_effect`，其余进 `background_effect`。清空按来源清对应的层：
+/// Ai 清两层，设置页与天气同步只清自己那一层。payload 字段保持各来源原样，前端按字段分流。
 pub async fn apply_effect(
     app: &AppHandle,
     origin: EffectOrigin,
     effect: &str,
     duration: Option<f64>,
 ) {
+    let clearing = is_clearing_effect(effect);
     {
         let gs = game_status_handle(app).await;
         let mut gs = gs.lock().await;
-        if is_weather_effect(effect) {
-            gs.weather_effect = effect.to_string();
-        } else if is_clearing_effect(effect) {
-            match origin {
-                // 前端收到 AI 的清空会同时清两层，后端保持一致
-                EffectOrigin::Ai => {
-                    gs.background_effect = "none".to_string();
-                    gs.weather_effect = "None".to_string();
-                },
-                // 设置页的「无特效」只作用于各自的层
-                EffectOrigin::Manual => gs.background_effect = effect.to_string(),
-                EffectOrigin::ManualWeather | EffectOrigin::Weather => {
-                    gs.weather_effect = effect.to_string()
-                },
-            }
-        } else {
-            gs.background_effect = effect.to_string();
+        match origin {
+            EffectOrigin::AiParticle => {
+                gs.background_effect = if clearing { "None" } else { effect }.to_string();
+            },
+            EffectOrigin::AiWeather => {
+                gs.weather_effect = if clearing { "None" } else { effect }.to_string();
+            },
+            _ => {
+                if is_weather_effect(effect) {
+                    gs.weather_effect = effect.to_string();
+                } else if clearing {
+                    match origin {
+                        // 前端收到 AI 的清空会同时清两层，后端保持一致
+                        EffectOrigin::Ai => {
+                            gs.background_effect = "None".to_string();
+                            gs.weather_effect = "None".to_string();
+                        },
+                        // 设置页的「无特效」只作用于各自的层
+                        EffectOrigin::Manual => gs.background_effect = effect.to_string(),
+                        EffectOrigin::ManualWeather | EffectOrigin::Weather => {
+                            gs.weather_effect = effect.to_string()
+                        },
+                        EffectOrigin::AiParticle | EffectOrigin::AiWeather => unreachable!(),
+                    }
+                } else {
+                    gs.background_effect = effect.to_string();
+                }
+            },
         }
     }
 
@@ -129,6 +145,20 @@ pub async fn apply_effect(
             "type": "ambient_effect",
             "effect": effect,
             "duration": duration,
+        }),
+        EffectOrigin::AiParticle => serde_json::json!({
+            "type": "ambient_effect",
+            "effect": effect,
+            "duration": duration,
+            "layer": "particle",
+            "source": "ai",
+        }),
+        EffectOrigin::AiWeather => serde_json::json!({
+            "type": "ambient_effect",
+            "effect": effect,
+            "duration": duration,
+            "layer": "weather",
+            "source": "ai",
         }),
         // 带 layer 的广播只改天气层，不动氛围层
         EffectOrigin::ManualWeather => serde_json::json!({

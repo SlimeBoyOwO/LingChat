@@ -1,4 +1,4 @@
-//! 事件 schema —— 17 种事件及其全部字段的单一真相源。
+//! 事件 schema —— 18 种事件及其全部字段的单一真相源。
 //!
 //! 在这之前，同一份 schema 散落在三处：Rust 的 16 个 handler、前端
 //! `src/types/script.ts` 的运行时 payload 类型、原型编辑器的 `constants/events.ts`。
@@ -21,6 +21,7 @@
 use serde::Serialize;
 
 use super::events::background_effect_event::KNOWN_EFFECTS;
+use super::events::known_effects::WEATHER_EFFECTS;
 
 /// 字段该用什么控件渲染。
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -157,7 +158,7 @@ pub struct EventSpec {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptSchema {
-    /// 17 种事件
+    /// 18 种事件
     pub events: Vec<EventSpec>,
     /// 所有事件共有的字段（触发条件 / 事件间隔）
     pub common_fields: Vec<FieldSpec>,
@@ -216,6 +217,12 @@ fn emotion_field() -> FieldSpec {
 fn effect_options() -> Vec<String> {
     let mut v = vec!["None".to_string()];
     v.extend(KNOWN_EFFECTS.iter().map(|s| s.to_string()));
+    v
+}
+
+fn weather_effect_options() -> Vec<String> {
+    let mut v = vec!["None".to_string()];
+    v.extend(WEATHER_EFFECTS.iter().map(|s| s.to_string()));
     v
 }
 
@@ -394,6 +401,16 @@ pub fn build_schema() -> ScriptSchema {
                 .required()
                 .options(effect_options())
                 .hint("从下拉里选；选「无特效」会清空当前特效")],
+        },
+        EventSpec {
+            type_key: "weather",
+            label: "天气",
+            category: "演出",
+            color: "#38bdf8",
+            fields: vec![FieldSpec::new("effect", "天气", FieldKind::Select)
+                .required()
+                .options(weather_effect_options())
+                .hint("从下拉里选；选「无特效」会清空当前天气")],
         },
         EventSpec {
             type_key: "present_pic",

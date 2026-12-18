@@ -103,16 +103,25 @@ pub async fn run_tool_agent(
     };
     let rounds = task.max_rounds.max(1);
 
+    // 空回复（既没有正文也没有工具调用）多半是上游偶发，重问一次再收手。
+    let mut blank_retried = false;
     for round in 0..rounds {
         let response = llm
             .complete_with_tools(&messages, &definitions, Some("auto"))
             .await
             .map_err(|e| anyhow!("LLM 调用失败: {}", e))?;
 
-        if let Some(text) = response.content {
-            output.text = text;
+        let content = response.content.unwrap_or_default();
+        let blank = content.trim().is_empty();
+        if !blank {
+            output.text = content;
         }
         let Some(calls) = response.tool_calls.filter(|calls| !calls.is_empty()) else {
+            if blank && !blank_retried && round + 1 < rounds {
+                blank_retried = true;
+                tracing::warn!("工具智能体收到空回复，重试一次");
+                continue;
+            }
             break;
         };
 

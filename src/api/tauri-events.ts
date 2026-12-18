@@ -447,6 +447,10 @@ export function initializeTauriEventListeners() {
     eventQueue.addEvent(asEvent(event.payload, { type: "background_effect", defaultDuration: 0 }));
   });
 
+  listen("script:weather", (event) => {
+    eventQueue.addEvent(asEvent(event.payload, { type: "weather", defaultDuration: 0 }));
+  });
+
   listen("script:music", (event) => {
     eventQueue.addEvent(asEvent(event.payload, { type: "music", defaultDuration: 0 }));
   });
@@ -552,7 +556,14 @@ export function initializeTauriEventListeners() {
       return;
     }
     if (payload.layer === "weather") {
+      if (payload.source === "ai") {
+        setWeatherAutoSync(false).catch((e) => console.warn("setWeatherAutoSync 失败:", e));
+      }
       settings.setWeatherEffect(payload.effect);
+      return;
+    }
+    if (payload.layer === "particle") {
+      settings.setBackgroundEffect(payload.effect);
       return;
     }
     // AI 动了天气层 → 天气同步自动关闭；none 清除两层

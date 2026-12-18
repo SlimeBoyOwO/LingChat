@@ -125,6 +125,19 @@ export const getDirectorContext = (rebuild = false) =>
 /** 工具调用历史（筛 assistant.tool_calls 与 tool 结果消息）。 */
 export const getDirectorToolHistory = () => invoke<DirectorMessage[]>("director_get_tool_history");
 
+/** 导演设置：当前工具轮次上限与可设范围。 */
+export interface DirectorSettings {
+  toolRounds: number;
+  min: number;
+  max: number;
+  default: number;
+}
+
+export const getDirectorSettings = () => invoke<DirectorSettings>("director_get_settings");
+
+export const setDirectorToolRounds = (rounds: number) =>
+  invoke<void>("director_set_tool_rounds", { rounds });
+
 // ============================================================
 // 摄影 Agent
 // ============================================================

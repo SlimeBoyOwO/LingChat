@@ -8,6 +8,9 @@ const MAX_PERSISTED_TOOL_RESULT_CHARS: usize = 32_000;
 const MAX_PERSISTED_SINGLE_TOOL_RESULT_CHARS: usize = 12_000;
 const TOOL_RESULT_TRUNCATION_MARKER: &str = "\n...[工具结果过长，长期记忆已截断]";
 
+/// 工具轮数用满、收掉工具定义后的收尾提示：明确告知模型已无可用工具。
+const FINAL_SYNTHESIS_TEXT: &str = "工具调用已达到本轮上限。请停止调用工具，基于已有工具结果直接给出最终答复；如仍有未完成事项，请明确说明。";
+
 /// 收尾轮只返回工具调用、没有任何正文时的补救提示：明确调用未执行、已无工具可用，
 /// 要求直接输出正文，避免整条回复落空触发前端报错。
 const FINAL_SYNTHESIS_RETRY_PROMPT: &str = "你刚才尝试调用的工具未被执行：当前已没有可用工具。请不要再尝试调用工具，直接基于已完成的工具结果，用正文给出最终答复；如仍有未完成事项，请明确说明。";
@@ -73,9 +76,7 @@ pub(super) fn attach_final_synthesis(
     mode: ReplyLengthMode,
     spoken: usize,
 ) {
-    let mut text = String::from(
-        "工具调用已达到本轮上限。请停止调用工具，基于已有工具结果直接给出最终答复；如仍有未完成事项，请明确说明。",
-    );
+    let mut text = String::from(FINAL_SYNTHESIS_TEXT);
     if let Some(budget) = mode.tool_turn_budget() {
         let left = budget.saturating_sub(spoken);
         if left == 0 {
@@ -89,8 +90,17 @@ pub(super) fn attach_final_synthesis(
     attach_tool_note(messages, "final_synthesis", serde_json::Value::String(text));
 }
 
+/// 不带台词额度的通用收尾提示，供复用核心的其他调用方使用。
+pub(crate) fn attach_final_synthesis_plain(messages: &mut [LlmMessage]) {
+    attach_tool_note(
+        messages,
+        "final_synthesis",
+        serde_json::Value::String(FINAL_SYNTHESIS_TEXT.to_string()),
+    );
+}
+
 /// 收尾轮仍只给工具调用时的补救提示。
-pub(super) fn attach_final_synthesis_retry(messages: &mut [LlmMessage]) {
+pub(crate) fn attach_final_synthesis_retry(messages: &mut [LlmMessage]) {
     attach_tool_note(
         messages,
         "final_synthesis",

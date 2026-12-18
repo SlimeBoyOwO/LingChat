@@ -64,6 +64,8 @@ wasmtime-wasi-io = { version = "51.0.1", default-features = false, features = ["
 [patch.crates-io]
 esaxx-rs = { path = "src-tauri/patches/esaxx-rs" }
 jpreprocess-naist-jdic = { git = "https://gh-proxy.org/github.com/shadow01a/jpreprocess", branch = "main" }
+# ort-sys 2.0.0-rc.15 加 b5e36914 修复（#673：不存在的 dylib 目标路径不再触发 rerun-if-changed），rc.16 发版后移除
+ort-sys = { git = "https://gh-proxy.org/github.com/pykeio/ort", rev = "b5e369143b052b631c1772f595a544c0bb96cda5" }
 
 # 依赖不生成调试符号。proc-macro 每次指纹变化都要重编，PDB 体积大且无需单步调试。
 [profile.dev.build-override]

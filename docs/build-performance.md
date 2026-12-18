@@ -125,12 +125,12 @@
 
 ## 4. 各项改动的原理
 
-### 4.1 `crate-type` 去掉 `staticlib`
+### 4.1 `crate-type` 只保留 `rlib`
 
 ```toml
 [lib]
 name = "ling_chat_lib"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 ```
 
 三种 crate-type 的用途：`staticlib` → iOS（Xcode 链接 `libling_chat_lib.a`）；
@@ -138,12 +138,14 @@ crate-type = ["cdylib", "rlib"]
 
 Cargo **不支持**按 target 条件化 `[lib] crate-type`
 （实测 `cargo metadata --config 'lib.crate-type=["rlib"]'` 会被静默忽略，cargo 1.96.1）。
-所以要么三件套全带上（桌面端白白多写一个 1.3 GB 归档 + 一次 cdylib 链接），
-要么去掉暂时用不到的。因为 iOS 当前不构建（`build-ios.yml` 是 `workflow_dispatch`
-手动触发，不在 push/PR 上跑），选择先摘掉 `staticlib`。
+所以要么全带上（桌面端白白多写一个 1.3 GB 归档 + 一次 cdylib 链接），要么只留 `rlib`。
 
-> ⚠️ **手动 iOS 构建前必须把 `"staticlib"` 加回**，详见 `docs/ios-build.md` 的
-> 「构建前必读」。
+- `staticlib`：`scripts/build-ios-unsigned.sh` 在 iOS 构建期间临时加回，结束后恢复。
+- `cdylib`：`scripts/with-android-cdylib.mjs` 包住 `pnpm android:dev` / `android:build` /
+  `android:devbuild`，期间临时加回，结束后恢复。
+
+> ⚠️ **手动 iOS/Android 构建前必须手动把 `"staticlib"` / `"cdylib"` 加回**，
+> 详见 `docs/ios-build.md`、`docs/android/migration.md`。
 
 ### 4.2 依赖与 proc-macro 不生成调试符号
 
@@ -280,7 +282,11 @@ Get-Process rust-analyzer | Select-Object Id,@{n='GB';e={[math]::Round($_.Workin
   `tokenizers`、`esaxx-rs`、`jpreprocess`/`lindera` 词典链和 `ort/directml`。但成本是给
   21 个 `#[tauri::command]`、`app/setup/*` 装配、`ai_service/types.rs` 的
   `Role.voice_maker` 字段全部加 `cfg`，属于要碰业务代码的改动。
-- **桌面构建去掉 `cdylib`**：Cargo 不支持按 target 条件化 crate-type，只能用脚本在构建前
-  改写 manifest（工作区会变脏、有忘记切回的风险）。仅当链接仍是主要瓶颈时才值得做。
 - **固定 `CARGO_TARGET_DIR`**：本次排查确认 IDE 与 CLI 用的是同一个 target 目录，
   不存在缓存不共享的问题，故不需要。
+
+**2026-12 补充**：桌面端 `cdylib` 已按 §4.1 的方案移除（Android 构建脚本临时加回）。
+另排查发现 rust 1.100 的产物布局不再生成 `target/debug/deps`，而 ort-sys rc.15 的
+`copy-dylibs` 构建脚本对不存在的 `deps/DirectML.dll` 也输出 `rerun-if-changed`，
+导致每次 cargo 调用都连锁重编整个工作区；已在仓库根 `[patch.crates-io]` 将 ort-sys
+钉到上游修复提交 `b5e36914`，待 rc.16 发版后移除。

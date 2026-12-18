@@ -18,6 +18,7 @@ use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 use super::events::background_effect_event::KNOWN_EFFECTS;
+use super::events::known_effects::WEATHER_EFFECTS;
 use super::utils::media::{MediaType, NONE_SENTINEL, resolve_script_media};
 use super::utils::script_function::parse_variable_action;
 
@@ -535,6 +536,43 @@ pub fn validate(
                                     i,
                                     format!(
                                         "特效「{}」不是内置特效，引擎会清空当前特效。可从编辑器的特效下拉里选已支持的项",
+                                        effect
+                                    ),
+                                )
+                                .with_field("effect"),
+                            ),
+                        }
+                    }
+                },
+                "weather" => {
+                    let effect = obj.get("effect").and_then(|v| v.as_str()).unwrap_or("");
+                    let clearing = effect.is_empty() || effect.eq_ignore_ascii_case("none");
+                    if !clearing && !WEATHER_EFFECTS.contains(&effect) {
+                        let hint = WEATHER_EFFECTS
+                            .iter()
+                            .find(|k| k.eq_ignore_ascii_case(effect));
+                        match hint {
+                            Some(correct) => diags.push(
+                                Diagnostic::event(
+                                    Severity::Info,
+                                    "effect.case",
+                                    cid,
+                                    i,
+                                    format!(
+                                        "天气「{}」大小写不对；在编辑器打开本章节时会自动纠正为「{}」",
+                                        effect, correct
+                                    ),
+                                )
+                                .with_field("effect"),
+                            ),
+                            None => diags.push(
+                                Diagnostic::event(
+                                    Severity::Warn,
+                                    "effect.unknown",
+                                    cid,
+                                    i,
+                                    format!(
+                                        "天气「{}」不是内置天气特效，应清空当前天气。可从编辑器的下拉里选已支持的项",
                                         effect
                                     ),
                                 )

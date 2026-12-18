@@ -17,10 +17,49 @@ use crate::ai_service::game_system::player_identity::{
 use crate::ai_service::tools::agent::{AgentOutput, AgentTask};
 use crate::ai_service::tools::builtin::god_agent::SELECT_NEXT_SPEAKER;
 use crate::ai_service::types::GameLine;
+use crate::config::keys;
+use crate::utils::settings;
 
 use crate::ai_service::god_agent::core::{
     GodAgentCore, PeerMember, PeerNote, peer_notes, tail_lines,
 };
+
+// ============================================================
+// 配置
+// ============================================================
+
+/// 选人运行配置。触发时现读，保存设置后下一轮即生效。
+#[derive(Debug, Clone, Copy)]
+pub struct SpeakerConfig {
+    /// 连续 NPC 发言轮数上限（超过后强制返回玩家）。
+    pub max_consecutive_npc: usize,
+}
+
+impl Default for SpeakerConfig {
+    fn default() -> Self {
+        Self {
+            max_consecutive_npc: Self::DEFAULT_MAX_CONSECUTIVE_NPC,
+        }
+    }
+}
+
+impl SpeakerConfig {
+    pub const DEFAULT_MAX_CONSECUTIVE_NPC: usize = 3;
+
+    pub fn load(app: &AppHandle) -> Self {
+        let max_consecutive_npc = settings::read_usize(app, keys::GOD_AGENT_MAX_CONSECUTIVE_NPC)
+            .unwrap_or(Self::DEFAULT_MAX_CONSECUTIVE_NPC)
+            .max(1);
+        Self {
+            max_consecutive_npc,
+        }
+    }
+
+    /// 连续 NPC 发言轮数是否仍在配置上限内。
+    pub fn within_budget(&self, consecutive_npc_rounds: usize) -> bool {
+        consecutive_npc_rounds < self.max_consecutive_npc
+    }
+}
 
 // ============================================================
 // 状态快照

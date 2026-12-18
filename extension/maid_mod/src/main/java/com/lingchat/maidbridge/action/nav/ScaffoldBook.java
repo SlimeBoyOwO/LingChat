@@ -55,13 +55,12 @@ public final class ScaffoldBook {
         return blocks.containsKey(maid.blockPosition().below());
     }
 
-    /** 垫脚用的方块：优先她自己背着的整方块；测试模式背包空着时借一块圆石。 */
+    /** 垫脚用的方块：扣料时用她自己背着的整方块，不扣料时直接借圆石。 */
     public static Item item(EntityMaid maid, boolean consumeMaterials) {
-        Item carried = MaidInventory.scaffoldBlock(maid);
-        if (carried != null) {
-            return carried;
+        if (!consumeMaterials) {
+            return Blocks.COBBLESTONE.asItem();
         }
-        return consumeMaterials ? null : Blocks.COBBLESTONE.asItem();
+        return MaidInventory.scaffoldBlock(maid);
     }
 
     /** 放一块垫脚方块：扣料、记账，她走开后由 {@link #clean} 拆掉。 */

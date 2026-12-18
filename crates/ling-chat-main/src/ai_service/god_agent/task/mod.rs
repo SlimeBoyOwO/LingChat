@@ -29,7 +29,7 @@ use crate::ai_service::types::{GameLine, ToolDefinition};
 use crate::db::entities::line::LineAttribute;
 
 /// 单次导演任务的总时限。超时只通知失败，不自动重试。
-pub const TASK_TIMEOUT: Duration = Duration::from_secs(300);
+pub const TASK_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// 任务说明的字符上限。
 const SYSTEM_CHAR_LIMIT: usize = 8_000;

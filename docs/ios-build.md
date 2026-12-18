@@ -5,9 +5,10 @@
 
 ## iOS 静态库配置
 
-`src-tauri/Cargo.toml` 的 `[lib] crate-type` 默认是 `["cdylib", "rlib"]`，
-**不含 iOS 需要的 `staticlib`**。原因是桌面端每次增量构建都会重新归档一个
-约 1.4 GB 的 `ling_chat_lib.lib`，而桌面开发完全用不到它（见该文件内的注释）。
+`src-tauri/Cargo.toml` 的 `[lib] crate-type` 默认只有 `["rlib"]`，
+**不含 iOS 需要的 `staticlib`**（也不含 Android 需要的 `cdylib`）。原因是桌面端
+每次增量构建都会重新归档一个约 1.4 GB 的 `ling_chat_lib.lib` 或多链接一份 dll，
+而桌面开发完全用不到它们（见该文件内的注释）。
 
 Xcode 链接的是静态库 `libling_chat_lib.a`。运行 `pnpm run ios:build` 时，脚本会
 临时将 `crate-type` 改为：
@@ -18,7 +19,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 构建结束或失败后，脚本会恢复原始 `Cargo.toml`。CI 也调用此脚本，无需手动修改。
 若直接运行 `pnpm tauri ios build --no-sign`，则需要先手动添加 `staticlib`，
-完成后再恢复 `["cdylib", "rlib"]`；遗漏时 Xcode 会报找不到 `libling_chat_lib.a`。
+完成后再恢复 `["rlib"]`；遗漏时 Xcode 会报找不到 `libling_chat_lib.a`。
 
 ## 现状
 

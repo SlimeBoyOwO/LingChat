@@ -46,7 +46,6 @@ class BuildRulesTest {
     void failureCodesKeepWireFormat() {
         assertEquals("blocked", BuildRules.Failure.OCCUPIED.code);
         assertEquals("blocked_by_entity", BuildRules.Failure.BLOCKED_BY_ENTITY.code);
-        assertEquals("short_of_material", BuildRules.Failure.SHORT_OF_MATERIAL.code);
     }
 
     @Test
@@ -143,47 +142,46 @@ class BuildRulesTest {
 
     private static BuildRules.Situation situation(
             boolean matches, boolean liquid, boolean occupied, boolean canDestroy,
-            boolean hasMaterial, boolean entityHere, boolean selfHere) {
+            boolean entityHere, boolean selfHere) {
         return new BuildRules.Situation(matches, liquid, occupied, canDestroy,
-                hasMaterial, entityHere, selfHere);
+                entityHere, selfHere);
     }
 
     private static BuildRules.Situation clear() {
-        return situation(false, false, false, false, true, false, false);
+        return situation(false, false, false, false, false, false);
     }
 
     @Test
     void finishedCellWinsOverEverything() {
         assertEquals(BuildRules.Verdict.DONE,
-                BuildRules.verdict(situation(true, true, true, false, false, true, true)));
+                BuildRules.verdict(situation(true, true, true, false, true, true)));
     }
 
     @Test
-    void liquidIsNeverBuilt() {
+    void liquidIsForcePlaced() {
+        // 液体优先于占用与站位判断：施工端会直接把方块顶进去
         assertEquals(BuildRules.Verdict.LIQUID,
-                BuildRules.verdict(situation(false, true, false, true, true, true, true)));
+                BuildRules.verdict(situation(false, true, false, true, true, true)));
     }
 
     @Test
     void occupiedCellIsDugOrLeftAlone() {
         assertEquals(BuildRules.Verdict.DIG,
-                BuildRules.verdict(situation(false, false, true, true, true, false, false)));
+                BuildRules.verdict(situation(false, false, true, true, false, false)));
         assertEquals(BuildRules.Verdict.DIG_BLOCKED,
-                BuildRules.verdict(situation(false, false, true, false, true, false, false)));
+                BuildRules.verdict(situation(false, false, true, false, false, false)));
     }
 
     @Test
-    void materialComesBeforeEntities() {
-        assertEquals(BuildRules.Verdict.MISSING,
-                BuildRules.verdict(situation(false, false, false, false, false, true, true)));
+    void entityComesBeforeSelf() {
         assertEquals(BuildRules.Verdict.HELD_BY_ENTITY,
-                BuildRules.verdict(situation(false, false, false, false, true, true, true)));
+                BuildRules.verdict(situation(false, false, false, false, true, true)));
     }
 
     @Test
     void sheMovesOutBeforePlacing() {
         assertEquals(BuildRules.Verdict.SELF_INSIDE,
-                BuildRules.verdict(situation(false, false, false, false, true, false, true)));
+                BuildRules.verdict(situation(false, false, false, false, false, true)));
     }
 
     @Test

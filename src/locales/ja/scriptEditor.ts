@@ -99,6 +99,7 @@ export default {
       modifyCharacter: "キャラクターの調整",
       background: "背景",
       backgroundEffect: "背景エフェクト",
+      weather: "天気",
       presentPic: "イラスト",
       music: "BGM",
       sound: "効果音",

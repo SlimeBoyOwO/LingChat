@@ -4,17 +4,15 @@
 //! 切歌不直接改状态，而是广播 `smart-music:agent-pick`，由前端智能音乐控制器按 Agent
 //! 优先级接管；智能音乐关闭或剧本中则直接切换。
 
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_store::StoreExt;
 
-use crate::AppState;
-use crate::ai_service::embedding::{Embedder, cosine_similarity};
+use super::rank_texts_by_embedding;
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
 use crate::ai_service::types::ToolDefinition;
 
@@ -104,63 +102,8 @@ pub fn last_pick() -> Option<String> {
     LAST_PICK.lock().ok().and_then(|g| g.clone())
 }
 
-/// 检索语料向量缓存：文本 → 归一化向量。描述改了文本就变，旧条目自然不再命中。
-static VECTORS: LazyLock<Mutex<HashMap<String, Vec<f32>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
 fn corpus_text(entry: &MusicEntry) -> String {
     format!("{}：{}", entry.label, entry.description)
-}
-
-/// 按描述与查询的相似度取前 `top_k` 首；嵌入后端不可用时返回 None。
-async fn rank_by_embedding(
-    app: &AppHandle,
-    query: &str,
-    entries: &[MusicEntry],
-    top_k: usize,
-) -> Option<Vec<MusicEntry>> {
-    let engine = app.state::<AppState>().embedding.clone();
-    if !engine.is_enabled() {
-        return None;
-    }
-    let texts: Vec<String> = entries.iter().map(corpus_text).collect();
-    let query = query.to_string();
-    let ranked = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<usize>> {
-        let pending: Vec<String> = {
-            let cache = VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
-            texts
-                .iter()
-                .filter(|t| !cache.contains_key(*t))
-                .cloned()
-                .collect()
-        };
-        if !pending.is_empty() {
-            let vectors = engine.embed_batch(&pending)?;
-            let mut cache = VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
-            cache.extend(pending.into_iter().zip(vectors));
-        }
-        let query_vec = engine.embed(&query)?;
-        let cache = VECTORS.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
-        let mut scored: Vec<(usize, f32)> = texts
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| cache.get(t).map(|v| (i, cosine_similarity(&query_vec, v))))
-            .collect();
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        Ok(scored.into_iter().take(top_k).map(|(i, _)| i).collect())
-    })
-    .await;
-    match ranked {
-        Ok(Ok(indices)) => Some(indices.into_iter().map(|i| entries[i].clone()).collect()),
-        Ok(Err(e)) => {
-            tracing::warn!("[Music] 音乐检索失败，回退为全部候选: {e:#}");
-            None
-        },
-        Err(e) => {
-            tracing::warn!("[Music] 音乐检索任务异常: {e}");
-            None
-        },
-    }
 }
 
 fn entry_json(entry: &MusicEntry) -> Value {
@@ -228,9 +171,14 @@ impl Tool for SearchMusic {
         let hits = if entries.len() <= top_k {
             entries
         } else {
-            rank_by_embedding(&app, &query, &entries, top_k)
-                .await
-                .unwrap_or(entries)
+            let texts: Vec<String> = entries.iter().map(corpus_text).collect();
+            match rank_texts_by_embedding(&app, &query, &texts, top_k).await {
+                Some(indices) => indices
+                    .into_iter()
+                    .filter_map(|i| entries.get(i).cloned())
+                    .collect(),
+                None => entries,
+            }
         };
         Ok(json!({
             "ok": true,

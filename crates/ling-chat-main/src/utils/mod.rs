@@ -16,6 +16,7 @@ pub mod proxy;
 pub mod screen_capture;
 pub mod script_modes;
 pub mod script_paths;
+pub mod settings;
 pub mod system;
 pub mod text;
 pub mod tls;

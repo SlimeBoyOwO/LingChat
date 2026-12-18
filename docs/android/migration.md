@@ -208,11 +208,11 @@ pnpm android:prepare
 # 打包 + 构建 release APK（推荐）
 pnpm android:build
 
-# 手动构建（需先 android:prepare）
-pnpm tauri android build --target aarch64
+# 手动构建（需先 android:prepare；临时启用 cdylib 后恢复 Cargo.toml）
+node scripts/with-android-cdylib.mjs tauri android build --target aarch64
 
 # 开发模式（需要 adb reverse 或网络可达的 dev server）
-pnpm tauri android dev --target aarch64
+node scripts/with-android-cdylib.mjs tauri android dev --target aarch64
 
 # 仅 arm64（跳过 armv7/i686/x86_64）— 因为 ort-sys 只提供 aarch64 预构建
 # 最终 APK 路径：

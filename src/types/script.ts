@@ -72,6 +72,11 @@ export interface ScriptBackgroundEffectEvent extends ScriptEvent {
   effect: string;
 }
 
+export interface ScriptWeatherEvent extends ScriptEvent {
+  type: "weather";
+  effect: string;
+}
+
 export interface ScriptSoundEvent extends ScriptEvent {
   type: "sound";
   soundPath: string;
@@ -154,6 +159,7 @@ export type ScriptEventType =
   | ScriptPlayerEvent
   | ScriptModifyCharacterEvent
   | ScriptBackgroundEffectEvent
+  | ScriptWeatherEvent
   | ScriptMusicEvent
   | ScriptSoundEvent
   | ScriptAmbientEvent

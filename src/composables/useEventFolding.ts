@@ -217,6 +217,7 @@ export function eventSummary(
     case "present_pic":
       return s("imagePath");
     case "background_effect":
+    case "weather":
       return s("effect");
     case "music":
       return s("musicPath");

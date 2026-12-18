@@ -12,7 +12,7 @@ import com.lingchat.maidbridge.action.construction.MaidBuildController.Run;
  * PENDING ──┐
  *           ├─→ DONE                放好了，或本来就已经符合
  * RETRYING ─┘
- * PENDING/RETRYING ──→ FAILED      液体、缺料，或换成别的方块占着
+ * PENDING/RETRYING ──→ FAILED      液体，或换成别的方块占着
  * PENDING ──→ DEFERRED ──→ RETRYING ──→ FAILED   搁置、补试、仍不行
  * </pre>
  *
@@ -71,7 +71,7 @@ final class CellFlow {
         transition(run, cell, next, cause);
     }
 
-    /** 有定论：收进失败清单。缺料单独记，收尾时交给插件。 */
+    /** 有定论：收进失败清单。 */
     static void fail(Run run, Cell cell, Failure cause) {
         if (!cell.state.open()) {
             return;
@@ -142,17 +142,12 @@ final class CellFlow {
                 yield next;
             }
             case FAILED -> {
-                if (cell.failure == Failure.SHORT_OF_MATERIAL) {
-                    run.missing.merge(cell.itemId, 1, Integer::sum);
-                } else {
-                    run.failed.merge(failureCode(cell), 1, Integer::sum);
-                }
+                run.failed.merge(failureCode(cell), 1, Integer::sum);
                 yield next;
             }
             case RETRYING -> {
-                // 周围已经变样了，之前试过的站位不一定还成立；垫过的依托与铺过的路也重新给一次
+                // 周围已经变样了，之前试过的站位不一定还成立；铺过的路也重新给一次
                 cell.waits = 0;
-                cell.propped = false;
                 cell.navFails = 0;
                 cell.nav.triedStands.clear();
                 cell.nav.badBlocks.clear();

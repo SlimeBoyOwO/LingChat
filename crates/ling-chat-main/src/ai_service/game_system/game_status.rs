@@ -76,7 +76,7 @@ pub struct GameStatus {
     pub entry_greeting_done: bool,
 
     /// 好感度评估游标：上次评估时「真实对话」的段数。
-    /// 每累计 `GodAgentConfig.affection_eval_interval` 段新对话触发一次上帝 Agent 评估。
+    /// 每累计 `AffectionConfig.eval_interval` 段新对话触发一次好感度评估。
     pub affection_eval_cursor: usize,
 
     /// 场景感知开关（关闭后切换场景不再触发旁白）

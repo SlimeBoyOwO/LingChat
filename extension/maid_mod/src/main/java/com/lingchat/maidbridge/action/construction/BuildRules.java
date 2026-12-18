@@ -42,11 +42,9 @@ final class BuildRules {
         OCCUPIED("blocked"),
         BLOCKED_BY_ENTITY("blocked_by_entity"),
         SELF_BLOCKED("self_blocked"),
-        LIQUID("liquid"),
         OUT_OF_REACH("out_of_reach"),
         PLACE_FAILED("place_failed"),
-        NO_PATH("no_path"),
-        SHORT_OF_MATERIAL("short_of_material");
+        NO_PATH("no_path");
 
         final String code;
 
@@ -65,13 +63,12 @@ final class BuildRules {
         FINISH
     }
 
-    /** 一格此刻的本地情况：只看方块、库存、活物，不做站位搜索和视线判定。 */
+    /** 一格此刻的本地情况：只看方块与活物，不做站位搜索和视线判定。 */
     record Situation(
             boolean matches,
             boolean liquid,
             boolean occupied,
             boolean canDestroy,
-            boolean hasMaterial,
             boolean entityHere,
             boolean selfHere) {
     }
@@ -79,12 +76,12 @@ final class BuildRules {
     /** 本地情况对应的结论；CONTINUE 表示世界这边没问题，再去看距离与视线。 */
     enum Verdict {
         DONE,
+        /** 目标格是液体：不用拼贴面，够得着就把方块直接顶进去。 */
         LIQUID,
         /** 被别的方块占着，挖得动：够得着就地挖，够不着走过去挖。 */
         DIG,
         /** 被别的方块占着，不归她挖。 */
         DIG_BLOCKED,
-        MISSING,
         HELD_BY_ENTITY,
         SELF_INSIDE,
         CONTINUE
@@ -100,9 +97,6 @@ final class BuildRules {
         }
         if (situation.occupied()) {
             return situation.canDestroy() ? Verdict.DIG : Verdict.DIG_BLOCKED;
-        }
-        if (!situation.hasMaterial()) {
-            return Verdict.MISSING;
         }
         if (situation.entityHere()) {
             return Verdict.HELD_BY_ENTITY;

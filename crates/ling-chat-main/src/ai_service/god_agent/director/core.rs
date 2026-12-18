@@ -21,6 +21,8 @@ pub struct TurnContext {
     pub user_id: i32,
     /// 本轮写入的导演会话 id；切档后仍按它落库。
     pub conversation_id: Option<i32>,
+    /// 本轮工具调用轮次上限，开始时读取一次。
+    pub max_tool_rounds: usize,
     pub cancel: CancellationToken,
 }
 
@@ -178,6 +180,7 @@ impl DirectorAgent {
         db: &DatabaseConnection,
         save_id: Option<i32>,
         text: &str,
+        max_tool_rounds: usize,
     ) -> Result<TurnContext, String> {
         let mut session = self.session.lock().await;
         if session.running {
@@ -218,6 +221,7 @@ impl DirectorAgent {
         Ok(TurnContext {
             user_id,
             conversation_id,
+            max_tool_rounds,
             cancel,
         })
     }

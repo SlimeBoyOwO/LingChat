@@ -102,6 +102,7 @@ export default {
       modifyCharacter: "Adjust character",
       background: "Background",
       backgroundEffect: "Background effect",
+      weather: "Weather",
       presentPic: "Illustration",
       music: "BGM",
       sound: "Sound effect",

@@ -17,9 +17,49 @@ use crate::ai_service::tools::agent::{AgentOutput, AgentTask};
 use crate::ai_service::tools::builtin::god_agent::UPDATE_AFFECTION;
 use crate::ai_service::tools::game_status_handle;
 use crate::ai_service::types::{AffectionVector, GameLine, NegativeVector};
+use crate::config::keys;
 use crate::utils::prompt::PromptRole;
+use crate::utils::settings;
 
 use crate::ai_service::god_agent::core::{GodAgentCore, tail_lines};
+
+// ============================================================
+// 配置
+// ============================================================
+
+/// 好感度运行配置。触发时现读，保存设置后下一轮即生效。
+#[derive(Debug, Clone)]
+pub struct AffectionConfig {
+    /// 好感度系统总开关：关闭后不评估、不写情感状态旁白台词。
+    pub enabled: bool,
+    /// 好感度评估间隔：每累计多少段真实对话评估一次。
+    pub eval_interval: usize,
+}
+
+impl Default for AffectionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            eval_interval: Self::DEFAULT_EVAL_INTERVAL,
+        }
+    }
+}
+
+impl AffectionConfig {
+    /// 好感度评估间隔的默认值：每累计多少段真实对话评估一次。
+    pub const DEFAULT_EVAL_INTERVAL: usize = 25;
+
+    pub fn load(app: &AppHandle) -> Self {
+        let enabled = settings::read_bool(app, keys::AFFECTION_ENABLED).unwrap_or(true);
+        let eval_interval = settings::read_usize(app, keys::GOD_AGENT_AFFECTION_EVAL_INTERVAL)
+            .unwrap_or(Self::DEFAULT_EVAL_INTERVAL)
+            .max(1);
+        Self {
+            enabled,
+            eval_interval,
+        }
+    }
+}
 
 // ============================================================
 // 状态快照

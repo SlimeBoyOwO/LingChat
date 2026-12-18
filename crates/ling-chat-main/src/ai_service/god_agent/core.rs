@@ -1,7 +1,7 @@
-//! 上帝 Agent 核心：配置持有、任务运行与两个共享判定。
+//! 上帝 Agent 核心：配置持有、任务运行与共享判定。
 //!
-//! 这里是各能力共用的基础设施：LLM 槽位、配置、工具注册表，加上「该不该激活」
-//! 与「NPC 轮数还有没有额度」。具体能力（选人、好感度）各自在自己的模块里，
+//! 这里是各能力共用的基础设施：LLM 槽位、配置、工具注册表，加上「该不该激活」。
+//! 具体能力（选人、好感度）各自在自己的模块里，
 //! 副作用的落地在 `ai_service::tools::builtin::god_agent` 的工具里。
 
 use std::collections::HashMap;
@@ -64,11 +64,8 @@ impl GodAgentCore {
     pub fn update_config(&self, config: GodAgentConfig) {
         *self.config.write().expect("上帝 Agent 配置锁中毒") = config.clone();
         tracing::info!(
-            "[GodAgent] 配置已热更新: affection_enabled={}, eval_interval={}, recent_window={}, max_consecutive_npc={}",
-            config.affection_enabled,
-            config.affection_eval_interval,
-            config.recent_window,
-            config.max_consecutive_npc,
+            "[GodAgent] 配置已热更新: recent_window={}",
+            config.recent_window
         );
     }
 
@@ -109,11 +106,6 @@ impl GodAgentCore {
     /// - 在场角色数 > 1（含玩家，即玩家 + 至少 1 个 NPC）
     pub fn should_activate(&self, gs: &GameStatus) -> bool {
         gs.script_status.is_none() && gs.present_role_ids.len() > 1
-    }
-
-    /// 连续 NPC 发言轮数是否仍在配置上限内。到顶后应由调用方交还玩家。
-    pub fn within_npc_budget(&self, consecutive_npc_rounds: usize) -> bool {
-        consecutive_npc_rounds < self.config_snapshot().max_consecutive_npc
     }
 }
 

@@ -8,6 +8,77 @@
 //! 401/403/404/429/5xx/超时/网络/空响应 场景；后续如需更精细，可升级为结构化
 //! `LlmError` 枚举（保留原始错误链，供 `downcast`）。
 
+/// 这次失败是否值得原样重发：只认限流、服务端 5xx、请求超时与网络错误。
+/// 鉴权失败、模型不存在、额度耗尽以及请求内容本身的问题都不重试。
+pub fn is_retryable(err: &anyhow::Error) -> bool {
+    let raw = format!("{err:#}");
+    let lc = raw.to_lowercase();
+    if is_quota_exhausted(&lc) {
+        return false;
+    }
+    if let Some(status) = status_code(&raw) {
+        return status == 408 || status == 429 || (500..=599).contains(&status);
+    }
+    lc.contains("too many requests")
+        || lc.contains("rate limit")
+        || is_timeout(&lc)
+        || is_network(&lc)
+        || is_server_failure(lc.as_str())
+}
+
+/// 从错误链开头找 HTTP 状态码。只看状态码标记后面的数字，避免请求体里的普通数字被误判。
+fn status_code(raw: &str) -> Option<u16> {
+    let head: String = raw.chars().take(2_000).collect();
+    let lower = head.to_ascii_lowercase();
+    for marker in ["status code '", "status code ", "status: ", "status="] {
+        let mut search = 0;
+        while let Some(relative) = lower[search..].find(marker) {
+            let start = search + relative + marker.len();
+            let digits: String = lower[start..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect();
+            if let Ok(status) = digits.parse::<u16>()
+                && (100..600).contains(&status)
+            {
+                return Some(status);
+            }
+            search = start;
+        }
+    }
+    None
+}
+
+/// 没带状态码的服务端故障文案。
+fn is_server_failure(lc: &str) -> bool {
+    [
+        "internal server error",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+    ]
+    .iter()
+    .any(|needle| lc.contains(needle))
+}
+
+/// 额度耗尽或余额不足：重试不会恢复，直接失败。
+fn is_quota_exhausted(lc: &str) -> bool {
+    [
+        "insufficient_quota",
+        "insufficient quota",
+        "insufficient balance",
+        "insufficient_balance",
+        "exceeded your current quota",
+        "payment required",
+        "credit balance",
+        "余额不足",
+        "额度不足",
+        "配额不足",
+    ]
+    .iter()
+    .any(|needle| lc.contains(needle))
+}
+
 /// 分类结果：稳定错误码 + 原始错误文本（供前端 i18n 映射与调试）。
 pub struct LlmErrorInfo {
     pub code: &'static str,

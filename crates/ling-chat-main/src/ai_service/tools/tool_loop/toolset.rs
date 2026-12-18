@@ -1,6 +1,5 @@
 //! 每轮下发的工具集：权限 → Tool RAG 收窄 → 并入上帝 Agent 推荐 → 工具定义。
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::ai_service::message_system::generator::GeneratorSource;
@@ -10,13 +9,7 @@ use crate::ai_service::tools::tool_rag::{
 };
 use crate::ai_service::types::ToolDefinition;
 
-pub(super) struct RoundTools {
-    /// 权限矩阵放行的原始工具集，未经 Tool RAG 收窄。
-    pub base_allowed: HashSet<String>,
-    /// 本轮作为定义下发的工具集。
-    pub allowed: HashSet<String>,
-    pub definitions: Vec<ToolDefinition>,
-}
+use super::core::RoundTools;
 
 pub(super) struct Toolset {
     registry: Arc<ToolRegistry>,
@@ -45,6 +38,10 @@ impl Toolset {
 
     pub fn tool_rag(&self) -> &Arc<ToolRag> {
         &self.tool_rag
+    }
+
+    pub fn registry(&self) -> &Arc<ToolRegistry> {
+        &self.registry
     }
 
     /// 按当前角色计算本轮工具集。

@@ -8,6 +8,52 @@ use crate::api::data_dir;
 use crate::ai_service::tools::ensure_no_args;
 use crate::ai_service::tools::executor::{Tool, ToolContext, ToolError, ToolResult};
 
+/// 全部可用场景的摘要列表（id、名称、描述、背景）。
+pub(crate) fn scene_summaries() -> Result<Vec<Value>, ToolError> {
+    let store = SceneStore::new(&data_dir());
+    let scenes = store
+        .load_all()
+        .map_err(|e| ToolError::Execution(format!("加载场景失败: {e}")))?;
+    Ok(scenes
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "name": s.name,
+                "description": s.description,
+                "background": s.background,
+            })
+        })
+        .collect())
+}
+
+/// 按 id 或 name 切换场景，返回实际切换到的场景 id。
+pub(crate) async fn switch_scene_by(
+    app: &tauri::AppHandle,
+    id: Option<&str>,
+    name: Option<&str>,
+) -> Result<String, ToolError> {
+    let store = SceneStore::new(&data_dir());
+    let scenes = store
+        .load_all()
+        .map_err(|e| ToolError::Execution(format!("加载场景失败: {e}")))?;
+    let scene = match (id, name) {
+        (Some(i), _) => scenes.iter().find(|s| s.id == i),
+        (_, Some(n)) => scenes.iter().find(|s| s.name == n),
+        _ => None,
+    };
+    let Some(scene) = scene.cloned() else {
+        let what = id.or(name).unwrap_or_default();
+        return Err(ToolError::Execution(format!("未找到场景: {what}")));
+    };
+    let scene_id = scene.id.clone();
+
+    // 状态写入、持久化与广播统一走世界动作层（与手动选场景同一实现）
+    crate::ai_service::game_system::world_actions::switch_scene(app, Some(scene_id.clone())).await;
+
+    Ok(scene_id)
+}
+
 /// scene_list：列出所有可用场景。
 pub struct SceneList;
 
@@ -38,21 +84,9 @@ impl Tool for SceneList {
         arguments: Value,
     ) -> Result<ToolResult, ToolError> {
         ensure_no_args(&arguments, "scene_list").map_err(ToolError::Execution)?;
-        let store = SceneStore::new(&data_dir());
-        let scenes = store
-            .load_all()
-            .map_err(|e| ToolError::Execution(format!("加载场景失败: {e}")))?;
         Ok(json!({
             "ok": true,
-            "scenes": scenes
-                .iter()
-                .map(|s| json!({
-                    "id": s.id,
-                    "name": s.name,
-                    "description": s.description,
-                    "background": s.background,
-                }))
-                .collect::<Vec<_>>()
+            "scenes": scene_summaries()?,
         }))
     }
 }
@@ -124,25 +158,7 @@ impl Tool for SceneSwitch {
         }
 
         let app = context.require_app()?;
-
-        let store = SceneStore::new(&data_dir());
-        let scenes = store
-            .load_all()
-            .map_err(|e| ToolError::Execution(format!("加载场景失败: {e}")))?;
-        let scene = match (&id, &name) {
-            (Some(i), _) => scenes.iter().find(|s| &s.id == i),
-            (_, Some(n)) => scenes.iter().find(|s| &s.name == n),
-            _ => None,
-        };
-        let Some(scene) = scene.cloned() else {
-            let what = id.or(name).unwrap_or_default();
-            return Err(ToolError::Execution(format!("未找到场景: {what}")));
-        };
-        let scene_id = scene.id.clone();
-
-        // 状态写入、持久化与广播统一走世界动作层（与手动选场景同一实现）
-        crate::ai_service::game_system::world_actions::switch_scene(&app, Some(scene_id.clone()))
-            .await;
+        let scene_id = switch_scene_by(&app, id.as_deref(), name.as_deref()).await?;
 
         Ok(json!({"ok": true, "scene_id": scene_id}))
     }

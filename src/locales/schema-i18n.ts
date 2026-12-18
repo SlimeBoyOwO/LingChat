@@ -42,6 +42,7 @@ const EVENT_KEYS: Record<string, string> = {
   modify_character: "event.modifyCharacter",
   background: "event.background",
   background_effect: "event.backgroundEffect",
+  weather: "event.weather",
   present_pic: "event.presentPic",
   music: "event.music",
   sound: "event.sound",

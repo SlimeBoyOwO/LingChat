@@ -124,6 +124,12 @@ const top = [...materials.entries()]
   .sort((a, b) => b[1] - a[1])
   .slice(0, 12)
   .map(([block, count]) => ({ block, count }));
+// 施工帧只认方块与朝向；完整方块状态留在 out/cells.json 与预览里
+const buildCells = cells.map((cell) =>
+  cell.facing
+    ? { x: cell.x, y: cell.y, z: cell.z, block: cell.block, facing: cell.facing }
+    : { x: cell.x, y: cell.y, z: cell.z, block: cell.block },
+);
 console.log(
   JSON.stringify({
     ok: true,
@@ -131,5 +137,6 @@ console.log(
     height: maxY - minY + 1,
     materials: top,
     kinds: materials.size,
+    build: buildCells,
   }),
 );

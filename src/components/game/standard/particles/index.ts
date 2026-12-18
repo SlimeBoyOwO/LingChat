@@ -77,6 +77,12 @@ export const particleEffectOptions = (): { value: string; label: string }[] => [
   ...ALL_EFFECTS.map((p) => ({ value: p.key, label: p.label })),
 ];
 
+/** 天气事件的选项：首项「无特效」对应清空值 None，其余只列天气层。 */
+export const weatherEffectOptions = (): { value: string; label: string }[] => [
+  { value: "None", label: "无特效" },
+  ...WEATHER_EFFECTS.map((p) => ({ value: p.key, label: p.label })),
+];
+
 /**
  * 大小写自动纠错：把任意写法（starfield/STARFIELD…）映射到注册表里的规范 key
  * （大小写不敏感匹配）。上游明确要求「直接大小写自动纠错，在前端识别上实现」，
@@ -91,4 +97,12 @@ export const canonicalEffectKey = (value: string): string | null => {
   if (!v) return "None";
   if (v.toLowerCase() === "none") return "None";
   return ALL_EFFECTS.find((p) => p.key.toLowerCase() === v.toLowerCase())?.key ?? null;
+};
+
+/** 天气层特效用的大小写纠错，只认天气注册表里的 key 与清空值 None。 */
+export const canonicalWeatherKey = (value: string): string | null => {
+  const v = value.trim();
+  if (!v) return "None";
+  if (v.toLowerCase() === "none") return "None";
+  return WEATHER_EFFECTS.find((p) => p.key.toLowerCase() === v.toLowerCase())?.key ?? null;
 };

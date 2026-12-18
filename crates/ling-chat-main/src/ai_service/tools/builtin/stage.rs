@@ -6,13 +6,18 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tauri::Manager;
 
+use super::background_effect::resolve_effect;
 use super::music::{SEARCH_MUSIC, all_music};
+use super::rank_texts_by_embedding;
+use super::scene::{scene_summaries, switch_scene_by};
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
+use crate::ai_service::game_system::script_engine::events::known_effects;
 use crate::ai_service::game_system::script_engine::responses::ChoiceItem;
 use crate::ai_service::game_system::stage_events::{
     self, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, Narration, emit_choice_cleared,
 };
+use crate::ai_service::game_system::world_actions::{self, EffectOrigin};
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::tools::executor::{
     GENERATION_TOOL_TIMEOUT, Tool, ToolContext, ToolError, ToolResult,
@@ -23,6 +28,10 @@ use crate::utils::text::split_text_lines;
 
 pub const ADD_NARRATION: &str = "add_narration";
 pub const ADD_CHOICES: &str = "add_choices";
+pub const SEARCH_SCENES: &str = "search_scenes";
+pub const SET_SCENE: &str = "set_scene";
+pub const SET_WEATHER: &str = "set_weather";
+pub const SET_PARTICLE: &str = "set_particle";
 pub const PLAY_MUSIC: &str = "play_music";
 pub const AI_DIALOGUE: &str = "ai_dialogue";
 pub const FREE_DIALOGUE: &str = "free_dialogue";
@@ -31,6 +40,10 @@ pub const FREE_DIALOGUE: &str = "free_dialogue";
 pub const DIRECTOR_TOOLS: &[&str] = &[
     ADD_NARRATION,
     ADD_CHOICES,
+    SEARCH_SCENES,
+    SET_SCENE,
+    SET_WEATHER,
+    SET_PARTICLE,
     SEARCH_MUSIC,
     PLAY_MUSIC,
     AI_DIALOGUE,
@@ -414,7 +427,9 @@ impl Tool for AddChoices {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             ADD_CHOICES,
-            "给玩家展示 2 到 5 个可点选的选项，并等待玩家选择。每个选项由显示文案和可选的选中效果组成；\
+            "给玩家展示 2 到 5 个可点选的选项，并等待玩家选择。默认允许玩家自由输入（allow_free 为 true），\
+             自由输入会直接作为一句玩家台词；设为 false 则只能从选项中选择。\
+             每个选项由显示文案和可选的选中效果组成；\
              省略效果时默认把显示文案作为一句玩家台词；填 player_line 效果可以指定与文案不同的实际台词；\
              效果为空数组则选中后什么也不发生。",
             json!({
@@ -454,6 +469,10 @@ impl Tool for AddChoices {
                             },
                             "required": ["text"]
                         }
+                    },
+                    "allow_free": {
+                        "type": "boolean",
+                        "description": "是否允许玩家自由输入，默认 true；自由输入会直接作为一句玩家台词。"
                     }
                 },
                 "required": ["options"]
@@ -477,6 +496,14 @@ impl Tool for AddChoices {
         let app = context.require_app()?;
         ensure_stage_free(&app).await?;
         let options = parse_choice_options(&arguments).map_err(ToolError::InvalidArguments)?;
+        let allow_free = arguments
+            .get("allow_free")
+            .and_then(|value| match value {
+                Value::Bool(flag) => Some(*flag),
+                Value::String(text) => Some(text != "false"),
+                _ => None,
+            })
+            .unwrap_or(true);
 
         let choices: Vec<ChoiceItem> = options
             .iter()
@@ -491,9 +518,10 @@ impl Tool for AddChoices {
             return Err(ToolError::Execution("缺少取消令牌".to_string()));
         };
         let game_status = game_status_handle(&app).await;
-        let rx = stage_events::present_choice(&game_status, &app, choices, false, Some(0.0), true)
-            .await
-            .map_err(|e| ToolError::Execution(e.to_string()))?;
+        let rx =
+            stage_events::present_choice(&game_status, &app, choices, allow_free, Some(0.0), true)
+                .await
+                .map_err(|e| ToolError::Execution(e.to_string()))?;
 
         let outcome = tokio::select! {
             _ = cancel.cancelled() => {
@@ -504,30 +532,293 @@ impl Tool for AddChoices {
             result = rx => result.map_err(|_| ToolError::Execution("选择通道已关闭".to_string()))?,
         };
 
-        let ChoiceOutcome::Option { index, text } = outcome else {
-            return Err(ToolError::Execution("导演选项不接受自由输入".to_string()));
-        };
-        let Some(option) = options.get(index) else {
-            return Err(ToolError::Execution("所选选项不存在".to_string()));
-        };
-
         let db = app.state::<AppState>().db.clone();
         let mut applied = Vec::new();
-        for effect in &option.effects {
-            match effect {
-                ChoiceEffect::PlayerLine { content } => {
-                    stage_events::player_line(&app, &game_status, &db, content, None, None, true)
-                        .await
-                        .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
-                    applied.push(json!({ "type": "player_line", "content": content }));
-                },
-            }
-        }
+        let selected = match outcome {
+            ChoiceOutcome::Option { index, text } => {
+                let Some(option) = options.get(index) else {
+                    return Err(ToolError::Execution("所选选项不存在".to_string()));
+                };
+                for effect in &option.effects {
+                    match effect {
+                        ChoiceEffect::PlayerLine { content } => {
+                            stage_events::player_line(
+                                &app,
+                                &game_status,
+                                &db,
+                                content,
+                                None,
+                                None,
+                                true,
+                            )
+                            .await
+                            .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
+                            applied.push(json!({ "type": "player_line", "content": content }));
+                        },
+                    }
+                }
+                text
+            },
+            ChoiceOutcome::FreeInput(input) => {
+                stage_events::player_line(&app, &game_status, &db, &input, None, None, true)
+                    .await
+                    .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
+                applied.push(json!({ "type": "player_line", "content": &input }));
+                input
+            },
+        };
 
         Ok(json!({
             "ok": true,
-            "selected": text,
+            "selected": selected,
             "effects": applied,
         }))
+    }
+}
+
+/// 场景检索最多返回的候选数。
+const SCENE_RAG_TOP_K: usize = 10;
+
+pub struct SearchScenes;
+
+#[async_trait]
+impl Tool for SearchScenes {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            SEARCH_SCENES,
+            "按地点、氛围、环境特征检索场景库，返回最匹配场景的 id、名称、描述与背景图。\
+             不确定该切换到哪里时先调用本工具，再用返回的场景 id 或名称切换。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "想要的场景特征，例如「夜晚的樱花树下」「热闹的游乐园」"
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }),
+        )
+        .with_rag_examples([
+            "有什么适合现在去的地方",
+            "找一个下雨的场景",
+            "附近有没有安静的地方",
+        ])
+    }
+
+    /// 首次检索要嵌入整个场景库的描述，默认 2 秒不够。
+    fn timeout_hint(&self) -> Option<Duration> {
+        Some(Duration::from_secs(10))
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let query = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if query.is_empty() {
+            return Err(ToolError::InvalidArguments(
+                "search_scenes 需要非空的 query".into(),
+            ));
+        }
+        let app = context.require_app()?;
+        let scenes = scene_summaries()?;
+        if scenes.is_empty() {
+            return Ok(json!({
+                "ok": true,
+                "scenes": [],
+                "note": "场景库里还没有可用场景。",
+            }));
+        }
+        let hits = if scenes.len() <= SCENE_RAG_TOP_K {
+            scenes
+        } else {
+            let texts: Vec<String> = scenes
+                .iter()
+                .map(|scene| {
+                    let name = scene["name"].as_str().unwrap_or("").trim();
+                    let description = scene["description"].as_str().unwrap_or("").trim();
+                    if description.is_empty() {
+                        name.to_string()
+                    } else {
+                        format!("{name}：{description}")
+                    }
+                })
+                .collect();
+            match rank_texts_by_embedding(&app, &query, &texts, SCENE_RAG_TOP_K).await {
+                Some(indices) => indices
+                    .into_iter()
+                    .filter_map(|i| scenes.get(i).cloned())
+                    .collect(),
+                None => scenes,
+            }
+        };
+        Ok(json!({ "ok": true, "scenes": hits }))
+    }
+}
+
+pub struct SetScene;
+
+#[async_trait]
+impl Tool for SetScene {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            SET_SCENE,
+            "切换当前场景，把舞台背景切到目标场景。先用 search_scenes 查询可用场景；\
+             可传场景 ID 或场景名称，至少传一个。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "场景 ID"},
+                    "name": {"type": "string", "description": "场景名称"}
+                },
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let id = arguments
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let name = arguments
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if id.is_none() && name.is_none() {
+            return Err(ToolError::InvalidArguments(
+                "set_scene 需要提供 id 或 name".into(),
+            ));
+        }
+        let scene_id = switch_scene_by(&app, id, name).await?;
+        Ok(json!({"ok": true, "scene_id": scene_id}))
+    }
+}
+
+pub struct SetWeather;
+
+#[async_trait]
+impl Tool for SetWeather {
+    fn definition(&self) -> ToolDefinition {
+        let names = known_effects::WEATHER_EFFECTS.join(" / ");
+        ToolDefinition::new(
+            SET_WEATHER,
+            format!(
+                "设置天气层特效，营造雨雪雾等天气氛围。可选值：{names}；传 None 清除当前天气。\
+                 名称大小写不敏感。"
+            ),
+            json!({
+                "type": "object",
+                "properties": {
+                    "effect": {"type": "string", "description": "天气特效名，必须是以上列表中的一个，或用 None 清除"},
+                    "duration": {"type": "number", "description": "持续秒数；不填则一直持续"}
+                },
+                "required": ["effect"],
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let raw = arguments
+            .get("effect")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::InvalidArguments("set_weather 需要 effect".into()))?;
+        let effect = resolve_effect(raw, known_effects::WEATHER_EFFECTS)?;
+        let duration = arguments.get("duration").and_then(Value::as_f64);
+        world_actions::apply_effect(&app, EffectOrigin::AiWeather, &effect, duration).await;
+        tracing::info!("[Director] 设置天气: {effect}");
+        Ok(json!({"ok": true, "effect": effect}))
+    }
+}
+
+pub struct SetParticle;
+
+#[async_trait]
+impl Tool for SetParticle {
+    fn definition(&self) -> ToolDefinition {
+        let allowed: Vec<&str> = known_effects::KNOWN_EFFECTS
+            .iter()
+            .copied()
+            .filter(|name| !known_effects::is_weather_effect(name))
+            .collect();
+        let names = allowed.join(" / ");
+        ToolDefinition::new(
+            SET_PARTICLE,
+            format!(
+                "设置氛围粒子特效。可选值：{names}；传 None 清除当前粒子。\
+                 名称大小写不敏感。天气类特效请用 set_weather。"
+            ),
+            json!({
+                "type": "object",
+                "properties": {
+                    "effect": {"type": "string", "description": "粒子特效名，必须是以上列表中的一个，或用 None 清除"},
+                    "duration": {"type": "number", "description": "持续秒数；不填则一直持续"}
+                },
+                "required": ["effect"],
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let raw = arguments
+            .get("effect")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::InvalidArguments("set_particle 需要 effect".into()))?;
+        let allowed: Vec<&str> = known_effects::KNOWN_EFFECTS
+            .iter()
+            .copied()
+            .filter(|name| !known_effects::is_weather_effect(name))
+            .collect();
+        let effect = resolve_effect(raw, &allowed)?;
+        let duration = arguments.get("duration").and_then(Value::as_f64);
+        world_actions::apply_effect(&app, EffectOrigin::AiParticle, &effect, duration).await;
+        tracing::info!("[Director] 设置粒子: {effect}");
+        Ok(json!({"ok": true, "effect": effect}))
     }
 }

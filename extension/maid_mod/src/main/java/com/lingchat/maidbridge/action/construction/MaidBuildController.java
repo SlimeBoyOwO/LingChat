@@ -4,7 +4,6 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskIdle;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.lingchat.maidbridge.LingChatMaidBridge;
 import com.lingchat.maidbridge.action.construction.BuildRules.CellState;
@@ -36,7 +35,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import static com.lingchat.maidbridge.action.construction.BuildLayer.*;
@@ -52,8 +50,7 @@ import static com.lingchat.maidbridge.action.construction.BuildPlanner.*;
  * <p>走动、跳下、跑跳、垫脚、搭路全部由寻路模块负责；这里只给目标「站到能放下这一格的
  * 位置」和边界「图纸格不许垫」。失败原因由寻路回报，这里翻成格子账上的原因。
  *
- * <p>生存模式从她背包里扣方块；主人是创造模式时不扣料，方便测试。缺料不硬等：
- * 这一格记成 short_of_material，别的能放继续放，收尾时把还差多少件一起交回插件。
+ * <p>施工不检查也不消耗材料：图纸格子直接落块，垫脚用圆石。生存与创造模式行为一致。
  */
 public final class MaidBuildController {
     static final org.slf4j.Logger LOGGER =
@@ -67,6 +64,8 @@ public final class MaidBuildController {
     static final int PASS_BREAK_TICKS = 2;
     /** 从受理到收工最多等这么久（约四十分钟）：中型房子的块数多，二十分钟会半途收手。 */
     static final int BUILD_TIMEOUT_TICKS = 48000;
+    /** 建筑不检查也不扣材料：图纸格子直接落块，垫脚用圆石。 */
+    static final boolean CONSUME_MATERIALS = false;
     /** 一 tick 最多判几格，避免第一次扫描时对整张图纸算寻路。 */
     static final int MAX_SCAN_PER_TICK = 6;
     /** 目标格被活物占着时先放一放，过这么久再试。 */
@@ -89,7 +88,6 @@ public final class MaidBuildController {
         final BlockPos pos;
         final Block block;
         final Item item;
-        final String itemId;
         final Float yaw;
         /** 这一格在整轮施工里的进度：待做、搁置等补试、补试中、完成、失败。 */
         CellState state = CellState.PENDING;
@@ -97,8 +95,6 @@ public final class MaidBuildController {
         Failure failure = Failure.NO_STAND;
         /** 这一格自己的寻路记忆：试过哪些站位、垫过几次脚、跳了几次。 */
         final NavMemory nav = new NavMemory();
-        /** 已经为这一格在目标底下垫过依托，再没有依托就真放不下了。 */
-        boolean propped;
         /** 这一格被活物占着，等到这个游戏刻之后再试。 */
         long holdUntil;
         /** 连续因为寻路没推进而停在这一格的 tick 数。 */
@@ -107,12 +103,13 @@ public final class MaidBuildController {
         int navFails;
         /** 有没有真的为它试过：没试过的格子收账时不拿默认原因顶数。 */
         boolean attempted;
+        /** 找不到看得见的站位之后放宽：只看伸手距离，到站强制落块。 */
+        boolean relaxed;
 
         Cell(Target target) {
             this.pos = target.pos();
             this.block = target.block();
             this.item = target.block().asItem();
-            this.itemId = BuiltInRegistries.ITEM.getKey(this.item).toString();
             this.yaw = target.yaw();
         }
     }
@@ -121,10 +118,8 @@ public final class MaidBuildController {
         final String maidId;
         final ServerLevel level;
         final String name;
-        final boolean consumeMaterials;
         final List<Cell> cells;
         final int total;
-        final Map<String, Integer> missing = new LinkedHashMap<>();
         int placed;
         int ticks;
         int cooldown;
@@ -172,18 +167,13 @@ public final class MaidBuildController {
         /** 调试用：下一块大概率要放的位置，隔一会儿重算一次。 */
         BlockPos nextPlace;
         int nextPlaceIn;
-        /** 调试计数：有多少次因为这一格找不到依托面而跳过。 */
-        int noSupportSkips;
-        /** 调试计数：有多少次撞上挖不动的方块。 */
-        int blockedSkips;
 
-        Run(EntityMaid maid, String name, List<Cell> cells, boolean consumeMaterials) {
+        Run(EntityMaid maid, String name, List<Cell> cells) {
             this.maidId = maid.getStringUUID();
             this.level = (ServerLevel) maid.level();
             this.name = name;
             this.cells = cells;
             this.total = cells.size();
-            this.consumeMaterials = consumeMaterials;
         }
     }
 
@@ -205,6 +195,7 @@ public final class MaidBuildController {
 
     /** 上一张图纸的锚点与状态：补料后重调时用它接着原来的工地，而不是按新朝向另起一座。 */
     static String lastSignature = "";
+    static String lastMaidId = "";
     static BlockPos lastAnchor;
     static int lastBaseY;
     static ServerLevel lastLevel;
@@ -277,10 +268,49 @@ public final class MaidBuildController {
         return new Resume(lastAnchor, lastBaseY, lastTargets);
     }
 
+    /** 这只女仆上一座没盖完的工地；没有或已经盖完时返回 null。 */
+    public static Resume resumeLast(EntityMaid maid) {
+        if (lastAnchor == null || "done".equals(lastStatus) || lastTargets.isEmpty()
+                || !lastMaidId.equals(maid.getStringUUID())) {
+            return null;
+        }
+        String dimension = maid.level().dimension().location().toString();
+        if (lastLevel == null || maid.level() != lastLevel || !lastDimension.equals(dimension)) {
+            return null;
+        }
+        return new Resume(lastAnchor, lastBaseY, lastTargets);
+    }
+
+    /**
+     * 记下一张没能开工的图纸：她被抱着、工地区块没加载或超出活动范围时先存着，
+     * 等玩家处理好之后用 {@code maid_build_continue} 接着盖，不必重新构思。
+     */
+    public static void remember(
+            EntityMaid maid, String name, String signature,
+            BlockPos anchor, int baseY, List<Target> targets) {
+        if (isRunning(maid) || targets.isEmpty()) {
+            return;
+        }
+        lastSignature = signature;
+        lastMaidId = maid.getStringUUID();
+        lastAnchor = anchor;
+        lastBaseY = baseY;
+        lastLevel = (ServerLevel) maid.level();
+        lastDimension = maid.level().dimension().location().toString();
+        // pending：图纸有了，但还没开工；查询进度与接着盖都要把它当成未完成
+        lastStatus = "pending";
+        lastReasonCode = "";
+        lastReason = "";
+        lastName = name;
+        lastPlaced = 0;
+        lastTotal = targets.size();
+        lastTargets = List.copyOf(targets);
+    }
+
     /** 受理一张图纸：格子已经由 handler 核过，这里只排序并清掉没做完的旧活。 */
     public static void start(
             MinecraftServer server, EntityMaid maid, String name, String signature,
-            BlockPos anchor, int baseY, List<Target> targets, boolean consumeMaterials) {
+            BlockPos anchor, int baseY, List<Target> targets) {
         cancel(server);
         // 新工地接手前，别的会写寻路的也一并收掉
         MaidActionController.stopOtherActions(server, maid, "被施工的事叫走了");
@@ -289,6 +319,7 @@ public final class MaidBuildController {
         WanderGuard.begin(maid);
 
         lastSignature = signature;
+        lastMaidId = maid.getStringUUID();
         lastAnchor = anchor;
         lastBaseY = baseY;
         lastLevel = (ServerLevel) maid.level();
@@ -310,7 +341,7 @@ public final class MaidBuildController {
                 .thenComparingInt(cell -> supported((ServerLevel) maid.level(), cell.pos) ? 0 : 1)
                 .thenComparingDouble(cell -> cell.pos.distSqr(here)));
 
-        Run run = new Run(maid, name, cells, consumeMaterials);
+        Run run = new Run(maid, name, cells);
         // 干活模式下她有自己的寻路（农场、钓鱼……），与施工抢同一份目标：先切成空闲，
         // 盖完再换回去。换任务会重建 brain，正好把她那一刻残留的目标一起清掉
         IMaidTask task = maid.getTask();
@@ -323,10 +354,9 @@ public final class MaidBuildController {
             BlockState state = run.level.getBlockState(cell.pos);
             if (matches(cell, state)) {
                 CellFlow.done(run, cell);
-            } else if (state.getBlock() instanceof LiquidBlock) {
-                CellFlow.fail(run, cell, Failure.LIQUID);
             }
             // 被别的方块占着的先不判死：施工时会走过去把它挖掉，再放图纸这一块
+            // 液体格也照放：水与岩浆都能被方块顶掉
         }
         current = run;
         if (run.placed >= run.total || !resetLayer(run)) {
@@ -345,6 +375,7 @@ public final class MaidBuildController {
         Run run = current;
         current = null;
         lastSignature = "";
+        lastMaidId = "";
         lastAnchor = null;
         lastBaseY = 0;
         lastLevel = null;
@@ -363,7 +394,7 @@ public final class MaidBuildController {
         if (maid != null) {
             // 换工地、停服时不讲究落脚点，垫出来的方块一块都不留
             stopNav(run, maid);
-            run.book.clearNow(run.level, maid, run.consumeMaterials);
+            run.book.clearNow(run.level, maid, CONSUME_MATERIALS);
             MaidActuator.stopWalking(maid);
             MaidActuator.stopLooking(maid);
             restoreTask(run, maid);
@@ -429,7 +460,7 @@ public final class MaidBuildController {
         }
         // 没有寻路在跑时，顺手把走开的垫脚块拆掉；她正赶去的落脚点附近先护着
         if (run.nav == null) {
-            run.book.clean(run.level, maid, run.stand, false, false, run.consumeMaterials);
+            run.book.clean(run.level, maid, run.stand, false, false, CONSUME_MATERIALS);
         }
         BuildPhase.to(server, run, maid, BuildPhase.of(run));
         run.phase.tick(server, run, maid);
@@ -477,7 +508,11 @@ public final class MaidBuildController {
         run.stand = null;
         if (cell != null) {
             Failure cause = failureOf(nav.failure());
-            if (++cell.navFails >= 2) {
+            if ((cause == Failure.NO_STAND || cause == Failure.NO_PATH) && !cell.relaxed) {
+                // 没有看得见的站位、或走到那个站位没走通：放宽到只看伸手距离再试这一格
+                cell.relaxed = true;
+                cell.navFails = 0;
+            } else if (++cell.navFails >= 2) {
                 CellFlow.park(run, cell, cause);
             } else {
                 CellFlow.holdThenPark(run, cell, cause);
@@ -506,7 +541,7 @@ public final class MaidBuildController {
             }
             run.nav = null;
         }
-        run.book.clearNow(run.level, maid, run.consumeMaterials);
+        run.book.clearNow(run.level, maid, CONSUME_MATERIALS);
         finishNow(server, run, run.doneCode, run.doneReason);
     }
 
@@ -652,7 +687,7 @@ public final class MaidBuildController {
             stopNav(run, maid);
             run.nav = Navigator.start(
                     new NavGoal.Settle(),
-                    new NavPolicy(run.blueprint, run.built, run.consumeMaterials),
+                    new NavPolicy(run.blueprint, run.built, CONSUME_MATERIALS),
                     new NavMemory(), run.book);
             return;
         }
@@ -664,7 +699,7 @@ public final class MaidBuildController {
         if (maid != null) {
             // 中断的路上不再护着脚下那块：垫出来的方块一块都不留
             stopNav(run, maid);
-            run.book.clearNow(run.level, maid, run.consumeMaterials);
+            run.book.clearNow(run.level, maid, CONSUME_MATERIALS);
             MaidActuator.stopWalking(maid);
             MaidActuator.stopLooking(maid);
             restoreTask(run, maid);
@@ -696,9 +731,8 @@ public final class MaidBuildController {
         TestFeedback.buildDone(
                 server, run.maidId, status, code, text, run.placed, run.total, run.ticks);
         LOGGER.info(
-                "施工收工：{}，放置 {}/{}，原因 {}，失败 {}，无支撑跳过 {}，挖不动 {}",
-                status, run.placed, run.total, code, run.failed,
-                run.noSupportSkips, run.blockedSkips);
+                "施工收工：{}，放置 {}/{}，原因 {}，失败 {}",
+                status, run.placed, run.total, code, run.failed);
 
         JsonObject data = EventFrames.base("maid_build_done", run.maidId);
         data.addProperty("status", status);
@@ -708,14 +742,6 @@ public final class MaidBuildController {
         data.addProperty("remaining", remaining);
         data.addProperty("reason_code", code);
         data.addProperty("reason", status.equals("done") ? "" : text);
-        JsonArray materials = new JsonArray();
-        for (Map.Entry<String, Integer> entry : run.missing.entrySet()) {
-            JsonObject one = new JsonObject();
-            one.addProperty("item", entry.getKey());
-            one.addProperty("count", entry.getValue());
-            materials.add(one);
-        }
-        data.add("materials", materials);
 
         BridgeServer bridge = LingChatMaidBridge.server();
         if (bridge != null && bridge.hasClients()) {
@@ -724,11 +750,8 @@ public final class MaidBuildController {
     }
 
     static String naturalReason(Run run) {
-        if (!run.missing.isEmpty()) {
-            return "short_of_material";
-        }
         for (String code : List.of("no_path", "no_stand", "no_headroom", "blocked_by_entity",
-                "self_blocked", "place_failed", "blocked", "liquid", "out_of_reach")) {
+                "self_blocked", "place_failed", "blocked", "out_of_reach")) {
             if (run.failed.containsKey(code)) {
                 return code;
             }
@@ -738,7 +761,6 @@ public final class MaidBuildController {
 
     static String reasonText(String code) {
         return switch (code == null ? "" : code) {
-            case "short_of_material" -> "材料不够了";
             case "out_of_reach" -> "有几格她够不着或者放不下";
             case "no_path" -> "有几格她走不过去";
             case "no_stand" -> "有几格旁边没有能站的地方";
@@ -747,7 +769,6 @@ public final class MaidBuildController {
             case "self_blocked" -> "有几格她自己挡着，站不开";
             case "place_failed" -> "有几格试了还是没放上";
             case "blocked" -> "有几格被别的东西占着";
-            case "liquid" -> "有几格是液体，放不了";
             case "timeout" -> "盖得太久，先停下了";
             case "cancelled" -> "被别的事叫走了";
             case "unconscious" -> "她昏过去了";

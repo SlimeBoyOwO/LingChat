@@ -208,6 +208,13 @@ export default {
       noSnapshot: "还没有上下文快照。发一句话让导演看一眼现场，或点右上角重新装配。",
     },
     tools: {
+      settings: "工具调用设置",
+      maxRoundsTitle: "工具调用轮次上限",
+      maxRoundsHint: "单轮对话里导演可连续调用工具的最大轮数，用满后进入收尾回复。",
+      maxRoundsRange: "范围 {min}–{max} · 默认 {default}",
+      save: "保存",
+      saved: "已保存",
+      saving: "保存中…",
       count: "共 {n} 次调用",
       ok: "成功",
       failed: "失败",
