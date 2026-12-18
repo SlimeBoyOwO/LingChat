@@ -7,13 +7,10 @@ use serde_json::Value;
 use crate::ai_service::game_system::script_engine::events::{
     ScriptContext, ScriptEvent, parse_duration, register_event,
 };
-use crate::ai_service::game_system::script_engine::responses::{
-    AmbientPayload, event_names::SCRIPT_AMBIENT,
-};
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
+use crate::ai_service::game_system::stage_events::{Ambient, emit_ambient};
 
 pub struct AmbientEvent {
     ambient_path: String,
@@ -50,15 +47,17 @@ impl ScriptEvent for AmbientEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
         // 如果是停止指令，不需要解析路径
         if self.stop {
-            let payload = AmbientPayload {
-                ambient_path: self.ambient_path.clone(),
-                volume: self.volume,
-                is_loop: self.is_loop,
-                stop: true,
-                fade: self.fade,
-                duration: self.duration,
-            };
-            let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+            let _ = emit_ambient(
+                ctx.app,
+                Ambient {
+                    path: self.ambient_path.clone(),
+                    volume: self.volume,
+                    is_loop: self.is_loop,
+                    stop: true,
+                    fade: self.fade,
+                    duration: self.duration,
+                },
+            );
             tracing::info!("[AmbientEvent] 停止环境音: {}", self.ambient_path);
             return Ok(None);
         }
@@ -79,15 +78,17 @@ impl ScriptEvent for AmbientEvent {
         )
         .unwrap_or_default();
 
-        let payload = AmbientPayload {
-            ambient_path: resolved,
-            volume: self.volume,
-            is_loop: self.is_loop,
-            stop: false,
-            fade: self.fade,
-            duration: self.duration,
-        };
-        let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+        let _ = emit_ambient(
+            ctx.app,
+            Ambient {
+                path: resolved,
+                volume: self.volume,
+                is_loop: self.is_loop,
+                stop: false,
+                fade: self.fade,
+                duration: self.duration,
+            },
+        );
 
         tracing::info!(
             "[AmbientEvent] 环境音: {} (音量: {}, 循环: {})",

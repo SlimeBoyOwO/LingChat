@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 
 use super::background_effect::resolve_effect;
+use super::god_agent::parse_role_id;
 use super::music::{SEARCH_MUSIC, all_music};
 use super::rank_texts_by_embedding;
 use super::scene::{scene_summaries, switch_scene_by};
@@ -15,7 +16,8 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::script_engine::events::known_effects;
 use crate::ai_service::game_system::script_engine::responses::ChoiceItem;
 use crate::ai_service::game_system::stage_events::{
-    self, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, Narration, emit_choice_cleared,
+    self, Ambient, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, Narration,
+    emit_choice_cleared,
 };
 use crate::ai_service::game_system::world_actions::{self, EffectOrigin};
 use crate::ai_service::message_system::generator::GeneratorSource;
@@ -32,6 +34,10 @@ pub const SEARCH_SCENES: &str = "search_scenes";
 pub const SET_SCENE: &str = "set_scene";
 pub const SET_WEATHER: &str = "set_weather";
 pub const SET_PARTICLE: &str = "set_particle";
+pub const SEARCH_AMBIENT: &str = "search_ambient";
+pub const SET_AMBIENT: &str = "set_ambient";
+pub const SHOW_CHARACTER: &str = "show_character";
+pub const HIDE_CHARACTER: &str = "hide_character";
 pub const PLAY_MUSIC: &str = "play_music";
 pub const AI_DIALOGUE: &str = "ai_dialogue";
 pub const FREE_DIALOGUE: &str = "free_dialogue";
@@ -44,6 +50,10 @@ pub const DIRECTOR_TOOLS: &[&str] = &[
     SET_SCENE,
     SET_WEATHER,
     SET_PARTICLE,
+    SEARCH_AMBIENT,
+    SET_AMBIENT,
+    SHOW_CHARACTER,
+    HIDE_CHARACTER,
     SEARCH_MUSIC,
     PLAY_MUSIC,
     AI_DIALOGUE,
@@ -272,6 +282,410 @@ impl Tool for PlayMusic {
             .await
             .map_err(|e| ToolError::Execution(format!("发送音乐事件失败: {e}")))?;
         Ok(json!({"ok": true, "name": track.label}))
+    }
+}
+
+/// 环境音检索最多返回的候选数。
+const AMBIENT_RAG_TOP_K: usize = 10;
+
+struct AmbientEntry {
+    url: String,
+    label: String,
+    description: String,
+    volume: u32,
+}
+
+impl AmbientEntry {
+    fn matches_name(&self, name: &str) -> bool {
+        self.label == name
+            || std::path::Path::new(&self.url)
+                .file_stem()
+                .is_some_and(|stem| stem == name)
+    }
+}
+
+async fn ambient_entries(app: &AppHandle) -> Vec<AmbientEntry> {
+    crate::api::ambient::get_ambient_list(app.clone())
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| AmbientEntry {
+            label: match item.meta.alias.trim() {
+                "" => item.name,
+                alias => alias.to_string(),
+            },
+            description: item.meta.description.trim().to_string(),
+            volume: item.meta.volume,
+            url: item.url,
+        })
+        .collect()
+}
+
+fn parse_bool_flag(value: Option<&Value>) -> Option<bool> {
+    match value? {
+        Value::Bool(flag) => Some(*flag),
+        Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub struct SearchAmbient;
+
+#[async_trait]
+impl Tool for SearchAmbient {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            SEARCH_AMBIENT,
+            "按氛围、场景特征检索环境音库，返回最匹配的环境音名与描述。\
+             需要雨声、风声、人群声等持续背景环境音时先调用本工具，再用返回的环境音名设置。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "想要的环境音特征，例如「下雨的声音」「海边风声」「热闹的街道」"
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }),
+        )
+        .with_rag_examples([
+            "有什么环境音可以放",
+            "加点雨声",
+            "来点夜晚的氛围音",
+        ])
+    }
+
+    /// 首次检索要嵌入整个环境音库的描述，默认 2 秒不够。
+    fn timeout_hint(&self) -> Option<Duration> {
+        Some(Duration::from_secs(10))
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let query = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if query.is_empty() {
+            return Err(ToolError::InvalidArguments(
+                "search_ambient 需要非空的 query".into(),
+            ));
+        }
+        let app = context.require_app()?;
+        let entries = ambient_entries(&app).await;
+        if entries.is_empty() {
+            return Ok(json!({
+                "ok": true,
+                "ambients": [],
+                "note": "环境音库里还没有可用环境音。",
+            }));
+        }
+        let hits = if entries.len() <= AMBIENT_RAG_TOP_K {
+            entries
+        } else {
+            let texts: Vec<String> = entries
+                .iter()
+                .map(|entry| {
+                    if entry.description.is_empty() {
+                        entry.label.clone()
+                    } else {
+                        format!("{}：{}", entry.label, entry.description)
+                    }
+                })
+                .collect();
+            match rank_texts_by_embedding(&app, &query, &texts, AMBIENT_RAG_TOP_K).await {
+                Some(indices) => indices
+                    .into_iter()
+                    .filter_map(|i| entries.get(i))
+                    .map(|entry| AmbientEntry {
+                        url: entry.url.clone(),
+                        label: entry.label.clone(),
+                        description: entry.description.clone(),
+                        volume: entry.volume,
+                    })
+                    .collect(),
+                None => entries,
+            }
+        };
+        Ok(json!({
+            "ok": true,
+            "ambients": hits
+                .iter()
+                .map(|entry| json!({"name": entry.label, "description": entry.description}))
+                .collect::<Vec<_>>(),
+        }))
+    }
+}
+
+pub struct SetAmbient;
+
+#[async_trait]
+impl Tool for SetAmbient {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            SET_AMBIENT,
+            "播放指定环境音，可与其他环境音并存；已知名称可直接播放，按氛围挑选时先用 search_ambient 检索。\
+             停止时传 stop 为 true：带 name 只停对应环境音，省略 name 停止全部环境音。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "环境音显示名或不带扩展名的文件名；停止全部时省略"},
+                    "stop": {"type": "boolean", "description": "为 true 时停止环境音，默认 false"},
+                    "volume": {"type": "number", "description": "单轨音量 0 到 100，默认 100"},
+                    "loop": {"type": "boolean", "description": "是否循环播放，默认 true"},
+                    "fade": {"type": "boolean", "description": "是否启用淡入淡出，默认 true"},
+                    "duration": {"type": "number", "description": "持续秒数；不填则一直持续"}
+                },
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let name = arguments
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty());
+        let stop = parse_bool_flag(arguments.get("stop")).unwrap_or(false);
+        let volume = arguments.get("volume").and_then(Value::as_f64);
+        if volume.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            return Err(ToolError::InvalidArguments(
+                "volume 必须在 0 到 100 之间".into(),
+            ));
+        }
+        let is_loop = parse_bool_flag(arguments.get("loop")).unwrap_or(true);
+        let fade = parse_bool_flag(arguments.get("fade")).unwrap_or(true);
+        let duration = arguments.get("duration").and_then(Value::as_f64);
+
+        if stop {
+            let path = match name {
+                Some(name) => ambient_entries(&app)
+                    .await
+                    .into_iter()
+                    .find(|entry| entry.matches_name(name))
+                    .map(|entry| entry.url)
+                    .unwrap_or_else(|| name.to_string()),
+                None => String::new(),
+            };
+            stage_events::emit_ambient(
+                &app,
+                Ambient {
+                    path,
+                    volume: volume.unwrap_or(100.0),
+                    is_loop,
+                    stop: true,
+                    fade,
+                    duration,
+                },
+            )
+            .map_err(|e| ToolError::Execution(format!("停止环境音失败: {e}")))?;
+            let label = name.unwrap_or("全部");
+            tracing::info!("[Director] 停止环境音: {label}");
+            return Ok(json!({"ok": true, "stop": true, "name": label}));
+        }
+
+        let name = name.ok_or_else(|| {
+            ToolError::InvalidArguments(
+                "set_ambient 需要 name，停止全部环境音请传 stop: true".into(),
+            )
+        })?;
+        let entries = ambient_entries(&app).await;
+        let mut matches = entries.into_iter().filter(|entry| entry.matches_name(name));
+        let entry = matches
+            .next()
+            .ok_or_else(|| ToolError::Execution(format!("环境音库里没有「{name}」")))?;
+        if matches.next().is_some() {
+            return Err(ToolError::Execution(format!(
+                "环境音库里有多首「{name}」，请指定唯一名称"
+            )));
+        }
+        let volume = volume.unwrap_or(entry.volume as f64);
+        stage_events::emit_ambient(
+            &app,
+            Ambient {
+                path: entry.url,
+                volume,
+                is_loop,
+                stop: false,
+                fade,
+                duration,
+            },
+        )
+        .map_err(|e| ToolError::Execution(format!("设置环境音失败: {e}")))?;
+        tracing::info!("[Director] 设置环境音: {}", entry.label);
+        Ok(json!({"ok": true, "name": entry.label, "volume": volume}))
+    }
+}
+
+/// 解析角色引用：优先整数 role_id，否则按角色名或标题在主角色库里查找。
+async fn resolve_character_ref(
+    app: &AppHandle,
+    arguments: &Value,
+    tool: &str,
+) -> Result<i32, ToolError> {
+    if let Some(raw) = arguments.get("role_id").filter(|v| !v.is_null()) {
+        return parse_role_id(raw)
+            .and_then(|id| i32::try_from(id).ok())
+            .ok_or_else(|| ToolError::InvalidArguments(format!("{tool} 的 role_id 必须是整数")));
+    }
+    let name = arguments
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| ToolError::InvalidArguments(format!("{tool} 需要 role_id 或 name")))?;
+    let state = app.state::<AppState>();
+    let roles = crate::db::managers::role_repo::RoleRepo::get_all_main_roles(&state.db)
+        .await
+        .map_err(|e| ToolError::Execution(format!("查询角色列表失败: {e}")))?;
+    let mut matched: Vec<i32> = Vec::new();
+    for role in roles {
+        let settings = crate::api::character::read_character_settings(
+            role.resource_folder.as_deref().unwrap_or_default(),
+        );
+        if (role.name.trim().eq_ignore_ascii_case(name)
+            || settings.ai_name.trim().eq_ignore_ascii_case(name))
+            && !matched.contains(&role.id)
+        {
+            matched.push(role.id);
+        }
+    }
+    match matched.len() {
+        0 => Err(ToolError::Execution(format!("没有名为「{name}」的角色"))),
+        1 => Ok(matched[0]),
+        _ => Err(ToolError::Execution(format!(
+            "有多个名为「{name}」的角色，请改用 role_id"
+        ))),
+    }
+}
+
+pub struct ShowCharacter;
+
+#[async_trait]
+impl Tool for ShowCharacter {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            SHOW_CHARACTER,
+            "让指定角色上场，按加入场景流程加载角色、注入人设、补现场速写与入场旁白并显示立绘，\
+             之后可以对其调用 ai_dialogue。可传在场角色列表中的 role_id，或传角色名 name。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "role_id": {"type": "integer", "description": "要上场的非玩家角色 ID"},
+                    "name": {"type": "string", "description": "角色名或角色标题，role_id 与 name 至少传一个"},
+                    "duration": {"type": "number", "description": "事件间隔秒数，不填按默认节奏"}
+                },
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let role_id = resolve_character_ref(&app, &arguments, SHOW_CHARACTER).await?;
+        let duration = arguments.get("duration").and_then(Value::as_f64);
+        match world_actions::join_scene(&app, role_id)
+            .await
+            .map_err(ToolError::Execution)?
+        {
+            world_actions::JoinSceneOutcome::Joined { name, .. } => {
+                stage_events::emit_character_action(&app, role_id, SHOW_CHARACTER, duration)
+                    .map_err(|e| ToolError::Execution(format!("广播角色上场失败: {e}")))?;
+                Ok(json!({"ok": true, "role_id": role_id, "name": name, "action": SHOW_CHARACTER}))
+            },
+            world_actions::JoinSceneOutcome::AlreadyPresent => Ok(json!({
+                "ok": true,
+                "role_id": role_id,
+                "note": "角色已在场景中",
+            })),
+        }
+    }
+}
+
+pub struct HideCharacter;
+
+#[async_trait]
+impl Tool for HideCharacter {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            HIDE_CHARACTER,
+            "让指定角色退场，隐藏其舞台立绘并移出在场角色；若退场的是当前发言者会切回主角，\
+             同时重建在场角色人设并补退场旁白。可传 role_id 或角色名 name，主角不能退场。",
+            json!({
+                "type": "object",
+                "properties": {
+                    "role_id": {"type": "integer", "description": "要退场的非玩家角色 ID"},
+                    "name": {"type": "string", "description": "角色名或角色标题，role_id 与 name 至少传一个"},
+                    "duration": {"type": "number", "description": "事件间隔秒数，不填按默认节奏"}
+                },
+                "additionalProperties": false
+            }),
+        )
+    }
+
+    fn lenient_arguments(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        context: &ToolContext,
+        arguments: Value,
+    ) -> Result<ToolResult, ToolError> {
+        let app = context.require_app()?;
+        ensure_stage_free(&app).await?;
+        let role_id = resolve_character_ref(&app, &arguments, HIDE_CHARACTER).await?;
+        let duration = arguments.get("duration").and_then(Value::as_f64);
+        match world_actions::leave_scene(&app, role_id)
+            .await
+            .map_err(ToolError::Execution)?
+        {
+            world_actions::LeaveSceneOutcome::Left { name, .. } => {
+                stage_events::emit_character_action(&app, role_id, HIDE_CHARACTER, duration)
+                    .map_err(|e| ToolError::Execution(format!("广播角色退场失败: {e}")))?;
+                Ok(json!({"ok": true, "role_id": role_id, "name": name, "action": HIDE_CHARACTER}))
+            },
+            world_actions::LeaveSceneOutcome::NotPresent => Ok(json!({
+                "ok": true,
+                "role_id": role_id,
+                "note": "角色不在场景中",
+            })),
+        }
     }
 }
 

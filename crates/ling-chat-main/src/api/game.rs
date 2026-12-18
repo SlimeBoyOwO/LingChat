@@ -5,28 +5,27 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sea_orm::*;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::ai_service::game_system::player_identity::bootstrap::apply_bound_identity_for_role;
-use crate::ai_service::game_system::player_identity::{effective_user_alias, runtime_relations};
 use crate::ai_service::game_system::scene_store::SceneStore;
 use crate::ai_service::game_system::status_ops::PromptLine;
+use crate::ai_service::game_system::world_actions;
 use crate::ai_service::message_system::events;
 use crate::ai_service::message_system::generator::{
     GeneratorDeps, GeneratorSource, MessageGenerator,
 };
 use crate::ai_service::message_system::responses;
 use crate::ai_service::types::{
-    AffectionVector, CharacterSettings, GameLine, LineAttributeExt, LineBase, Live2dSettings,
-    NegativeVector,
+    AffectionVector, CharacterSettings, GameLine, Live2dSettings, NegativeVector,
 };
 use crate::config::{self, AppConfig};
 use crate::db::entities::line;
 use crate::db::entities::line::LineAttribute;
-use crate::utils::prompt::{PromptOptions, PromptRole, sys_prompt_builder_by_settings_with_player};
+use crate::utils::prompt::{PromptOptions, PromptRole};
 
 // ========== 响应类型 ==========
 
@@ -901,237 +900,31 @@ pub(crate) async fn build_web_init_data(
 }
 
 // ============================================================
-// 多人对话：将角色加入场景
+// 多人对话：将角色加入/移出场景
 // ============================================================
 
 #[tauri::command]
 pub async fn add_role_to_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
-    if role_id == 0 {
-        return Err("无法添加玩家角色 (role_id=0)".to_string());
+    match world_actions::join_scene(&app, role_id).await? {
+        world_actions::JoinSceneOutcome::Joined { name, .. } => {
+            Ok(serde_json::json!({"success": true, "message": format!("{name} 已加入对话")}))
+        },
+        world_actions::JoinSceneOutcome::AlreadyPresent => {
+            Ok(serde_json::json!({"success": false, "message": "角色已在场景中"}))
+        },
     }
-
-    let state = app.state::<AppState>();
-    let db = &state.db;
-
-    // 提前加载配置（PromptOptions 在 Phase 1 和 Phase 2 之间共享）
-    let app_config = AppConfig::load(&app).unwrap_or_default();
-    let prompt_options = PromptOptions::from_config(&app_config);
-
-    // Phase 1: 加载角色 → 注入 System prompt（在 onstage_role 之前） → 上台 → 刷新记忆
-    let role_name = {
-        let svc = state.ai_service.lock().await;
-        let mut gs = svc.game_status.lock().await;
-
-        // 剧本模式下不允许手动添加
-        if gs.script_status.is_some() {
-            return Err("剧本模式下无法手动添加角色到场景".to_string());
-        }
-
-        // 已在场
-        if gs.present_role_ids.contains(&role_id) {
-            return Ok(serde_json::json!({"success": false, "message": "角色已在场景中"}));
-        }
-
-        // 确保角色已加载到 role_manager
-        gs.get_role(db, role_id)
-            .await
-            .map_err(|e| format!("加载角色失败: {}", e))?;
-
-        let (name, system_prompt) = {
-            let role = gs
-                .role_manager
-                .get_loaded(role_id)
-                .ok_or_else(|| "角色未加载".to_string())?;
-            let name = role
-                .display_name
-                .clone()
-                .unwrap_or_else(|| format!("角色{}", role_id));
-
-            let speaker_relations = runtime_relations::load_effective(role_id, &gs);
-            let alias = effective_user_alias(&role.settings, &gs.player.user_name);
-            let player_block =
-                crate::ai_service::game_system::player_identity::persona::player_block_for(
-                    &gs,
-                    role_id,
-                    &role.settings,
-                    &alias,
-                    &speaker_relations,
-                );
-
-            let system_prompt = sys_prompt_builder_by_settings_with_player(
-                &role.settings,
-                &alias,
-                &player_block,
-                prompt_options,
-            );
-            (name, system_prompt)
-        };
-
-        // 注入 System 行必须在 onstage_role 之前；已有本角色 System 行时不重复添加。
-        let already_has_system = gs.line_list.iter().any(|l| {
-            matches!(l.attribute(), LineAttribute::System) && l.base.sender_role_id == Some(role_id)
-        });
-        if !already_has_system {
-            gs.add_line(
-                db,
-                LineBase {
-                    content: system_prompt,
-                    attribute: LineAttributeExt(LineAttribute::System),
-                    sender_role_id: Some(role_id),
-                    display_name: Some(name.clone()),
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(|e| format!("添加角色 system prompt 失败: {}", e))?;
-        } else {
-            tracing::info!("角色 {} 已有 system prompt，跳过重复注入", role_id);
-        }
-
-        // 上台 + 刷新记忆（让新角色感知后续台词）
-        gs.onstage_role(role_id);
-
-        let player_role_id = gs.player.player_role_id;
-        gs.seed_player_affection(db, role_id, player_role_id)
-            .await
-            .map_err(|e| format!("播种好感度失败: {}", e))?;
-
-        // 阵容变了 → 在场角色人设行里的「你眼里的其他角色」全部过期，重建后刷新记忆。
-        crate::ai_service::game_system::player_identity::persona::rebuild_and_refresh(
-            &mut gs,
-            db,
-            prompt_options,
-        )
-        .await
-        .map_err(|e| format!("重建在场角色人设行失败: {}", e))?;
-
-        tracing::info!("角色 {} ({}) 加入场景", role_id, name);
-        name
-    }; // 释放 GameStatus 锁
-
-    // Phase 2: 添加入场旁白
-    {
-        let svc = state.ai_service.lock().await;
-        let mut gs = svc.game_status.lock().await;
-
-        // 新角色此前不在场，场景与天气旁白都不在它的感知里，先单独写给它
-        gs.add_scene_brief_for_role(db, role_id)
-            .await
-            .map_err(|e| format!("添加入场现场速写失败: {}", e))?;
-
-        let line = PromptLine::new(PromptRole::Narrator, format!("{role_name}加入了对话"))
-            .display_name("系统")
-            .into_base();
-        gs.add_line(db, line)
-            .await
-            .map_err(|e| format!("添加系统台词失败: {}", e))?;
-    }
-
-    crate::achievements::spawn_unlock(&app, "multi_character");
-    Ok(serde_json::json!({"success": true, "message": format!("{} 已加入对话", role_name)}))
 }
-
-// ============================================================
-// 多人对话：将角色移出场景
-// ============================================================
 
 #[tauri::command]
 pub async fn remove_role_from_scene(app: AppHandle, role_id: i32) -> Result<JsonValue, String> {
-    if role_id == 0 {
-        return Err("无法移除玩家角色 (role_id=0)".to_string());
+    match world_actions::leave_scene(&app, role_id).await? {
+        world_actions::LeaveSceneOutcome::Left { name, .. } => {
+            Ok(serde_json::json!({"success": true, "message": format!("{name} 已离开对话")}))
+        },
+        world_actions::LeaveSceneOutcome::NotPresent => {
+            Ok(serde_json::json!({"success": false, "message": "角色不在场景中"}))
+        },
     }
-
-    let state = app.state::<AppState>();
-    let db = &state.db;
-    // 阵容变化后要重建在场角色的人设行，配置在锁外读取
-    let prompt_options = PromptOptions::from_config(&AppConfig::load(&app).unwrap_or_default());
-
-    let (role_name, switched_to) = {
-        let svc = state.ai_service.lock().await;
-        let mut gs = svc.game_status.lock().await;
-
-        // 剧本模式下不允许手动移除
-        if gs.script_status.is_some() {
-            return Err("剧本模式下无法手动让角色退场".to_string());
-        }
-
-        // 主角不可退场
-        if gs.main_role_id == Some(role_id) {
-            return Err("无法移除主角".to_string());
-        }
-
-        // 不在场
-        if !gs.present_role_ids.contains(&role_id) {
-            return Ok(serde_json::json!({"success": false, "message": "角色不在场景中"}));
-        }
-
-        let name = gs
-            .role_manager
-            .get_loaded(role_id)
-            .and_then(|r| r.display_name.clone())
-            .unwrap_or_else(|| format!("角色{}", role_id));
-
-        // 从舞台和在场集合中移除
-        gs.offstage_role(role_id);
-
-        // 如果退场角色是当前说话者，切回主角（避免后续对话指向已退场角色）
-        let mut switched_to: Option<(i32, String)> = None;
-        if gs.current_role_id == Some(role_id) {
-            gs.current_role_id = gs.main_role_id;
-            // 收集主角信息，用于 lock 外 emit character:switch
-            if let Some(main_id) = gs.main_role_id {
-                let main_name = gs
-                    .role_manager
-                    .get_loaded(main_id)
-                    .and_then(|r| r.display_name.clone())
-                    .unwrap_or_else(|| format!("角色{}", main_id));
-                switched_to = Some((main_id, main_name));
-            }
-        }
-
-        // 阵容变了：在场角色人设行里的「你眼里的其他角色」全部过期，
-        // 与加入场景、切换说话者保持同一处理（内部会刷新记忆）
-        crate::ai_service::game_system::player_identity::persona::rebuild_and_refresh(
-            &mut gs,
-            db,
-            prompt_options,
-        )
-        .await
-        .map_err(|e| format!("重建在场角色人设行失败: {}", e))?;
-
-        tracing::info!("角色 {} ({}) 退出场景", role_id, name);
-        (name, switched_to)
-    }; // 释放 GameStatus 锁
-
-    // 若切换了 current_role_id，通知前端
-    if let Some((target_id, target_name)) = switched_to {
-        let payload = serde_json::json!({
-            "type": "character_switch",
-            "roleId": target_id,
-            "characterName": target_name,
-        });
-        if let Err(e) = app.emit(
-            crate::ai_service::game_system::world_actions::EVENT_CHARACTER_SWITCH,
-            &payload,
-        ) {
-            tracing::warn!("emit character:switch 失败: {e}");
-        }
-    }
-
-    // 添加退场旁白
-    {
-        let svc = state.ai_service.lock().await;
-        let mut gs = svc.game_status.lock().await;
-
-        let line = PromptLine::new(PromptRole::Narrator, format!("{role_name}离开了对话"))
-            .display_name("系统")
-            .into_base();
-        gs.add_line(db, line)
-            .await
-            .map_err(|e| format!("添加系统台词失败: {}", e))?;
-    }
-
-    Ok(serde_json::json!({"success": true, "message": format!("{} 已离开对话", role_name)}))
 }
 
 // ============================================================
