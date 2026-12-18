@@ -11,7 +11,13 @@
         </button>
         <div v-if="folds.subjects" class="px-2 pb-2">
           <div class="mb-1.5 flex items-center text-[0.64rem] text-white/35">
-            <span>{{ $t("game.director.photo.subjectsHint") }}</span>
+            <span>{{
+              $t(
+                isNovelAi
+                  ? "game.director.photo.subjectsHint"
+                  : "game.director.photo.descriptionSubjectsHint",
+              )
+            }}</span>
             <button
               class="ml-auto rounded-md p-1 text-white/45 transition-colors hover:bg-white/8 hover:text-white/80"
               @click="store.loadPhotoSubjects()"
@@ -68,45 +74,55 @@
         </div>
       </section>
 
-      <section class="rounded-lg border border-white/8">
-        <button :class="foldHeader" @click="toggle('tags')">
-          <ChevronRight :size="12" :class="foldIcon('tags')" />
-          {{ $t("game.director.photo.tags") }}
-          <span class="ml-auto text-white/35">
+      <section v-if="photoFormat" class="rounded-lg border border-white/8">
+        <button :class="foldHeader" @click="toggle('prompt')">
+          <ChevronRight :size="12" :class="foldIcon('prompt')" />
+          {{ $t(isNovelAi ? "game.director.photo.tags" : "imageGeneration.prompt") }}
+          <span v-if="isNovelAi || !photoPrompt" class="ml-auto text-white/35">
             {{
-              tagCount
+              isNovelAi && tagCount
                 ? $t("game.director.photo.tagCount", { n: tagCount })
                 : $t("game.director.photo.noTags")
             }}
           </span>
         </button>
-        <div v-if="folds.tags" class="space-y-1.5 px-2 pb-2">
-          <p class="text-[0.64rem] text-white/35">{{ $t("game.director.photo.sceneTags") }}</p>
-          <textarea
-            v-model="store.photoTags.scene"
-            rows="4"
-            spellcheck="false"
-            :class="tagArea"
-            :placeholder="$t('game.director.photo.tagsPlaceholder')"
-          ></textarea>
-          <template v-for="character in store.photoTags.characters" :key="character.role_id">
-            <p class="text-[0.64rem] text-white/35">
-              {{ $t("game.director.photo.characterTags", { name: character.name }) }}
-            </p>
+        <div v-if="folds.prompt" class="space-y-1.5 px-2 pb-2">
+          <template v-if="isNovelAi">
+            <p class="text-[0.64rem] text-white/35">{{ $t("game.director.photo.sceneTags") }}</p>
             <textarea
-              v-model="character.tags"
-              rows="3"
+              v-model="store.photoTags.scene"
+              rows="4"
               spellcheck="false"
-              :class="tagArea"
+              :class="[promptArea, 'font-mono']"
+              :placeholder="$t('game.director.photo.tagsPlaceholder')"
             ></textarea>
+            <template v-for="character in store.photoTags.characters" :key="character.role_id">
+              <p class="text-[0.64rem] text-white/35">
+                {{ $t("game.director.photo.characterTags", { name: character.name }) }}
+              </p>
+              <textarea
+                v-model="character.tags"
+                rows="3"
+                spellcheck="false"
+                :class="[promptArea, 'font-mono']"
+              ></textarea>
+            </template>
           </template>
+          <textarea
+            v-else
+            v-model="store.photoDescription"
+            rows="5"
+            :class="promptArea"
+            :aria-label="$t('imageGeneration.prompt')"
+            :placeholder="$t('imageGeneration.promptHint')"
+          ></textarea>
         </div>
       </section>
 
       <div class="grid grid-cols-3 gap-1.5 pt-1">
         <button
           class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || focusing || !store.available"
+          :disabled="photoBlocked || !store.available || !photoFormat"
           @click="compose()"
         >
           <Sparkles :size="12" :class="{ 'animate-pulse': store.photoBusy === 'compose' }" />
@@ -118,9 +134,9 @@
         </button>
         <button
           class="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 py-1.5 text-white/75 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || !store.hasPhotoTags"
-          :title="store.hasPhotoTags ? '' : $t('game.director.photo.noTags')"
-          @click="store.shootPhoto()"
+          :disabled="photoBlocked || !photoPrompt"
+          :title="photoPrompt ? '' : $t('game.director.photo.noTags')"
+          @click="shoot()"
         >
           <Camera :size="12" :class="{ 'animate-pulse': store.photoBusy === 'shoot' }" />
           {{
@@ -131,7 +147,7 @@
         </button>
         <button
           class="bg-brand/80 hover:bg-brand inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!!store.photoBusy || focusing || !store.available"
+          :disabled="photoBlocked || !store.available || !photoFormat"
           @click="composeAndShoot()"
         >
           <Wand2 :size="12" />
@@ -139,6 +155,15 @@
         </button>
       </div>
 
+      <p v-if="providers.data && !photoFormat" class="text-[0.68rem] text-white/45">
+        {{
+          $t(
+            providers.active
+              ? "game.director.photo.unsupportedProvider"
+              : "imageGeneration.noProvider",
+          )
+        }}
+      </p>
       <p v-if="store.photoError" class="text-[0.68rem] break-all text-red-300/90">
         {{ store.photoError }}
       </p>
@@ -226,7 +251,7 @@
           />
         </button>
         <div v-if="showSettings && photo" class="space-y-2 px-2 pb-2">
-          <label class="block">
+          <label v-if="isNovelAi" class="block">
             <span class="text-[0.64rem] text-white/40">{{
               $t("game.director.photo.prefixTags")
             }}</span>
@@ -238,7 +263,7 @@
               @change="save"
             ></textarea>
           </label>
-          <div>
+          <div v-if="isNovelAi">
             <div class="flex items-center text-[0.64rem] text-white/40">
               <span>{{ $t("game.director.photo.resolution") }}</span>
               <span class="ml-auto font-mono text-white/60"
@@ -274,6 +299,13 @@
               </button>
             </div>
           </div>
+          <DirectorCodexPhotoSettings
+            v-else-if="isCodex && codexPhoto"
+            :settings="codexPhoto"
+            :model="providers.active?.settings.model ?? ''"
+            :disabled="photoBlocked"
+            @change="saveCodexSettings"
+          />
           <label class="block">
             <span class="text-[0.64rem] text-white/40">{{
               $t("game.director.photo.recentWindow")
@@ -288,10 +320,25 @@
               @change="save"
             />
           </label>
-          <label class="flex items-center gap-2 text-white/70">
+          <label v-if="isNovelAi" class="flex items-center gap-2 text-white/70">
             <input v-model="photo.use_references" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useReferences") }}
           </label>
+          <label v-else-if="isCodex" class="flex items-center gap-2 text-white/70">
+            <input
+              v-model="photo.use_codex_references"
+              type="checkbox"
+              :disabled="photoBlocked"
+              @change="saveCodexReferences"
+            />
+            {{ $t("game.director.photo.useCodexReferences") }}
+          </label>
+          <p
+            v-if="isCodex && photo.use_codex_references && store.photoSelected.length && !hasSelectedPortrait"
+            class="text-[0.62rem] text-white/45"
+          >
+            {{ $t("game.director.photo.noSelectedPortrait") }}
+          </p>
           <label class="flex items-center gap-2 text-white/70">
             <input v-model="photo.use_screenshot" type="checkbox" @change="save" />
             {{ $t("game.director.photo.useScreenshot") }}
@@ -354,8 +401,16 @@
               />
             </label>
           </div>
-          <p class="text-[0.62rem] leading-relaxed text-white/30">
-            {{ $t("game.director.photo.settingsHint") }}
+          <p v-if="photoFormat" class="text-[0.62rem] leading-relaxed text-white/30">
+            {{
+              $t(
+                isNovelAi
+                  ? "game.director.photo.settingsHint"
+                  : isCodex
+                    ? "imageGeneration.codexPhoto.hint"
+                    : "game.director.photo.descriptionSettingsHint",
+              )
+            }}
           </p>
         </div>
       </section>
@@ -381,9 +436,14 @@ import {
 import { useDirectorStore } from "@/stores/modules/director";
 import { useImageProvidersStore } from "@/stores/modules/image-providers";
 import { useGameStore } from "@/stores/modules/game";
-import { photoScreenshotEnabled } from "@/api/services/director";
+import { photoScreenshotEnabled, type PhotoPrompt } from "@/api/services/director";
+import DirectorCodexPhotoSettings from "./DirectorCodexPhotoSettings.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
-import type { PhotographySettings, NovelAiSettings } from "@/api/services/image-generation";
+import type {
+  CodexPhotographySettings,
+  PhotographySettings,
+  NovelAiSettings,
+} from "@/api/services/image-generation";
 
 const store = useDirectorStore();
 const providers = useImageProvidersStore();
@@ -391,6 +451,33 @@ const gameStore = useGameStore();
 const showSettings = ref(false);
 const viewing = ref(false);
 const focusing = ref(false);
+const savingCodexSettings = ref(false);
+const photoBlocked = computed(
+  () => !!store.photoBusy || focusing.value || savingCodexSettings.value,
+);
+const photoFormat = computed<PhotoPrompt["format"] | null>(() => {
+  const settings = providers.active?.settings;
+  if (settings?.provider === "novelai") return "tags";
+  if (
+    settings?.provider === "codex" ||
+    (settings?.provider === "openai-compatible" && /^(gpt|chatgpt)-image-/.test(settings.model))
+  ) {
+    return "description";
+  }
+  return null;
+});
+const isNovelAi = computed(() => photoFormat.value === "tags");
+const isCodex = computed(() => providers.active?.settings.provider === "codex");
+const hasSelectedPortrait = computed(() =>
+  store.photoSubjects.some((subject) => subject.avatar && store.photoSelected.includes(subject.role_id)),
+);
+const photoPrompt = computed<PhotoPrompt | null>(() => {
+  if (isNovelAi.value && store.hasPhotoTags) return { format: "tags", ...store.photoTags };
+  if (photoFormat.value === "description" && store.photoDescription.trim()) {
+    return { format: "description", description: store.photoDescription };
+  }
+  return null;
+});
 
 /** 预览区的进度：构图中 / 绘图中。 */
 const stage = computed(() =>
@@ -524,7 +611,8 @@ async function capture(): Promise<string | null> {
 }
 
 async function compose() {
-  if (store.photoBusy || focusing.value) return;
+  const profileId = providers.active?.id;
+  if (photoBlocked.value || !photoFormat.value || !profileId) return false;
   focusing.value = true;
   let screenshot: string | null;
   try {
@@ -532,23 +620,34 @@ async function compose() {
   } finally {
     focusing.value = false;
   }
-  await store.composePhoto(screenshot);
+  return store.composePhoto(profileId, screenshot);
+}
+
+async function shoot() {
+  const profileId = providers.active?.id;
+  const prompt = photoPrompt.value;
+  if (profileId && prompt && !photoBlocked.value) {
+    await store.shootPhoto(prompt, profileId);
+  }
 }
 
 async function composeAndShoot() {
-  await compose();
-  if (!store.photoError) await store.shootPhoto();
+  const profileId = providers.active?.id;
+  const format = photoFormat.value;
+  if ((await compose()) && providers.active?.id === profileId && photoFormat.value === format) {
+    await shoot();
+  }
 }
 
-const folds = reactive({ subjects: false, extra: false, tags: false });
+const folds = reactive({ subjects: false, extra: false, prompt: false });
 type Fold = keyof typeof folds;
 const toggle = (key: Fold) => (folds[key] = !folds[key]);
 const foldHeader =
   "flex w-full items-center gap-1.5 px-2 py-1.5 text-[0.66rem] text-white/50 hover:text-white/75";
 const foldIcon = (key: Fold) => ["shrink-0 transition-transform", { "rotate-90": folds[key] }];
 
-const tagArea =
-  "w-full resize-y rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 font-mono text-[0.66rem] text-white/80 outline-none placeholder:text-white/25 focus:border-white/25";
+const promptArea =
+  "w-full resize-y rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-[0.66rem] text-white/80 outline-none placeholder:text-white/25 focus:border-white/25";
 
 const tagCount = computed(
   () =>
@@ -568,6 +667,7 @@ const defaultTitle = computed(() =>
 );
 
 const photo = ref<PhotographySettings>();
+const codexPhoto = computed(() => providers.data?.library.photography.codex);
 type ReferenceSettings = Pick<
   NovelAiSettings,
   "reference_type" | "reference_strength" | "reference_fidelity"
@@ -625,7 +725,7 @@ function pickSize([width, height]: [number, number]) {
   if (!photo.value) return;
   photo.value.width = width;
   photo.value.height = height;
-  save();
+  void save();
 }
 
 /** 切换分组时保持当前朝向。 */
@@ -651,13 +751,47 @@ async function toggleSettings() {
   }
 }
 
-function save() {
-  if (photo.value)
-    void providers
-      .change({ action: "photography", settings: { ...photo.value } })
-      .catch((error) => {
-        store.photoError = String(error);
-      });
+async function save() {
+  if (!photo.value) return false;
+  try {
+    await providers.change({ action: "photography", settings: { ...photo.value } });
+    return true;
+  } catch (error) {
+    store.photoError = String(error);
+    return false;
+  }
+}
+
+async function saveCodexReferences() {
+  const settings = photo.value;
+  if (!settings) return;
+  savingCodexSettings.value = true;
+  try {
+    if (!(await save())) {
+      settings.use_codex_references = providers.data?.library.photography.use_codex_references ?? true;
+    }
+  } finally {
+    savingCodexSettings.value = false;
+  }
+}
+
+async function saveCodexSettings(changes: Partial<CodexPhotographySettings>) {
+  const provider = providers.active;
+  const settings = codexPhoto.value;
+  if (!settings || provider?.settings.provider !== "codex" || photoBlocked.value) return;
+  savingCodexSettings.value = true;
+  try {
+    await providers.change({
+      action: "codex_photography",
+      id: provider.id,
+      settings: { ...settings, ...changes },
+    });
+    store.photoError = "";
+  } catch (error) {
+    store.photoError = String(error);
+  } finally {
+    savingCodexSettings.value = false;
+  }
 }
 
 function saveReferences(fields: Partial<ReferenceSettings>) {
@@ -671,6 +805,9 @@ function saveReferences(fields: Partial<ReferenceSettings>) {
 
 onMounted(() => {
   void store.loadPhotoSubjects();
+  void providers.load().catch((error) => {
+    store.photoError = String(error);
+  });
 });
 </script>
 

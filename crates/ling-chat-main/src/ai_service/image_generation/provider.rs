@@ -25,6 +25,12 @@ pub struct ImageModelCatalog {
     pub novelai_metadata: Option<NovelAiMetadata>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ImagePromptFormat {
+    Tags { max_references: usize },
+    Description { max_references: usize },
+}
+
 pub struct ImagePromptHints {
     pub description: &'static str,
     pub prompt: &'static str,
@@ -50,6 +56,16 @@ pub(super) trait ImageProvider: Send + Sync {
 
     fn prompt_hints(&self) -> ImagePromptHints {
         ImagePromptHints::default()
+    }
+
+    fn prompt_format(&self) -> Option<ImagePromptFormat>;
+
+    fn max_character_references(&self) -> usize {
+        match self.prompt_format() {
+            Some(ImagePromptFormat::Tags { max_references })
+            | Some(ImagePromptFormat::Description { max_references }) => max_references,
+            _ => 0,
+        }
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog>;

@@ -6,7 +6,10 @@ use serde_json::Value as JsonValue;
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use super::{ImageGenerationSettings, PhotographySettings};
+use super::ImageGenerationSettings;
+use crate::ai_service::god_agent::capabilities::photography::{
+    PhotographyChange, PhotographySettings,
+};
 use crate::ai_service::llm::provider_config::{load_role_assignment, save_role_assignment};
 use crate::config::{self, keys};
 
@@ -147,10 +150,7 @@ impl ImageProfiles {
                     self.active_id = self.profiles.first().map(|p| p.id.clone());
                 }
             },
-            ProfileChange::Photography { mut settings } => {
-                settings.normalize();
-                self.photography = settings;
-            },
+            ProfileChange::Photography(change) => change.apply(self)?,
             ProfileChange::PhotoReferences {
                 id,
                 reference_type,
@@ -198,13 +198,12 @@ pub enum ProfileChange {
     Delete {
         id: String,
     },
-    Photography {
-        settings: PhotographySettings,
-    },
     PhotoReferences {
         id: String,
         reference_type: Option<String>,
         reference_strength: Option<f64>,
         reference_fidelity: Option<f64>,
     },
+    #[serde(untagged)]
+    Photography(PhotographyChange),
 }

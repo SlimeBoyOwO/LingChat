@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 
 use super::super::catalog::{cache_key, cached_catalog};
 use super::super::http::{MAX_RESPONSE_BYTES, limited_body, validate_base_url, validate_url};
-use super::super::provider::{ImageModelCatalog, ImagePromptHints, ImageProvider};
+use super::super::provider::{
+    ImageModelCatalog, ImagePromptFormat, ImagePromptHints, ImageProvider,
+};
 use super::super::{GenerateImageRequest, ImageGenerationSettings};
 
 const API_BASE: &str = "https://image.novelai.net";
@@ -179,6 +181,10 @@ impl ImageProvider for NovelAiProvider {
                 "英文逗号分隔的负向 tags（Undesired Content）；仅覆盖本次调用。省略则使用配置中的负向 tags，空字符串表示本次清空。",
             ),
         }
+    }
+
+    fn prompt_format(&self) -> Option<ImagePromptFormat> {
+        Some(ImagePromptFormat::Tags { max_references: 4 })
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
