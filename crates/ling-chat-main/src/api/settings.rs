@@ -11,7 +11,11 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
-use crate::ai_service::god_agent::config::{GodTier, resolve_god_agent_provider};
+use crate::ai_service::god_agent::capabilities::affection::AffectionConfig;
+use crate::ai_service::god_agent::config::{GodAgentConfig, GodTier, resolve_god_agent_provider};
+use crate::ai_service::god_agent::director::config::{
+    MAX_DIRECTOR_TOOL_ROUNDS, MIN_DIRECTOR_TOOL_ROUNDS,
+};
 use crate::ai_service::llm::LlmModelInfo;
 use crate::ai_service::llm::codex::model_config::{load_client_versions, set_client_version};
 use crate::ai_service::llm::codex::normalize_client_version;
@@ -107,6 +111,13 @@ pub async fn save_settings(
         0,
         MAX_MEMORY_RECENT_WINDOW,
     )?;
+    validate_u32_setting(
+        &values,
+        keys::GOD_AGENT_DIRECTOR_TOOL_ROUNDS,
+        "导演工具调用轮数上限",
+        MIN_DIRECTOR_TOOL_ROUNDS,
+        MAX_DIRECTOR_TOOL_ROUNDS,
+    )?;
     for (key, label) in [
         (keys::MEMORY_SHORT_TERM_MAX_CHARS, "短期记忆长度上限"),
         (keys::MEMORY_LONG_TERM_MAX_CHARS, "长期记忆长度上限"),
@@ -130,15 +141,13 @@ pub async fn save_settings(
         )
     });
 
-    // 好感度/上帝 Agent 相关设置：热更新运行中的 GodAgentCore 配置，
-    // 无需重启即可生效（总开关、评估间隔、决策窗口、连续 NPC 轮数上限）。
-    let god_agent_settings_changed = values.keys().any(|key| {
+    let god_agent_settings_changed = values
+        .keys()
+        .any(|key| matches!(key.as_str(), keys::GOD_AGENT_RECENT_WINDOW));
+    let affection_settings_changed = values.keys().any(|key| {
         matches!(
             key.as_str(),
-            keys::AFFECTION_ENABLED
-                | keys::GOD_AGENT_AFFECTION_EVAL_INTERVAL
-                | keys::GOD_AGENT_RECENT_WINDOW
-                | keys::GOD_AGENT_MAX_CONSECUTIVE_NPC
+            keys::AFFECTION_ENABLED | keys::GOD_AGENT_AFFECTION_EVAL_INTERVAL
         )
     });
 
@@ -166,15 +175,18 @@ pub async fn save_settings(
     store.save().map_err(|e| e.to_string())?;
 
     if god_agent_settings_changed {
-        // 热更新运行中的上帝 Agent 配置（含好感度总开关），无需重启
+        // 热更新运行中的上帝 Agent 配置，无需重启
         if let Some(god) = &state.god_agent {
-            let new_config = crate::ai_service::god_agent::config::GodAgentConfig::load(&app);
-            let affection_enabled = new_config.affection_enabled;
-            god.update_config(new_config);
-            // 通知前端刷新好感度面板的挂载状态（FreeModeTools 据此显隐面板）
-            use tauri::Emitter;
-            let _ = app.emit("affection:enabled-changed", affection_enabled);
+            god.update_config(GodAgentConfig::load(&app));
         }
+    }
+    if affection_settings_changed {
+        // 通知前端刷新好感度面板的挂载状态（FreeModeTools 据此显隐面板）
+        use tauri::Emitter;
+        let _ = app.emit(
+            "affection:enabled-changed",
+            AffectionConfig::load(&app).enabled,
+        );
     }
 
     if values

@@ -414,7 +414,9 @@ impl Tool for AddChoices {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             ADD_CHOICES,
-            "给玩家展示 2 到 5 个可点选的选项，并等待玩家选择。每个选项由显示文案和可选的选中效果组成；\
+            "给玩家展示 2 到 5 个可点选的选项，并等待玩家选择。默认允许玩家自由输入（allow_free 为 true），\
+             自由输入会直接作为一句玩家台词；设为 false 则只能从选项中选择。\
+             每个选项由显示文案和可选的选中效果组成；\
              省略效果时默认把显示文案作为一句玩家台词；填 player_line 效果可以指定与文案不同的实际台词；\
              效果为空数组则选中后什么也不发生。",
             json!({
@@ -454,6 +456,10 @@ impl Tool for AddChoices {
                             },
                             "required": ["text"]
                         }
+                    },
+                    "allow_free": {
+                        "type": "boolean",
+                        "description": "是否允许玩家自由输入，默认 true；自由输入会直接作为一句玩家台词。"
                     }
                 },
                 "required": ["options"]
@@ -477,6 +483,14 @@ impl Tool for AddChoices {
         let app = context.require_app()?;
         ensure_stage_free(&app).await?;
         let options = parse_choice_options(&arguments).map_err(ToolError::InvalidArguments)?;
+        let allow_free = arguments
+            .get("allow_free")
+            .and_then(|value| match value {
+                Value::Bool(flag) => Some(*flag),
+                Value::String(text) => Some(text != "false"),
+                _ => None,
+            })
+            .unwrap_or(true);
 
         let choices: Vec<ChoiceItem> = options
             .iter()
@@ -491,9 +505,10 @@ impl Tool for AddChoices {
             return Err(ToolError::Execution("缺少取消令牌".to_string()));
         };
         let game_status = game_status_handle(&app).await;
-        let rx = stage_events::present_choice(&game_status, &app, choices, false, Some(0.0), true)
-            .await
-            .map_err(|e| ToolError::Execution(e.to_string()))?;
+        let rx =
+            stage_events::present_choice(&game_status, &app, choices, allow_free, Some(0.0), true)
+                .await
+                .map_err(|e| ToolError::Execution(e.to_string()))?;
 
         let outcome = tokio::select! {
             _ = cancel.cancelled() => {
@@ -504,29 +519,45 @@ impl Tool for AddChoices {
             result = rx => result.map_err(|_| ToolError::Execution("选择通道已关闭".to_string()))?,
         };
 
-        let ChoiceOutcome::Option { index, text } = outcome else {
-            return Err(ToolError::Execution("导演选项不接受自由输入".to_string()));
-        };
-        let Some(option) = options.get(index) else {
-            return Err(ToolError::Execution("所选选项不存在".to_string()));
-        };
-
         let db = app.state::<AppState>().db.clone();
         let mut applied = Vec::new();
-        for effect in &option.effects {
-            match effect {
-                ChoiceEffect::PlayerLine { content } => {
-                    stage_events::player_line(&app, &game_status, &db, content, None, None, true)
-                        .await
-                        .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
-                    applied.push(json!({ "type": "player_line", "content": content }));
-                },
-            }
-        }
+        let selected = match outcome {
+            ChoiceOutcome::Option { index, text } => {
+                let Some(option) = options.get(index) else {
+                    return Err(ToolError::Execution("所选选项不存在".to_string()));
+                };
+                for effect in &option.effects {
+                    match effect {
+                        ChoiceEffect::PlayerLine { content } => {
+                            stage_events::player_line(
+                                &app,
+                                &game_status,
+                                &db,
+                                content,
+                                None,
+                                None,
+                                true,
+                            )
+                            .await
+                            .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
+                            applied.push(json!({ "type": "player_line", "content": content }));
+                        },
+                    }
+                }
+                text
+            },
+            ChoiceOutcome::FreeInput(input) => {
+                stage_events::player_line(&app, &game_status, &db, &input, None, None, true)
+                    .await
+                    .map_err(|e| ToolError::Execution(format!("显示玩家台词失败: {e}")))?;
+                applied.push(json!({ "type": "player_line", "content": &input }));
+                input
+            },
+        };
 
         Ok(json!({
             "ok": true,
-            "selected": text,
+            "selected": selected,
             "effects": applied,
         }))
     }

@@ -7,9 +7,9 @@ use anyhow::Result;
 use tauri::Manager;
 
 use crate::ai_service::god_agent::capabilities::{
-    affection::{self as god_affection, NpcAffectionView},
+    affection::{self as god_affection, AffectionConfig, NpcAffectionView},
     music as god_music,
-    speaker::{self as god_speaker, SpeakerView},
+    speaker::{self as god_speaker, SpeakerConfig, SpeakerView},
     tool_hint as god_tool_hint,
 };
 use crate::ai_service::tools::settings::ToolRecommendMode;
@@ -55,7 +55,7 @@ impl MessageGenerator {
         };
 
         // 检查是否超过连续 NPC 轮数上限
-        if !god.within_npc_budget(consecutive_npc_rounds) {
+        if !SpeakerConfig::load(&self.deps.app).within_budget(consecutive_npc_rounds) {
             tracing::info!(
                 "[GodAgent] 连续 {} 轮 NPC 发言，强制返回玩家",
                 consecutive_npc_rounds
@@ -93,12 +93,12 @@ impl MessageGenerator {
         let Some(god) = &self.deps.god_agent else {
             return;
         };
-        // 好感度系统总开关（高级设置）：关闭后不评估、不写旁白台词。
-        // config 可被 save_settings 热更新，这里取快照保证读到最新值。
-        let god_config = god.config_snapshot();
-        if !god_config.affection_enabled {
+        // 好感度系统总开关：关闭后不评估、不写旁白台词。
+        let affection = AffectionConfig::load(&self.deps.app);
+        if !affection.enabled {
             return;
         }
+        let recent_window = god.config_snapshot().recent_window;
 
         let snapshot = {
             let mut gs = self.deps.game_status.lock().await;
@@ -106,7 +106,7 @@ impl MessageGenerator {
             if gs.script_status.is_some() {
                 None
             } else {
-                let interval = god_config.affection_eval_interval.max(1);
+                let interval = affection.eval_interval.max(1);
                 let real_count = gs
                     .line_list
                     .iter()
@@ -116,8 +116,7 @@ impl MessageGenerator {
                     None
                 } else {
                     gs.affection_eval_cursor = real_count;
-                    let (npcs, lines) =
-                        NpcAffectionView::capture_all(&gs, god_config.recent_window);
+                    let (npcs, lines) = NpcAffectionView::capture_all(&gs, recent_window);
                     if npcs.is_empty() {
                         None
                     } else {

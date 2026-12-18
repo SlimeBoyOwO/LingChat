@@ -13,8 +13,8 @@ use crate::ai_service::tools::registry::ToolRegistry;
 use crate::ai_service::tools::tool_rag::ToolRag;
 use crate::ai_service::types::{LlmMessage, ToolCall};
 
+use super::core::RoundTools;
 use super::ensure_session_current;
-use super::toolset::RoundTools;
 
 const SKIPPED_AFTER_ROLE_SWITCH: &str =
     "{\"ok\":false,\"error\":\"角色上下文已更新，本批剩余调用未执行；请基于新上下文重新发起。\"}";

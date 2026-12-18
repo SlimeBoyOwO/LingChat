@@ -1,6 +1,65 @@
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <div class="flex shrink-0 items-center gap-2 px-3 pt-1 pb-2 text-[0.66rem]">
+    <div class="shrink-0 border-b border-white/8 px-3 pt-1 pb-2.5">
+      <div class="flex items-center gap-1.5 text-[0.68rem] text-white/55">
+        <Settings2 :size="12" />
+        <span>{{ $t("game.director.tools.settings") }}</span>
+        <span v-if="store.savingSettings" class="ml-auto text-white/35">
+          {{ $t("game.director.tools.saving") }}
+        </span>
+        <span v-else-if="store.settingsSaved" class="text-brand ml-auto">
+          {{ $t("game.director.tools.saved") }}
+        </span>
+        <span
+          v-else-if="store.settingsError"
+          class="ml-auto max-w-[55%] truncate text-red-300"
+          :title="store.settingsError"
+        >
+          {{ store.settingsError }}
+        </span>
+      </div>
+
+      <div v-if="store.settings" class="mt-2 flex items-center gap-2">
+        <div class="min-w-0 flex-1">
+          <p class="text-[0.7rem] text-white/75">{{ $t("game.director.tools.maxRoundsTitle") }}</p>
+          <p class="mt-0.5 text-[0.58rem] leading-snug text-white/35">
+            {{ $t("game.director.tools.maxRoundsHint") }}
+          </p>
+          <p class="mt-0.5 text-[0.58rem] text-white/30">
+            {{
+              $t("game.director.tools.maxRoundsRange", {
+                min: store.settings.min,
+                max: store.settings.max,
+                default: store.settings.default,
+              })
+            }}
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <input
+            v-model.number="roundsInput"
+            type="number"
+            :min="store.settings.min"
+            :max="store.settings.max"
+            step="1"
+            class="focus:border-brand/50 w-16 rounded-md border border-white/12 bg-black/25 px-2 py-1 text-center text-[0.72rem] text-white/85 outline-none"
+            :aria-label="$t('game.director.tools.maxRoundsTitle')"
+          />
+          <button
+            class="rounded-md border border-white/12 px-2 py-1 text-[0.66rem] text-white/70 transition-colors hover:bg-white/8 hover:text-white/90 disabled:cursor-not-allowed disabled:opacity-35"
+            :disabled="!canSave"
+            @click="saveSettings"
+          >
+            {{ $t("game.director.tools.save") }}
+          </button>
+        </div>
+      </div>
+      <p v-else-if="store.loadingSettings" class="mt-2 text-[0.64rem] text-white/30">
+        {{ $t("game.director.context.loading") }}
+      </p>
+    </div>
+
+    <div class="flex shrink-0 items-center gap-2 px-3 pt-2 pb-2 text-[0.66rem]">
       <span class="text-white/40">
         {{ $t("game.director.tools.count", { n: pairs.length }) }}
       </span>
@@ -79,12 +138,44 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue";
-import { RefreshCw, Wrench } from "@lucide/vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { RefreshCw, Settings2, Wrench } from "@lucide/vue";
 import { useDirectorStore } from "@/stores/modules/director";
 import type { DirectorMessage, DirectorToolCall } from "@/api/services/director";
 
 const store = useDirectorStore();
+const roundsInput = ref<number | null>(null);
+
+const canSave = computed(() => {
+  const settings = store.settings;
+  const value = roundsInput.value;
+  return (
+    !!settings &&
+    !store.savingSettings &&
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= settings.min &&
+    value <= settings.max &&
+    value !== settings.toolRounds
+  );
+});
+
+watch(
+  () => store.settings?.toolRounds,
+  (value) => {
+    if (value != null) roundsInput.value = value;
+  },
+  { immediate: true },
+);
+
+watch(roundsInput, () => {
+  if (store.settingsSaved) store.settingsSaved = false;
+});
+
+function saveSettings() {
+  if (!canSave.value || roundsInput.value == null) return;
+  void store.saveToolRounds(roundsInput.value);
+}
 
 /** 工具调用与结果的配对：assistant.tool_calls + 紧随其后的 role=tool 消息 */
 const pairs = computed(() => {
@@ -125,6 +216,7 @@ function reload() {
 }
 
 onMounted(() => {
+  void store.loadSettings();
   if (store.ready && store.available) reload();
 });
 watch(

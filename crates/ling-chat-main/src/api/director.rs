@@ -11,6 +11,10 @@ use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::capabilities::photography::{
     self, PhotoSubject, PhotoTags, PhotoView,
 };
+use crate::ai_service::god_agent::director::config::{
+    DEFAULT_DIRECTOR_TOOL_ROUNDS, DirectorConfig, MAX_DIRECTOR_TOOL_ROUNDS,
+    MIN_DIRECTOR_TOOL_ROUNDS,
+};
 use crate::ai_service::god_agent::director::{
     DirectorAgent, DirectorAgentEvent, DirectorContext, DirectorState,
 };
@@ -78,9 +82,10 @@ pub async fn director_start_chat(
     let model = Some(llm.config().model.clone());
 
     let save_id = current_save_id(&state).await;
+    let max_tool_rounds = DirectorConfig::load(&app).tool_rounds as usize;
     let turn = core
         .director
-        .begin_turn(&state.db, save_id, message)
+        .begin_turn(&state.db, save_id, message, max_tool_rounds)
         .await?;
     let user_id = turn.user_id;
 
@@ -146,6 +151,43 @@ pub async fn director_clear(state: State<'_, AppState>) -> Result<(), String> {
         .ok_or_else(|| "导演服务不可用".to_string())?;
     let save_id = current_save_id(&state).await;
     core.director.clear(&state.db, save_id).await
+}
+
+/// 导演设置快照：当前工具轮次上限与可设范围。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectorSettings {
+    pub tool_rounds: u32,
+    pub min: u32,
+    pub max: u32,
+    pub default: u32,
+}
+
+#[tauri::command]
+pub async fn director_get_settings(app: AppHandle) -> Result<DirectorSettings, String> {
+    let config = DirectorConfig::load(&app);
+    Ok(DirectorSettings {
+        tool_rounds: config.tool_rounds,
+        min: MIN_DIRECTOR_TOOL_ROUNDS,
+        max: MAX_DIRECTOR_TOOL_ROUNDS,
+        default: DEFAULT_DIRECTOR_TOOL_ROUNDS,
+    })
+}
+
+#[tauri::command]
+pub async fn director_set_tool_rounds(app: AppHandle, rounds: u32) -> Result<(), String> {
+    if !(MIN_DIRECTOR_TOOL_ROUNDS..=MAX_DIRECTOR_TOOL_ROUNDS).contains(&rounds) {
+        return Err(format!(
+            "导演工具调用轮数上限必须在 {MIN_DIRECTOR_TOOL_ROUNDS}–{MAX_DIRECTOR_TOOL_ROUNDS} 之间"
+        ));
+    }
+    let store = crate::config::settings_store(&app).map_err(|e| e.to_string())?;
+    store.set(
+        crate::config::keys::GOD_AGENT_DIRECTOR_TOOL_ROUNDS.to_string(),
+        serde_json::Value::from(rounds),
+    );
+    store.save().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// 上下文快照：默认返回上次实际请求的那份，rebuild=true 时按当前现场重算。

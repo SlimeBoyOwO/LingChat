@@ -4,6 +4,7 @@
 //! LLM 槽位，会话绑定当前存档（自由对话只在内存），每轮现装配一次现场上下文。
 //! 可调用舞台事件工具（插入旁白、给出玩家选项、播放背景音乐、安排角色发言与自由对话），工具轮次与结果随会话落库。
 
+pub mod config;
 pub mod context;
 pub mod core;
 pub mod runner;

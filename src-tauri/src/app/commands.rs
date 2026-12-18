@@ -243,6 +243,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::director::director_clear,
         api::director::director_get_context,
         api::director::director_get_tool_history,
+        api::director::director_get_settings,
+        api::director::director_set_tool_rounds,
         api::director::photography_get_subjects,
         api::director::photography_compose,
         api::director::photography_shoot,

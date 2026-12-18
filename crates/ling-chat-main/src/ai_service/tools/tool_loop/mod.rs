@@ -1,19 +1,21 @@
 //! 普通聊天的工具闭环：按轮次驱动「决策 → 呈现栅栏 → 执行工具 → 续写」，直到模型不再调用工具。
 //!
-//! 工具集计算见 `toolset`，一批调用的执行见 `execute`，工具结果的提示附加与长期记忆裁剪见 `history`。
+//! 流程控制见 `core`，这里只做会话/呈现相关的接入；工具集计算见 `toolset`，
+//! 一批调用的执行见 `execute`，工具结果的提示附加与长期记忆裁剪见 `history`。
 
+pub(crate) mod core;
 mod execute;
-mod history;
+pub(crate) mod history;
 mod toolset;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
+use async_trait::async_trait;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
@@ -21,20 +23,16 @@ use crate::ai_service::game_system::memory::recall::{RecallSession, RecallStamp}
 use crate::ai_service::llm::{ChunkStream, ConversationTag, LlmChunk, LlmClient};
 use crate::ai_service::message_system::generator::GeneratorSource;
 use crate::ai_service::message_system::producer::{PresentationChunk, PresentationStream};
-use crate::ai_service::types::{LlmMessage, ToolDefinition};
+use crate::ai_service::types::{LlmMessage, ToolCall};
 use crate::utils::prompt::{ReplyLengthMode, scan_reply_shape};
 
 use super::events::{ToolCallProgressEndGuard, emit_tool_call_progress_event};
 use super::registry::ToolRegistry;
-use execute::BatchEnv;
+use core::{
+    RoundAction, RoundOutput, RoundTools, ToolLoopDriver, ToolLoopEvent, ToolLoopOptions,
+    ToolLoopPhase, ToolLoopTermination, run_tool_loop,
+};
 use toolset::Toolset;
-
-/// 工具执行前等待"前导台词已经 emit"的上限。
-///
-/// 这段等待包含 consumer 侧的一次翻译 LLM 往返与 TTS 合成，以及 publisher 的
-/// 落库与记忆刷新，因此宁宽勿窄；超时后放行工具（fail-open），顺序不完美
-/// 也好过让工具链路被富化卡死。
-const FENCE_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 工具消息收集槽：流消费过程中由闭环填充，按「一轮工具调用」分组。
 /// 消费完毕后调用方逐轮取走，把每轮的 assistant(tool_calls) 与 tool 结果回填到对应前导行之后。
@@ -48,23 +46,115 @@ pub struct ToolLoopResult {
     pub tool_calls_seen: Arc<AtomicBool>,
 }
 
-/// 闭环所处的阶段。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    /// 带工具定义的决策轮，从 0 计。
-    Tools(usize),
-    /// 工具轮用满后不带工具定义的收尾轮；收尾仍只给工具调用且没有正文时补救一次。
-    Synthesis { retried: bool },
+/// 主聊天的工具循环接入：权限/RAG 工具集、批量执行、呈现栅栏与记忆回填。
+struct ChatToolLoopDriver {
+    llm: Arc<LlmClient>,
+    app: AppHandle,
+    toolset: Toolset,
+    first_tools: Option<RoundTools>,
+    role_name: Option<String>,
+    recall: Arc<RecallSession>,
+    reply_mode: ReplyLengthMode,
+    spoken_lines: usize,
+    sink: ToolMessageSink,
+    tool_calls_seen: Arc<AtomicBool>,
+    persisted_tool_result_chars: usize,
 }
 
-impl Phase {
-    /// 第 `round` 个工具轮执行完后的下一阶段。
-    fn after_tools(round: usize, max_rounds: usize) -> Self {
-        if round + 1 < max_rounds {
-            Self::Tools(round + 1)
-        } else {
-            Self::Synthesis { retried: false }
+#[async_trait]
+impl ToolLoopDriver for ChatToolLoopDriver {
+    fn resolve_tools(&mut self, round: usize) -> RoundTools {
+        if round == 0
+            && let Some(tools) = self.first_tools.take()
+        {
+            return tools;
         }
+        self.toolset.resolve(self.role_name.as_deref())
+    }
+
+    fn uses_presentation_fence(&self) -> bool {
+        true
+    }
+
+    async fn ensure_ready(&mut self) -> Result<()> {
+        ensure_session_current(&self.app, &self.recall).await
+    }
+
+    fn prepare_request(
+        &mut self,
+        _round: usize,
+        phase: ToolLoopPhase,
+        messages: &mut Vec<LlmMessage>,
+    ) {
+        match phase {
+            // 首轮请求前不追加提示
+            ToolLoopPhase::Tools(0) => {},
+            ToolLoopPhase::Tools(_) => {
+                history::attach_line_budget(messages, self.reply_mode, self.spoken_lines);
+            },
+            ToolLoopPhase::Synthesis { .. } => {
+                history::attach_line_budget(messages, self.reply_mode, self.spoken_lines);
+                history::attach_final_synthesis(messages, self.reply_mode, self.spoken_lines);
+            },
+        }
+    }
+
+    fn on_request(&mut self, request: usize, messages: &[LlmMessage], tools: Option<&RoundTools>) {
+        let definitions = tools
+            .map(|tools| tools.definitions.as_slice())
+            .unwrap_or(&[]);
+        record_request_context(&self.llm, request, messages, definitions);
+    }
+
+    fn prepare_calls(&mut self, _round: usize, calls: &mut Vec<ToolCall>) -> Result<()> {
+        execute::validate_call_ids(calls)
+    }
+
+    async fn execute_tools(
+        &mut self,
+        _round: usize,
+        tools: RoundTools,
+        output: RoundOutput,
+        messages: &mut Vec<LlmMessage>,
+    ) -> Result<RoundAction> {
+        self.spoken_lines += scan_reply_shape(&output.content).len();
+        if let Some(budget) = self.reply_mode.tool_turn_budget() {
+            tracing::info!(
+                spoken = self.spoken_lines,
+                budget,
+                left = budget.saturating_sub(self.spoken_lines),
+                "工具回合台词额度"
+            );
+        }
+        self.tool_calls_seen.store(true, Ordering::Release);
+
+        let outcome = {
+            let env = execute::BatchEnv {
+                app: &self.app,
+                registry: self.toolset.registry(),
+                tool_rag: self.toolset.tool_rag(),
+                recall: &self.recall,
+                role_name: self.role_name.clone(),
+            };
+            execute::execute_batch(&env, tools, output.content, output.calls).await?
+        };
+
+        if outcome.role_switched {
+            // 切换工具已为目标角色注入 SYSTEM 并刷新记忆；这里必须切换请求上下文本身，
+            // 否则同一请求的最终回复仍会沿用旧角色人设。本轮有效的结果只以占位带过去。
+            let (context, switched_name) = switched_role_context(&self.app, &self.recall).await?;
+            *messages = context;
+            messages.extend(outcome.durable.iter().cloned());
+            self.role_name = switched_name;
+        } else {
+            messages.extend(outcome.live);
+        }
+        messages.extend(outcome.images);
+        self.sink.lock().await.push(history::bounded_tool_history(
+            &outcome.durable,
+            &mut self.persisted_tool_result_chars,
+        ));
+        Ok(RoundAction::Continue)
     }
 }
 
@@ -115,10 +205,10 @@ pub async fn stream_with_tool_loop(
     // 首轮工具集同时决定走不走工具闭环，算出来直接留给第 0 轮使用。
     let first_tools = toolset.resolve(role_name.as_deref());
     if first_tools.definitions.is_empty() || !llm.supports_streaming_tools() {
-        ensure_session_current(app, &recall).await?;
         if !first_tools.definitions.is_empty() {
             tracing::info!("当前 LLM Provider 不支持原生流式工具调用，跳过普通聊天工具闭环");
         }
+        ensure_session_current(app, &recall).await?;
         record_request_context(llm, 0, &messages, &[]);
         return Ok(ToolLoopResult {
             stream: presentation_stream(
@@ -133,155 +223,79 @@ pub async fn stream_with_tool_loop(
     }
 
     let tool_messages: ToolMessageSink = Arc::new(Mutex::new(Vec::new()));
-    let sink = tool_messages.clone();
     let tool_calls_seen = Arc::new(AtomicBool::new(false));
-    let tool_calls_seen_in_stream = tool_calls_seen.clone();
 
-    // 流需要 'static：闭环状态全部改为持有所有权（Arc/克隆）
-    let llm = llm.clone();
-    let registry = registry.clone();
-    let app = app.clone();
-    let cancel = cancel.clone();
+    let driver = ChatToolLoopDriver {
+        llm: llm.clone(),
+        app: app.clone(),
+        toolset,
+        first_tools: Some(first_tools),
+        role_name,
+        recall: recall.clone(),
+        reply_mode,
+        spoken_lines: 0,
+        sink: tool_messages.clone(),
+        tool_calls_seen: tool_calls_seen.clone(),
+        persisted_tool_result_chars: 0,
+    };
 
+    let core_stream = run_tool_loop(
+        llm.clone(),
+        driver,
+        messages,
+        ToolLoopOptions {
+            max_tool_rounds,
+            conversation,
+            cancel: cancel.clone(),
+        },
+    );
+    let stamp = recall.stamp();
+    let event_app = app.clone();
     let stream = async_stream::try_stream! {
-        let mut messages = messages;
-        let mut role_name = role_name;
-        let mut first_tools = Some(first_tools);
-        let mut persisted_tool_result_chars = 0usize;
-        // 这一回合已经说出去的台词句数：台词额度按整回合算，不按单轮算。
-        // 每轮各自守「1~2 句」的话，连着几个工具下来就是十几句，而且大半在复述旧事。
-        let mut spoken_lines = 0usize;
-        let mut phase = Phase::Tools(0);
-
-        for request in 0usize.. {
-            if cancel.is_cancelled() {
-                tracing::info!(request = request + 1, "本轮工具决策已取消，不再发起后续请求");
-                return;
-            }
-            ensure_session_current(&app, &recall).await?;
-            yield PresentationChunk::Context(recall.stamp());
-            tracing::info!(request = request + 1, ?phase, max_tool_rounds, "开始流式聊天工具决策");
-
-            let round_tools = match phase {
-                Phase::Tools(_) => Some(
-                    first_tools
-                        .take()
-                        .unwrap_or_else(|| toolset.resolve(role_name.as_deref())),
-                ),
-                Phase::Synthesis { .. } => None,
-            };
-            let definitions = round_tools
-                .as_ref()
-                .map_or(&[][..], |tools| tools.definitions.as_slice());
-            record_request_context(&llm, request, &messages, definitions);
-            let mut response_stream = if definitions.is_empty() {
-                llm
-                    .for_session(conversation.as_ref())
-                    .complete_stream(&messages)
-                    .await?
-            } else {
-                llm
-                    .for_session(conversation.as_ref())
-                    .complete_stream_with_tools(&messages, definitions, Some("auto"))
-                    .await?
-            };
-
-            let progress_end_guard = ToolCallProgressEndGuard::new(app.clone());
-            let mut tool_calls = Vec::new();
-            let mut round_text = String::new();
-            while let Some(chunk) = response_stream.next().await {
-                match chunk? {
-                    LlmChunk::ToolCalls(calls) => tool_calls.extend(calls),
-                    LlmChunk::ToolCallProgress { name, chars } => {
-                        // 参数生成进度直接转为前端事件，不进正文流
-                        emit_tool_call_progress_event(&app, &name, chars);
+        let mut progress_guard: Option<ToolCallProgressEndGuard> = None;
+        let mut core_stream = Box::pin(core_stream);
+        while let Some(event) = core_stream.next().await {
+            match event {
+                ToolLoopEvent::RoundStart => {
+                    drop(progress_guard.take());
+                    yield PresentationChunk::Context(stamp.clone());
+                },
+                ToolLoopEvent::RoundStreamEnd => {
+                    drop(progress_guard.take());
+                },
+                ToolLoopEvent::Chunk(chunk) => {
+                    if progress_guard.is_none() {
+                        progress_guard = Some(ToolCallProgressEndGuard::new(event_app.clone()));
                     }
-                    LlmChunk::Content(text) => {
-                        round_text.push_str(&text);
-                        yield PresentationChunk::Chunk(LlmChunk::Content(text));
+                    match chunk {
+                        LlmChunk::Content(text) => {
+                            yield PresentationChunk::Chunk(LlmChunk::Content(text));
+                        },
+                        LlmChunk::Reasoning(text) => {
+                            yield PresentationChunk::Chunk(LlmChunk::Reasoning(text));
+                        },
+                        LlmChunk::ToolCallProgress { name, chars } => {
+                            // 参数生成进度直接转为前端事件，不进正文流
+                            emit_tool_call_progress_event(&event_app, &name, chars);
+                        },
+                        LlmChunk::ToolCalls(_) => {},
+                        other => yield PresentationChunk::Chunk(other),
                     }
-                    // Thinking 等其它 chunk 也一起实时透传
-                    other => {
-                        yield PresentationChunk::Chunk(other);
+                },
+                ToolLoopEvent::BeforeTools(ack) => {
+                    drop(progress_guard.take());
+                    yield PresentationChunk::BeforeTools(ack);
+                },
+                ToolLoopEvent::Terminated(termination) => {
+                    drop(progress_guard.take());
+                    if let ToolLoopTermination::Failed { error, .. } = termination {
+                        Err(anyhow!(error))?;
                     }
-                }
-            }
-            // 正常路径立即结束进度；流错误或消费方提前取消时由 Drop 自动兜底。
-            drop(progress_end_guard);
-            // 与纠偏同一套分句规则，够用来记整回合的账
-            spoken_lines += scan_reply_shape(&round_text).len();
-
-            if tool_calls.is_empty() {
-                return;
-            }
-            let (Phase::Tools(round), Some(tools)) = (phase, round_tools) else {
-                tracing::warn!(
-                    count = tool_calls.len(),
-                    "无工具定义的最终收尾仍返回工具调用，已忽略"
-                );
-                // 只返回工具调用、正文为空时整条回复会落空并触发前端报错，补救重试一次。
-                if phase == (Phase::Synthesis { retried: false }) && round_text.trim().is_empty() {
-                    tracing::info!("收尾轮无正文，追加补救提示后重试一次");
-                    history::attach_final_synthesis_retry(&mut messages);
-                    phase = Phase::Synthesis { retried: true };
-                    continue;
-                }
-                return;
-            };
-
-            if let Some(budget) = reply_mode.tool_turn_budget() {
-                tracing::info!(
-                    spoken = spoken_lines,
-                    budget,
-                    left = budget.saturating_sub(spoken_lines),
-                    "工具回合台词额度"
-                );
-            }
-            execute::validate_call_ids(&tool_calls)?;
-
-            // 呈现栅栏：工具事件是裸 emit，而 ai:reply 要过 consumer 的翻译/TTS 才由
-            // publisher 发出；不等前导台词真正发出，工具卡片必然抢在它前面出现。
-            // 栅栏自身占一个句序号，publisher 按序推进到它时才回 ack。
-            let (fence_tx, fence_rx) = oneshot::channel();
-            yield PresentationChunk::BeforeTools(fence_tx);
-            if !await_presentation_fence(fence_rx).await {
-                return;
-            }
-            tool_calls_seen_in_stream.store(true, Ordering::Release);
-
-            let env = BatchEnv {
-                app: &app,
-                registry: &registry,
-                tool_rag: toolset.tool_rag(),
-                recall: &recall,
-                role_name: role_name.clone(),
-            };
-            let outcome = execute::execute_batch(&env, tools, round_text, tool_calls).await?;
-
-            if outcome.role_switched {
-                // 切换工具已为目标角色注入 SYSTEM 并刷新记忆；这里必须切换请求上下文本身，
-                // 否则同一请求的最终回复仍会沿用旧角色人设。本轮有效的结果只以占位带过去。
-                let (context, switched_name) = switched_role_context(&app, &recall).await?;
-                messages = context;
-                messages.extend(outcome.durable.iter().cloned());
-                role_name = switched_name;
-            } else {
-                messages.extend(outcome.live);
-            }
-            messages.extend(outcome.images);
-            history::attach_line_budget(&mut messages, reply_mode, spoken_lines);
-            sink.lock().await.push(history::bounded_tool_history(
-                &outcome.durable,
-                &mut persisted_tool_result_chars,
-            ));
-
-            phase = Phase::after_tools(round, max_tool_rounds);
-            if matches!(phase, Phase::Synthesis { .. }) {
-                // 工具轮用满后保留一次不带工具定义的收尾生成，避免直接报错并丢掉已完成的
-                // 工具结果。收尾要求写进工具结果，不追加 system 消息。
-                history::attach_final_synthesis(&mut messages, reply_mode, spoken_lines);
+                    break;
+                },
             }
         }
+        drop(progress_guard.take());
     };
 
     Ok(ToolLoopResult {
@@ -289,36 +303,6 @@ pub async fn stream_with_tool_loop(
         tool_messages,
         tool_calls_seen,
     })
-}
-
-/// 等待前导台词呈现完毕；返回 false 表示本轮工具调用应当取消。
-async fn await_presentation_fence(fence: oneshot::Receiver<bool>) -> bool {
-    let started = Instant::now();
-    match tokio::time::timeout(FENCE_ACK_TIMEOUT, fence).await {
-        Ok(Ok(reply_expected)) => {
-            tracing::info!(
-                waited_ms = started.elapsed().as_millis() as u64,
-                reply_expected,
-                "工具执行前的呈现栅栏已放行"
-            );
-            true
-        },
-        Ok(Err(_)) => {
-            // ack 被丢弃：emit 失败 / producer 报错 / 整轮取消。此时执行有副作用的工具
-            // 不可接受，且必须早于组装 assistant 消息返回，否则历史里会留下
-            // "有 tool_calls 却无 tool 结果"的坏配对。
-            tracing::warn!("工具执行前的呈现栅栏被丢弃，本轮工具调用取消");
-            false
-        },
-        Err(_) => {
-            // 等太久（通常卡在翻译/TTS）：放行工具，顺序可能不完美，但整轮不会挂死。
-            tracing::warn!(
-                timeout_ms = FENCE_ACK_TIMEOUT.as_millis() as u64,
-                "等待前导台词呈现超时，继续执行工具（顺序可能不完美）"
-            );
-            true
-        },
-    }
 }
 
 /// 角色、存档或历史变化后旧请求作废。
@@ -361,7 +345,7 @@ fn record_request_context(
     llm: &LlmClient,
     round: usize,
     messages: &[LlmMessage],
-    definitions: &[ToolDefinition],
+    definitions: &[crate::ai_service::types::ToolDefinition],
 ) {
     let config = llm.config();
     let system_chars = messages

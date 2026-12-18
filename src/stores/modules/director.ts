@@ -50,6 +50,13 @@ export interface DirectorStoreState {
   toolHistory: DirectorMessage[];
   loadingTools: boolean;
 
+  /** 导演设置（全局，存后端 settings.json） */
+  settings: api.DirectorSettings | null;
+  loadingSettings: boolean;
+  savingSettings: boolean;
+  settingsSaved: boolean;
+  settingsError: string;
+
   /** 摄影：额外要求进 localStorage，其余为运行时状态 */
   photoExtra: string;
   photoTags: api.PhotoTags;
@@ -105,6 +112,12 @@ export const useDirectorStore = defineStore("director", {
     toolHistory: [],
     loadingTools: false,
 
+    settings: null,
+    loadingSettings: false,
+    savingSettings: false,
+    settingsSaved: false,
+    settingsError: "",
+
     photoExtra: "",
     photoTags: { scene: "", characters: [] },
     photoSubjects: [],
@@ -135,6 +148,11 @@ export const useDirectorStore = defineStore("director", {
       "loadingContext",
       "toolHistory",
       "loadingTools",
+      "settings",
+      "loadingSettings",
+      "savingSettings",
+      "settingsSaved",
+      "settingsError",
       "photoTags",
       "photoSubjects",
       "photoSelected",
@@ -346,6 +364,34 @@ export const useDirectorStore = defineStore("director", {
         this.error = String(err);
       } finally {
         this.loadingTools = false;
+      }
+    },
+
+    async loadSettings() {
+      this.loadingSettings = true;
+      try {
+        this.settings = await api.getDirectorSettings();
+        this.settingsError = "";
+      } catch (err) {
+        this.settingsError = String(err);
+      } finally {
+        this.loadingSettings = false;
+      }
+    },
+
+    async saveToolRounds(rounds: number) {
+      if (!this.settings || this.savingSettings) return;
+      this.savingSettings = true;
+      this.settingsSaved = false;
+      this.settingsError = "";
+      try {
+        await api.setDirectorToolRounds(rounds);
+        this.settings = { ...this.settings, toolRounds: rounds };
+        this.settingsSaved = true;
+      } catch (err) {
+        this.settingsError = String(err);
+      } finally {
+        this.savingSettings = false;
       }
     },
 
