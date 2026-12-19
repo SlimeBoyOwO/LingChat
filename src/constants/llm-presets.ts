@@ -79,6 +79,13 @@ export const llmPresets: LlmPreset[] = [
     base_url: "http://localhost:1234/v1",
   },
   {
+    key: "rapid-mlx",
+    label: "Rapid-MLX",
+    provider: "openai",
+    model: "",
+    base_url: "http://localhost:8000/v1",
+  },
+  {
     key: "codex",
     label: "OpenAI Codex",
     provider: "codex",
