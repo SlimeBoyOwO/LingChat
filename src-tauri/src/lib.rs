@@ -19,11 +19,11 @@ pub fn run() {
     // 句柄经 `setup` 的 `FnOnce` 闭包移入 `app::setup::setup`。
     let log_filter = app::logging::init_tracing();
 
-    // 提前构建 Tauri 上下文（读取 bundle identifier，供 Windows HDR 开关定位 settings.json）
+    // 提前构建 Tauri 上下文（读取 bundle identifier，供 Windows 开关定位 settings.json）
     let context = tauri::generate_context!();
 
-    // Windows：设置 WebView2 颜色配置文件（强制使用线性 sRGB）。
-    app::platform::apply_webview2_color_profile(&context.config().identifier);
+    // Windows：设置 WebView2 启动参数（色彩配置、独显优先）。
+    app::platform::apply_webview2_browser_args(&context.config().identifier);
 
     app::builder::build()
         .setup(move |app| app::setup::setup(app, log_filter))

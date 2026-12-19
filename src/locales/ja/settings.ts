@@ -1038,6 +1038,13 @@ export default {
       restartConfirm: "HDR モードは再起動後に反映されます。今すぐアプリを再起動しますか？",
       restartFailed: "再起動に失敗しました。手動で再起動してください",
     },
+    gpuPreference: {
+      enable: "ディスクリート GPU を強制",
+      restartHint:
+        "UI の描画に独立 GPU を優先して使います（デュアル GPU 機器のみ有効）。変更はアプリの再起動後に反映されます",
+      restartConfirm:
+        "ディスクリート GPU の強制は再起動後に反映されます。今すぐアプリを再起動しますか？",
+    },
     perf: {
       title: "性能チェック",
       desc: "CPU と GPU の性能ランクを検出し、アニメーションの推奨フレームレートを算出します",

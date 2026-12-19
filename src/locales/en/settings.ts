@@ -1047,6 +1047,12 @@ export default {
       restartConfirm: "HDR mode takes effect after a restart. Restart the app now?",
       restartFailed: "Restart failed. Please restart the app manually",
     },
+    gpuPreference: {
+      enable: "Force discrete GPU",
+      restartHint:
+        "Prefer the discrete GPU for UI rendering (hybrid-graphics devices only). Restart the app for changes to take effect",
+      restartConfirm: "Force discrete GPU takes effect after a restart. Restart the app now?",
+    },
     perf: {
       title: "Performance Check",
       desc: "Detect CPU and GPU performance tiers to suggest an animation frame rate",

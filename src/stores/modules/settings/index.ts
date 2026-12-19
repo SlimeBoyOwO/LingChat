@@ -2,7 +2,7 @@
  * 统一设置管理 Store
  * 集中管理所有用户偏好设置，自动持久化到 localStorage
  */
-import { setHdrMode } from "@/api/services/config";
+import { setForceHighPerformanceGpu, setHdrMode } from "@/api/services/config";
 import { setSceneAwareness } from "@/api/services/scene";
 import {
   DEFAULT_SPECTRUM_COLOR_FROM,
@@ -71,6 +71,7 @@ export const DEFAULT_SETTINGS = {
     starsFps: 30, // 星星动画帧率
     sceneAwarenessEnabled: true, // 场景感知开关
     hdrModeEnabled: false, // HDR 模式开关（仅 Windows）
+    forceHighPerformanceGpuEnabled: true, // 强制 WebView2 走独显开关（仅 Windows）
     locale: "zh-CN", // 界面显示语言（i18n，'zh-CN' / 'ja'）
     settingsNavPosition: "auto" as SettingsNavPosition, // 设置面板导航栏位置
     accentColor: "", // 主题色（#rrggbb，为空走 variables.css 的默认青蓝）
@@ -144,6 +145,7 @@ export interface DisplaySettings {
   starsFps: number;
   sceneAwarenessEnabled: boolean;
   hdrModeEnabled: boolean;
+  forceHighPerformanceGpuEnabled: boolean;
   locale: string;
   /** 设置面板导航栏位置：auto 跟随设备（桌面顶部 / 移动端底部） */
   settingsNavPosition: SettingsNavPosition;
@@ -229,6 +231,8 @@ export const useSettingsStore = defineStore("settings", {
     sceneAwarenessEnabled: (state) => state.display.sceneAwarenessEnabled,
     // HDR 模式开关（仅 Windows）
     hdrModeEnabled: (state) => state.display.hdrModeEnabled,
+    // 强制 WebView2 走独显开关（仅 Windows）
+    forceHighPerformanceGpuEnabled: (state) => state.display.forceHighPerformanceGpuEnabled ?? true,
     // 界面显示语言（i18n）
     uiLocale: (state) => state.display.locale,
     // 设置面板导航栏是否在底部（auto 时移动端在底部、桌面端在顶部）
@@ -424,6 +428,12 @@ export const useSettingsStore = defineStore("settings", {
     setHdrModeEnabled(enabled: boolean) {
       this.display.hdrModeEnabled = enabled;
       setHdrMode(enabled);
+    },
+
+    // 设置强制独显开关（仅 Windows；同步到后端，重启后生效）
+    setForceHighPerformanceGpuEnabled(enabled: boolean) {
+      this.display.forceHighPerformanceGpuEnabled = enabled;
+      setForceHighPerformanceGpu(enabled);
     },
 
     // 设置界面显示语言（i18n）
