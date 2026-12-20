@@ -15,7 +15,9 @@ const props = withDefaults(
     volume?: number; // 0-100 音量
     paused?: boolean;
     stopped?: boolean;
-    duration?: number; // 淡入淡出时长 (毫秒)
+    duration?: number; // 淡入淡出默认时长 (毫秒)
+    fadeIn?: number | null; // 淡入时长 ms；null 回退 duration
+    fadeOut?: number | null; // 淡出时长 ms；null 回退 duration
     loop?: boolean; // 是否循环播放
     rate?: number; // 播放速度倍率（1.0 原速），由剧本 music 事件的 playbackSpeed 控制
   }>(),
@@ -25,10 +27,18 @@ const props = withDefaults(
     paused: false,
     stopped: false,
     duration: 800,
+    fadeIn: null,
+    fadeOut: null,
     loop: false,
     rate: 1,
   },
 );
+
+// 实际淡变时长：剧本可分别指定淡入/淡出，未指定时回退统一 duration。
+// 下钳到 1ms：剧本关闭淡变（传 0）时一帧到位、等同硬切，同时避免除零得 NaN
+const clampMs = (ms: number) => Math.max(1, ms);
+const fadeInMs = () => clampMs(props.fadeIn ?? props.duration);
+const fadeOutMs = () => clampMs(props.fadeOut ?? props.duration);
 
 const emit = defineEmits<{
   (e: "ended"): void;
@@ -120,7 +130,7 @@ const crossFadeTo = async (newUrl: string | null | undefined) => {
   fadeActive = true;
 
   const currentTargetVolume = props.volume / 100;
-  const step = currentTargetVolume / (props.duration / FADE_INTERVAL);
+  const step = currentTargetVolume / (fadeOutMs() / FADE_INTERVAL);
 
   // 1. 如果没有新的 URL (相当于仅仅是停止播放并淡出)
   if (!newUrl || newUrl === "None") {
@@ -165,12 +175,13 @@ const crossFadeTo = async (newUrl: string | null | undefined) => {
     let currentDone = false;
     let nextDone = false;
     const targetVol = props.volume / 100;
-    // 动态步长，应对用户在渐变过程中拖动音量条
-    const dynStep = targetVol / (props.duration / FADE_INTERVAL);
+    // 淡出、淡入各自用各自时长算动态步长，应对渐变过程中用户拖动音量条
+    const outStep = targetVol / (fadeOutMs() / FADE_INTERVAL);
+    const inStep = targetVol / (fadeInMs() / FADE_INTERVAL);
 
     // 旧音乐淡出
     if (currentAudio.volume > 0) {
-      currentAudio.volume = Math.max(0, currentAudio.volume - dynStep);
+      currentAudio.volume = Math.max(0, currentAudio.volume - outStep);
     } else {
       currentDone = true;
     }
@@ -178,7 +189,7 @@ const crossFadeTo = async (newUrl: string | null | undefined) => {
     if (currentDone) {
       // 新音乐淡入
       if (nextAudio.volume < targetVol) {
-        nextAudio.volume = Math.min(targetVol, nextAudio.volume + dynStep);
+        nextAudio.volume = Math.min(targetVol, nextAudio.volume + inStep);
       } else {
         nextDone = true;
       }

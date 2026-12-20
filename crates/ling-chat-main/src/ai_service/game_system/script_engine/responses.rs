@@ -6,6 +6,8 @@
 
 use serde::Serialize;
 
+use super::events::FadeSpec;
+
 // ============================================================
 // Tauri event name constants
 // ============================================================
@@ -98,6 +100,18 @@ pub struct MusicPayload {
     /// 播放速度倍率（1.0 原速）；None 表示未设置，前端按 1.0 处理
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playback_speed: Option<f64>,
+    /// 剧本覆盖音量 0-100；None 表示沿用玩家全局背景音音量
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f64>,
+    /// 剧本覆盖是否循环；None 表示沿用玩家全局播放模式
+    #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub is_loop: Option<bool>,
+    /// 显式停止 BGM（淡出停当前曲），对齐 ambient 的 stop 约定
+    #[serde(default)]
+    pub stop: bool,
+    /// 淡入淡出：是否启用 + 可选的 fadeIn/fadeOut 毫秒
+    #[serde(flatten)]
+    pub fade: FadeSpec,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
     /// 自由对话下发时标记批次结束，队列播完回到输入态
@@ -123,9 +137,9 @@ pub struct AmbientPayload {
     pub is_loop: bool,
     #[serde(default)]
     pub stop: bool,
-    /// 是否启用淡入淡出，默认 true
-    #[serde(default = "default_true")]
-    pub fade: bool,
+    /// 淡入淡出：是否启用 + 可选的 fadeIn/fadeOut 毫秒
+    #[serde(flatten)]
+    pub fade: FadeSpec,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
 }

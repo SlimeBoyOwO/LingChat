@@ -3,6 +3,7 @@
 use anyhow::Result;
 use tauri::AppHandle;
 
+use crate::ai_service::game_system::script_engine::events::FadeSpec;
 use crate::ai_service::game_system::script_engine::responses::{
     AmbientPayload, event_names::SCRIPT_AMBIENT,
 };
@@ -14,7 +15,7 @@ pub struct Ambient {
     pub volume: f64,
     pub is_loop: bool,
     pub stop: bool,
-    pub fade: bool,
+    pub fade: FadeSpec,
     pub duration: Option<f64>,
 }
 

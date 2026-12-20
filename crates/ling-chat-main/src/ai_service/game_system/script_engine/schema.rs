@@ -432,10 +432,28 @@ pub fn build_schema() -> ScriptSchema {
             color: "#fb923c",
             fields: vec![
                 FieldSpec::new("musicPath", "音乐", FieldKind::Asset)
-                    .required()
-                    .asset("music"),
+                    .asset("music")
+                    .hint("播放时必填；配合「停止该轨」留空即停掉当前 BGM。也可写 none"),
                 FieldSpec::new("playbackSpeed", "播放速度", FieldKind::Number)
                     .hint("1.0 = 原速；留空同 1.0。范围建议 0.5–2.0，超出可能失真"),
+                FieldSpec::new("volume", "音量", FieldKind::Number)
+                    .placeholder("沿用全局")
+                    .hint("0–100；留空则沿用玩家的背景音音量设置"),
+                FieldSpec::new("loop", "循环", FieldKind::Bool)
+                    .placeholder("沿用全局")
+                    .hint("留空则沿用玩家的播放模式；设置后会覆盖全局循环"),
+                FieldSpec::new("stop", "停止该轨", FieldKind::Bool)
+                    .default_desc("false")
+                    .hint("开启时淡出停止当前 BGM；音乐留空同样表示停止"),
+                FieldSpec::new("fade", "淡入淡出", FieldKind::Bool)
+                    .default_desc("true")
+                    .hint("关闭后切换不淡变，立即生效"),
+                FieldSpec::new("fadeIn", "淡入时长（毫秒）", FieldKind::Number)
+                    .placeholder("800")
+                    .hint("切换时新曲淡入的时长；留空用默认"),
+                FieldSpec::new("fadeOut", "淡出时长（毫秒）", FieldKind::Number)
+                    .placeholder("800")
+                    .hint("切换时旧曲淡出的时长；留空用默认"),
             ],
         },
         EventSpec {
@@ -465,7 +483,15 @@ pub fn build_schema() -> ScriptSchema {
                 FieldSpec::new("stop", "停止该轨", FieldKind::Bool)
                     .default_desc("false")
                     .hint("开启时会淡出停止；环境音留空则停止全部轨道"),
-                FieldSpec::new("fade", "淡入淡出", FieldKind::Bool).default_desc("true"),
+                FieldSpec::new("fade", "淡入淡出", FieldKind::Bool)
+                    .default_desc("true")
+                    .hint("关闭后入场出场不淡变，立即生效"),
+                FieldSpec::new("fadeIn", "淡入时长（毫秒）", FieldKind::Number)
+                    .placeholder("1000")
+                    .hint("轨道入场淡入的时长；留空用默认"),
+                FieldSpec::new("fadeOut", "淡出时长（毫秒）", FieldKind::Number)
+                    .placeholder("1000")
+                    .hint("轨道停止时淡出的时长；留空用默认"),
             ],
         },
         // ---------- 成就 ----------

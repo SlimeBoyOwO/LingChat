@@ -87,6 +87,16 @@ export interface ScriptMusicEvent extends ScriptEvent {
   musicPath: string;
   /** 播放速度倍率（1.0 原速）；未设置时前端按 1.0 处理 */
   playbackSpeed?: number;
+  /** 剧本覆盖音量 0-100；未设置时沿用玩家全局背景音音量 */
+  volume?: number;
+  /** 剧本覆盖是否循环；未设置时沿用玩家全局播放模式 */
+  loop?: boolean;
+  /** 显式停止当前 BGM（对齐 ambient 的 stop 约定） */
+  stop?: boolean;
+  /** 淡入淡出：fade 开关 + 可选 fadeIn/fadeOut 毫秒 */
+  fade?: boolean;
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 /** 环境音事件 —— 循环持续的场景音效，与 BGM 共存 */
@@ -99,8 +109,10 @@ export interface ScriptAmbientEvent extends ScriptEvent {
   loop?: boolean;
   /** 是否停止（true 时淡出停止），默认 false */
   stop?: boolean;
-  /** 是否启用淡入淡出，默认 true */
+  /** 淡入淡出：fade 开关 + 可选 fadeIn/fadeOut 毫秒 */
   fade?: boolean;
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 export interface ScriptModifyCharacterEvent extends ScriptEvent {

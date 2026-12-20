@@ -6,12 +6,13 @@
   <AudioAcrossFade
     ref="player"
     :src="backgroundMusicSrc"
-    :volume="uiStore.backgroundVolume * volumeScaleOf(uiStore.currentBackgroundMusic)"
+    :volume="bgmVolume"
     :paused="bgmPaused"
     :stopped="uiStore.bgMusicStoped"
     :rate="uiStore.bgMusicPlaybackRate"
-    :duration="800"
-    :loop="uiStore.bgMusicMode === 'loop-single' || autoLoopSingle"
+    :fade-in="fadeInMs"
+    :fade-out="fadeOutMs"
+    :loop="bgmLoop"
     @ended="handleTrackEnd"
   />
 
@@ -55,6 +56,29 @@ const routeAllowsBgm = computed(
 // 只暂停不重置，<audio> 与 currentTime 都保留，回到允许场景时接着原进度播
 const bgmPaused = computed(
   () => uiStore.bgMusicPaused || uiStore.liteMode || !routeAllowsBgm.value,
+);
+
+// 剧本 music 事件对 BGM 的覆盖，与玩家全局设置协作（同 ambient 单轨语义）：
+// volume 与玩家背景音音量相乘，loop/fade 为 null 时沿用玩家全局偏好。
+const bgmVolume = computed(
+  () =>
+    uiStore.backgroundVolume *
+    (uiStore.bgMusicScriptVolume / 100) *
+    volumeScaleOf(uiStore.currentBackgroundMusic),
+);
+
+// fade=false 时传 0，AudioAcrossFade 内钳制到一个步长间隔，等效于立即切换
+const fadeInMs = computed(() =>
+  uiStore.bgMusicOverrideFade ? (uiStore.bgMusicOverrideFadeIn ?? 800) : 0,
+);
+const fadeOutMs = computed(() =>
+  uiStore.bgMusicOverrideFade ? (uiStore.bgMusicOverrideFadeOut ?? 800) : 0,
+);
+
+// 剧本显式覆盖循环时优先；否则沿用玩家播放模式（单曲循环或智能单曲）
+const bgmLoop = computed(
+  () =>
+    uiStore.bgMusicOverrideLoop ?? (uiStore.bgMusicMode === "loop-single" || autoLoopSingle.value),
 );
 
 // 原始路径 → 可播放 URL（Android 走 blob），由本层统一做转换。
@@ -144,6 +168,8 @@ function playOrReplay(url: string) {
 }
 
 const handleTrackEnd = async () => {
+  // 剧本显式关闭循环时播完即止，不被玩家的全局轮换接管（对齐 ambient 的 loop:false）
+  if (uiStore.bgMusicOverrideLoop === false) return;
   if (uiStore.bgMusicMode === "loop-single") return;
 
   // 智能音乐的时段或场景歌单在自己的列表里轮换

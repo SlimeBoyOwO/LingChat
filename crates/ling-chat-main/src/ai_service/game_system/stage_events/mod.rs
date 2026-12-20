@@ -21,6 +21,6 @@ pub use choice::{
 };
 pub use free_dialogue::{FreeDialogue, run_free_dialogue};
 pub use input::{record_input, wait_for_input};
-pub use music::play_music;
+pub use music::{MusicControl, play_music};
 pub use narration::{Narration, narrate};
 pub use player::{emit_player_line, player_line};

@@ -14,9 +14,10 @@ use super::scene::{scene_summaries, switch_scene_by};
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::game_system::script_engine::events::known_effects;
+use crate::ai_service::game_system::script_engine::events::parse_fade;
 use crate::ai_service::game_system::script_engine::responses::ChoiceItem;
 use crate::ai_service::game_system::stage_events::{
-    self, Ambient, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, Narration,
+    self, Ambient, ChoiceOutcome, Dialogue, DialogueOptions, FreeDialogue, MusicControl, Narration,
     emit_choice_cleared,
 };
 use crate::ai_service::game_system::world_actions::{self, EffectOrigin};
@@ -234,14 +235,21 @@ impl Tool for PlayMusic {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             PLAY_MUSIC,
-            "播放曲库中指定的背景音乐。已知曲名可直接播放，按氛围选曲时先用 search_music 检索。",
+            "播放曲库中指定的背景音乐。已知曲名可直接播放，按氛围选曲时先用 search_music 检索。\
+             停止时传 stop 为 true（可省略 name）：淡出停掉当前背景音乐。音量与循环默认沿用玩家的全局设置。",
             json!({
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "曲目显示名或不带扩展名的文件名"},
-                    "playbackSpeed": {"type": "number", "description": "播放倍速，1 为原速，建议 0.5 到 2"}
+                    "name": {"type": "string", "description": "曲目显示名或不带扩展名的文件名；停止时省略"},
+                    "stop": {"type": "boolean", "description": "为 true 时淡出停止当前背景音乐，默认 false"},
+                    "playbackSpeed": {"type": "number", "description": "播放倍速，1 为原速，建议 0.5 到 2"},
+                    "volume": {"type": "number", "description": "场景音量 0 到 100，与玩家背景音音量相乘；省略沿用玩家设置"},
+                    "loop": {"type": "boolean", "description": "是否循环播放；省略沿用玩家播放模式"},
+                    "fade": {"type": "boolean", "description": "是否启用淡入淡出，默认 true"},
+                    "fadeIn": {"type": "number", "description": "淡入时长毫秒；省略用默认"},
+                    "fadeOut": {"type": "number", "description": "淡出时长毫秒；省略用默认"}
                 },
-                "required": ["name"],
+                "required": [],
                 "additionalProperties": false
             }),
         )
@@ -257,14 +265,36 @@ impl Tool for PlayMusic {
         let name = arguments["name"]
             .as_str()
             .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .ok_or_else(|| ToolError::InvalidArguments("play_music 需要非空的 name".into()))?;
+            .filter(|name| !name.is_empty());
+        let stop = parse_bool_flag(arguments.get("stop")).unwrap_or(false);
         let speed = arguments.get("playbackSpeed").and_then(Value::as_f64);
         if speed.is_some_and(|s| s <= 0.0 || s > 4.0) {
             return Err(ToolError::InvalidArguments(
                 "playbackSpeed 必须大于 0 且不超过 4".into(),
             ));
         }
+        let volume = arguments.get("volume").and_then(Value::as_f64);
+        if volume.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            return Err(ToolError::InvalidArguments(
+                "volume 必须在 0 到 100 之间".into(),
+            ));
+        }
+
+        if stop {
+            let game_status = game_status_handle(&app).await;
+            let control = stage_events::MusicControl {
+                stop: true,
+                ..Default::default()
+            };
+            stage_events::play_music(&app, &game_status, String::new(), control, None, true)
+                .await
+                .map_err(|e| ToolError::Execution(format!("发送音乐事件失败: {e}")))?;
+            tracing::info!("[Director] 停止背景音乐");
+            return Ok(json!({"ok": true, "stop": true}));
+        }
+
+        let name =
+            name.ok_or_else(|| ToolError::InvalidArguments("play_music 需要非空的 name".into()))?;
 
         let entries = all_music(&app).await;
         let mut matches = entries.into_iter().filter(|track| track.matches_name(name));
@@ -278,7 +308,14 @@ impl Tool for PlayMusic {
         }
 
         let game_status = game_status_handle(&app).await;
-        stage_events::play_music(&app, &game_status, track.url, speed, None, true)
+        let control = MusicControl {
+            playback_speed: speed,
+            volume,
+            is_loop: parse_bool_flag(arguments.get("loop")),
+            fade: parse_fade(&arguments),
+            stop: false,
+        };
+        stage_events::play_music(&app, &game_status, track.url, control, None, true)
             .await
             .map_err(|e| ToolError::Execution(format!("发送音乐事件失败: {e}")))?;
         Ok(json!({"ok": true, "name": track.label}))
@@ -480,7 +517,7 @@ impl Tool for SetAmbient {
             ));
         }
         let is_loop = parse_bool_flag(arguments.get("loop")).unwrap_or(true);
-        let fade = parse_bool_flag(arguments.get("fade")).unwrap_or(true);
+        let fade = parse_fade(&arguments);
         let duration = arguments.get("duration").and_then(Value::as_f64);
 
         if stop {

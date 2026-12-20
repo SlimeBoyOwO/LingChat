@@ -905,22 +905,31 @@ fn check_asset(
     let (key, media) = media_field_of(ty);
     let path = obj.get(key).and_then(|v| v.as_str()).unwrap_or("");
 
-    // ambient 的 stop=true 会跳过路径解析，空路径表示停全部轨
-    if ty == "ambient" {
+    // ambient / music 的 stop=true 会跳过路径解析：ambient 空路径表示停全部轨，
+    // music 空路径表示停当前 BGM
+    if ty == "ambient" || ty == "music" {
         let stopping = obj.get("stop").and_then(|v| v.as_bool()).unwrap_or(false);
         if stopping {
             return;
         }
         // 播放（未停）但没给路径：引擎会发一个空路径事件、静默无声音。
-        // ambientPath 在 schema 里刻意不标必填（「停全部轨」的写法），所以这里单独提示。
+        // 路径在 schema 里刻意不标必填（「停止该轨」的写法），所以这里单独提示。
         if path.is_empty() {
             diags.push(
                 Diagnostic::event(
                     Severity::Warn,
-                    "ambient.no_path",
+                    if ty == "ambient" {
+                        "ambient.no_path"
+                    } else {
+                        "music.no_path"
+                    },
                     cid,
                     i,
-                    "播放环境音但没有给路径，运行时只会发出空事件、没有声音；要停掉全部轨道请开启「停止该轨」".to_string(),
+                    if ty == "ambient" {
+                        "播放环境音但没有给路径，运行时只会发出空事件、没有声音；要停掉全部轨道请开启「停止该轨」".to_string()
+                    } else {
+                        "播放背景音乐但没有给路径，运行时只会发出空事件、没有声音；要停掉 BGM 请开启「停止该轨」".to_string()
+                    },
                 )
                 .with_field(key),
             );

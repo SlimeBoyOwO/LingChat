@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::ai_service::game_system::script_engine::events::{
-    ScriptContext, ScriptEvent, parse_duration, register_event,
+    FadeSpec, ScriptContext, ScriptEvent, parse_duration, parse_fade, register_event,
 };
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
@@ -17,7 +17,7 @@ pub struct AmbientEvent {
     volume: f64,
     is_loop: bool,
     stop: bool,
-    fade: bool,
+    fade: FadeSpec,
     duration: Option<f64>,
 }
 
@@ -35,8 +35,8 @@ impl AmbientEvent {
             is_loop: data.get("loop").and_then(|v| v.as_bool()).unwrap_or(true),
             // 停止字段，默认 false
             stop: data.get("stop").and_then(|v| v.as_bool()).unwrap_or(false),
-            // 淡入淡出字段，默认 true
-            fade: data.get("fade").and_then(|v| v.as_bool()).unwrap_or(true),
+            // 淡入淡出：是否启用 + 可选 fadeIn/fadeOut 毫秒，默认启用、用前端默认时长
+            fade: parse_fade(data),
             duration: parse_duration(data),
         }
     }

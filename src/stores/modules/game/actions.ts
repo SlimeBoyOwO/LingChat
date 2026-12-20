@@ -84,6 +84,8 @@ export const actions = {
     };
     const uiStore = useUIStore();
     uiStore.bgMusicMode = "loop-single";
+    // 新剧本从玩家偏好起步，之后由 music 事件按需覆盖
+    uiStore.resetBgmScriptOverrides();
   },
 
   /** 标记退出剧情模式，回到自由对话模式 */
@@ -91,6 +93,8 @@ export const actions = {
     this.runningScript = null;
     this.currentChoices = [];
     this.freeDialogueInfo = null;
+    // 剧本期间对 BGM 的音量/循环/淡变覆盖一并回落，避免离开剧情后仍被压低
+    useUIStore().resetBgmScriptOverrides();
   },
 
   // 设置当前场景（仅更新 store，不调用 API）
