@@ -26,7 +26,7 @@ use crate::utils::proxy::build_proxied_client;
 
 pub use factory::list_providers;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
-pub use providers::NovelAiSettings;
+pub use providers::{ImageParameters, NovelAiSettings};
 
 static GENERATION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -50,6 +50,8 @@ pub struct ImageGenerationSettings {
     pub size: String,
     pub quality: String,
     pub codex_background: CodexImageBackground,
+    #[serde(flatten)]
+    output: providers::CodexOutputOptions,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
 }
@@ -100,6 +102,7 @@ impl Default for ImageGenerationSettings {
             size: String::new(),
             quality: String::new(),
             codex_background: CodexImageBackground::default(),
+            output: providers::CodexOutputOptions::default(),
             timeout_secs: 300,
             novelai: NovelAiSettings::default(),
         }
@@ -117,6 +120,7 @@ impl ImageGenerationSettings {
         self.models_url = self.models_url.trim().to_string();
         self.size = self.size.trim().to_string();
         if self.provider == "codex" {
+            self.output.normalize();
             let size = self.size.to_ascii_lowercase().replace('×', "x");
             if let Some((width, height)) = size.split_once('x')
                 && let (Ok(width), Ok(height)) =
@@ -185,8 +189,12 @@ pub async fn generate(
     app: &AppHandle,
     request: GenerateImageRequest,
     expected_id: Option<&str>,
+    parameters: Option<ImageParameters>,
 ) -> Result<GeneratedImage> {
-    let settings = profiles::load(app).settings_for(expected_id)?.clone();
+    let mut settings = profiles::load(app).settings_for(expected_id)?.clone();
+    if let Some(parameters) = parameters {
+        parameters.apply(&mut settings)?;
+    }
     let provider_id = settings.provider.clone();
     let (bytes, model) = render(settings, &request).await?;
     let file = format!("{}.png", Uuid::new_v4());
