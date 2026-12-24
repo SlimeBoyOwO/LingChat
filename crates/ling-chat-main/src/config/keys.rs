@@ -119,6 +119,10 @@ pub const INDEXTTS_API_URL: &str = "tts.indextts_api_url";
 pub const FISH_S2_API_URL: &str = "tts.fish_s2_api_url";
 pub const FISH_S2_VOICE: &str = "tts.fish_s2_voice";
 
+// ========== TTS Aniwaffle ==========
+pub const ANIWAFFLE_API_KEY: &str = "tts.aniwaffle_api_key";
+pub const ANIWAFFLE_MODEL: &str = "tts.aniwaffle_model";
+
 // ========== TTS OpenTTS ==========
 pub const OPENTTS_API_URL: &str = "tts.opentts_api_url";
 pub const OPENTTS_API_KEY: &str = "tts.opentts_api_key";

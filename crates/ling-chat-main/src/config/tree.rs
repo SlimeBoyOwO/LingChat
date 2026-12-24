@@ -461,6 +461,18 @@ pub fn build_config_tree(app: &AppHandle) -> ConfigTree {
                         setting_type: "text".to_string(),
                     },
                     ConfigSetting {
+                        key: keys::ANIWAFFLE_API_KEY.to_string(),
+                        value: read_setting(app, keys::ANIWAFFLE_API_KEY, ""),
+                        description: "Aniwaffle API 密钥".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
+                        key: keys::ANIWAFFLE_MODEL.to_string(),
+                        value: read_setting(app, keys::ANIWAFFLE_MODEL, &tts_defaults.aniwaffle_model),
+                        description: "Aniwaffle 模型".to_string(),
+                        setting_type: "text".to_string(),
+                    },
+                    ConfigSetting {
                         key: keys::OPENTTS_API_URL.to_string(),
                         value: read_setting(app, keys::OPENTTS_API_URL, &tts_defaults.opentts_api_url),
                         description: "OpenTTS API 地址（硅基流动）".to_string(),
