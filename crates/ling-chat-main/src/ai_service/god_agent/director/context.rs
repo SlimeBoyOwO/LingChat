@@ -50,7 +50,7 @@ const SYSTEM_CHAR_LIMIT: usize = 10000;
 /// 会话历史进入请求的字符预算。
 const HISTORY_CHAR_LIMIT: usize = 12000;
 /// 除 system 外进入请求的最多消息条数。
-const MAX_HISTORY_MESSAGES: usize = 200;
+const MAX_HISTORY_MESSAGES: usize = 50;
 /// 最多列出多少位在场角色。
 const MAX_LISTED_ROLES: usize = 12;
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。

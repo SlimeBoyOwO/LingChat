@@ -8,7 +8,7 @@
           :key="setting.key"
           :setting="setting"
           :options="optionsFor(setting)"
-          @update="(value) => (setting.value = value)"
+          @update="(value) => updateSetting(setting, value)"
         />
         <!-- 期望间隔是个抽象数字，这里回显它反推出来的兴趣增长范围 -->
         <p
@@ -25,19 +25,14 @@
       </GlassSection>
     </template>
 
-    <div class="flex items-center gap-3">
-      <button type="button" class="stage-btn-primary" :disabled="saving" @click="saveSettings">
-        {{ $t("ui.proactivePage.save") }}
-      </button>
-      <p class="text-sm" :style="{ color: saveStatus.color }">
-        {{ saveStatus.message }}
-      </p>
-    </div>
+    <p v-if="saveStatus.message" class="text-sm" :style="{ color: saveStatus.color }">
+      {{ saveStatus.message }}
+    </p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, reactive, computed, watch } from "vue";
+import { ref, onMounted, onBeforeUnmount, reactive, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { previewProactiveInterestRange, reloadProactiveSystem } from "@/api/services/schedule";
@@ -104,17 +99,24 @@ const refreshGrowthRange = async () => {
 
 watch(() => findSetting(INTERVAL_KEY)?.value, refreshGrowthRange);
 
-const saving = ref(false);
+let saving = false;
+let pendingSave = false;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
 const saveStatus = reactive({
   message: "",
   color: "#addab8",
 });
 
 const saveSettings = async () => {
+  if (saving) {
+    pendingSave = true;
+    return;
+  }
   const all = groups.value.flatMap((group) => group.sub.settings);
-  if (!all.length || saving.value) return;
+  if (!all.length) return;
 
-  saving.value = true;
+  saving = true;
   saveStatus.message = "";
   try {
     await saveConfigSettings(all);
@@ -126,15 +128,41 @@ const saveSettings = async () => {
     saveStatus.message = t("ui.proactivePage.error", { message: error.message });
     saveStatus.color = "#fca5a5";
   } finally {
-    saving.value = false;
-    setTimeout(() => {
-      saveStatus.message = "";
-    }, 5000);
+    saving = false;
+    if (pendingSave) {
+      pendingSave = false;
+      scheduleSave();
+    } else {
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        statusTimer = null;
+        saveStatus.message = "";
+      }, 5000);
+    }
   }
+};
+
+const scheduleSave = () => {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void saveSettings();
+  }, 300);
+};
+
+const updateSetting = (setting: ConfigSetting, value: string) => {
+  if (setting.value === value) return;
+  setting.value = value;
+  scheduleSave();
 };
 
 onMounted(async () => {
   await loadConfigTree();
   await refreshGrowthRange();
+});
+
+onBeforeUnmount(() => {
+  if (saveTimer) clearTimeout(saveTimer);
+  if (statusTimer) clearTimeout(statusTimer);
 });
 </script>

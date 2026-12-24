@@ -14,7 +14,7 @@ import type {
   PhotoSubject,
 } from "@/api/services/director";
 
-export type DirectorTab = "chat" | "context" | "tools" | "photo";
+export type DirectorTab = "chat" | "photo" | "settings";
 
 /** 面板宽度限制：默认 420，最小 320，最大取 min(720, 55vw) 由视图侧钳制。 */
 export const DIRECTOR_DEFAULT_WIDTH = 420;
@@ -164,6 +164,11 @@ export const useDirectorStore = defineStore("director", {
       "photoCapturing",
       "albumVersion",
     ],
+    afterHydrate: (store: DirectorStoreState) => {
+      // 查看记忆与工具调用已合并为「设置」
+      const tab: string = store.activeTab;
+      if (tab === "context" || tab === "tools") store.activeTab = "settings";
+    },
   },
 
   getters: {

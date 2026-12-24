@@ -196,6 +196,9 @@ data/plugins/**/*.py[cod]
 # 本地 APK build 路径
 prev-build-*/
 
+# 好像是影空更新之后的截图自动生成的文件
+src-tauri/plugins/tauri-plugin-screenshots/permissions/
+src-tauri/plugins/tauri-plugin-screenshots/dist-js/
 .dsh-ops/
 
 # 女仆寻路沙盘（本机研究工具，不入库）

@@ -21,6 +21,8 @@ export default {
   },
   guide: "使用教程",
   guideDesc: "查看內置 TTS 使用教程（下載模型、匯入語音、切換裝置等）",
+  llmGuide: "配置教程",
+  llmGuideDesc: "查看大模型配置教程（取得 API Key、選擇模型、新增供應商等）",
   unsaved: "有未儲存嘅修改",
   game: {
     memory: "永久記憶",

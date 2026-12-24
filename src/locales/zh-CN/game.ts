@@ -133,6 +133,7 @@ export default {
       context: "查看记忆",
       tools: "工具调用",
       photo: "摄影",
+      settings: "设置",
     },
     photo: {
       subjects: "入镜角色",

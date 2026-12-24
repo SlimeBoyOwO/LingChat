@@ -71,9 +71,15 @@
         </button>
       </template>
 
-      <template v-if="section === 'tts'" #actions>
-        <button type="button" class="stage-btn" :title="$t('advance.guideDesc')" @click="openGuide">
-          <BookOpen :size="15" /> {{ $t("advance.guide") }}
+      <template v-if="section === 'tts' || section === 'llm'" #actions>
+        <button
+          type="button"
+          class="stage-btn"
+          :title="$t(section === 'llm' ? 'advance.llmGuideDesc' : 'advance.guideDesc')"
+          @click="openGuide(section)"
+        >
+          <BookOpen :size="15" />
+          {{ $t(section === "llm" ? "advance.llmGuide" : "advance.guide") }}
         </button>
       </template>
       <template v-else-if="editable" #actions>
@@ -269,10 +275,12 @@ async function save() {
   }
 }
 
-// 内置 TTS 官方教程（LingBlog）
-const TTS_GUIDE_URL =
-  "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/tts_guide";
-const openGuide = () => void openUrl(TTS_GUIDE_URL);
+// 内置官方教程（LingBlog）
+const GUIDE_URLS: Record<string, string> = {
+  tts: "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/tts_guide",
+  llm: "https://slimeboyowo.github.io/LingBlog/blog/projects/ling-chat/develop/llm_guide",
+};
+const openGuide = (key: string) => void openUrl(GUIDE_URLS[key]);
 
 onMounted(loadConfigTree);
 </script>

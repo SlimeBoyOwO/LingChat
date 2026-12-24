@@ -23,6 +23,9 @@ export default {
   guide: "Guide",
   guideDesc:
     "View the built-in TTS tutorial (downloading models, importing voices, switching devices, etc.)",
+  llmGuide: "Setup Guide",
+  llmGuideDesc:
+    "View the LLM setup guide (getting an API key, choosing a model, adding providers, etc.)",
   unsaved: "Unsaved changes",
   game: {
     memory: "Permanent Memory",

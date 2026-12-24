@@ -61,9 +61,30 @@
 
       <div class="min-h-0 flex-1">
         <DirectorChatTab v-if="store.activeTab === 'chat'" />
-        <DirectorContextTab v-else-if="store.activeTab === 'context'" />
         <DirectorPhotoTab v-else-if="store.activeTab === 'photo'" />
-        <DirectorToolHistoryTab v-else />
+        <div v-else class="flex h-full min-h-0 flex-col">
+          <div class="flex shrink-0 gap-1 px-3 pb-2">
+            <button
+              v-for="tab in SETTINGS_TABS"
+              :key="tab.key"
+              type="button"
+              class="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-[0.68rem] transition-colors duration-200"
+              :class="
+                settingsTab === tab.key
+                  ? 'bg-white/10 text-white/85'
+                  : 'text-white/40 hover:bg-white/6 hover:text-white/70'
+              "
+              @click="settingsTab = tab.key"
+            >
+              <component :is="tab.icon" :size="12" class="shrink-0" />
+              <span>{{ $t(tab.label) }}</span>
+            </button>
+          </div>
+          <div class="min-h-0 flex-1">
+            <DirectorContextTab v-if="settingsTab === 'context'" />
+            <DirectorToolHistoryTab v-else />
+          </div>
+        </div>
       </div>
     </aside>
   </Transition>
@@ -72,7 +93,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import { Brain, Camera, MessageSquare, PawPrint, Wrench, X } from "@lucide/vue";
+import { Brain, Camera, MessageSquare, PawPrint, Settings2, Wrench, X } from "@lucide/vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useGameStore } from "@/stores/modules/game";
 import {
@@ -93,10 +114,15 @@ const gameStore = useGameStore();
 
 const TABS: { key: DirectorTab; label: string; icon: Component }[] = [
   { key: "chat", label: "game.director.tabs.chat", icon: MessageSquare },
+  { key: "photo", label: "game.director.tabs.photo", icon: Camera },
+  { key: "settings", label: "game.director.tabs.settings", icon: Settings2 },
+];
+
+const SETTINGS_TABS: { key: "context" | "tools"; label: string; icon: Component }[] = [
   { key: "context", label: "game.director.tabs.context", icon: Brain },
   { key: "tools", label: "game.director.tabs.tools", icon: Wrench },
-  { key: "photo", label: "game.director.tabs.photo", icon: Camera },
 ];
+const settingsTab = ref<"context" | "tools">("context");
 
 // ==================== 窄屏 ====================
 
