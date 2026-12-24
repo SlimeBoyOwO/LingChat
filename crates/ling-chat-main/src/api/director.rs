@@ -9,7 +9,7 @@ use tauri::{AppHandle, State};
 use crate::AppState;
 use crate::ai_service::game_system::game_status::GameStatus;
 use crate::ai_service::god_agent::capabilities::photography::{
-    self, PhotoSubject, PhotoTags, PhotoView,
+    self, PhotoPrompt, PhotoSubject, PhotoView,
 };
 use crate::ai_service::god_agent::director::config::{
     DEFAULT_DIRECTOR_TOOL_ROUNDS, DirectorConfig, MAX_DIRECTOR_TOOL_ROUNDS,
@@ -279,12 +279,7 @@ pub async fn photography_get_subjects(
         .subjects
         .into_iter()
         .map(|subject| PhotoSubjectInfo {
-            avatar: crate::api::character::get_avatar_file(
-                subject.folder.clone(),
-                "正常".into(),
-                subject.clothes.clone(),
-            )
-            .ok(),
+            avatar: subject.portrait_path().ok(),
             subject,
         })
         .collect())
@@ -297,16 +292,26 @@ pub async fn photography_compose(
     extra: String,
     role_ids: Vec<i32>,
     screenshot: Option<String>,
-) -> Result<PhotoTags, String> {
+    expected_profile_id: String,
+) -> Result<PhotoPrompt, String> {
     let core = state
         .god_agent
         .clone()
         .ok_or_else(|| "摄影服务不可用：未配置可用的对话模型".to_string())?;
     let view = photo_view(&app, &state).await;
     let time = state.game_clock.sense_string();
-    photography::compose(&app, &core, &view, &role_ids, time, &extra, screenshot)
-        .await
-        .map_err(|e| e.to_string())
+    photography::compose(
+        &app,
+        &core,
+        &view,
+        &role_ids,
+        time,
+        &extra,
+        screenshot,
+        &expected_profile_id,
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 拍摄并暂存，返回预览 data URL；`role_ids` 为参与准确参考的角色。
@@ -314,8 +319,9 @@ pub async fn photography_compose(
 pub async fn photography_shoot(
     app: AppHandle,
     state: State<'_, AppState>,
-    tags: PhotoTags,
+    prompt: PhotoPrompt,
     role_ids: Vec<i32>,
+    expected_profile_id: String,
 ) -> Result<String, String> {
     let view = photo_view(&app, &state).await;
     let lines = view.recent_lines(ALBUM_LINES);
@@ -325,9 +331,16 @@ pub async fn photography_shoot(
         .into_iter()
         .filter(|s| role_ids.contains(&s.role_id))
         .collect();
-    photography::shoot(&app, &tags, &subjects, scene_name, lines)
-        .await
-        .map_err(|e| e.to_string())
+    photography::shoot(
+        &app,
+        &prompt,
+        &subjects,
+        scene_name,
+        lines,
+        &expected_profile_id,
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 构图前前端是否需要隐藏界面截图。

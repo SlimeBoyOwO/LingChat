@@ -25,6 +25,7 @@ use crate::api::scene::{CreateSceneRequest, SceneInfo, create_scene};
 use crate::utils::proxy::build_proxied_client;
 
 pub use factory::list_providers;
+pub(crate) use provider::ImagePromptFormat;
 pub use provider::{ImageModelCatalog, ImagePromptHints, ImageProviderInfo};
 pub use providers::NovelAiSettings;
 
@@ -52,41 +53,6 @@ pub struct ImageGenerationSettings {
     pub codex_background: CodexImageBackground,
     pub timeout_secs: u64,
     pub novelai: NovelAiSettings,
-}
-
-/// 摄影 Agent 的拍摄配置；拍摄时覆盖到生图配置副本上，不回写。
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PhotographySettings {
-    pub prefix_tags: String,
-    pub recent_window: usize,
-    pub width: u32,
-    pub height: u32,
-    pub use_references: bool,
-    /// 摄影 Agent 模型支持识图时，构图附带当前主窗口截图。
-    pub use_screenshot: bool,
-}
-
-const DEFAULT_PHOTO_PREFIX: &str = r"0.5::artist:chen_bin::, year 2025, year 2026, 0.5::artist:tyomimas::, 0.5::blue_archive::, 0.6::artist:ominaeshi \(takenoko\)::, flat color, very aesthetic, best quality, masterpiece, absurdres,0.65::artist:ningenmame::, 0.2::artist:un_nm5sy::, 2::clean lineart::, cute, loli, kawaii, 0.3::zhibuji_loom, fuyukawa_kagari::, 0.44::chibi::, [[[[futaba969649]]]],阳光，丁达尔光效，电影级光效,high complexity,0.6::artist:umehara_sei::,amazing quality, 可爱,1.1::artist:yusano::,0.3::artist:sousouman::,";
-
-impl Default for PhotographySettings {
-    fn default() -> Self {
-        Self {
-            prefix_tags: DEFAULT_PHOTO_PREFIX.into(),
-            recent_window: 30,
-            width: 832,
-            height: 1216,
-            use_references: true,
-            use_screenshot: true,
-        }
-    }
-}
-
-impl PhotographySettings {
-    fn normalize(&mut self) {
-        self.prefix_tags = self.prefix_tags.trim().into();
-        self.recent_window = self.recent_window.clamp(5, 100);
-    }
 }
 
 impl Default for ImageGenerationSettings {
@@ -137,6 +103,12 @@ impl ImageGenerationSettings {
     }
 }
 
+pub(crate) fn prompt_format(
+    settings: &ImageGenerationSettings,
+) -> Result<Option<ImagePromptFormat>> {
+    Ok(factory::create_image_provider(settings)?.prompt_format())
+}
+
 pub fn prompt_hints(settings: &ImageGenerationSettings) -> ImagePromptHints {
     factory::create_image_provider(settings)
         .map(|provider| provider.prompt_hints())
@@ -153,7 +125,7 @@ pub async fn list_models(
     provider.list_models(&http, refresh).await
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerateImageRequest {
     pub prompt: String,
@@ -165,7 +137,7 @@ pub struct GenerateImageRequest {
     pub apply_background: bool,
     #[serde(default)]
     pub reference_image: Option<String>,
-    /// 角色立绘参考（NovelAI 准确参考）；只由宿主内部填写，界面与聊天工具无法传入。
+    /// 角色立绘参考，只由宿主内部填写。
     #[serde(skip)]
     pub character_references: Vec<Vec<u8>>,
     /// 逐角色的提示词（NovelAI V4 及以上的角色提示词）；只由宿主内部填写。
@@ -235,14 +207,14 @@ pub async fn render(
 ) -> Result<(Vec<u8>, String)> {
     ensure!(!request.prompt.trim().is_empty(), "请输入图片描述");
     ensure!(request.prompt.chars().count() <= 32_000, "图片描述过长");
+    let provider = factory::create_image_provider(&settings)?;
     ensure!(
-        request.character_references.is_empty() || settings.provider == "novelai",
-        "当前图片供应商不支持角色参考"
+        request.character_references.len() <= provider.max_character_references(),
+        "角色参考图数量超出当前图片供应商的支持范围"
     );
     let _guard = GENERATION
         .try_lock()
         .map_err(|_| anyhow::anyhow!("已有图片正在生成，请稍后重试"))?;
-    let provider = factory::create_image_provider(&settings)?;
     provider.validate()?;
     if let Some(negative) = request.negative_prompt.as_deref() {
         ensure!(
@@ -314,6 +286,10 @@ fn decode_image(encoded: &str) -> Result<Vec<u8>> {
 }
 
 fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
+    encode_png(&decode_image_pixels(bytes)?)
+}
+
+fn decode_image_pixels(bytes: &[u8]) -> Result<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
@@ -325,11 +301,38 @@ fn validate_image(bytes: &[u8]) -> Result<Vec<u8>> {
         u64::from(decoded.width()) * u64::from(decoded.height()) <= 32_000_000,
         "图片分辨率过大"
     );
+    Ok(decoded)
+}
+
+fn encode_png(image: &image::DynamicImage) -> Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
-    decoded.write_to(&mut output, image::ImageFormat::Png)?;
+    image.write_to(&mut output, image::ImageFormat::Png)?;
     ensure!(
         output.get_ref().len() <= http::MAX_RESPONSE_BYTES,
         "图片数据超过大小限制"
     );
     Ok(output.into_inner())
+}
+
+pub(crate) fn prepare_reference_png(bytes: &[u8], byte_budget: usize) -> Result<Vec<u8>> {
+    use image::imageops::FilterType::Lanczos3;
+
+    let image = decode_image_pixels(bytes)?;
+    let image = if image.width().max(image.height()) > 2048 {
+        image.resize(2048, 2048, Lanczos3)
+    } else {
+        image
+    };
+    let png = encode_png(&image)?;
+    if png.len() <= byte_budget {
+        return Ok(png);
+    }
+    let smaller = image::DynamicImage::ImageRgba8(
+        image
+            .resize(image.width().min(960), image.height().min(960), Lanczos3)
+            .into_rgba8(),
+    );
+    let png = encode_png(&smaller)?;
+    ensure!(png.len() <= byte_budget, "角色参考图超过大小限制");
+    Ok(png)
 }

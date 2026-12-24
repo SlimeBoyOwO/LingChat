@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::super::catalog::{cache_key, cached_catalog, fetch_api_catalog};
 use super::super::http::{read_openai_image, validate_base_url, validate_url};
-use super::super::provider::{ImageModelCatalog, ImageProvider};
+use super::super::provider::{ImageModelCatalog, ImagePromptFormat, ImageProvider};
 use super::super::{GenerateImageRequest, ImageGenerationSettings};
 
 pub struct OpenAiImageProvider {
@@ -26,6 +26,12 @@ impl OpenAiImageProvider {
 impl ImageProvider for OpenAiImageProvider {
     fn validate(&self) -> Result<()> {
         validate_base_url(&self.settings.base_url)
+    }
+
+    fn prompt_format(&self) -> Option<ImagePromptFormat> {
+        let model = &self.settings.model;
+        (model.starts_with("gpt-image-") || model.starts_with("chatgpt-image-"))
+            .then_some(ImagePromptFormat::Description { max_references: 0 })
     }
 
     async fn list_models(&self, http: &Client, refresh: bool) -> Result<ImageModelCatalog> {
