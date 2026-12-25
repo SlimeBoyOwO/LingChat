@@ -11,6 +11,7 @@ use serde_json::Value as JsonValue;
 use crate::utils::audio_transcode;
 
 use super::adapters::aivis::AivisAdapter;
+use super::adapters::aniwaffle::AniwaffleAdapter;
 use super::adapters::bv2::Bv2Adapter;
 use super::adapters::cosyvoice::CosyvoiceAdapter;
 use super::adapters::fish_s2::FishS2Adapter;
@@ -24,7 +25,7 @@ use super::adapters::vits::VitsAdapter;
 /// TTS 一次合成返回原始音频字节。
 #[async_trait]
 pub trait TtsAdapter: Send + Sync {
-    /// `emo` 参数由 IndexTTS2 和 Fish S2 使用，其它 adapter 忽略。
+    /// `emo` 参数由 IndexTTS2、Fish S2 和 Aniwaffle 使用，其它 adapter 忽略。
     async fn generate_voice(&self, text: &str, emo: &str) -> Result<Vec<u8>>;
 
     /// 返回当前适配器参数（对应 Python `get_params`）。
@@ -61,6 +62,7 @@ pub struct TtsProvider {
     pub opentts: Option<Arc<OpenTtsAdapter>>,
     pub fish_s2: Option<Arc<FishS2Adapter>>,
     pub cosyvoice: Option<Arc<CosyvoiceAdapter>>,
+    pub aniwaffle: Option<Arc<AniwaffleAdapter>>,
 }
 
 impl Default for TtsProvider {
@@ -80,6 +82,7 @@ impl Default for TtsProvider {
             opentts: None,
             fish_s2: None,
             cosyvoice: None,
+            aniwaffle: None,
         }
     }
 }
@@ -101,6 +104,7 @@ impl std::fmt::Debug for TtsProvider {
             .field("opentts", &self.opentts.is_some())
             .field("fish_s2", &self.fish_s2.is_some())
             .field("cosyvoice", &self.cosyvoice.is_some())
+            .field("aniwaffle", &self.aniwaffle.is_some())
             .finish()
     }
 }
@@ -205,6 +209,10 @@ impl TtsProvider {
                 .cosyvoice
                 .clone()
                 .ok_or_else(|| anyhow!("CosyVoice 适配器未初始化"))?,
+            "aniwaffle" => self
+                .aniwaffle
+                .clone()
+                .ok_or_else(|| anyhow!("Aniwaffle 适配器未初始化"))?,
             "" => {
                 // 旧版：未指定时优先 sbv2
                 if let Some(a) = self.sbv2.clone() {

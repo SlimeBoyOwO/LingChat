@@ -394,6 +394,8 @@ export default {
         indextts_api_url: "IndexTTS2 API 地址",
         fish_s2_api_url: "Fish S2 API 地址",
         fish_s2_voice: "Fish S2 預設音色標識",
+        aniwaffle_api_key: "Aniwaffle API 密鑰",
+        aniwaffle_model: "Aniwaffle 模型",
         opentts_api_url: "OpenTTS API 地址（硅基流動）",
         opentts_api_key: "OpenTTS API 密鑰",
         opentts_model: "OpenTTS 模型名稱",
@@ -597,6 +599,9 @@ export default {
       openttsVoiceLabel: "OpenTTS 音色標識",
       fishS2: "Fish S2（本機 API）",
       fishS2Voice: "Fish S2 音色標識",
+      aniwaffleVoice: "Aniwaffle 音色",
+      aniwaffleVoiceHint:
+        "可填 Kohana、Miharu、Shiho 或音色 ID，留空為 Kohana。語音語言請選日語或英語，API 密鑰在進階設定中填寫，重新啟動軟體後生效。",
       voiceCloneTts: "語音克隆TTS",
       cosyVoiceVoice: "雲端音色",
       noCloudVoice: "暫無雲端音色，請先到設定頁註冊",

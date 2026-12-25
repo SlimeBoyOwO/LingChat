@@ -7,11 +7,13 @@
 //! - [`vits`] — Simple-Vits-API VITS (`/voice/vits`)
 //! - [`gsv`] — GPT-SoVITS (`/tts`)
 //! - [`aivis`] — AIVIS Cloud API (`/v1/tts/synthesize`)
+//! - [`aniwaffle`] — Aniwaffle Cloud API (`/v1/audio/speech`)
 //! - [`fish_s2`] — Fish Audio S2 / s2.cpp (`/generate`)
 //! - [`opentts`] — OpenAI TTS API (`/v1/audio/speech`)
 //! - [`indextts`] — IndexTTS2 presets (`/voice/indextts/presets`)
 
 pub mod aivis;
+pub mod aniwaffle;
 pub mod bv2;
 pub mod cosyvoice;
 pub mod fish_s2;

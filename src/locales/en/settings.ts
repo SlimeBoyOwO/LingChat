@@ -408,6 +408,8 @@ export default {
         indextts_api_url: "IndexTTS2 API address",
         fish_s2_api_url: "Fish S2 API address",
         fish_s2_voice: "Fish S2 default voice ID",
+        aniwaffle_api_key: "Aniwaffle API key",
+        aniwaffle_model: "Aniwaffle model",
         opentts_api_url: "OpenTTS API address (SiliconFlow)",
         opentts_api_key: "OpenTTS API key",
         opentts_model: "OpenTTS model name",
@@ -619,6 +621,9 @@ export default {
       openttsVoiceLabel: "OpenTTS Voice ID",
       fishS2: "Fish S2 (Local API)",
       fishS2Voice: "Fish S2 Voice ID",
+      aniwaffleVoice: "Aniwaffle Voice",
+      aniwaffleVoiceHint:
+        "Kohana, Miharu, Shiho or a voice ID. Empty means Kohana. Choose Japanese or English as the voice language and enter the API key in Advanced Settings, then restart LingChat.",
       voiceCloneTts: "Voice Clone TTS",
       cosyVoiceVoice: "Cloud Voice",
       noCloudVoice: "No cloud voices yet — register one in the Settings page first",
