@@ -9,7 +9,7 @@ resolver = "3"
 
 # 三个成员共用的包版本。
 [workspace.package]
-version = "0.5.2"
+version = "0.6.0-beta.2"
 rust-version = "1.100"
 
 [workspace.dependencies]

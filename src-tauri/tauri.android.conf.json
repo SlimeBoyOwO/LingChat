@@ -1,3 +1,8 @@
 {
-  "identifier": "com.noiq.lingchat"
+  "identifier": "com.noiq.lingchat",
+  "bundle": {
+    "android": {
+      "versionCode": 600002
+    }
+  }
 }
