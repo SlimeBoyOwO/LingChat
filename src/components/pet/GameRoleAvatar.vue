@@ -103,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, toRefs } from "vue";
+import { ref, computed, toRefs, onUnmounted } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import BAParticles from "../game/standard/particles/BAParticles.vue";
 import ImageCrossFade from "@/components/ui/ImageAcrossFade.vue";
@@ -135,6 +135,7 @@ const frameless = computed(() => !!role.value.petFrameless);
 // 按下后位移超过阈值才进入原生窗口拖曳，未超过则保持为普通点击
 // （按下反馈与 click 都能立即派发，"点击头像推进对话"不受影响）。
 const DRAG_THRESHOLD_PX = 4;
+let activeDragCleanup: (() => void) | null = null;
 
 const startWindowDrag = (e: MouseEvent) => {
   if (e.button !== 0) return;
@@ -143,15 +144,26 @@ const startWindowDrag = (e: MouseEvent) => {
   // 阈值永远达不到，拖曳会在整个头像区域间歇性失效。preventDefault 不影响后续 click 派发。
   e.preventDefault();
 
+  activeDragCleanup?.();
+
   const startX = e.screenX;
   const startY = e.screenY;
 
   const cleanup = () => {
     window.removeEventListener("mousemove", onMove);
     window.removeEventListener("mouseup", cleanup);
+    window.removeEventListener("blur", cleanup);
+    if (activeDragCleanup === cleanup) {
+      activeDragCleanup = null;
+    }
   };
 
   const onMove = (moveEvent: MouseEvent) => {
+    // 左键已松开但 mouseup 未到达窗口时，清理监听避免误触发拖曳
+    if ((moveEvent.buttons & 1) === 0) {
+      cleanup();
+      return;
+    }
     if (
       Math.abs(moveEvent.screenX - startX) < DRAG_THRESHOLD_PX &&
       Math.abs(moveEvent.screenY - startY) < DRAG_THRESHOLD_PX
@@ -163,9 +175,15 @@ const startWindowDrag = (e: MouseEvent) => {
     void getCurrentWindow().startDragging();
   };
 
+  activeDragCleanup = cleanup;
   window.addEventListener("mousemove", onMove);
   window.addEventListener("mouseup", cleanup);
+  window.addEventListener("blur", cleanup);
 };
+
+onUnmounted(() => {
+  activeDragCleanup?.();
+});
 
 // 头像解析 + 情绪演出（动画类 / 气泡 / 音效）—— 与主界面共用同一实现
 const {

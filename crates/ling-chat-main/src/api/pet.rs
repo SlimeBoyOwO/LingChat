@@ -553,6 +553,8 @@ pub async fn set_pet_mode(
             let _ = window.set_decorations(false);
             let _ = window.set_maximizable(false);
             let _ = window.set_size(LogicalSize::new(width, height));
+            // 进入桌宠模式时确保窗口初始可交互，避免残留的点击穿透状态
+            let _ = window.set_ignore_cursor_events(false);
             let styled_ms = started.elapsed().as_millis();
 
             // 跟随监听只挂一次，不能跟着气泡窗的创建走
