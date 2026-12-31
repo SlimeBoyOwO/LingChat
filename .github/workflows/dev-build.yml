@@ -28,8 +28,9 @@ jobs:
             os: windows-latest
           - platform: linux-amd64
             os: ubuntu-latest
-          - platform: macos
-            os: macos-latest
+          # 暂时停用 macOS 构建
+          # - platform: macos
+          #   os: macos-latest
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
 

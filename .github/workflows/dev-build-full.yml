@@ -32,10 +32,11 @@ jobs:
             os: ubuntu-latest
             artifact-name: lingchat-dev-linux-amd64
             artifact-path: target/release/ling_chat
-          - platform: macos
-            os: macos-latest
-            artifact-name: lingchat-dev-macos
-            artifact-path: target/release/ling_chat
+          # 暂时停用 macOS 构建
+          # - platform: macos
+          #   os: macos-latest
+          #   artifact-name: lingchat-dev-macos
+          #   artifact-path: target/release/ling_chat
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
             artifact-name: lingchat-dev-linux-aarch64

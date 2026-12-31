@@ -32,9 +32,9 @@
     "7zip-min": "^3.0.2",
     "@lucide/vue": "^1.78.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@tauri-apps/api": "^2.12.5",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
-    "@tauri-apps/plugin-fs": "^2.7.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "^2.4.0",
@@ -56,7 +56,7 @@
     "vue-router": "^5.5.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.6",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^25.9.9",
     "@vitejs/plugin-vue": "^6.0.11",
     "husky": "^9.1.7",

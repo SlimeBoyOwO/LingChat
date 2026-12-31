@@ -72,9 +72,10 @@ jobs:
           - platform: windows-amd64
             os: windows-latest
             target: ""
-          - platform: macos
-            os: macos-latest
-            target: ""
+          # 暂时停用 macOS 构建
+          # - platform: macos
+          #   os: macos-latest
+          #   target: ""
           - platform: linux-amd64
             os: ubuntu-latest
             target: ""
