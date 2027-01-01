@@ -62,6 +62,33 @@ fn credentials(
     ))
 }
 
+/// base_resp 非零状态码视为失败。
+fn api_error(status: Option<SearchStatus>) -> Option<i64> {
+    status
+        .filter(|status| status.status_code != 0)
+        .map(|status| status.status_code)
+}
+
+/// 把 organic 条目映射为统一的搜索结果 JSON：丢弃非 http(s) 与重复链接，按 max_results 截断。
+fn map_organic(rows: Vec<SearchResult>, max_results: usize) -> Vec<serde_json::Value> {
+    let mut seen = HashSet::new();
+    rows.into_iter()
+        .filter_map(|item| {
+            let url = Url::parse(item.link.as_deref()?.trim()).ok()?;
+            if !matches!(url.scheme(), "http" | "https") || !seen.insert(url.clone()) {
+                return None;
+            }
+            Some(json!({
+                "title": item.title,
+                "url": url.as_str(),
+                "snippet": item.snippet,
+                "date": item.date,
+            }))
+        })
+        .take(max_results)
+        .collect()
+}
+
 pub(super) async fn execute(
     context: &ToolContext,
     query: &str,
@@ -82,37 +109,69 @@ pub(super) async fn execute(
         .json::<SearchResponse>()
         .await
         .map_err(classify_request_error)?;
-    if let Some(status) = response.base_resp.filter(|status| status.status_code != 0) {
-        let code = status.status_code;
+    if let Some(code) = api_error(response.base_resp) {
         return Err(ToolError::Execution(format!(
             "MiniMax 网页搜索失败（错误码 {code}），请检查 API Key 的订阅权限和额度"
         )));
     }
 
     let max_results = config.max_results.clamp(1, 20);
-    let mut seen = HashSet::new();
-    let results: Vec<_> = response
-        .organic
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|item| {
-            let url = Url::parse(item.link.as_deref()?.trim()).ok()?;
-            if !matches!(url.scheme(), "http" | "https") || !seen.insert(url.clone()) {
-                return None;
-            }
-            Some(json!({
-                "title": item.title,
-                "url": url.as_str(),
-                "snippet": item.snippet,
-                "date": item.date,
-            }))
-        })
-        .take(max_results)
-        .collect();
+    let results = map_organic(response.organic.unwrap_or_default(), max_results);
     Ok(json!({
         "ok": true,
         "query": query,
         "result_count": results.len(),
         "text": WebSearchTool::format_results(query, &results, max_results, config.hide_search_results),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(link: &str) -> SearchResult {
+        SearchResult {
+            title: Some("标题".into()),
+            link: Some(link.into()),
+            snippet: Some("摘要".into()),
+            date: Some("2026-01-01".into()),
+        }
+    }
+
+    #[test]
+    fn api_error_flags_nonzero_status_code() {
+        let status = |code: i64| Some(SearchStatus { status_code: code });
+        assert_eq!(api_error(None), None);
+        assert_eq!(api_error(status(0)), None);
+        assert_eq!(api_error(status(1002)), Some(1002));
+    }
+
+    #[test]
+    fn map_organic_filters_links_and_caps_results() {
+        let rows = vec![
+            row("https://a.com"),
+            row("http://b.com"),
+            row("ftp://c.com"),
+            row("not a url"),
+            row("https://a.com"),
+            row("https://d.com"),
+        ];
+        let results = map_organic(rows, 20);
+        let urls: Vec<_> = results
+            .iter()
+            .map(|item| item["url"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            urls,
+            vec!["https://a.com/", "http://b.com/", "https://d.com/"]
+        );
+        assert_eq!(results[0]["title"], json!("标题"));
+        assert_eq!(results[0]["snippet"], json!("摘要"));
+
+        assert_eq!(
+            map_organic(vec![row("https://a.com"), row("https://b.com")], 1).len(),
+            1
+        );
+        assert!(map_organic(vec![], 8).is_empty());
+    }
 }

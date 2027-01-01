@@ -629,15 +629,17 @@ function autoDiscoverModels() {
 
 function setProvider(provider: string) {
   resetModelList();
-  if (provider !== editing.provider) {
-    if (catalogAuth.value) {
-      editing.model = "";
-      editing.base_url = "";
-    }
-    editing.api_key = "";
-    editing.reasoning_effort = null;
-    showApiKey.value = false;
+  if (provider === editing.provider) return;
+  // 目录类（codex/kimicode/minimax）的模型与端点由预设或在线发现决定，任一侧是目录类时不沿用旧值；
+  // 两端都是手动配置时保留用户手写的 base_url。
+  const catalogSide = catalogAuth.value || modelCatalogAuth[provider];
+  if (catalogSide) {
+    editing.model = "";
+    editing.base_url = "";
   }
+  editing.api_key = "";
+  editing.reasoning_effort = null;
+  showApiKey.value = false;
   editing.provider = provider;
 }
 

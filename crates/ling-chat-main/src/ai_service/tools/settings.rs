@@ -583,7 +583,6 @@ impl ToolSettingsFile {
                     ToolAccessMode::Manual
                 };
             }
-            migrate_legacy_minimax_search_key(&text, &mut settings.tools.web_search);
             settings.normalize();
             return Ok(settings);
         }
@@ -653,29 +652,13 @@ fn dedup_tools(list: &[String], allowed: Option<&[&str]>) -> Vec<String> {
         .collect()
 }
 
-/// 旧版同时保存两套凭据，独立字段留空表示复用对话密钥，通用字段可能属于其他供应商。
-fn migrate_legacy_minimax_search_key(text: &str, settings: &mut WebSearchSettings) {
-    if !settings.provider.eq_ignore_ascii_case("minimax") || !text.contains("minimax_api_key") {
-        return;
-    }
-    let Ok(value) = toml::from_str::<toml::Value>(text) else {
-        return;
-    };
-    if let Some(search) = value.get("web_search")
-        && let Some(key) = search.get("minimax_api_key").and_then(toml::Value::as_str)
-        && (settings.api_key.trim().is_empty() || search.get("minimax_provider_id").is_some())
-    {
-        settings.api_key = key.trim().to_owned();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
     use super::{
         DEFAULT_ROLE_GROUP, EmbeddingSettings, PLUGIN_TOOL_GROUP, TOOL_GROUPS,
-        ToolPermissionConfig, ToolSettings, WebSearchSettings, migrate_legacy_minimax_search_key,
+        ToolPermissionConfig, ToolSettings,
     };
     use crate::ai_service::message_system::generator::GeneratorSource;
     use crate::ai_service::tools::permissions::{
@@ -715,34 +698,6 @@ mod tests {
         }
         all_names.insert("web_search".into());
         config.allowed_tools(GeneratorSource::UserChat, Some("alice"), &all_names)
-    }
-
-    #[test]
-    fn legacy_minimax_search_key_migrates_to_generic_field() {
-        let text = "[web_search]\nprovider = \"minimax\"\nminimax_api_key = \"sk-legacy\"\n";
-        let mut settings = WebSearchSettings {
-            provider: "minimax".into(),
-            ..WebSearchSettings::default()
-        };
-        migrate_legacy_minimax_search_key(text, &mut settings);
-        assert_eq!(settings.api_key, "sk-legacy");
-
-        let mut filled = WebSearchSettings {
-            provider: "minimax".into(),
-            api_key: "sk-current".into(),
-            ..WebSearchSettings::default()
-        };
-        migrate_legacy_minimax_search_key(text, &mut filled);
-        assert_eq!(filled.api_key, "sk-current");
-        let old = "[web_search]\nminimax_provider_id = \"\"\nminimax_api_key = \"\"\napi_key = \"sk-other\"\n";
-        migrate_legacy_minimax_search_key(old, &mut filled);
-        assert!(filled.api_key.is_empty());
-        let mut other = WebSearchSettings {
-            provider: "bocha".into(),
-            ..WebSearchSettings::default()
-        };
-        migrate_legacy_minimax_search_key(text, &mut other);
-        assert!(other.api_key.is_empty());
     }
 
     #[test]

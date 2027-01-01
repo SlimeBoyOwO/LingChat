@@ -361,6 +361,7 @@ pub fn native_audio_enabled(app: &AppHandle) -> bool {
     resolve_chat_provider(app).is_some_and(|c| c.support_audio && c.is_native_audio_capable())
 }
 
+/// 已就绪配置的构建入口：模型名为空时跳过。在线拉取模型目录请走 build_llm_client_with_catalog_version。
 pub fn build_llm_client_from_provider(
     app: &AppHandle,
     cfg: &LlmProviderConfig,
@@ -372,6 +373,8 @@ pub fn build_llm_client_from_provider(
     build_llm_client_with_catalog_version(app, cfg, None)
 }
 
+/// 构建 LLM 客户端，不校验模型名。模型目录命令（api::settings::list_llm_models）走这里：
+/// 在线拉取正是为了填出模型名，先校验会让「自动获取」在用户还没选模型时直接失败。
 pub(crate) fn build_llm_client_with_catalog_version(
     app: &AppHandle,
     cfg: &LlmProviderConfig,
