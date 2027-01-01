@@ -16,7 +16,7 @@
   <!-- 全局通知组件（直接从 uiStore 读取状态） -->
   <!-- 与桌宠专用通知组件区分开 -->
   <!-- 弹窗类组件仅主窗口挂载：日志等独立窗口复用 App.vue，不重复弹出 -->
-  <Notification v-if="isMainWindow && route.path !== '/pet'" />
+  <Notification v-if="isMainWindow" />
   <AchievementToast v-if="isMainWindow" />
   <AdventureUnlockNotify v-if="isMainWindow" />
   <AppDialog v-if="isMainWindow" />
@@ -28,7 +28,6 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted } from "vue";
-import { useRoute } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useSettingsStore } from "./stores/modules/settings";
@@ -46,6 +45,8 @@ import { useZoom } from "./composables/useZoom";
 import { useSedentaryReminder } from "./composables/useSedentaryReminder";
 import { useAppBootstrap } from "./composables/app/useAppBootstrap";
 import { useCastMirror } from "./composables/app/useCastMirror";
+import { usePetMirror } from "./composables/app/usePetMirror";
+import { usePetSettingsSync } from "./composables/app/usePetSettingsSync";
 import { useCloseConfirm } from "./composables/app/useCloseConfirm";
 import { cursorFxBaAvailable, useCursorFx } from "./composables/app/useCursorFx";
 import { useDevToolsVisibility } from "./composables/app/useDevToolsVisibility";
@@ -54,10 +55,11 @@ import { useAccentColor } from "./composables/app/useAccentColor";
 import { useGlobalFont } from "./composables/app/useGlobalFont";
 import { useMacTitlebar } from "./composables/app/useMacTitlebar";
 import { useMobileViewport } from "./composables/app/useMobileViewport";
-// ─── 路由 / 窗口标识 ────────────────────────────────────────
-const route = useRoute();
+// ─── 窗口标识 ────────────────────────────────────────
 // 仅主窗口挂载全局弹窗（通知/成就/对话确认），日志窗口等复用 App.vue 的窗口不弹
-const isMainWindow = getCurrentWindow().label === "main";
+const windowLabel = getCurrentWindow().label;
+const isMainWindow = windowLabel === "main";
+const isPetWindow = windowLabel === "pet";
 
 const settingsStore = useSettingsStore();
 
@@ -70,9 +72,9 @@ if (isMainWindow) {
   });
 }
 onUnmounted(() => unlistenLiteModeExit?.());
-// 光标特效只在主界面提供：桌宠是同窗口的透明小窗，气泡/投屏/日志/TODO 小组件是独立窗口，
+// 光标特效只在主界面提供：桌宠/投屏/日志/TODO 小组件是独立窗口，
 // 这些场景既没有视线内的鼠标操作，也没必要保留覆盖层与 WebGL 上下文
-const cursorFxEnabled = computed(() => isMainWindow && route.path !== "/pet");
+const cursorFxEnabled = computed(() => isMainWindow);
 // 选到内置实现，或新版引擎初始化失败时，回退到内置的 Canvas2D 特效
 const legacyCursorFxActive = computed(
   () =>
@@ -83,8 +85,10 @@ const legacyCursorFxActive = computed(
 // ─── 全局单例 composables（仅在此处调用一次以激活）──────────
 // 光标特效（新版，库自带 body 覆盖层）
 useCursorFx(() => cursorFxEnabled.value);
-// 激活主动对话投放条件上报
-useCanDeliver();
+// 激活主动对话投放条件上报：仅主窗口（事件队列与输入门控的权威所在）
+if (isMainWindow) {
+  useCanDeliver();
+}
 // 激活 Ctrl+滚轮 UI 全局缩放
 useZoom();
 // 久坐提醒（仅主窗口）：定时器内部没有窗口标签判断，不 gate 的话每个挂载 App.vue
@@ -92,11 +96,15 @@ useZoom();
 if (isMainWindow) {
   useSedentaryReminder();
 }
-// ASR 全局初始化（仅主窗口一次）：auto_listen 能量监测门控 + 事件监听。
+// ASR 全局初始化（主窗口与桌宠投影窗各一次）：auto_listen 能量监测门控 + 事件监听。
 // useAsrInput 状态是模块级单例，GameDialog / ChatInput（桌宠）的 mic 按钮
 // 与这里共享同一会话。
-if (isMainWindow) {
+if (isMainWindow || isPetWindow) {
   useAsrInput();
+}
+// 桌宠设置副窗的设置改动广播：主窗口应用后退出桌宠时听感/配置不脱节
+if (isMainWindow) {
+  usePetSettingsSync();
 }
 
 // ─── 应用外壳关注点（各 composable 头部有详细说明）───────────
@@ -109,6 +117,7 @@ useGlobalFont();
 useAccentColor();
 useDevToolsVisibility();
 useCastMirror();
+usePetMirror();
 useFullscreenHotkey();
 
 // macOS 无边框标题栏顶部安全区；返回的 isMacOverlayWindow 供模板决定是否渲染拖拽区

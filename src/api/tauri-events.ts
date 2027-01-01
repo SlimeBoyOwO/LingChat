@@ -632,6 +632,43 @@ export function initializeTauriEventListeners() {
   );
 }
 
+/** 桌宠投影窗：不驱动事件队列（台词由 pet:mirror 镜像驱动），
+ * 只注册角色/好感度这类即时状态事件，保证换角色/换装不等下一句台词就生效。 */
+export function initializePetWindowListeners() {
+  listen("character:switch", async (event) => {
+    const payload = event.payload as { type: string; roleId: number; characterName: string };
+    const gameStore = useGameStore();
+    const uiStore = useUIStore();
+    const role = await gameStore.getOrCreateGameRole(payload.roleId);
+    gameStore.currentInteractRoleId = payload.roleId;
+    if (!gameStore.presentRoleIds.includes(payload.roleId)) {
+      gameStore.presentRoleIds = [payload.roleId];
+    }
+    uiStore.showCharacterTitle = role.roleName;
+    uiStore.showCharacterSubtitle = role.roleSubTitle;
+  });
+
+  listen("character:clothes-changed", (event) => {
+    const payload = event.payload as { roleId: number; clothesName: string };
+    const role = useGameStore().gameRoles[payload.roleId];
+    if (role) role.clothesName = payload.clothesName;
+  });
+
+  listen("affection:changed", (event) => {
+    const payload = event.payload as AffectionChangedPayload;
+    const gameStore = useGameStore();
+    const role = gameStore.gameRoles[payload.role_id];
+    if (role) {
+      role.affection = payload.values;
+      role.negative = payload.negative;
+    }
+  });
+
+  console.log(
+    "[Tauri] 桌宠投影窗事件监听已注册（character:switch + clothes-changed + affection:changed）",
+  );
+}
+
 export function initializeCastWindowListeners() {
   listen("character:switch", async (event) => {
     const payload = event.payload as { type: string; roleId: number; characterName: string };

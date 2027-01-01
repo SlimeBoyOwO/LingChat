@@ -2,7 +2,7 @@
   <article class="flex w-full flex-1 flex-col">
     <header
       class="mb-6 flex items-end justify-between border-b-2 pb-2 transition-colors"
-      :class="isDarkMode ? 'border-slate-700' : 'border-slate-100'"
+      :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
     >
       <div>
         <h2
@@ -20,26 +20,26 @@
       </div>
       <span
         class="font-mono text-4xl font-bold italic transition-colors select-none"
-        :class="isDarkMode ? 'text-slate-700' : 'text-sky-100'"
+        :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
         >01</span
       >
     </header>
 
-    <div class="mt-4 grid grid-cols-2 gap-4">
+    <div class="mt-4 grid grid-cols-1 gap-4">
       <div
         @click="selectMode('normal')"
-        class="relative flex min-h-35 cursor-pointer flex-col overflow-hidden rounded-xl border p-5 shadow-sm transition-all duration-300 hover:-translate-y-1"
+        class="relative flex min-h-28 cursor-pointer flex-col overflow-hidden rounded-xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-1"
         :class="[
           isDarkMode
-            ? 'border-slate-700 hover:border-sky-500 hover:bg-slate-800'
-            : 'border-slate-200 hover:border-sky-400 hover:bg-slate-50',
+            ? 'border-sky-400/20 hover:border-sky-500 hover:bg-slate-800/60'
+            : 'border-sky-200/70 hover:border-sky-400 hover:bg-white/80',
           currentMode === 'normal'
             ? isDarkMode
-              ? 'bg-slate-800 ring-2 ring-sky-500'
-              : 'bg-sky-50 ring-2 ring-sky-400'
+              ? 'bg-slate-900/50 ring-2 ring-sky-500'
+              : 'bg-sky-100/70 ring-2 ring-sky-400'
             : isDarkMode
-              ? 'bg-slate-800/50'
-              : 'bg-white',
+              ? 'bg-slate-900/40'
+              : 'bg-white/55',
         ]"
       >
         <div class="mb-2 flex items-center gap-3">
@@ -64,18 +64,18 @@
 
       <div
         @click="selectMode('game')"
-        class="relative flex min-h-35 cursor-pointer flex-col overflow-hidden rounded-xl border p-5 shadow-sm transition-all duration-300 hover:-translate-y-1"
+        class="relative flex min-h-28 cursor-pointer flex-col overflow-hidden rounded-xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-1"
         :class="[
           isDarkMode
-            ? 'border-slate-700 hover:border-violet-500 hover:bg-slate-800'
-            : 'border-slate-200 hover:border-violet-400 hover:bg-slate-50',
+            ? 'border-sky-400/20 hover:border-violet-500 hover:bg-slate-800/60'
+            : 'border-sky-200/70 hover:border-violet-400 hover:bg-white/80',
           currentMode === 'game'
             ? isDarkMode
-              ? 'bg-slate-800 ring-2 ring-violet-500'
-              : 'bg-violet-50 ring-2 ring-violet-400'
+              ? 'bg-slate-900/50 ring-2 ring-violet-500'
+              : 'bg-violet-100/60 ring-2 ring-violet-400'
             : isDarkMode
-              ? 'bg-slate-800/50'
-              : 'bg-white',
+              ? 'bg-slate-900/40'
+              : 'bg-white/55',
         ]"
       >
         <div class="mb-2 flex items-center gap-3">
@@ -100,8 +100,8 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
+      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
       <Ruler
         class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-50 transition-all duration-300 group-hover:scale-110"
@@ -122,7 +122,7 @@
           </div>
           <div
             class="mb-1.5 rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition-colors"
-            :class="isDarkMode ? 'bg-slate-700 text-slate-400' : 'bg-slate-100 text-slate-500'"
+            :class="isDarkMode ? 'bg-slate-700/60 text-slate-300' : 'bg-sky-100/70 text-sky-700'"
           >
             CURRENT SCALE
           </div>
@@ -153,7 +153,7 @@
 
         <div
           class="mt-6 flex justify-end border-t pt-4 transition-colors"
-          :class="isDarkMode ? 'border-slate-700' : 'border-slate-100/80'"
+          :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
@@ -168,41 +168,8 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
-    >
-      <h3
-        class="mb-4 flex items-center gap-2 text-lg font-bold"
-        :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
-      >
-        <MessageSquare class="h-5 w-5 text-sky-500" />
-        {{ $t("pet.petTab.bubbleSideTitle") }}
-      </h3>
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          v-for="opt in bubbleSideOptions"
-          :key="opt.value"
-          type="button"
-          @click="emit('updateBubbleSide', opt.value)"
-          class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
-          :class="[
-            petBubbleSide === opt.value
-              ? isDarkMode
-                ? 'border-sky-500 bg-sky-500/20 text-sky-400'
-                : 'border-sky-500 bg-sky-500 text-white shadow-md'
-              : isDarkMode
-                ? 'border-slate-600 bg-transparent text-slate-400 hover:border-slate-500 hover:text-slate-300'
-                : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100',
-          ]"
-        >
-          {{ opt.label }}
-        </button>
-      </div>
-    </div>
-
-    <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
+      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
       <Gauge
         class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
@@ -230,12 +197,10 @@
             class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
             :class="[
               live2dFps === opt.value
-                ? isDarkMode
-                  ? 'border-sky-500 bg-sky-500/20 text-sky-400'
-                  : 'border-sky-500 bg-sky-500 text-white shadow-md'
+                ? 'border-sky-500 bg-sky-500 text-white shadow-md'
                 : isDarkMode
-                  ? `border-slate-600 bg-transparent text-slate-400 hover:border-slate-500 hover:text-slate-300`
-                  : `border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100`,
+                  ? 'border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300'
+                  : 'border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80',
             ]"
           >
             {{ opt.label }}
@@ -256,8 +221,8 @@
                 isCustomFpsActive
                   ? 'border-sky-500 text-sky-500'
                   : isDarkMode
-                    ? 'border-slate-600 bg-transparent text-slate-300'
-                    : 'border-slate-200 bg-slate-50 text-slate-600',
+                    ? 'border-sky-400/25 bg-slate-900/30 text-slate-300'
+                    : 'border-sky-200/80 bg-white/50 text-slate-600',
               ]"
             />
             <span class="text-xs" :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'">
@@ -268,7 +233,7 @@
 
         <div
           class="mt-6 flex justify-end border-t pt-4 transition-colors"
-          :class="isDarkMode ? 'border-slate-700' : 'border-slate-100/80'"
+          :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
@@ -283,8 +248,8 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
+      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
       <MousePointerClick
         class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
@@ -315,8 +280,8 @@
             live2dClickJelly
               ? 'border-sky-500 bg-sky-500'
               : isDarkMode
-                ? 'border-slate-600 bg-slate-700'
-                : 'border-slate-300 bg-slate-200'
+                ? 'border-sky-400/25 bg-slate-700/60'
+                : 'border-sky-200 bg-sky-100/70'
           "
         >
           <span
@@ -328,8 +293,8 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
+      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
       <Sparkles
         class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
@@ -345,7 +310,7 @@
           {{ $t("pet.petTab.particleTitle") }}
         </h3>
 
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-3">
           <button
             v-for="opt in particleOptions"
             :key="opt.value"
@@ -353,12 +318,10 @@
             class="flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
             :class="[
               currentParticle === opt.value
-                ? isDarkMode
-                  ? 'border-sky-500 bg-sky-500/20 text-sky-400'
-                  : 'border-sky-500 bg-sky-500 text-white shadow-md'
+                ? 'border-sky-500 bg-sky-500 text-white shadow-md'
                 : isDarkMode
-                  ? `border-slate-600 bg-transparent text-slate-400 hover:border-slate-500 hover:text-slate-300`
-                  : `border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100`,
+                  ? 'border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300'
+                  : 'border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80',
             ]"
           >
             <component :is="opt.icon" class="h-4 w-4" v-if="opt.icon" />
@@ -369,8 +332,8 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-6 shadow-sm transition-colors duration-300"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-white'"
+      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
       <Volume2
         class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
@@ -391,7 +354,7 @@
           </div>
           <div
             class="mb-1.5 rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition-colors"
-            :class="isDarkMode ? 'bg-slate-700 text-slate-400' : 'bg-slate-100 text-slate-500'"
+            :class="isDarkMode ? 'bg-slate-700/60 text-slate-300' : 'bg-sky-100/70 text-sky-700'"
           >
             PET VOLUME
           </div>
@@ -422,7 +385,7 @@
 
         <div
           class="mt-6 flex justify-end border-t pt-4 transition-colors"
-          :class="isDarkMode ? 'border-slate-700' : 'border-slate-100/80'"
+          :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
@@ -458,7 +421,6 @@ import { useUIStore } from "../../../../stores/modules/ui/ui";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PARTICLE_EFFECTS } from "@/components/game/standard/particles";
 import { selectBackgroundEffect } from "@/api/services/scene";
-import type { BubbleSide } from "@/stores/modules/settings";
 
 const props = defineProps<{
   isDarkMode: boolean;
@@ -470,8 +432,6 @@ const props = defineProps<{
   live2dFps: number;
   /** Live2D 待机点击是否播放果冻回弹 */
   live2dClickJelly: boolean;
-  /** 气泡/通知位置：above / below / auto */
-  petBubbleSide: BubbleSide;
 }>();
 
 const emit = defineEmits<{
@@ -482,7 +442,6 @@ const emit = defineEmits<{
   updateLive2dFps: [value: number];
   resetLive2dFps: [];
   updateLive2dClickJelly: [value: boolean];
-  updateBubbleSide: [value: BubbleSide];
 }>();
 
 const uiStore = useUIStore();
@@ -543,15 +502,6 @@ const onVolumeInput = (event: Event) => {
   emit("updateVolume", Number(target.value));
 };
 
-// ===== 气泡位置 =====
-const bubbleSideOptions = computed(() => [
-  { label: t("pet.petTab.bubbleSideAuto"), value: "auto" as const },
-  { label: t("pet.petTab.bubbleSideAbove"), value: "above" as const },
-  { label: t("pet.petTab.bubbleSideBelow"), value: "below" as const },
-  { label: t("pet.petTab.bubbleSideLeft"), value: "left" as const },
-  { label: t("pet.petTab.bubbleSideRight"), value: "right" as const },
-]);
-
 // ===== Live2D 帧率 =====
 const FPS_PRESETS = [30, 60] as const;
 
@@ -590,21 +540,21 @@ const onCustomFpsChange = (event: Event) => {
   width: 100%;
   height: 6px;
   cursor: pointer;
-  background-color: #e2e8f0; /* slate-200 */
+  background-color: rgba(186, 230, 253, 0.65);
   border-radius: 9999px;
   transition: background-color 0.2s;
 }
 
 .dark .custom-slider::-webkit-slider-runnable-track {
-  background-color: #334155; /* slate-700 */
+  background-color: rgba(51, 65, 85, 0.7);
 }
 
 .custom-slider:hover::-webkit-slider-runnable-track {
-  background-color: #cbd5e1; /* slate-300 */
+  background-color: rgba(125, 211, 252, 0.75);
 }
 
 .dark .custom-slider:hover::-webkit-slider-runnable-track {
-  background-color: #475569; /* slate-600 */
+  background-color: rgba(71, 85, 105, 0.85);
 }
 
 .custom-slider::-webkit-slider-thumb {

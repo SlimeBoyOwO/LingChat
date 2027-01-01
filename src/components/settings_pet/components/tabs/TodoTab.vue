@@ -4,8 +4,8 @@
     <article class="flex h-full w-full flex-col">
       <!-- 头部区域复刻 -->
       <header
-        class="mb-6 flex shrink-0 items-end justify-between border-b-2 pb-2 transition-colors"
-        :class="isDarkMode ? 'border-slate-700' : 'border-slate-100'"
+        class="mb-6 flex shrink-0 flex-wrap items-end justify-between gap-2 border-b-2 pb-2 transition-colors"
+        :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
       >
         <div>
           <div class="mb-1 flex items-center gap-3">
@@ -40,11 +40,11 @@
         </div>
         <button
           @click="handleCreate"
-          class="mr-3 ml-auto flex cursor-pointer items-center gap-1 rounded-lg border px-6 py-3 text-xs font-bold transition-all"
+          class="ml-auto flex cursor-pointer items-center gap-1 rounded-lg border px-4 py-2.5 text-xs font-bold transition-all active:scale-95"
           :class="
             isDarkMode
-              ? 'border-sky-800 bg-sky-900/20 text-sky-400 hover:border-sky-700 hover:bg-sky-900/30'
-              : 'border-sky-200 bg-sky-50 text-sky-500 hover:border-sky-300 hover:bg-sky-100'
+              ? 'border-sky-400/30 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+              : 'border-sky-300/70 bg-sky-100/70 text-sky-600 hover:bg-sky-200/70'
           "
         >
           <Cross class="h-3.5 w-3.5" />
@@ -52,7 +52,7 @@
         </button>
         <span
           class="font-mono text-4xl font-bold uppercase italic transition-colors select-none"
-          :class="isDarkMode ? 'text-slate-700' : 'text-sky-100'"
+          :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
         >
           {{ activePage === "todo_groups" ? "ALL" : "LIST" }}
         </span>
@@ -63,7 +63,7 @@
         <!-- ================= 视图 1：任务分组总览 ================= -->
         <div v-if="activePage === 'todo_groups'" class="space-y-8">
           <!-- 分组卡片栅格 (完美复刻原闲置状态卡片) -->
-          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div class="grid grid-cols-1 gap-4">
             <div
               v-for="(group, id) in todoGroups"
               :key="'group-' + id"
@@ -71,8 +71,8 @@
               class="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border p-5 shadow-sm transition-colors duration-300"
               :class="
                 isDarkMode
-                  ? 'border-slate-700 bg-slate-800/50 hover:border-slate-500'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  ? 'border-sky-400/20 bg-slate-900/40 hover:border-sky-400/60'
+                  : 'border-sky-200/70 bg-white/55 hover:border-sky-300'
               "
             >
               <!-- 左侧强调线 -->
@@ -126,7 +126,7 @@
           <div class="space-y-3">
             <div
               class="flex items-center gap-2 border-b pb-2"
-              :class="isDarkMode ? 'border-slate-700' : 'border-slate-200'"
+              :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-200/70'"
             >
               <Zap class="h-4 w-4 text-sky-500" />
               <h3
@@ -152,7 +152,7 @@
               @click="openEdit(todo)"
               class="relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-4 shadow-sm transition-colors duration-300"
               :class="
-                isDarkMode ? 'border-slate-700 bg-slate-800/80' : 'border-slate-200 bg-slate-50'
+                isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/55'
               "
             >
               <!-- 优先级左侧强调线 -->
@@ -239,9 +239,7 @@
                 :key="'done-' + todo.id"
                 class="flex items-center justify-between rounded-lg border p-3 opacity-60 transition-opacity hover:opacity-100"
                 :class="
-                  isDarkMode
-                    ? 'border-slate-700/50 bg-slate-800/40'
-                    : 'border-slate-200 bg-slate-100/50'
+                  isDarkMode ? 'border-sky-400/15 bg-slate-900/30' : 'border-sky-200/60 bg-white/40'
                 "
               >
                 <div class="flex min-w-0 flex-1 items-center gap-3 pl-1">
@@ -296,7 +294,7 @@
             @click="openEdit(todo)"
             class="group relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-4 shadow-sm transition-colors duration-300"
             :class="[
-              isDarkMode ? 'border-slate-700 bg-slate-800/80' : 'border-slate-200 bg-slate-50',
+              isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/55',
               todo.completed ? 'opacity-50' : '',
             ]"
           >
@@ -374,6 +372,8 @@
     <BaseModal
       :show="showModal"
       :title="modalTitle"
+      theme="stage"
+      :stage-light="!isDarkMode"
       @close="showModal = false"
       @confirm="confirmCreate"
     >
@@ -387,12 +387,7 @@
           <input
             v-model="formData.groupTitle"
             :placeholder="$t('pet.todo.groupNamePlaceholder')"
-            class="w-full rounded-lg border px-3 py-2.5 text-sm transition-all duration-200 focus:outline-none"
-            :class="
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/50 text-slate-200 focus:border-sky-500'
-                : 'border-slate-200 bg-slate-50 text-slate-700 focus:border-sky-500'
-            "
+            class="stage-field"
           />
         </div>
       </template>
@@ -408,21 +403,11 @@
             <input
               v-model="formData.todoText"
               :placeholder="$t('pet.todo.taskContentPlaceholder')"
-              class="w-full rounded-lg border px-3 py-2.5 text-sm transition-all duration-200 focus:outline-none"
-              :class="
-                isDarkMode
-                  ? 'border-slate-700 bg-slate-900/50 text-slate-200 focus:border-sky-500'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 focus:border-sky-500'
-              "
+              class="stage-field"
             />
           </div>
 
-          <div
-            class="flex items-center gap-3 rounded-lg border p-3"
-            :class="
-              isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'
-            "
-          >
+          <div class="stage-card flex items-center gap-3 p-3">
             <span
               class="font-mono text-[10px] font-bold tracking-wider uppercase"
               :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
@@ -450,12 +435,7 @@
           </div>
 
           <!-- 截止时间（可选） -->
-          <div
-            class="flex items-center gap-3 rounded-lg border p-3"
-            :class="
-              isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'
-            "
-          >
+          <div class="stage-card flex items-center gap-3 p-3">
             <CalendarClock
               class="h-4 w-4 shrink-0"
               :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
@@ -476,12 +456,7 @@
           </div>
 
           <!-- 提前提醒（可选，依赖截止时间） -->
-          <div
-            class="flex items-center gap-3 rounded-lg border p-3"
-            :class="
-              isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'
-            "
-          >
+          <div class="stage-card flex items-center gap-3 p-3">
             <BellRing
               class="h-4 w-4 shrink-0"
               :class="

@@ -3,7 +3,7 @@
     <!-- 完美保留你原有的 Header 风格 -->
     <header
       class="mb-6 flex shrink-0 items-end justify-between border-b-2 pb-2 transition-colors"
-      :class="isDarkMode ? 'border-slate-700' : 'border-slate-100'"
+      :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
     >
       <div>
         <h2
@@ -21,26 +21,31 @@
       </div>
       <span
         class="font-mono text-4xl font-bold uppercase italic transition-colors select-none"
-        :class="isDarkMode ? 'text-slate-700' : 'text-sky-100'"
+        :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
       >
         SET
       </span>
     </header>
 
-    <div class="flex flex-1 flex-col gap-3 pb-4">
-      <!-- 渲染设置项卡片 (复刻原图 1、2 号卡片风格) -->
-      <template v-for="setting in settings" :key="setting.key">
+    <div class="proactive-settings flex flex-1 flex-col gap-3 pb-4" :class="{ dark: isDarkMode }">
+      <!-- 每个设置项一张玻璃卡片，浅色玻璃下覆写通用设置项的深色文字与输入框 -->
+      <div
+        v-for="setting in settings"
+        :key="setting.key"
+        class="setting-card rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+        :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
+      >
         <SettingItem
           :setting="setting"
           :options="optionsFor(setting)"
           @update:value="(value) => (setting.value = value)"
         />
-      </template>
+      </div>
 
-      <!-- 保存操作栏：完美复刻你的第3个卡片 (Anchor Logic) 样式 -->
+      <!-- 保存操作栏 -->
       <div
-        class="mt-2 flex shrink-0 items-center justify-between rounded-xl border p-5 shadow-sm transition-colors duration-300 md:col-span-2"
-        :class="isDarkMode ? 'border-slate-700 bg-slate-800/80' : 'border-slate-200 bg-slate-50'"
+        class="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+        :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/60'"
       >
         <div class="flex flex-col gap-1.5">
           <span class="font-mono text-[10px] font-bold tracking-wider text-indigo-400">
@@ -64,12 +69,7 @@
         <!-- 将原有的圆形 Anchor 换成同样风格的 Save 按钮 -->
         <button
           @click="saveSettings"
-          class="flex h-12 cursor-pointer items-center justify-center rounded-full border px-6 text-sm font-bold shadow-sm transition-all hover:scale-105 active:scale-95"
-          :class="
-            isDarkMode
-              ? 'border-indigo-900/50 bg-slate-700 text-indigo-400 hover:bg-slate-600'
-              : 'border-indigo-100 bg-white text-indigo-500 hover:bg-indigo-50'
-          "
+          class="flex h-11 cursor-pointer items-center justify-center rounded-full border border-sky-300/70 bg-sky-500/90 px-6 text-sm font-bold text-white shadow-sm transition-all hover:bg-sky-400 hover:shadow-md active:scale-95"
         >
           <Save class="mr-2 h-5 w-5" />
           {{ $t("pet.window.save") }}
@@ -159,3 +159,31 @@ onMounted(async () => {
   loadConfig();
 });
 </script>
+
+<style scoped>
+/* 浅色玻璃卡片下覆写通用设置项的深色文字与输入框配色 */
+.proactive-settings:not(.dark) .setting-card :deep(label) {
+  color: #334155;
+}
+.proactive-settings:not(.dark) .setting-card :deep(input),
+.proactive-settings:not(.dark) .setting-card :deep(textarea) {
+  border-color: rgba(125, 211, 252, 0.5);
+  background-color: rgba(255, 255, 255, 0.65);
+  color: #1e293b;
+}
+.proactive-settings:not(.dark) .setting-card :deep(button:not(.bg-brand)) {
+  border-color: rgba(125, 211, 252, 0.5);
+  background-color: rgba(255, 255, 255, 0.55);
+  color: #475569;
+}
+.proactive-settings:not(.dark) .setting-card :deep(button:not(.bg-brand):hover) {
+  background-color: rgba(224, 242, 254, 0.9);
+}
+.proactive-settings:not(.dark) .setting-card :deep(label span.relative) {
+  border-color: rgba(100, 116, 139, 0.4);
+  background-color: rgba(148, 163, 184, 0.35);
+}
+.dark .setting-card :deep(label) {
+  color: #bae6fd;
+}
+</style>

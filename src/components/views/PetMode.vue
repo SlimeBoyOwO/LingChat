@@ -2,7 +2,7 @@
   <div
     id="pet-app"
     :style="appStyleVars"
-    class="relative flex h-(--app-height) w-(--app-width) flex-col items-center overflow-hidden bg-transparent transition-none select-none"
+    class="relative flex h-dvh w-(--app-width) flex-col items-center overflow-hidden bg-transparent transition-none select-none"
   >
     <DragArea :isDragging="isDragging">
       <div
@@ -22,86 +22,176 @@
       </div>
     </DragArea>
 
+    <!-- 对话/输入带：空闲态也常驻预留高度，鼠标在桌宠下方悬停即可召唤输入框 -->
     <div
-      ref="chatContainer"
-      class="flex w-full shrink-0 items-end justify-center bg-transparent transition-none"
-      :style="{ height: 'var(--chat-h)', paddingBottom: px(CHAT_BASE_PB) }"
+      ref="contentContainer"
+      class="flex w-full shrink-0 flex-col items-center bg-transparent"
+      :style="{ minHeight: px(CHAT_BAND_MIN_H_BASE) }"
     >
-      <ChatInput ref="ChatInputRef" :visible="showChatInput" />
+      <PetChatBox
+        ref="chatBoxRef"
+        :visible="speaking || showInput"
+        :speaking="speaking"
+        :line="uiStore.showCharacterLine"
+        :line-id="currentLineId"
+        :title="uiStore.showCharacterTitle"
+        :subtitle="uiStore.showCharacterSubtitle"
+        :emotion="uiStore.showCharacterEmotion"
+        :speed="uiStore.typeWriterSpeed"
+        :instant="instant"
+        :max-height="dialogMaxHeight"
+        @drained="onLineDrained"
+        @advance="handleAdvanceClick"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow, currentMonitor } from "@tauri-apps/api/window";
 
 import { useGameStore } from "@/stores/modules/game";
 import { useSettingsStore } from "@/stores/modules/settings";
-import { useUIStore } from "@/stores/modules/ui/ui";
+import { useUIStore, type NotificationType } from "@/stores/modules/ui/ui";
 import { useAutoAdvance } from "@/composables/chat/useAutoAdvance";
 import { useDialogAdvance } from "@/composables/chat/useDialogAdvance";
+import { usePetSettingsSync } from "@/composables/app/usePetSettingsSync";
 
-import ChatInput from "../pet/ChatInput.vue";
+import PetChatBox from "../pet/PetChatBox.vue";
 import DragArea from "../pet/DragArea.vue";
 import GameRolesStage from "../pet/GameRolesStage.vue";
 import { PET_ANIMATION_KEY, createPetAnimationController } from "../pet/animation/controller";
-import { eventQueue } from "@/core/events/event-queue";
 import { unlockAchievement } from "@/api/services/achievement";
 import { useFileDrop } from "../pet/useFileDrop";
 import {
   AVATAR_BAND_BASE,
-  BUBBLE_GAP_BASE,
-  BUBBLE_WINDOW_H_BASE,
-  CHAT_BASE_H,
-  CHAT_BASE_PB,
+  CHAT_BAND_MIN_H_BASE,
+  DIALOG_MAX_BASE,
+  NOTIFICATION_MAX_BASE,
   PET_SPECTRUM_TOP_PAD_BASE,
-  PET_WINDOW_H_BASE,
   WINDOW_WIDTH_BASE,
 } from "../pet/constants";
 import {
-  PET_BUBBLE_EVENT,
-  PET_BUBBLE_REQUEST,
-  PET_FINISH_TYPING_EVENT,
-  PET_LINE_DRAINED,
-  nextLineId,
-  type BubbleAlign,
-  type BubbleMirror,
-  type BubbleSide,
-  type LineDrainedPayload,
-} from "../pet/bubbleMirror";
+  PET_ADVANCE_EVENT,
+  PET_MIRROR_EVENT,
+  PET_SHOWN_EVENT,
+  type PetMirror,
+} from "../pet/petMirror";
 
-const { t } = useI18n();
-const router = useRouter();
 const gameStore = useGameStore();
 const settingsStore = useSettingsStore();
 const uiStore = useUIStore();
 
-const showChatInput = ref(false);
 const { isDragging } = useFileDrop();
 
-// 改成气泡窗上报「第 N 句已完整显示」：未上报的当前句即视为还在打字。
-const currentLineId = ref(nextLineId());
-const drainedLineId = ref(currentLineId.value);
-// 不加这层判断会一直锁在 typing 状态，果冻永远不触发。
-const lineTyping = computed(
-  () => gameStore.currentStatus === "responding" && drainedLineId.value !== currentLineId.value,
-);
+const avatarContainer = ref<HTMLElement | null>(null);
+const contentContainer = ref<HTMLElement | null>(null);
+const chatBoxRef = ref<InstanceType<typeof PetChatBox> | null>(null);
 
-// 待机：没有正在生成的内容，也没有排队等播的台词。
-const isIdle = () => {
-  if (gameStore.currentStatus === "thinking") return false;
-  if (lineTyping.value) return false;
-  return eventQueue.getState().queueLength === 0;
+// --- 投影镜像 ---
+// 桌宠窗不消费 ai:reply：台词/状态/角色全部来自主窗口经 Rust 中继的镜像。
+const currentLineId = ref(0);
+const drainedLineId = ref(0);
+const mirrorQueueLength = ref(0);
+// 整句复现只给播种镜像用：那是「主窗口当前已经显示到哪」的快照，重播一遍反而和主界面脱节。
+// 实时镜像一律走正常打字机。
+const instant = ref(false);
+// 播种是异步读的，等它回来时实时镜像可能已经跑到前面了，此时旧快照必须作废
+let liveMirrorApplied = false;
+
+const applyMirror = async (m: PetMirror, fromSeed = false) => {
+  if (fromSeed) {
+    if (liveMirrorApplied) return;
+    instant.value = m.line.trim() !== "";
+  } else {
+    liveMirrorApplied = true;
+    instant.value = false;
+  }
+  gameStore.currentStatus = m.status as typeof gameStore.currentStatus;
+  gameStore.thinkingLength = m.thinkingLength;
+  mirrorQueueLength.value = m.queueLength;
+  // 先写号再写台词：渲染 watch 是 post-flush，读到的号必须是这一句的
+  currentLineId.value = Number(m.lineId) || 0;
+  uiStore.showCharacterLine = m.line;
+  uiStore.showCharacterTitle = m.title;
+  uiStore.showCharacterSubtitle = m.subtitle;
+  uiStore.showCharacterEmotion = m.emotion;
+  uiStore.showCharacterMotionText = m.motionText;
+  uiStore.currentAvatarAudio = m.avatarAudio ?? "None";
+  settingsStore.setTextSpeed(m.textSpeed);
+  uiStore.notification = {
+    ...uiStore.notification,
+    ...m.notification,
+    type: m.notification.type as NotificationType,
+  };
+
+  gameStore.userName = m.playerName;
+  gameStore.presentRoleIds = [...m.presentRoleIds];
+  gameStore.currentInteractRoleId = m.currentRoleId;
+  for (const roleId of m.presentRoleIds) {
+    if (roleId !== m.currentRoleId) void gameStore.getOrCreateGameRole(roleId);
+  }
+  if (m.currentRoleId > 0) {
+    const role = await gameStore.getOrCreateGameRole(m.currentRoleId);
+    role.emotion = m.roleEmotion;
+    role.originalEmotion = m.roleOriginalEmotion;
+  }
 };
 
-const avatarContainer = ref<HTMLElement | null>(null);
-const chatContainer = ref<HTMLElement | null>(null);
-const ChatInputRef = ref<InstanceType<typeof ChatInput> | null>(null);
+const seedMirror = async () => {
+  try {
+    const m = await invoke<PetMirror | null>("pet_get_mirror");
+    if (m) await applyMirror(m, true);
+  } catch (error) {
+    console.warn("读取桌宠镜像失败:", error);
+  }
+};
+
+// 复用再显示时 webview 不重新挂载：归零本地状态并重新播种。
+// 播种句整句 instant 复现：主窗口当前显示什么桌宠就显示什么；
+// 若本轮已结束，等用户点一下再收回（见 handleAdvanceClick）
+const resetForShown = async () => {
+  lineDismissed.value = false;
+  roundActive.value = false;
+  escSuppressed.value = false;
+  liveMirrorApplied = false;
+  instant.value = false;
+  uiStore.showCharacterLine = "";
+  uiStore.currentAvatarAudio = "None";
+  await seedMirror();
+  // 主窗口镜像上报与窗口显示存在竞态，补一次重试播种
+  window.setTimeout(() => void seedMirror(), 300);
+};
+
+// --- 三态：空闲 / 输入 / 说话 ---
+// 说话态 = 有正在展示的台词；本轮播完（状态回 input、队列清空、当前句已显示完整）即收回。
+const lineDismissed = ref(false);
+const speaking = computed(() => uiStore.showCharacterLine.trim() !== "" && !lineDismissed.value);
+// 输入态悬停驱动：鼠标在桌宠窗内且空闲即显示；Esc 暂压到鼠标移出
+const hovered = ref(false);
+const escSuppressed = ref(false);
+const showInput = computed(
+  () =>
+    hovered.value && !escSuppressed.value && !speaking.value && gameStore.currentStatus === "input",
+);
+
+// 回合活跃标记：只有「本轮播完」才自动收句，空闲播种的残留台词不自动收
+const roundActive = ref(false);
+watch(
+  [() => gameStore.currentStatus, mirrorQueueLength, drainedLineId],
+  ([status, queueLength]) => {
+    if (status !== "input") {
+      roundActive.value = true;
+      return;
+    }
+    if (roundActive.value && queueLength === 0 && drainedLineId.value === currentLineId.value) {
+      lineDismissed.value = true;
+      roundActive.value = false;
+    }
+  },
+);
 
 // --- 动画管线 ---
 // 页面负责组装：创建控制台并提供给舞台注册动画目标，再把各触发器的状态机接到控制台。
@@ -135,15 +225,13 @@ const handleAvatarPress = (event: PointerEvent) => {
   if (event.button !== 0) return;
   // 头像区域内还有设置/截图等按钮，按它们不该让角色变小
   if ((event.target as HTMLElement | null)?.closest("button")) return;
-  if (!isIdle()) return;
+  if (speaking.value) return;
   pressTrigger.setState("down");
 };
 
 const releasePress = () => {
-  if (releaseTimer !== undefined) {
-    window.clearTimeout(releaseTimer);
-    releaseTimer = undefined;
-  }
+  if (releaseTimer !== undefined) window.clearTimeout(releaseTimer);
+  releaseTimer = undefined;
   pressTrigger.setState("up");
 };
 
@@ -153,392 +241,82 @@ const handleWindowMoved = () => {
   releaseTimer = window.setTimeout(releasePress, 200);
 };
 
+// --- 几何与窗口自适应 ---
 const scale = computed(() => settingsStore.pet?.scale || 1);
 const px = (base: number) => `${Math.round(base * scale.value)}px`;
 
 const appStyleVars = computed(() => ({
   "--pet-ui-scale": scale.value.toString(),
   "--app-width": px(WINDOW_WIDTH_BASE),
-  "--app-height": px(PET_WINDOW_H_BASE),
   "--avatar-size": px(AVATAR_BAND_BASE),
-  "--chat-h": px(CHAT_BASE_H),
-  // 顶部频谱留白：头像带整体下移，输入带仍贴窗口底边（box-sizing 为 border-box，不会撑高窗口）
+  "--notify-h": px(NOTIFICATION_MAX_BASE),
+  // 顶部频谱留白：头像带整体下移，内容带仍贴窗口底边
   paddingTop: px(PET_SPECTRUM_TOP_PAD_BASE),
 }));
 
-const PET_BUBBLE_SIDE_EVENT = "pet-bubble-side-changed";
-
 const appWindow = getCurrentWindow();
-
-/**
- * 上一次镜像出去的台词，用于判断「这是新的一句」——见 emitMirror 里的发号。
- * 初值取当前台词：进入桌宠时沿用的上一句已经播完，不该被当成新的一句重新打字。
- */
-let lastMirroredLine = uiStore.showCharacterLine;
-
-const emitMirror = () => {
-  const line = uiStore.showCharacterLine;
-  // 惰性发号：只能在镜像处推进，放独立 watch 里会因注册顺序让本次 mirror 带上上一句的号
-  if (line.trim() !== "" && line !== lastMirroredLine) {
-    lastMirroredLine = line;
-    currentLineId.value = nextLineId();
-    // 新句立刻压住调度：气泡那边的完成信号要跨进程绕一圈才回来
-    typingFinished.value = false;
-    cancelAdvance();
-  }
-  const payload: BubbleMirror = {
-    status: gameStore.currentStatus,
-    line,
-    lineId: currentLineId.value,
-    title: uiStore.showCharacterTitle,
-    subtitle: uiStore.showCharacterSubtitle,
-    emotion: uiStore.showCharacterEmotion,
-    motionText: uiStore.showCharacterMotionText,
-    textSpeed: uiStore.typeWriterSpeed,
-    // 气泡窗不跑事件处理器：语音字段不镜像的话，有角色语音时也会播打字音效
-    avatarAudio: uiStore.currentAvatarAudio,
-    petScale: scale.value,
-    bubbleSide: mirroredSide.value,
-    bubbleAlign: mirroredAlign.value,
-    // 贴边出屏的溢出量：让气泡窗把内容拉回屏幕内
-    alignInset: bubbleAlignInset.value,
-    swapping: swapping.value,
-    notification: {
-      isVisible: uiStore.notification.isVisible,
-      title: uiStore.notification.title,
-      message: uiStore.notification.message,
-      type: uiStore.notification.type,
-    },
-  };
-  void appWindow.emitTo("pet_bubble", PET_BUBBLE_EVENT, payload);
-};
-
-const petLeftCss = ref(0);
 const petTopCss = ref(0);
-const petWidthCss = ref(WINDOW_WIDTH_BASE);
-const petHeightCss = ref(PET_WINDOW_H_BASE);
-const workLeftCss = ref(0);
-const workTopCss = ref(0);
-const workRightCss = ref(0);
 const workBottomCss = ref(0);
-const layoutReady = ref(false);
-let petDpr = 1;
-const swapping = ref(false);
-const mirroredSide = ref<BubbleSide>("above");
-const mirroredAlign = ref<BubbleAlign>("top");
+let layoutReady = false;
 
-const bubbleSideSetting = computed(() => settingsStore.pet?.bubbleSide ?? "above");
-
-const sideRooms = computed(() => {
-  const gap = BUBBLE_GAP_BASE * scale.value;
-  const bubbleW = WINDOW_WIDTH_BASE * scale.value;
-  const bubbleH = BUBBLE_WINDOW_H_BASE * scale.value;
-  return {
-    // 上置气泡贴在「头像顶边」上方，顶部留白要算进这段占用
-    above: petTopCss.value + AVATAR_INSET_Y_BASE * scale.value - workTopCss.value - bubbleH - gap,
-    below: workBottomCss.value - (petTopCss.value + petHeightCss.value) - bubbleH - gap,
-    left: petLeftCss.value - workLeftCss.value - bubbleW - gap,
-    right: workRightCss.value - (petLeftCss.value + petWidthCss.value) - bubbleW - gap,
-  };
-});
-
-// 自动选边阈值（基准值，实际都乘 pet.scale）
-const ABOVE_MIN_ROOM_BASE = 88; // 上方至少留这么多才继续上置 ≈ 单行台词 + 长尾 + 间隙
-const CORNER_BAND_BASE = 32; // 头像离屏幕边多近才算「贴住这条边」
-const HYSTERESIS_BASE = 48; // 反向切换多让出这么多，避免停在边界上反复横跳
-const AVATAR_INSET_X_BASE = (WINDOW_WIDTH_BASE - AVATAR_BAND_BASE) / 2;
-// 头像带在窗口内的纵向偏移 = 顶部频谱留白（窗口顶边已不再是头像顶边）
-const AVATAR_INSET_Y_BASE = PET_SPECTRUM_TOP_PAD_BASE;
-
-// 默认始终上置；只有缩在屏幕角上才侧置，上方连单行台词都放不下才下置
-const bubbleSide = computed<BubbleSide>(() => {
-  const mode = bubbleSideSetting.value;
-  if (mode !== "auto") return mode;
-  if (!layoutReady.value) return "above";
-
-  const s = scale.value;
-  const current = mirroredSide.value;
-  const sidePlaced = current === "left" || current === "right";
-  const hysteresis = HYSTERESIS_BASE * s;
-
-  const rooms = sideRooms.value;
-  const sideFits = rooms.right >= 0 || rooms.left >= 0;
-  const roomierSide: BubbleSide = rooms.right >= rooms.left ? "right" : "left";
-
-  const avatarLeft = petLeftCss.value + AVATAR_INSET_X_BASE * s;
-  const avatarRight = petLeftCss.value + petWidthCss.value - AVATAR_INSET_X_BASE * s;
-  const avatarTop = petTopCss.value + AVATAR_INSET_Y_BASE * s;
-  const avatarBottom = avatarTop + AVATAR_BAND_BASE * s;
-  const band = (CORNER_BAND_BASE + (sidePlaced ? HYSTERESIS_BASE : 0)) * s;
-  const atLeftEdge = avatarLeft - workLeftCss.value <= band;
-  const atRightEdge = workRightCss.value - avatarRight <= band;
-  const atTopEdge = avatarTop - workTopCss.value <= band;
-  const atBottomEdge = workBottomCss.value - avatarBottom <= band;
-
-  if ((atLeftEdge || atRightEdge) && (atTopEdge || atBottomEdge) && sideFits) return roomierSide;
-
-  const aboveRoom = avatarTop - workTopCss.value;
-  const aboveMinRoom = ABOVE_MIN_ROOM_BASE * s + (current === "above" ? 0 : hysteresis);
-  if (aboveRoom < aboveMinRoom) {
-    if (rooms.below >= 0) return "below";
-    if (sideFits) return roomierSide;
-    const all: BubbleSide[] = ["above", "below", "left", "right"];
-    return all.reduce(
-      (best, side) => (rooms[side] > rooms[best] ? side : best),
-      "above" as BubbleSide,
-    );
-  }
-
-  return "above";
-});
-
-const ALIGN_HYSTERESIS_CSS = 40;
-const bubbleAlign = ref<BubbleAlign>("top");
-const refreshBubbleAlign = () => {
-  if (!layoutReady.value) return;
-  const delta =
-    petTopCss.value + petHeightCss.value / 2 - (workTopCss.value + workBottomCss.value) / 2;
-  if (bubbleAlign.value === "top") {
-    if (delta > ALIGN_HYSTERESIS_CSS) bubbleAlign.value = "bottom";
-  } else if (delta < -ALIGN_HYSTERESIS_CSS) {
-    bubbleAlign.value = "top";
-  }
-};
-
-// 贴边跑到工作区外多少，就让气泡内容往里缩多少
-const bubbleAlignInset = computed(() => {
-  if (bubbleAlign.value === "bottom") {
-    return Math.max(0, petTopCss.value + petHeightCss.value - workBottomCss.value);
-  }
-  // 左右置贴上边时气泡顶边对齐头像顶边，溢出量要从头像顶算起
-  return Math.max(0, workTopCss.value - (petTopCss.value + AVATAR_INSET_Y_BASE * scale.value));
-});
-
-const syncBubblePlacement = async () => {
+const syncLayout = async () => {
   try {
-    const [pos, size, monitor] = await Promise.all([
-      appWindow.outerPosition(),
-      appWindow.outerSize(),
-      currentMonitor(),
-    ]);
+    const [pos, monitor] = await Promise.all([appWindow.outerPosition(), currentMonitor()]);
     if (!monitor) return;
     const dpr = monitor.scaleFactor || window.devicePixelRatio || 1;
-    petDpr = dpr;
-    petLeftCss.value = pos.x / dpr;
     petTopCss.value = pos.y / dpr;
-    if (size.width > 0) petWidthCss.value = size.width / dpr;
-    if (size.height > 0) petHeightCss.value = size.height / dpr;
-    workLeftCss.value = monitor.workArea.position.x / dpr;
-    workTopCss.value = monitor.workArea.position.y / dpr;
-    workRightCss.value = (monitor.workArea.position.x + monitor.workArea.size.width) / dpr;
     workBottomCss.value = (monitor.workArea.position.y + monitor.workArea.size.height) / dpr;
-    layoutReady.value = true;
-    refreshBubbleAlign();
+    layoutReady = true;
   } catch {
     return;
   }
 };
 
-let placementTimer: number | undefined;
-const schedulePlacementSync = () => {
-  if (placementTimer !== undefined) window.clearTimeout(placementTimer);
-  placementTimer = window.setTimeout(() => {
-    void syncBubblePlacement().then(() => applyBubblePlacement(true));
-  }, 120);
-};
-
-const pushBubbleSide = async (side: BubbleSide, align: BubbleAlign) => {
-  try {
-    await invoke("set_bubble_side", { side, align });
-  } catch (error) {
-    console.error("设置气泡位置失败:", error);
-  }
-};
-
-const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
-// 换位：淡出 → 挪窗 → 淡入（独立窗口跳位是瞬时的，不遮住会闪一下）
-let swapQueue: Promise<void> = Promise.resolve();
-const runSwap = (commit: () => Promise<void> | void) => {
-  swapQueue = swapQueue.then(async () => {
-    swapping.value = true;
-    emitMirror();
-    await delay(160);
-    await commit();
-    swapping.value = false;
-    emitMirror();
-  });
-};
-
-const applyBubblePlacement = async (animate: boolean) => {
-  const side = bubbleSide.value;
-  const align = bubbleAlign.value;
-  if (side === mirroredSide.value && align === mirroredAlign.value) return;
-  const commit = async () => {
-    await pushBubbleSide(side, align);
-    mirroredSide.value = side;
-    mirroredAlign.value = align;
-  };
-  if (!animate) {
-    await commit();
-    emitMirror();
-    return;
-  }
-  runSwap(commit);
-};
-
-const applyWindowLayout = async () => {
-  try {
-    await invoke("set_pet_mode", { enable: true, scale: scale.value });
-  } catch (error) {
-    console.error("调整窗口布局失败:", error);
-  }
-};
-
-let lastRectsKey = "";
-const reportSolidRegions = () => {
-  const rects: { x: number; y: number; width: number; height: number }[] = [];
-
-  if (avatarContainer.value) {
-    const r = avatarContainer.value.getBoundingClientRect();
-    rects.push({ x: r.x, y: r.y, width: r.width, height: r.height });
-  }
-  if (chatContainer.value && showChatInput.value) {
-    const r = chatContainer.value.getBoundingClientRect();
-    rects.push({ x: r.x - 20, y: r.y - 20, width: r.width + 40, height: r.height + 40 });
-  }
-
-  const rectsKey = JSON.stringify(rects);
-  if (rectsKey === lastRectsKey) return;
-  lastRectsKey = rectsKey;
-  invoke("update_solid_regions", { rects }).catch(() => {
-    lastRectsKey = "";
-  });
-};
-
-/** 把当前历史整份推给桌宠设置窗口（各窗口 store 独立，需主动同步）。 */
-const emitDialogHistory = () => {
-  appWindow.emit("dialog-history-changed", {
-    dialogHistory: JSON.parse(JSON.stringify(gameStore.dialogHistory)),
-  });
-};
-
-const unlisteners: (() => void)[] = [];
-let hitTestInterval: number | undefined;
-
-onMounted(async () => {
-  unlockAchievement("first_pet_mode").catch(console.error);
-  document.body.style.backgroundColor = "transparent";
-  document.documentElement.style.backgroundColor = "transparent";
-
-  unlisteners.push(
-    // 设置窗口打开时主动请求一次当前历史，只监听长度变化会漏掉初始数据
-    await appWindow.listen("request-dialog-history", emitDialogHistory),
-    await appWindow.listen(PET_BUBBLE_REQUEST, emitMirror),
-    await appWindow.listen<{ scale: number }>("pet-scale-changed", (event) => {
-      const next = Number(event.payload?.scale);
-      if (!Number.isNaN(next)) settingsStore.pet.scale = next;
-    }),
-    await appWindow.listen<{ fps: number }>("pet-live2d-fps-changed", (event) => {
-      const next = Number(event.payload?.fps);
-      if (!Number.isNaN(next)) settingsStore.setPetLive2dFps(next);
-    }),
-    await appWindow.listen<{ volume: number }>("pet-volume-changed", (event) => {
-      const next = Number(event.payload?.volume);
-      if (!Number.isNaN(next)) settingsStore.updateAudio({ characterVolume: next });
-    }),
-    await appWindow.listen<{ enabled: boolean }>("pet-jelly-changed", (event) => {
-      settingsStore.setPetLive2dClickJelly(!!event.payload?.enabled);
-      petAnimation.refresh();
-    }),
-    await appWindow.listen<{ effect: string }>("background-effect-changed", (event) => {
-      if (event.payload?.effect) uiStore.setBackgroundEffect(event.payload.effect);
-    }),
-    await appWindow.listen<{ side: string }>(PET_BUBBLE_SIDE_EVENT, (event) => {
-      const side = event.payload?.side;
-      if (
-        side === "above" ||
-        side === "below" ||
-        side === "left" ||
-        side === "right" ||
-        side === "auto"
-      ) {
-        settingsStore.pet.bubbleSide = side;
-        void syncBubblePlacement().then(() => applyBubblePlacement(true));
-      }
-    }),
-    // 位置当场更新：气泡内容的内缩要逐帧跟随，等防抖那 120ms 会一顿一顿的
-    await appWindow.onMoved(({ payload }) => {
-      if (typeof payload?.x === "number") petLeftCss.value = payload.x / petDpr;
-      if (typeof payload?.y === "number") petTopCss.value = payload.y / petDpr;
-      schedulePlacementSync();
-    }),
-    await appWindow.listen<{ x: number; y: number }>("pet:cursor", (event) => {
-      const { x, y } = event.payload;
-      setShowChatInput(x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight);
-    }),
-    // 气泡窗回报「第 N 句已完整显示」
-    await appWindow.listen<LineDrainedPayload>(PET_LINE_DRAINED, (event) => {
-      onLineDrained(Number(event.payload?.lineId));
-    }),
-    // 原生拖曳期间 webview 收不到 pointerup，用窗口停止移动来判定松手
-    await appWindow.onMoved(handleWindowMoved),
-  );
-
-  window.addEventListener("pointerup", releasePress);
-  window.addEventListener("mouseup", releasePress);
-
-  await applyWindowLayout();
-
-  await syncBubblePlacement();
-  await applyBubblePlacement(false);
-  emitMirror();
-
-  hitTestInterval = window.setInterval(reportSolidRegions, 100);
+// 对话框正文上限 = 窗口下方工作区余量 - 盒内铭牌行/分隔线/留白；贴底时靠内部滚动
+const CHAT_CHROME_H = 60;
+const dialogMaxHeight = computed(() => {
+  const fallback = DIALOG_MAX_BASE * scale.value;
+  if (!layoutReady) return fallback;
+  const room =
+    workBottomCss.value -
+    petTopCss.value -
+    (PET_SPECTRUM_TOP_PAD_BASE + AVATAR_BAND_BASE) * scale.value;
+  return Math.max(50 * scale.value, Math.min(fallback, room - CHAT_CHROME_H * scale.value));
 });
 
-onUnmounted(() => {
-  document.body.style.backgroundColor = "";
-  document.documentElement.style.backgroundColor = "";
-  window.removeEventListener("pointerup", releasePress);
-  window.removeEventListener("mouseup", releasePress);
-  unlisteners.forEach((unlisten) => unlisten());
-  if (hitTestInterval !== undefined) window.clearInterval(hitTestInterval);
-  if (placementTimer !== undefined) window.clearTimeout(placementTimer);
-  if (releaseTimer !== undefined) window.clearTimeout(releaseTimer);
-  petAnimation.dispose();
-});
+// 内容带高度变化（打字机增高、状态切换、缩放）→ 上报窗口高度，顶边锚定不动。
+// 高度过渡期间逐帧变化，按帧合并上报；窗口隐藏时不上报。
+let heightReportPending = false;
+const reportHeight = () => {
+  if (document.hidden || heightReportPending) return;
+  heightReportPending = true;
+  requestAnimationFrame(() => {
+    heightReportPending = false;
+    if (document.hidden) return;
+    const contentH = contentContainer.value?.getBoundingClientRect().height ?? 0;
+    const total = (PET_SPECTRUM_TOP_PAD_BASE + AVATAR_BAND_BASE) * scale.value + contentH;
+    invoke("pet_resize", { height: total }).catch(() => {});
+  });
+};
+
+let resizeObserver: ResizeObserver | undefined;
 
 watch(scale, () => {
-  void applyWindowLayout();
-  schedulePlacementSync();
+  void invoke("set_pet_scale", { scale: scale.value }).catch(() => {});
+  void nextTick(reportHeight);
 });
 
-watch(
-  () => [
-    uiStore.showCharacterLine,
-    uiStore.showCharacterEmotion,
-    uiStore.currentAvatarAudio,
-    gameStore.currentStatus,
-    uiStore.notification.isVisible,
-    uiStore.notification.message,
-    scale.value,
-    bubbleAlignInset.value,
-  ],
-  emitMirror,
-);
-
-const setShowChatInput = (insideWindow: boolean) => {
-  showChatInput.value = insideWindow || (ChatInputRef.value?.isTyping() ?? false);
-};
-
-const requestFinishTyping = () => {
-  void appWindow.emitTo("pet_bubble", PET_FINISH_TYPING_EVENT);
-};
+// --- 推进状态机 ---
+// 打字机在本窗，isTyping 直接读组件句柄；队列推进桥接回主窗口。
+const lineTyping = computed(() => chatBoxRef.value?.isTyping ?? false);
 
 const { continueDialog } = useDialogAdvance({
   isTyping: lineTyping,
-  finishTyping: requestFinishTyping,
+  finishTyping: () => chatBoxRef.value?.finishTyping(),
+  continueQueue: () => {
+    void appWindow.emitTo("main", PET_ADVANCE_EVENT);
+    return false;
+  },
 });
 
 const {
@@ -550,12 +328,17 @@ const {
   scheduleAdvance,
   toggleAutoMode: handleSwitchAutoMode,
 } = useAutoAdvance({
-  // 打字机在气泡窗，没有组件句柄：用本地派生的 isTyping + 共用状态机拼一个
   dialog: () => ({ isTyping: lineTyping.value, continueDialog }),
   mergeEnabled: false,
 });
 
-// 气泡窗回报「第 N 句已完整显示」。
+watch(currentLineId, () => {
+  lineDismissed.value = false;
+  // 新句立刻压住调度：打字完成信号要等本窗打字机吐完
+  typingFinished.value = false;
+  cancelAdvance();
+});
+
 const onLineDrained = (drainedId: number) => {
   if (!Number.isFinite(drainedId) || drainedId !== currentLineId.value) return;
   if (drainedLineId.value === drainedId) return;
@@ -564,51 +347,168 @@ const onLineDrained = (drainedId: number) => {
   scheduleAdvance();
 };
 
-// 先取消待调度，再走共用状态机（打字中先补全文字、不推进）；
-// 待机的按压反馈由 pointerdown/pointerup 承担，这里只负责推进
-const handleAvatarClick = () => {
+// 说话态点头像/对话框 = 推进；本轮已结束的播种句点一下收回；空闲态点 = 聚焦输入框
+const handleAdvanceClick = () => {
+  if (gameStore.currentStatus === "input" && mirrorQueueLength.value === 0) {
+    lineDismissed.value = true;
+    return;
+  }
   manualTriggerContinue();
   continueDialog(true);
 };
 
+const handleAvatarClick = () => {
+  if (speaking.value) {
+    handleAdvanceClick();
+    return;
+  }
+  escSuppressed.value = false;
+  chatBoxRef.value?.focusInput();
+};
+
+const handleEsc = (event: KeyboardEvent) => {
+  if (event.key === "Escape") {
+    escSuppressed.value = true;
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+};
+
+// --- 悬停态 ---
+// 桌面端用 Rust 全局鼠标广播（点击穿透开启后 DOM 指针事件停发）；
+// 无广播的环境退回 DOM 指针事件。
+// 移出后延迟收起：面板淡出需要时间，鼠标擦边回来不该闪一下
+const HOVER_LEAVE_DELAY = 200;
+let hoverLeaveTimer: number | undefined;
+
+const markInside = () => {
+  if (hoverLeaveTimer !== undefined) {
+    window.clearTimeout(hoverLeaveTimer);
+    hoverLeaveTimer = undefined;
+  }
+  hovered.value = true;
+};
+
+const markOutside = () => {
+  if (hoverLeaveTimer !== undefined) return;
+  hoverLeaveTimer = window.setTimeout(() => {
+    hoverLeaveTimer = undefined;
+    hovered.value = false;
+    escSuppressed.value = false;
+  }, HOVER_LEAVE_DELAY);
+};
+
+const syncHover = (x: number, y: number) => {
+  const inside = x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight;
+  if (inside) markInside();
+  else markOutside();
+};
+const onDomPointer = () => {
+  markInside();
+};
+const onDomLeave = () => {
+  markOutside();
+};
+const stopDomHoverFallback = () => {
+  window.removeEventListener("pointermove", onDomPointer);
+  window.removeEventListener("pointerdown", onDomPointer);
+  document.documentElement.removeEventListener("pointerleave", onDomLeave);
+};
+
+// --- 点击穿透命中区 ---
+let lastRectsKey = "";
+const reportSolidRegions = () => {
+  if (document.hidden) return;
+  const rects: { x: number; y: number; width: number; height: number }[] = [];
+  if (avatarContainer.value) {
+    const r = avatarContainer.value.getBoundingClientRect();
+    rects.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+  }
+  // 命中区跟面板实际轮廓走：预留带铺满整窗宽，整条上报会白占一块点击区
+  if (speaking.value || showInput.value) {
+    const r = chatBoxRef.value?.getBoxRect();
+    if (r) rects.push({ x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 });
+  }
+  const rectsKey = JSON.stringify(rects);
+  if (rectsKey === lastRectsKey) return;
+  lastRectsKey = rectsKey;
+  invoke("update_solid_regions", { rects }).catch(() => {
+    lastRectsKey = "";
+  });
+};
+
+// --- 设置同步 ---
+usePetSettingsSync({ onJelly: () => petAnimation.refresh() });
+
 const handleOpenSettings = async () => {
   try {
-    const existing = await WebviewWindow.getByLabel("settings");
-    if (existing) {
-      await existing.setFocus();
-      return;
-    }
-
-    new WebviewWindow("settings", {
-      url: "/second",
-      title: t("views.petMode.settingsWindowTitle"),
-      width: 1200,
-      height: 800,
-      resizable: true,
-      shadow: false,
-      decorations: false,
-      transparent: true,
-      alwaysOnTop: false,
-    }).once("tauri://error", (e) => console.error("创建设置窗口失败:", e));
+    await invoke("open_pet_settings", { scale: scale.value });
   } catch (error) {
     console.error("打开设置窗口时出错:", error);
   }
 };
 
 const handleExitPetMode = async () => {
-  try {
-    const settingsWindow = await WebviewWindow.getByLabel("settings");
-    if (settingsWindow) await settingsWindow.close();
-  } catch {
-    return;
-  }
-
-  await invoke("update_solid_regions", { rects: [] });
-  await invoke("set_pet_mode", { enable: false });
-  router.push("/chat");
+  await invoke("exit_pet_mode").catch(console.error);
 };
 
-watch(() => gameStore.dialogHistory.length, emitDialogHistory);
+const unlisteners: (() => void)[] = [];
+let hitTestInterval: number | undefined;
+let placementTimer: number | undefined;
+
+onMounted(async () => {
+  unlockAchievement("first_pet_mode").catch(console.error);
+  document.body.style.backgroundColor = "transparent";
+  document.documentElement.style.backgroundColor = "transparent";
+
+  window.addEventListener("pointermove", onDomPointer, { passive: true });
+  window.addEventListener("pointerdown", onDomPointer, { passive: true });
+  document.documentElement.addEventListener("pointerleave", onDomLeave);
+
+  unlisteners.push(
+    await appWindow.listen<PetMirror>(PET_MIRROR_EVENT, (event) => void applyMirror(event.payload)),
+    await appWindow.listen(PET_SHOWN_EVENT, resetForShown),
+    await appWindow.listen<{ x: number; y: number }>("pet:cursor", (event) => {
+      // 收到全局广播后 DOM 事件就没用了：穿透开启后它会停发，留着反而会用陈旧位置覆盖广播
+      stopDomHoverFallback();
+      syncHover(event.payload.x, event.payload.y);
+    }),
+    // 位置当场更新：对话框高度上限要跟着窗口所在显示器走
+    await appWindow.onMoved(() => {
+      handleWindowMoved();
+      if (placementTimer !== undefined) window.clearTimeout(placementTimer);
+      placementTimer = window.setTimeout(() => void syncLayout(), 120);
+    }),
+  );
+
+  window.addEventListener("pointerup", releasePress);
+  window.addEventListener("mouseup", releasePress);
+  window.addEventListener("keydown", handleEsc);
+
+  await syncLayout();
+  await seedMirror();
+  reportHeight();
+
+  resizeObserver = new ResizeObserver(() => reportHeight());
+  if (contentContainer.value) resizeObserver.observe(contentContainer.value);
+
+  hitTestInterval = window.setInterval(reportSolidRegions, 100);
+});
+
+onUnmounted(() => {
+  document.body.style.backgroundColor = "";
+  document.documentElement.style.backgroundColor = "";
+  window.removeEventListener("pointerup", releasePress);
+  window.removeEventListener("mouseup", releasePress);
+  window.removeEventListener("keydown", handleEsc);
+  stopDomHoverFallback();
+  unlisteners.forEach((unlisten) => unlisten());
+  if (hitTestInterval !== undefined) window.clearInterval(hitTestInterval);
+  if (placementTimer !== undefined) window.clearTimeout(placementTimer);
+  if (releaseTimer !== undefined) window.clearTimeout(releaseTimer);
+  if (hoverLeaveTimer !== undefined) window.clearTimeout(hoverLeaveTimer);
+  resizeObserver?.disconnect();
+  petAnimation.dispose();
+});
 </script>
 
 <style scoped>

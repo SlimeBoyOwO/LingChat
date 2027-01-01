@@ -86,7 +86,6 @@ export const DEFAULT_SETTINGS = {
   pet: {
     scale: 1, // 桌宠缩放比例
     live2dFps: 30, // Live2D 渲染帧率上限（0 = 不限制）；桌宠窗口小，30 帧足够且显著降 CPU
-    bubbleSide: "above" as BubbleSide, // 气泡/通知位置：气泡在宠物的哪一侧（四向 + 自动）
     live2dClickJelly: true, // Live2D 待机点击是否播放果冻回弹（模型自带触摸动作，可与回弹叠加）
   },
   // 剧本编辑器快捷键（默认不含 Command 键；可在编辑器快捷键面板自定义）
@@ -159,20 +158,10 @@ export interface CharacterSettings {
   folder: string;
 }
 
-/**
- * 气泡/通知位置：气泡放在宠物的哪一侧。
- *
- * `above` / `below` / `left` / `right` = 手动指定；`auto` = 由宠物窗按宠物在屏幕上的
- * 位置与工作区余量自动选边（优先上、下，再右、左；都放不下时选余量最大的一边）。
- */
-export type BubbleSide = "above" | "below" | "left" | "right" | "auto";
-
 export interface PetSettings {
   scale: number;
   /** Live2D 渲染帧率上限（0 = 不限制），默认 30 */
   live2dFps: number;
-  /** 气泡/通知位置 */
-  bubbleSide: BubbleSide;
   /** Live2D 待机点击是否播放果冻回弹 */
   live2dClickJelly: boolean;
 }

@@ -100,10 +100,5 @@ pub(super) fn run(
         app.handle().clone(),
     ));
 
-    // 桌宠点击穿透轮询与 pet:cursor 鼠标广播——具体实现在 api::pet，
-    // 入口文件不堆业务逻辑。
-    #[cfg(desktop)]
-    ling_chat_main::api::pet::spawn_hit_test_poll(window.clone());
-
     Ok(())
 }

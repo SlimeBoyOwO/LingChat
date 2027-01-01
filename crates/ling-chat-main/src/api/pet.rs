@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 #[cfg(desktop)]
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
-#[cfg(desktop)]
-use std::time::Instant;
 use tauri::AppHandle;
 #[cfg(desktop)]
 use tauri::Emitter;
@@ -62,43 +60,13 @@ impl Default for HitTestState {
     }
 }
 
-/// 气泡相对宠物的方位与（左右置时的）纵向贴边。
-///
-/// **由前端决定**（手动设置、"放不下就换边"的自动判定都在宠物窗里算），
-/// Rust 只负责据此摆窗口 —— 判定要用到显示器工作区与宠物窗位置，而宠物窗本来
-/// 就在跟踪这些信息（输入框显隐、视线衰减都依赖它）。
-///
-/// 左右置时纵向位置按 `align` 与宠物窗**对齐同一条边**（贴上边 = 气泡窗顶边对齐宠物窗
-/// 顶边；贴下边 = 底边对齐底边），气泡因此始终跟着宠物在屏幕上的高低走，
-/// 短气泡也不会飘出屏幕。
-pub struct BubbleSideState(pub Mutex<BubblePlacement>);
+/// 主窗口上报的桌宠投影镜像（台词/状态/角色），存储并经 `pet:mirror` 广播；
+/// 桌宠窗打开（或复用再显示）时用 `pet_get_mirror` 读取播种。
+pub struct PetMirrorState(pub Mutex<Option<serde_json::Value>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub struct BubblePlacement {
-    pub side: BubbleSide,
-    pub align: BubbleAlign,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub enum BubbleSide {
-    #[default]
-    Above,
-    Below,
-    Left,
-    Right,
-}
-
-/// 左右置时气泡贴气泡窗的上边还是下边（由前端按宠物在屏幕上的高低判定）
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub enum BubbleAlign {
-    #[default]
-    Top,
-    Bottom,
-}
-
-impl Default for BubbleSideState {
+impl Default for PetMirrorState {
     fn default() -> Self {
-        Self(Mutex::new(BubblePlacement::default()))
+        Self(Mutex::new(None))
     }
 }
 
@@ -109,23 +77,20 @@ pub fn update_solid_regions(rects: Vec<Rect>, state: tauri::State<'_, HitTestSta
     }
 }
 
-/// 桌宠点击穿透轮询：全局轮询鼠标位置，只有落在前端上报的 solid 区域内才接收鼠标事件，
-/// 其余透明区域把点击让给底下的窗口。
+/// 按 label 重申窗口置顶（Windows），其他桌面平台由创建时的 always_on_top 兜底
 #[cfg(target_os = "windows")]
-fn raise_bubble(app: &AppHandle) {
+fn raise_window(app: &AppHandle, label: &str) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     };
 
-    let Some(bubble) = app.get_webview_window("pet_bubble") else {
+    let Some(window) = app.get_webview_window(label) else {
         return;
     };
-    let Ok(hwnd) = bubble.hwnd() else {
+    let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    // tauri 依赖的 windows crate 与本 crate 版本不同，HWND 类型不通用，
-    // 只能走裸句柄转换（与 api/save.rs、cast/capture.rs 的做法一致）。
     let raw = HWND(hwnd.0 as *mut core::ffi::c_void);
     unsafe {
         let _ = SetWindowPos(
@@ -141,15 +106,21 @@ fn raise_bubble(app: &AppHandle) {
 }
 
 #[cfg(all(desktop, not(target_os = "windows")))]
-fn raise_bubble(_app: &AppHandle) {}
+fn raise_window(_app: &AppHandle, _label: &str) {}
 
-/// 同时承担 pet:cursor 鼠标广播：向桌宠前端广播全局鼠标位置驱动 Live2D 视线。
+/// 桌宠点击穿透轮询：全局轮询鼠标位置，只有落在前端上报的 solid 区域内才接收鼠标事件，
+/// 其余透明区域把点击让给底下的窗口。同时承担 pet:cursor 鼠标广播，驱动 Live2D 视线与悬停按钮。
+/// 桌宠窗首次创建时启动一次，窗口退出桌宠时只是隐藏不销毁，轮询靠 enabled 标志挂起。
 #[cfg(desktop)]
 pub fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
+    static HIT_TEST_SPAWNED: OnceLock<()> = OnceLock::new();
+    if HIT_TEST_SPAWNED.set(()).is_err() {
+        return;
+    }
+
     let hit_test_state = window.state::<HitTestState>();
     let rects_arc = hit_test_state.solid_rects.clone();
     let enabled_arc = hit_test_state.enabled.clone();
-    // 供轮询里重申气泡窗置顶用（需 owned，故在进入 spawn 前取出）
     let app = window.app_handle().clone();
 
     tauri::async_runtime::spawn(async move {
@@ -161,7 +132,7 @@ pub fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
         // 上一次广播的工作区矩形。原生拖拽窗口时窗口跟着光标走，窗口相对坐标几乎
         // 不变，只看鼠标位移会漏掉「参考系变了」，所以它也要参与判重。
         let mut last_screen: Option<(f64, f64, f64, f64)> = None;
-        // 周期性重申气泡窗置顶：20Hz 轮询里每 ~2s 一次
+        // 周期性重申置顶：20Hz 轮询里每 ~2s 一次
         let mut ticks: u32 = 0;
         loop {
             tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
@@ -179,10 +150,15 @@ pub fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
                 continue;
             }
 
-            // 每 ~2s 重申一次气泡窗置顶：别的窗口抢焦点后它会掉到后面去
+            // 每 ~2s 重申一次桌宠窗与设置窗置顶：别的窗口抢焦点后它们会掉到后面去
             ticks = ticks.wrapping_add(1);
             if ticks.is_multiple_of(40) {
-                raise_bubble(&app);
+                raise_window(&app, "pet");
+                if let Some(settings) = app.get_webview_window("settings")
+                    && settings.is_visible().unwrap_or(false)
+                {
+                    raise_window(&app, "settings");
+                }
             }
 
             // 桌面全局坐标（物理像素），与 outer_position() 同一坐标系
@@ -264,197 +240,254 @@ pub fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
     });
 }
 
-// ═══════════════════════════ 气泡窗（双窗口）═══════════════════════════
-//
-// 气泡窗整窗点击穿透：它叠在宠物窗上方，不穿透就会抢走头像的拖拽与点击。
+// ═══════════════════════════ 桌宠窗几何 ═══════════════════════════
 
-/// 两窗共用的宽度基准：视觉上必须一致，否则气泡窗与宠物窗明显错位。
+/// 桌宠窗宽度基准：头像圆框 210 + 两侧各 27 的呼吸边
 #[cfg(desktop)]
 const WINDOW_W: f64 = 264.0;
-/// 顶部留白：给头像圆框外圈的频谱圆环腾地方，头像带因此整体下移一段。
-/// 气泡定位要按它补偿，否则气泡与头像的间距会从 8 变成 34
+/// 顶部留白：给头像圆框外圈的频谱圆环腾地方，头像带因此整体下移一段
 #[cfg(desktop)]
 const PET_TOP_PAD: f64 = 26.0;
-/// 宠物窗高度 = 顶部留白 26 + 头像带 210 + 输入带 64
+/// 头像带高度，与前端 components/pet/constants.ts 的 AVATAR_BAND_BASE 同步
 #[cfg(desktop)]
-const PET_WINDOW_H: f64 = 300.0;
-/// 气泡窗高度 = 气泡带 278 + 长尾余量 10 + 间隙 8
+const AVATAR_BAND: f64 = 210.0;
+/// 输入带预留高度，与前端 CHAT_BAND_MIN_H_BASE 同步。空闲态常驻这一段，
+/// 让鼠标在桌宠下方悬停也能召唤输入框
 #[cfg(desktop)]
-const BUBBLE_H: f64 = 296.0;
+const PET_CHAT_BAND: f64 = 88.0;
+/// 空闲态窗高 = 顶部留白 + 头像带 + 输入带预留（台词超出预留带的部分按内容追加）
 #[cfg(desktop)]
-const BUBBLE_GAP: f64 = 8.0;
+const PET_IDLE_H: f64 = PET_TOP_PAD + AVATAR_BAND + PET_CHAT_BAND;
 
-/// 按宠物窗当前位置重算气泡窗位置。
-///
-/// 上置：气泡窗底边落在头像顶边上方 `BUBBLE_GAP` 处；
-/// 下置：气泡窗顶边落在宠物窗底边下方 `BUBBLE_GAP` 处；
-/// 左/右置：气泡窗贴宠物窗左侧/右侧（长尾水平指向宠物），纵向按 `align` 与宠物窗
-/// 对齐同一条边 —— 贴上边则气泡窗顶边与头像顶边齐平，贴下边则两窗底边齐平。
-///
-/// 窗口顶部有一段专供频谱圆环的留白 `PET_TOP_PAD`，头像盒在它下面；
+/// 设置副窗基准尺寸（逻辑像素），随桌宠缩放整体等比缩放
 #[cfg(desktop)]
-fn place_bubble(app: &AppHandle, pet: &tauri::WebviewWindow) {
-    let Some(bubble) = app.get_webview_window("pet_bubble") else {
+const SETTINGS_W: f64 = 440.0;
+#[cfg(desktop)]
+const SETTINGS_H: f64 = 580.0;
+/// 设置副窗与桌宠窗的水平间距
+#[cfg(desktop)]
+const SETTINGS_GAP: f64 = 12.0;
+
+// ═══════════════════════════ 设置副窗 ═══════════════════════════
+//
+// 设置副窗跟随桌宠移动，可交互：不忽略鼠标事件，
+// 尺寸随桌宠缩放整体等比缩放，位置在桌宠左右两侧自适应。
+
+/// 按桌宠位置把设置副窗摆到左右两侧中空间更宽的一侧，并夹取在工作区内。
+#[cfg(desktop)]
+fn place_pet_settings(app: &AppHandle, pet: &tauri::WebviewWindow) {
+    let Some(settings) = app.get_webview_window("settings") else {
         return;
     };
-    let (Ok(pos), Ok(scale)) = (pet.outer_position(), pet.scale_factor()) else {
+    if !settings.is_visible().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(scale), Ok(pet_size)) =
+        (pet.outer_position(), pet.scale_factor(), pet.outer_size())
+    else {
         return;
     };
-    let bubble_size = bubble.outer_size().unwrap_or_default();
-    let bubble_h = f64::from(bubble_size.height) / scale;
-    let bubble_w = if bubble_size.width > 0 {
-        f64::from(bubble_size.width) / scale
-    } else {
-        WINDOW_W
+    let Ok(monitor) = pet.current_monitor() else {
+        return;
     };
-    let pet_size = pet.outer_size().unwrap_or_default();
-    let pet_h = f64::from(pet_size.height) / scale;
-    let pet_w = if pet_size.width > 0 {
-        f64::from(pet_size.width) / scale
-    } else {
-        WINDOW_W
+    let Some(monitor) = monitor else {
+        return;
     };
-    let placement = app
-        .state::<BubbleSideState>()
-        .0
-        .lock()
-        .map(|placement| *placement)
-        .unwrap_or_default();
+    let wa = monitor.work_area();
+    let wa_left = f64::from(wa.position.x) / scale;
+    let wa_top = f64::from(wa.position.y) / scale;
+    let wa_right = wa_left + f64::from(wa.size.width) / scale;
+    let wa_bottom = wa_top + f64::from(wa.size.height) / scale;
+
     let pet_left = f64::from(pos.x) / scale;
     let pet_top = f64::from(pos.y) / scale;
-    // 左右置时的纵向基准：与「头像盒」对齐同一条边。
-    // 贴上边对齐的是头像顶边，要补顶部留白；贴下边对齐的是宠物窗底边
-    // （头像底边到窗底恒为输入带高，不受留白影响），不补。
-    let side_y = match placement.align {
-        BubbleAlign::Top => pet_top + PET_TOP_PAD,
-        BubbleAlign::Bottom => pet_top + pet_h - bubble_h,
+    let pet_w = f64::from(pet_size.width) / scale;
+
+    let size = settings.outer_size().unwrap_or_default();
+    let win_w = if size.width > 0 {
+        f64::from(size.width) / scale
+    } else {
+        SETTINGS_W
     };
-    let (x, y) = match placement.side {
-        // 上置：气泡窗底边落在头像顶边上方 BUBBLE_GAP 处
-        BubbleSide::Above => (pet_left, pet_top + PET_TOP_PAD - bubble_h - BUBBLE_GAP),
-        // 下置：留白在顶部，与窗底边无关，公式不变
-        BubbleSide::Below => (pet_left, pet_top + pet_h + BUBBLE_GAP),
-        BubbleSide::Left => (pet_left - bubble_w - BUBBLE_GAP, side_y),
-        BubbleSide::Right => (pet_left + pet_w + BUBBLE_GAP, side_y),
+    let win_h = if size.height > 0 {
+        f64::from(size.height) / scale
+    } else {
+        SETTINGS_H
     };
-    let _ = bubble.set_position(tauri::LogicalPosition::new(x, y));
+
+    let room_left = pet_left - SETTINGS_GAP - wa_left;
+    let room_right = wa_right - (pet_left + pet_w + SETTINGS_GAP);
+    let (mut x, fits) = if room_left >= room_right && room_left >= win_w {
+        (pet_left - win_w - SETTINGS_GAP, true)
+    } else if room_right >= win_w {
+        (pet_left + pet_w + SETTINGS_GAP, true)
+    } else if room_left >= win_w {
+        (pet_left - win_w - SETTINGS_GAP, true)
+    } else if room_left >= room_right {
+        (pet_left - win_w - SETTINGS_GAP, false)
+    } else {
+        (pet_left + pet_w + SETTINGS_GAP, false)
+    };
+
+    let mut y = pet_top + PET_TOP_PAD;
+    if !fits {
+        // 极端窄屏放不下整窗，靠工作区夹取兜底
+        x = x.clamp(wa_left, (wa_right - win_w).max(wa_left));
+    }
+    y = y.clamp(wa_top, (wa_bottom - win_h).max(wa_top));
+    let _ = settings.set_position(tauri::LogicalPosition::new(x, y));
 }
 
-/// 设置气泡相对宠物的方位（`align` 只在左右置时起作用），并立即重排一次。
-///
-/// `side` 取值 `"above"`（默认）/`"below"`/`"left"`/`"right"`，其余一律按上方处理；
-/// `align` 取值 `"top"`（默认）/`"bottom"`。
+#[cfg(not(desktop))]
+fn place_pet_settings(_app: &AppHandle, _pet: &tauri::WebviewWindow) {}
+
+/// 打开（或重新显示）设置副窗，尺寸按桌宠缩放等比缩放并立即摆位。
+/// 已存在时只改尺寸不重建，保留 webview 内的页签与输入状态。
 #[tauri::command]
 #[cfg_attr(not(desktop), allow(unused_variables))]
-pub fn set_bubble_side(
-    side: String,
-    align: Option<String>,
-    app: AppHandle,
-    state: tauri::State<'_, BubbleSideState>,
-) {
-    if let Ok(mut locked) = state.0.lock() {
-        locked.side = match side.as_str() {
-            "below" => BubbleSide::Below,
-            "left" => BubbleSide::Left,
-            "right" => BubbleSide::Right,
-            _ => BubbleSide::Above,
-        };
-        if let Some(align) = align {
-            locked.align = if align == "bottom" {
-                BubbleAlign::Bottom
-            } else {
-                BubbleAlign::Top
-            };
-        }
-    }
+pub async fn open_pet_settings(scale: f64, app: AppHandle) -> Result<(), String> {
     #[cfg(desktop)]
-    if let Some(pet) = app.get_webview_window("main") {
-        place_bubble(&app, &pet);
+    {
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let width = SETTINGS_W * scale;
+        let height = SETTINGS_H * scale;
+
+        let settings = if let Some(settings) = app.get_webview_window("settings") {
+            let _ = settings.set_size(LogicalSize::new(width, height));
+            settings
+        } else {
+            // 仍走 /second 路由：设置页依赖主窗口事件监听同步对话历史
+            let settings =
+                WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("/second".into()))
+                    .title("LingChat Settings")
+                    .inner_size(width, height)
+                    .decorations(false)
+                    .transparent(true)
+                    .shadow(false)
+                    .resizable(false)
+                    .maximizable(false)
+                    .minimizable(false)
+                    .skip_taskbar(true)
+                    .always_on_top(true)
+                    .visible(false)
+                    .build()
+                    .map_err(|e| e.to_string())?;
+            tracing::info!("设置副窗已创建");
+            settings
+        };
+
+        // 先显示再摆位：place_pet_settings 会跳过不可见窗口
+        settings.show().map_err(|e| e.to_string())?;
+        if let Some(pet) = app.get_webview_window("pet") {
+            place_pet_settings(&app, &pet);
+        }
+        let _ = settings.set_focus();
+        raise_window(&app, "settings");
     }
-}
-
-/// 退出桌宠时把气泡窗收起来，而不是销毁。
-#[cfg(desktop)]
-fn hide_bubble_window(app: &AppHandle) {
-    let Some(bubble) = app.get_webview_window("pet_bubble") else {
-        return;
-    };
-    let _ = bubble.emit("pet:bubble-clear", ());
-    let _ = bubble.hide();
-}
-
-/// 确保气泡窗存在且尺寸正确。
-///
-/// **已存在时只改尺寸、不重建** —— 重建会销毁 webview，气泡里的台词与打字机状态
-/// 一起丢失，改缩放滑杆时会看到气泡闪一下重新出现。
-#[cfg(desktop)]
-fn ensure_bubble_window(app: &AppHandle, scale: f64) -> tauri::Result<()> {
-    use tauri::{LogicalSize, WebviewUrl, WebviewWindowBuilder};
-
-    if let Some(bubble) = app.get_webview_window("pet_bubble") {
-        let _ = bubble.set_size(LogicalSize::new(WINDOW_W * scale, BUBBLE_H * scale));
-        // 退出桌宠时是藏起来而不是销毁，这里要把它重新显示出来
-        bubble.show()?;
-        return Ok(());
-    }
-
-    let bubble = WebviewWindowBuilder::new(
-        app,
-        "pet_bubble",
-        WebviewUrl::App("index.html?window=bubble".into()),
-    )
-    .title("LingChat Bubble")
-    .inner_size(WINDOW_W * scale, BUBBLE_H * scale)
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .resizable(false)
-    .maximizable(false)
-    .minimizable(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .focused(false)
-    .visible(false)
-    .build()?;
-
-    // 气泡窗只负责画，不接收任何鼠标事件
-    let _ = bubble.set_ignore_cursor_events(true);
-    bubble.show()?;
-
-    // 跟随：宠物窗每移动一次，气泡窗按固定偏移重算一次（拖动期间跟随本身的频率）。
-    // 宠物窗重新获得焦点时也重申一次置顶 —— 用户从别的程序切回桌宠时，
-    // topmost 组内的前后顺序会丢失，靠 2s 轮询兜底会有一段被遮挡的空窗期。
-    if let Some(pet) = app.get_webview_window("main") {
-        place_bubble(app, &pet);
-    }
-
-    tracing::info!("气泡窗已创建");
     Ok(())
 }
 
-/// 宠物窗的跟随监听只挂一次。
+/// 关闭设置副窗：销毁窗口，下次打开重建。
+#[tauri::command]
+#[cfg_attr(not(desktop), allow(unused_variables))]
+pub async fn close_pet_settings(app: AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    if let Some(settings) = app.get_webview_window("settings") {
+        let _ = settings.close();
+    }
+    Ok(())
+}
+
+/// 桌宠窗的跟随监听只挂一次：移动时重排设置副窗，重获焦点时重申置顶。
 #[cfg(desktop)]
 fn watch_pet_window(app: &AppHandle) {
     static PET_WINDOW_WATCHED: OnceLock<()> = OnceLock::new();
 
-    // get_or_init 保证只注册一份；主窗由配置在启动时创建，取不到属于异常状态
     PET_WINDOW_WATCHED.get_or_init(|| {
-        let Some(pet) = app.get_webview_window("main") else {
+        let Some(pet) = app.get_webview_window("pet") else {
             return;
         };
         let handle = app.clone();
-        pet.on_window_event(move |event| {
-            if let tauri::WindowEvent::Focused(true) = event {
-                raise_bubble(&handle);
-            }
-            if let tauri::WindowEvent::Moved(_) = event
-                && let Some(pet) = handle.get_webview_window("main")
-            {
-                place_bubble(&handle, &pet);
-            }
+        pet.on_window_event(move |event| match event {
+            tauri::WindowEvent::Focused(true) => {
+                raise_window(&handle, "pet");
+                raise_window(&handle, "settings");
+            },
+            tauri::WindowEvent::Moved(_) => {
+                if let Some(pet) = handle.get_webview_window("pet") {
+                    place_pet_settings(&handle, &pet);
+                }
+            },
+            _ => {},
         });
     });
 }
+
+/// 确保桌宠窗存在。已存在时只改宽度不重建（保留 Live2D 模型与输入草稿），
+/// 首次创建时落在主窗口左上角并夹取到工作区内。
+#[cfg(desktop)]
+fn ensure_pet_window(app: &AppHandle, scale: f64) -> tauri::Result<tauri::WebviewWindow> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    if let Some(pet) = app.get_webview_window("pet") {
+        let height = pet
+            .outer_size()
+            .ok()
+            .and_then(|size| pet.scale_factor().ok().map(|s| f64::from(size.height) / s))
+            .unwrap_or(PET_IDLE_H);
+        let _ = pet.set_size(LogicalSize::new(WINDOW_W * scale, height));
+        return Ok(pet);
+    }
+
+    let pet =
+        WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("index.html?window=pet".into()))
+            .title("LingChat Pet")
+            .inner_size(WINDOW_W * scale, PET_IDLE_H * scale)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .build()?;
+
+    // 首次进入跟随主窗口位置：取主窗左上角，夹取到工作区内保证空闲态完整可见
+    if let Some(main) = app.get_webview_window("main")
+        && let (Ok(pos), Ok(scale_factor), Ok(monitor)) = (
+            main.outer_position(),
+            main.scale_factor(),
+            main.current_monitor(),
+        )
+        && let Some(monitor) = monitor
+    {
+        let wa = monitor.work_area();
+        let pet_w = WINDOW_W * scale * scale_factor;
+        let pet_h = PET_IDLE_H * scale * scale_factor;
+        let x = (pos.x as f64).clamp(
+            f64::from(wa.position.x),
+            (f64::from(wa.position.x + wa.size.width as i32) - pet_w).max(f64::from(wa.position.x)),
+        );
+        let y = (pos.y as f64).clamp(
+            f64::from(wa.position.y),
+            (f64::from(wa.position.y + wa.size.height as i32) - pet_h)
+                .max(f64::from(wa.position.y)),
+        );
+        let _ = pet.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+    }
+
+    tracing::info!("桌宠窗已创建");
+    Ok(pet)
+}
+
 /// 退出全屏，并等到它真正结束。
 #[cfg(desktop)]
 async fn leave_fullscreen(window: &tauri::WebviewWindow) {
@@ -474,141 +507,151 @@ async fn leave_fullscreen(window: &tauri::WebviewWindow) {
     }
 }
 
-/// 把主窗口恢复为标准尺寸并居中，且保证不超出当前显示器工作区（不盖任务栏）。
-///
-/// 用物理像素 + 工作区矩形计算，避免 LogicalSize 依赖窗口当前 DPI 造成换算误差；
-/// 同时不依赖 set_decorations / set_size 的异步执行顺序，恢复结果确定。
-#[cfg(desktop)]
-fn restore_normal_geometry(window: &tauri::WebviewWindow) {
-    let Some(monitor) = window.current_monitor().ok().flatten() else {
-        // 拿不到显示器信息时退回旧逻辑：逻辑尺寸 + center()
-        let _ = window.set_size(tauri::LogicalSize::new(1500, 800));
-        let _ = window.center();
-        return;
-    };
-
-    let wa = monitor.work_area();
-    let desired_w = 1500u32.min(wa.size.width);
-    let desired_h = 800u32.min(wa.size.height);
-
-    let _ = window.set_size(tauri::PhysicalSize::new(desired_w, desired_h));
-
-    // 用实际 outer 尺寸在工作区内居中：窗口若比工作区大（理论上已被 clamp 排除），
-    // 用 center() 会给出负偏移导致跑出屏幕，这里显式算位置更稳。
-    if let Ok(outer) = window.outer_size() {
-        let x = wa.position.x + (wa.size.width.saturating_sub(outer.width) / 2) as i32;
-        let y = wa.position.y + (wa.size.height.saturating_sub(outer.height) / 2) as i32;
-        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-    }
-}
-
-/// macOS：把主窗口标题栏样式重新断言为 Overlay（titlebar 透明 + FullSizeContentView，
-/// 窗口圆角、红绿灯悬浮）。
-#[cfg(target_os = "macos")]
-fn reassert_overlay_title_bar(window: &tauri::WebviewWindow) {
-    let _ = window.set_title_bar_style(tauri::TitleBarStyle::Overlay);
-}
-
-/// macOS：等待 `set_decorations(true)` 异步重建的 style mask 落地，再断言 Overlay。
-#[cfg(target_os = "macos")]
-async fn wait_decoration_mask_then_reassert_overlay_title_bar(window: &tauri::WebviewWindow) {
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-    reassert_overlay_title_bar(window);
-}
-
+/// 进入桌宠模式：创建/复用桌宠窗并显示，主窗口隐藏冻结（几何与装饰不变）。
+/// 主窗口仍是事件队列与对话状态机的权威，台词经 pet_emit_mirror 投影给桌宠窗。
 #[tauri::command]
-// scale/app_handle 只在桌面分支（cfg(desktop) 内调整窗口）使用，
-// 安卓/iOS 编译时视为未使用——用 cfg_attr 消除该平台上的警告
 #[cfg_attr(not(desktop), allow(unused_variables))]
-pub async fn set_pet_mode(
-    enable: bool,
+pub async fn enter_pet_mode(
     scale: Option<f64>,
     app_handle: AppHandle,
     state: tauri::State<'_, HitTestState>,
 ) -> Result<(), String> {
-    if let Ok(mut locked_enabled) = state.enabled.lock() {
-        *locked_enabled = enable;
-    }
-
     #[cfg(desktop)]
-    if let Some(window) = app_handle.get_webview_window("main") {
-        // 两个分支都要先退全屏：进入时防的是 issue #618 的复现路径
-        // （F11 全屏 → 进桌宠 → 退出，边框消失）；退出时防的是状态脱钩，
-        // 例如路由异常导致桌宠状态与全屏状态不一致时，恢复装饰同样会被吞。
-        leave_fullscreen(&window).await;
-
-        if enable {
-            let scale_val = scale.unwrap_or(1.0);
-            let started = Instant::now();
-
-            // 宠物窗 = 顶部留白 + 头像带 + 输入带，**不含气泡**：气泡独立成窗，
-            // 顶部的留白专供频谱圆环，头像顶边在它下面。改这里必须同步
-            // components/pet/constants.ts。
-            let width = (WINDOW_W * scale_val) as u32;
-            let height = (PET_WINDOW_H * scale_val) as u32;
-
-            let _ = window.set_skip_taskbar(true);
-            let _ = window.set_always_on_top(true);
-            let _ = window.set_resizable(false);
-            let _ = window.set_decorations(false);
-            let _ = window.set_maximizable(false);
-            let _ = window.set_size(LogicalSize::new(width, height));
-            let styled_ms = started.elapsed().as_millis();
-
-            // 跟随监听只挂一次，不能跟着气泡窗的创建走
-            watch_pet_window(&app_handle);
-
-            if let Err(e) = ensure_bubble_window(&app_handle, scale_val) {
-                tracing::warn!("气泡窗创建失败，桌宠降级为无气泡: {e}");
-            }
-            let bubble_ms = started.elapsed().as_millis();
-
-            // 改尺寸走的是"只 resize 不重建"，位置需要跟着新尺寸重算一次
-            if let Some(pet) = app_handle.get_webview_window("main") {
-                place_bubble(&app_handle, &pet);
-            }
-            let place_ms = started.elapsed().as_millis();
-
-            // 进桌宠偶发整机卡顿：分段耗时留待复现时定位（样式重建 / 建气泡窗 / 重排）
-            tracing::info!(
-                "[Pet] 进入桌宠耗时: 样式 {styled_ms}ms / 建气泡窗 {}ms / 重排 {}ms / 合计 {place_ms}ms",
-                bubble_ms - styled_ms,
-                place_ms - bubble_ms
-            );
+    {
+        let scale_val = scale.unwrap_or(1.0);
+        let scale_val = if scale_val.is_finite() && scale_val > 0.0 {
+            scale_val
         } else {
-            hide_bubble_window(&app_handle);
+            1.0
+        };
 
-            // 兜底退全屏 / 取消最大化：leave_fullscreen 依赖 tao 内部全屏标志
-            // （set_fullscreen(false) 一调用标志即同步清除，OS 侧可能尚未真正退出，
-            //  Windows 上等待循环基本是空转），这里再补一刀让残留状态别吞掉后续 set_size。
-            let _ = window.set_fullscreen(false);
-            let _ = window.unmaximize();
-
-            // Restore normal window
-            let _ = window.set_maximizable(true);
-            let _ = window.set_skip_taskbar(false);
-            let _ = window.set_always_on_top(false);
-            let _ = window.set_resizable(true);
-            let _ = window.set_decorations(true);
-            // macOS：set_decorations(true) 异步重建 style mask 会丢掉 Overlay 依赖的
-            // FullSizeContentView（窗口变回有标题栏 + 直角角），等 mask 落地后恢复，
-            // 场景与竞态细节见 wait_decoration_mask_then_reassert_overlay_title_bar。
-            #[cfg(target_os = "macos")]
-            wait_decoration_mask_then_reassert_overlay_title_bar(&window).await;
-
-            // 恢复 1500×800 并居中，但任何情况下不超出当前显示器工作区。
-            // 之前直接 set_size(LogicalSize 1500,800)：高 DPI / 小屏下逻辑尺寸
-            // 可能比工作区还大，或 set_decorations 的异步竞态让窗口停在桌宠态的
-            // 不确定几何，结果窗口撑出屏幕、盖住任务栏，看起来像全屏。
-            restore_normal_geometry(&window);
-
-            // macOS：restore_normal_geometry 会 set_size/set_position，期间可能再次
-            // 覆盖掩码，这里再断言一次 Overlay，确保最终仍保留 FullSizeContentView 圆角。
-            #[cfg(target_os = "macos")]
-            reassert_overlay_title_bar(&window);
-            // Always restore cursor ignore to false
-            let _ = window.set_ignore_cursor_events(false);
+        if let Some(main) = app_handle.get_webview_window("main") {
+            // 防 issue #618 的复现路径：F11 全屏 → 进桌宠 → 退出，边框消失
+            leave_fullscreen(&main).await;
         }
+
+        let pet = ensure_pet_window(&app_handle, scale_val).map_err(|e| e.to_string())?;
+        pet.show().map_err(|e| e.to_string())?;
+        let _ = pet.set_focus();
+        // 复用再显示时 webview 不会重新挂载，通知前端归零本地状态并重新播种镜像
+        let _ = pet.emit("pet:shown", ());
+
+        if let Some(main) = app_handle.get_webview_window("main") {
+            let _ = main.hide();
+        }
+
+        if let Ok(mut enabled) = state.enabled.lock() {
+            *enabled = true;
+        }
+        spawn_hit_test_poll(pet);
+        watch_pet_window(&app_handle);
+        tracing::info!("[Pet] 进入桌宠模式：主窗口隐藏，投影窗显示");
     }
     Ok(())
+}
+
+/// 退出桌宠模式：桌宠窗隐藏保留（下次进入复用），主窗口恢复显示。
+/// 主窗口从未被变形，无需恢复几何。
+#[tauri::command]
+#[cfg_attr(not(desktop), allow(unused_variables))]
+pub async fn exit_pet_mode(
+    app_handle: AppHandle,
+    state: tauri::State<'_, HitTestState>,
+) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        if let Ok(mut enabled) = state.enabled.lock() {
+            *enabled = false;
+        }
+        if let Some(settings) = app_handle.get_webview_window("settings") {
+            let _ = settings.close();
+        }
+        if let Some(pet) = app_handle.get_webview_window("pet") {
+            let _ = pet.hide();
+        }
+        if let Some(main) = app_handle.get_webview_window("main") {
+            let _ = main.show();
+            let _ = main.set_focus();
+        }
+        let _ = app_handle.emit_to("main", "pet:exited", ());
+        tracing::info!("[Pet] 退出桌宠模式：投影窗隐藏，主窗口恢复");
+    }
+    Ok(())
+}
+
+/// 桌宠窗高度按内容自适应（前端量好内容高度后上报），顶边锚定不动。
+/// 高度夹取在空闲态高度与「工作区底边 - 窗口顶边」之间，贴底时对话框靠内部滚动。
+#[tauri::command]
+#[cfg_attr(not(desktop), allow(unused_variables))]
+pub fn pet_resize(height: f64, app: AppHandle) {
+    #[cfg(desktop)]
+    {
+        let Some(pet) = app.get_webview_window("pet") else {
+            return;
+        };
+        let (Ok(pos), Ok(scale), Ok(size)) =
+            (pet.outer_position(), pet.scale_factor(), pet.outer_size())
+        else {
+            return;
+        };
+        let width = f64::from(size.width) / scale;
+        let mut max_h = f64::MAX;
+        if let Ok(Some(monitor)) = pet.current_monitor() {
+            let wa = monitor.work_area();
+            let wa_bottom = f64::from(wa.position.y + wa.size.height as i32);
+            max_h = (wa_bottom - f64::from(pos.y)) / scale;
+        }
+        let h = height.clamp(PET_IDLE_H, max_h.max(PET_IDLE_H));
+        let _ = pet.set_size(LogicalSize::new(width, h));
+    }
+}
+
+/// 桌宠缩放：桌宠窗改宽度（高度随后由前端按内容重报），设置副窗等比缩放并重排。
+#[tauri::command]
+#[cfg_attr(not(desktop), allow(unused_variables))]
+pub fn set_pet_scale(scale: f64, app: AppHandle) {
+    #[cfg(desktop)]
+    {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        if let Some(pet) = app.get_webview_window("pet") {
+            let height = pet
+                .outer_size()
+                .ok()
+                .and_then(|size| pet.scale_factor().ok().map(|s| f64::from(size.height) / s))
+                .unwrap_or(PET_IDLE_H);
+            let _ = pet.set_size(LogicalSize::new(WINDOW_W * scale, height));
+        }
+        if let Some(settings) = app.get_webview_window("settings")
+            && settings.is_visible().unwrap_or(false)
+        {
+            let _ = settings.set_size(LogicalSize::new(SETTINGS_W * scale, SETTINGS_H * scale));
+            if let Some(pet) = app.get_webview_window("pet") {
+                place_pet_settings(&app, &pet);
+            }
+        }
+    }
+}
+
+/// 主窗口上报投影镜像：存储并广播给桌宠窗。
+#[tauri::command]
+pub fn pet_emit_mirror(
+    mirror: serde_json::Value,
+    app: AppHandle,
+    state: tauri::State<'_, PetMirrorState>,
+) {
+    if let Ok(mut locked) = state.0.lock() {
+        *locked = Some(mirror.clone());
+    }
+    #[cfg(desktop)]
+    let _ = app.emit_to("pet", "pet:mirror", mirror);
+}
+
+/// 桌宠窗打开（或复用再显示）时读取最近一次镜像播种。
+#[tauri::command]
+pub fn pet_get_mirror(state: tauri::State<'_, PetMirrorState>) -> Option<serde_json::Value> {
+    state.0.lock().ok().and_then(|locked| locked.clone())
 }

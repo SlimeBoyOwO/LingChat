@@ -40,6 +40,12 @@ export function useCloseConfirm() {
     // 2. 拦截窗口关闭请求（仅主窗口需要确认，其他窗口正常关闭）
     unlistenCloseRequested = await getCurrentWindow().onCloseRequested(
       async (event: { preventDefault: () => void }) => {
+        // 桌宠投影窗关闭即退出桌宠模式：窗口隐藏保留供复用，不销毁 webview
+        if (getCurrentWindow().label === "pet") {
+          event.preventDefault();
+          invoke("exit_pet_mode").catch(console.error);
+          return;
+        }
         if (getCurrentWindow().label !== "main") return;
 
         event.preventDefault();

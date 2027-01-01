@@ -56,11 +56,6 @@ const routes = [
     component: CastWindow,
   },
   {
-    path: "/bubble",
-    name: "BubbleWindow",
-    component: () => import("../components/views/BubbleWindow.vue"),
-  },
-  {
     path: "/todo-widget",
     name: "TodoWidget",
     component: TodoWidgetWindow,
