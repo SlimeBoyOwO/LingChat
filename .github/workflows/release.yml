@@ -113,12 +113,6 @@ jobs:
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: 设置 rust 缓存
-        uses: swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
-
       # 其它平台：tauri-action 直接构建
       - name: 构建 Tauri 应用
         if: matrix.platform != 'linux-amd64'
@@ -142,7 +136,7 @@ jobs:
       # 该库随 ort download-binaries 下载，cargo build 后由 ort `copy-dylibs` 软链到 target/release。
       #
       # 分发侧由 tauri.linux.conf.json 解决：beforeBundleCommand 调
-      # scripts/prepare-linux-libs.mjs 把库解引用复制进 src-tauri/linux-libs/，
+      # scripts/prepare-runtime-libs.mjs 把库解引用复制进 src-tauri/linux-libs/，
       # 作为 bundle 资源落到 /usr/lib/LingChat/lib（deb）与 AppDir/usr/lib/LingChat/lib（AppImage）；
       # 可执行文件的 RPATH 由 src-tauri/build.rs 写入 $ORIGIN/../lib/LingChat/lib。
       #

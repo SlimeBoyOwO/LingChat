@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBundleCommand": "node scripts/prepare-linux-libs.mjs"
+    "beforeBundleCommand": "node scripts/prepare-runtime-libs.mjs"
   },
   "bundle": {
     "linux": {
