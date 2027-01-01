@@ -44,6 +44,9 @@
         @advance="handleAdvanceClick"
       />
     </div>
+
+    <!-- 信纸未读提示：贴在头像右上，不占内容带高度，窗口尺寸不受影响 -->
+    <PetLetterHint ref="letterHintRef" />
   </div>
 </template>
 
@@ -60,6 +63,8 @@ import { useDialogAdvance } from "@/composables/chat/useDialogAdvance";
 import { usePetSettingsSync } from "@/composables/app/usePetSettingsSync";
 
 import PetChatBox from "../pet/PetChatBox.vue";
+import PetLetterHint from "../pet/PetLetterHint.vue";
+import { clearLetterHint, letterHintPhase } from "../pet/letterHint";
 import DragArea from "../pet/DragArea.vue";
 import GameRolesStage from "../pet/GameRolesStage.vue";
 import { PET_ANIMATION_KEY, createPetAnimationController } from "../pet/animation/controller";
@@ -89,6 +94,7 @@ const { isDragging } = useFileDrop();
 const avatarContainer = ref<HTMLElement | null>(null);
 const contentContainer = ref<HTMLElement | null>(null);
 const chatBoxRef = ref<InstanceType<typeof PetChatBox> | null>(null);
+const letterHintRef = ref<InstanceType<typeof PetLetterHint> | null>(null);
 
 // --- 投影镜像 ---
 // 桌宠窗不消费 ai:reply：台词/状态/角色全部来自主窗口经 Rust 中继的镜像。
@@ -160,6 +166,8 @@ const resetForShown = async () => {
   instant.value = false;
   uiStore.showCharacterLine = "";
   uiStore.currentAvatarAudio = "None";
+  // 回主对话看过信纸才算读掉，重新进桌宠不带着上次的未读标记
+  clearLetterHint();
   await seedMirror();
   // 主窗口镜像上报与窗口显示存在竞态，补一次重试播种
   window.setTimeout(() => void seedMirror(), 300);
@@ -427,6 +435,11 @@ const reportSolidRegions = () => {
   if (speaking.value || showInput.value) {
     const r = chatBoxRef.value?.getBoxRect();
     if (r) rects.push({ x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 });
+  }
+  // 信纸提示要能点掉，卡片/角标都探出头像圆框右侧，得单独报一块
+  if (letterHintPhase.value !== "hidden") {
+    const r = letterHintRef.value?.getBoxRect();
+    if (r) rects.push({ x: r.x, y: r.y, width: r.width, height: r.height });
   }
   const rectsKey = JSON.stringify(rects);
   if (rectsKey === lastRectsKey) return;

@@ -85,6 +85,14 @@ export default {
     notification: {
       defaultTitle: "通知",
     },
+    letterHint: {
+      cardNew: "TA 寫咗頁新信紙",
+      cardUpdate: "TA 改寫咗嗰頁信紙",
+      pageOf: "第 {page} / {total} 頁",
+      openHint: "返主對話就拆得睇",
+      badgeTip: "未讀信紙 · 第 {page} 頁",
+      dismiss: "返主對話睇，撳一下收起",
+    },
   },
   dragDrop: "放手投餵",
 };

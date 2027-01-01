@@ -88,6 +88,14 @@ export default {
     notification: {
       defaultTitle: "Notification",
     },
+    letterHint: {
+      cardNew: "A fresh letter for you",
+      cardUpdate: "They rewrote that letter",
+      pageOf: "Page {page} of {total}",
+      openHint: "Open the main chat to read it",
+      badgeTip: "Unread letter · page {page}",
+      dismiss: "Back to the main chat to read it; click to dismiss",
+    },
   },
   dragDrop: "Release to feed",
 };

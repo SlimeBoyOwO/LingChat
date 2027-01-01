@@ -9,6 +9,7 @@ import { useGameStore } from "../stores/modules/game";
 import { useSettingsStore } from "../stores/modules/settings";
 import { useLetterStore } from "../stores/modules/letter";
 import { isWeatherEffect } from "@/components/game/standard/particles";
+import { showLetterHint, type LetterHintPayload } from "@/components/pet/letterHint";
 import { setWeatherAutoSync } from "./services/scene";
 import { applyWebInitData, convertInitLines } from "../stores/modules/game/actions";
 import { i18n } from "@/locales";
@@ -633,7 +634,7 @@ export function initializeTauriEventListeners() {
 }
 
 /** 桌宠投影窗：不驱动事件队列（台词由 pet:mirror 镜像驱动），
- * 只注册角色/好感度这类即时状态事件，保证换角色/换装不等下一句台词就生效。 */
+ * 只注册角色/好感度/信纸这类即时状态事件，保证换角色/换装不等下一句台词就生效。 */
 export function initializePetWindowListeners() {
   listen("character:switch", async (event) => {
     const payload = event.payload as { type: string; roleId: number; characterName: string };
@@ -664,8 +665,13 @@ export function initializePetWindowListeners() {
     }
   });
 
+  // 信纸正文不在桌宠窗展示，只弹一张未读提示卡指引回主对话
+  listen("letter:show", (event) => {
+    showLetterHint(event.payload as LetterHintPayload);
+  });
+
   console.log(
-    "[Tauri] 桌宠投影窗事件监听已注册（character:switch + clothes-changed + affection:changed）",
+    "[Tauri] 桌宠投影窗事件监听已注册（character:switch + clothes-changed + affection:changed + letter:show）",
   );
 }
 

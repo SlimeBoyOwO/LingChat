@@ -87,6 +87,14 @@ export default {
     notification: {
       defaultTitle: "通知",
     },
+    letterHint: {
+      cardNew: "新しい便箋が届いたよ",
+      cardUpdate: "便箋が書き直されたよ",
+      pageOf: "{page} / {total} ページ",
+      openHint: "メイン画面で開いてみて",
+      badgeTip: "未読の便箋 · {page} ページ目",
+      dismiss: "メイン画面で読む。タップで閉じる",
+    },
   },
   dragDrop: "ドロップして与える",
 };
