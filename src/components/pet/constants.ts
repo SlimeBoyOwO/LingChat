@@ -45,8 +45,5 @@ export const CHAT_BAND_GAP_BASE = 6;
 // 间隙 + 盒最小高，保证输入盒出现时窗口高度不变
 export const CHAT_BAND_MIN_H_BASE = CHAT_BOX_MIN_H_BASE + CHAT_BAND_GAP_BASE;
 
-// 空闲态窗高 = 顶部频谱留白 + 头像带 + 输入带预留（pet.rs 的 PET_IDLE_H 同步）
-export const PET_IDLE_H_BASE = PET_SPECTRUM_TOP_PAD_BASE + AVATAR_BAND_BASE + CHAT_BAND_MIN_H_BASE;
-
 // 对话框正文可达高度兜底（工作区余量不足时按实际余量收紧，超出在盒内滚动）
 export const DIALOG_MAX_BASE = 190;

@@ -55,7 +55,6 @@
 
 <script setup lang="ts">
 import { computed, watch } from "vue";
-import { useRoute } from "vue-router";
 import { useAchievementStore, achievementKind } from "../../stores/modules/ui/achievement";
 import { achievementTitle, achievementDescription } from "@/utils/achievement-i18n";
 import { useUIStore } from "../../stores/modules/ui/ui";
@@ -64,10 +63,9 @@ import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 const store = useAchievementStore();
 const uiStore = useUIStore();
-const route = useRoute();
 
 // 桌宠模式下不显示成就弹窗（小窗空间有限，且会遮挡桌宠交互区）
-const isPetMode = computed(() => route.path === "/pet");
+const isPetMode = computed(() => uiStore.petMode);
 
 const kind = computed(() => achievementKind(store.current?.type));
 

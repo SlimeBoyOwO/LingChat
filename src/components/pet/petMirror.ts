@@ -8,7 +8,6 @@ export interface PetMirror {
   title: string;
   subtitle: string;
   emotion: string;
-  motionText: string;
   avatarAudio: string;
   textSpeed: number;
   thinkingLength: number;

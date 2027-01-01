@@ -995,7 +995,7 @@ function sendOrContinue() {
   }
 }
 
-// 推进状态机 —— 与桌宠 DialogueBox 共用；主界面额外持有动作文本
+// 推进状态机 —— 与桌宠 PetChatBox 共用；主界面额外持有动作文本
 const { continueDialog } = useDialogAdvance({
   isTyping,
   finishTyping,

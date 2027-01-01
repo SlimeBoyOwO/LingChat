@@ -72,7 +72,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 
 ### 前端布局（`src/`）
 
-- components 按功能划分：game、pet、settings、settings_pet、script-editor、schedule、pomodoro、effects、director、tools、base、ui，根级 `LanSyncDialog` / `ResourceSyncDialog`；根视图集中在 `components/views/`（`MainMenu`、`CompanionMode`、`PetMode`、`CastWindow`、`BubbleWindow`、`LogWindow`、`TodoWidgetWindow`、`ScriptEditor`、`WorkshopPage`、`MainChat`、`LoadingTransition`、`Credits`、`Second`）。
+- components 按功能划分：game、pet、settings、settings_pet、script-editor、schedule、pomodoro、effects、director、tools、base、ui，根级 `LanSyncDialog` / `ResourceSyncDialog`；根视图集中在 `components/views/`（`MainMenu`、`CompanionMode`、`PetMode`、`CastWindow`、`LogWindow`、`TodoWidgetWindow`、`ScriptEditor`、`WorkshopPage`、`MainChat`、`LoadingTransition`、`Credits`、`Second`）。
 - stores/modules：Pinia stores（game、settings、ui、user、agent、script-editor、adventure、asr），另有 `director.ts`、`llm-providers.ts`、`config/`，带自定义持久化插件（`stores/plugins/persist.ts`）。
 - core/events：事件队列 + 处理器
 - api：服务模块+tauri-events.ts；遗留的 axios `http.ts` 已无引用。

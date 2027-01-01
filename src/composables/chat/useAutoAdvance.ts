@@ -41,7 +41,7 @@ export interface UseAutoAdvanceApi {
   onAudioStarted: () => void;
   /** 绑定到 GameRolesStage 的 @audio-ended */
   onAudioFinished: () => void;
-  /** 绑定到 GameDialog/DialogueBox 的 @player-continued */
+  /** 绑定到 GameDialog/PetChatBox 的 @player-continued */
   manualTriggerContinue: () => void;
   cancelAdvance: () => void;
   scheduleAdvance: () => void;

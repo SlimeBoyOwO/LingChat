@@ -23,9 +23,6 @@ export default {
     perfTip:
       "このページの動作が重い場合は、一般設定で星のパーティクルや流星アニメーションをオフにできます。",
   },
-  petMode: {
-    settingsWindowTitle: "設定",
-  },
   credits: {
     escExit: "ESC で終了",
     letterTitle: "リンリンからの感謝の手紙❤",

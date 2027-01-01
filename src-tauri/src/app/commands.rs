@@ -261,7 +261,6 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::pet::pet_emit_mirror,
         api::pet::pet_get_mirror,
         api::pet::open_pet_settings,
-        api::pet::close_pet_settings,
         api::schedule::get_schedules,
         api::schedule::save_schedules,
         api::schedule::reload_proactive_system,

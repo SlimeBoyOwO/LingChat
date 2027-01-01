@@ -412,7 +412,11 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     const dialogue = gameStore.freeDialogueInfo;
     if (dialogue && !dialogue.waitingForInput) return;
     const files = attachments.value;
-    if (!trimmed && files.length === 0) return;
+    // 舞台输入不吃附件，空文字带附件也不发
+    const stageMode = Boolean(
+      gameStore.runningScript || dialogue || gameStore.currentChoices.length,
+    );
+    if (!trimmed && (stageMode || files.length === 0)) return;
 
     // 检查对话模型是否已选择
     if (!llmStore.roles.chat) {

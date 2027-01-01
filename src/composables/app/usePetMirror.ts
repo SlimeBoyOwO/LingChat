@@ -49,7 +49,6 @@ export function usePetMirror() {
       title: uiStore.showCharacterTitle,
       subtitle: uiStore.showCharacterSubtitle,
       emotion: uiStore.showCharacterEmotion,
-      motionText: uiStore.showCharacterMotionText,
       avatarAudio: uiStore.currentAvatarAudio,
       textSpeed: uiStore.typeWriterSpeed,
       thinkingLength: gameStore.thinkingLength,

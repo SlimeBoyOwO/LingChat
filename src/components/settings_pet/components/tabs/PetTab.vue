@@ -133,7 +133,7 @@
           <div class="mt-4 mb-1.5">
             <input
               type="range"
-              min="25"
+              :min="PANEL_ALPHA_MIN"
               max="100"
               step="1"
               :value="panelAlphaPercent"
@@ -144,26 +144,17 @@
               class="mt-1.5 flex justify-between text-[10px] font-bold tracking-wider transition-colors"
               :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
             >
-              <span>MIN 25%</span>
+              <span>MIN {{ PANEL_ALPHA_MIN }}%</span>
               <span
                 class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
-                >DEF 84%</span
+                >DEF {{ panelAlphaDefPct }}%</span
               >
               <span>MAX 100%</span>
             </div>
           </div>
 
           <div class="mt-2.5 flex justify-end">
-            <button
-              type="button"
-              @click="$emit('resetPanelAlpha')"
-              class="reset-ghost"
-              :class="
-                isDarkMode
-                  ? 'hover:border-sky-400 hover:text-sky-300'
-                  : 'hover:border-sky-300 hover:text-sky-600'
-              "
-            >
+            <button type="button" @click="$emit('resetPanelAlpha')" class="reset-ghost">
               <RotateCcw class="size-3.5" />
               {{ $t("pet.petTab.panelAlphaReset") }}
             </button>
@@ -209,7 +200,7 @@
             <span>MIN {{ PET_SCALE_MIN * 100 }}%</span>
             <span
               class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
-              >DEF 100%</span
+              >DEF {{ scaleDefPct }}%</span
             >
             <span>MAX {{ PET_SCALE_MAX * 100 }}%</span>
           </div>
@@ -219,16 +210,7 @@
           class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
-          <button
-            type="button"
-            @click="$emit('resetScale')"
-            class="reset-ghost"
-            :class="
-              isDarkMode
-                ? 'hover:border-sky-400 hover:text-sky-300'
-                : 'hover:border-sky-300 hover:text-sky-600'
-            "
-          >
+          <button type="button" @click="$emit('resetScale')" class="reset-ghost">
             <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.scaleReset") }}
           </button>
@@ -300,16 +282,7 @@
           class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
-          <button
-            type="button"
-            @click="$emit('resetLive2dFps')"
-            class="reset-ghost"
-            :class="
-              isDarkMode
-                ? 'hover:border-sky-400 hover:text-sky-300'
-                : 'hover:border-sky-300 hover:text-sky-600'
-            "
-          >
+          <button type="button" @click="$emit('resetLive2dFps')" class="reset-ghost">
             <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.live2dFpsReset") }}
           </button>
@@ -424,7 +397,7 @@
             <span>MIN 0%</span>
             <span
               class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
-              >DEF 50%</span
+              >DEF {{ volumeDefPct }}%</span
             >
             <span>MAX 100%</span>
           </div>
@@ -434,16 +407,7 @@
           class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
-          <button
-            type="button"
-            @click="$emit('resetVolume')"
-            class="reset-ghost"
-            :class="
-              isDarkMode
-                ? 'hover:border-sky-400 hover:text-sky-300'
-                : 'hover:border-sky-300 hover:text-sky-600'
-            "
-          >
+          <button type="button" @click="$emit('resetVolume')" class="reset-ghost">
             <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.volumeReset") }}
           </button>
@@ -475,6 +439,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PARTICLE_EFFECTS } from "@/components/game/standard/particles";
 import { selectBackgroundEffect } from "@/api/services/scene";
 import { ACCENT_PRESETS } from "@/composables/app/useAccentColor";
+import { DEFAULT_SETTINGS } from "@/stores/modules/settings";
 
 const props = defineProps<{
   isDarkMode: boolean;
@@ -517,6 +482,10 @@ const isCustomAccent = computed(
 const isAccentActive = (color: string) => currentAccent.value === color.toLowerCase();
 
 const PANEL_ALPHA_MIN = 25;
+// 三档 DEF 读数取各自重置来源，避免与 DEFAULT_SETTINGS 脱节
+const scaleDefPct = Math.round(DEFAULT_SETTINGS.pet.scale * 100);
+const panelAlphaDefPct = Math.round(DEFAULT_SETTINGS.pet.panelAlpha * 100);
+const volumeDefPct = DEFAULT_SETTINGS.audio.characterVolume;
 const panelAlphaPercent = computed(() =>
   Math.round(Math.min(1, Math.max(PANEL_ALPHA_MIN / 100, props.panelAlpha)) * 100),
 );
@@ -625,6 +594,14 @@ const onCustomFpsChange = (event: Event) => {
 
 .dark .reset-ghost {
   @apply border-sky-400/25 text-slate-400;
+}
+
+.reset-ghost:hover {
+  @apply border-sky-300 text-sky-600;
+}
+
+.dark .reset-ghost:hover {
+  @apply border-sky-400 text-sky-300;
 }
 
 /* 自定义滑块轨道与手柄 (BA 科技感风格) */

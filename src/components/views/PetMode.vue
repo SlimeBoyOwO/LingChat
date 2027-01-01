@@ -124,7 +124,6 @@ const applyMirror = async (m: PetMirror, fromSeed = false) => {
   uiStore.showCharacterTitle = m.title;
   uiStore.showCharacterSubtitle = m.subtitle;
   uiStore.showCharacterEmotion = m.emotion;
-  uiStore.showCharacterMotionText = m.motionText;
   uiStore.currentAvatarAudio = m.avatarAudio ?? "None";
   settingsStore.setTextSpeed(m.textSpeed);
   uiStore.notification = {
@@ -145,6 +144,8 @@ const applyMirror = async (m: PetMirror, fromSeed = false) => {
     role.originalEmotion = m.roleOriginalEmotion;
   }
 };
+
+let seedRetryTimer: number | undefined;
 
 const seedMirror = async () => {
   try {
@@ -170,7 +171,8 @@ const resetForShown = async () => {
   clearLetterHint();
   await seedMirror();
   // 主窗口镜像上报与窗口显示存在竞态，补一次重试播种
-  window.setTimeout(() => void seedMirror(), 300);
+  if (seedRetryTimer !== undefined) window.clearTimeout(seedRetryTimer);
+  seedRetryTimer = window.setTimeout(() => void seedMirror(), 300);
 };
 
 // --- 三态：空闲 / 输入 / 说话 ---
@@ -518,6 +520,7 @@ onUnmounted(() => {
   stopDomHoverFallback();
   unlisteners.forEach((unlisten) => unlisten());
   if (hitTestInterval !== undefined) window.clearInterval(hitTestInterval);
+  if (seedRetryTimer !== undefined) window.clearTimeout(seedRetryTimer);
   if (placementTimer !== undefined) window.clearTimeout(placementTimer);
   if (releaseTimer !== undefined) window.clearTimeout(releaseTimer);
   if (hoverLeaveTimer !== undefined) window.clearTimeout(hoverLeaveTimer);

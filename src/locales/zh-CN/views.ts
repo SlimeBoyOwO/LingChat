@@ -21,9 +21,6 @@ export default {
     scriptListFailed: "获取剧本列表失败：请确认后端已启动",
     perfTip: "如果你觉得在这个页面很卡，可以前往 通用设置 中关闭星星粒子或流星动画。",
   },
-  petMode: {
-    settingsWindowTitle: "设置",
-  },
   credits: {
     escExit: "ESC 退出",
     letterTitle: "来自灵灵感谢の书❤",

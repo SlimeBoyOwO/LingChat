@@ -112,7 +112,7 @@ fn raise_window(_app: &AppHandle, _label: &str) {}
 /// 其余透明区域把点击让给底下的窗口。同时承担 pet:cursor 鼠标广播，驱动 Live2D 视线与悬停按钮。
 /// 桌宠窗首次创建时启动一次，窗口退出桌宠时只是隐藏不销毁，轮询靠 enabled 标志挂起。
 #[cfg(desktop)]
-pub fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
+fn spawn_hit_test_poll(window: tauri::WebviewWindow) {
     static HIT_TEST_SPAWNED: OnceLock<()> = OnceLock::new();
     if HIT_TEST_SPAWNED.set(()).is_err() {
         return;
@@ -339,7 +339,27 @@ fn place_pet_settings(app: &AppHandle, pet: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(desktop))]
+#[cfg_attr(not(desktop), allow(dead_code))]
 fn place_pet_settings(_app: &AppHandle, _pet: &tauri::WebviewWindow) {}
+
+/// 桌宠缩放系数兜底：非法值按 1.0 处理
+#[cfg(desktop)]
+fn norm_scale(scale: f64) -> f64 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+/// 窗口当前逻辑高度，读不到时回退按缩放折算的空闲态高度
+#[cfg(desktop)]
+fn pet_logical_height(pet: &tauri::WebviewWindow, scale: f64) -> f64 {
+    pet.outer_size()
+        .ok()
+        .and_then(|size| pet.scale_factor().ok().map(|s| f64::from(size.height) / s))
+        .unwrap_or(PET_IDLE_H * scale)
+}
 
 /// 打开（或重新显示）设置副窗，尺寸按桌宠缩放等比缩放并立即摆位。
 /// 已存在时只改尺寸不重建，保留 webview 内的页签与输入状态。
@@ -350,11 +370,7 @@ pub async fn open_pet_settings(scale: f64, app: AppHandle) -> Result<(), String>
     {
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
+        let scale = norm_scale(scale);
         let width = SETTINGS_W * scale;
         let height = SETTINGS_H * scale;
 
@@ -362,7 +378,7 @@ pub async fn open_pet_settings(scale: f64, app: AppHandle) -> Result<(), String>
             let _ = settings.set_size(LogicalSize::new(width, height));
             settings
         } else {
-            // 仍走 /second 路由：设置页依赖主窗口事件监听同步对话历史
+            // /second 路由渲染桌宠面板
             let settings =
                 WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("/second".into()))
                     .title("LingChat Settings")
@@ -389,17 +405,6 @@ pub async fn open_pet_settings(scale: f64, app: AppHandle) -> Result<(), String>
         }
         let _ = settings.set_focus();
         raise_window(&app, "settings");
-    }
-    Ok(())
-}
-
-/// 关闭设置副窗：销毁窗口，下次打开重建。
-#[tauri::command]
-#[cfg_attr(not(desktop), allow(unused_variables))]
-pub async fn close_pet_settings(app: AppHandle) -> Result<(), String> {
-    #[cfg(desktop)]
-    if let Some(settings) = app.get_webview_window("settings") {
-        let _ = settings.close();
     }
     Ok(())
 }
@@ -436,11 +441,7 @@ fn ensure_pet_window(app: &AppHandle, scale: f64) -> tauri::Result<tauri::Webvie
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     if let Some(pet) = app.get_webview_window("pet") {
-        let height = pet
-            .outer_size()
-            .ok()
-            .and_then(|size| pet.scale_factor().ok().map(|s| f64::from(size.height) / s))
-            .unwrap_or(PET_IDLE_H);
+        let height = pet_logical_height(&pet, scale);
         let _ = pet.set_size(LogicalSize::new(WINDOW_W * scale, height));
         return Ok(pet);
     }
@@ -601,7 +602,9 @@ pub fn pet_resize(height: f64, app: AppHandle) {
             let wa_bottom = f64::from(wa.position.y + wa.size.height as i32);
             max_h = (wa_bottom - f64::from(pos.y)) / scale;
         }
-        let h = height.clamp(PET_IDLE_H, max_h.max(PET_IDLE_H));
+        // 上报高度已按桌宠缩放折算，下限取同口径（缩放由窗宽反推）
+        let idle_h = PET_IDLE_H * (width / WINDOW_W);
+        let h = height.clamp(idle_h, max_h.max(idle_h));
         let _ = pet.set_size(LogicalSize::new(width, h));
     }
 }
@@ -612,17 +615,9 @@ pub fn pet_resize(height: f64, app: AppHandle) {
 pub fn set_pet_scale(scale: f64, app: AppHandle) {
     #[cfg(desktop)]
     {
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
+        let scale = norm_scale(scale);
         if let Some(pet) = app.get_webview_window("pet") {
-            let height = pet
-                .outer_size()
-                .ok()
-                .and_then(|size| pet.scale_factor().ok().map(|s| f64::from(size.height) / s))
-                .unwrap_or(PET_IDLE_H);
+            let height = pet_logical_height(&pet, scale);
             let _ = pet.set_size(LogicalSize::new(WINDOW_W * scale, height));
         }
         if let Some(settings) = app.get_webview_window("settings")

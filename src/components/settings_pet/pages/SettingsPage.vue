@@ -121,28 +121,24 @@ type TabItem = {
   key: "pet" | "interaction" | "window" | "todo";
   label: string;
   icon: any;
-  en: string;
 };
 
 const tabs = computed(() => [
-  { key: "pet", label: t("pet.tabs.pet"), icon: Ruler, en: "PET CONFIG" } as TabItem,
+  { key: "pet", label: t("pet.tabs.pet"), icon: Ruler } as TabItem,
   {
     key: "interaction",
     label: t("pet.tabs.interaction"),
     icon: Book,
-    en: "HISTORY DIALOGUE",
   } as TabItem,
   {
     key: "todo",
     label: t("pet.tabs.todo"),
     icon: CheckCircle2,
-    en: "TODO LIST",
   } as TabItem,
   {
     key: "window",
     label: t("pet.tabs.window"),
     icon: Cat,
-    en: "PROACTIVE SYSTEM",
   } as TabItem,
 ]);
 

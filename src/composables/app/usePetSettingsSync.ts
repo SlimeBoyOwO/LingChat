@@ -2,7 +2,7 @@
  * 桌宠设置副窗 → 各窗口的设置同步。
  *
  * 各窗口 store 独立实例，设置副窗改动后广播事件，主窗口与桌宠窗各自应用。
- * 主窗口用缺省回调；桌宠窗传 onScale（重排窗口尺寸）与 onJelly（刷新动画仲裁）。
+ * 主窗口用缺省回调；桌宠窗传 onJelly（刷新动画仲裁）。
  */
 import { onUnmounted } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,6 @@ import { useSettingsStore } from "@/stores/modules/settings";
 import { useUIStore } from "@/stores/modules/ui/ui";
 
 export interface PetSettingsSyncOptions {
-  onScale?: (scale: number) => void;
   onJelly?: () => void;
 }
 
@@ -25,7 +24,6 @@ export function usePetSettingsSync(o: PetSettingsSyncOptions = {}) {
       const next = Number(event.payload?.scale);
       if (!Number.isNaN(next)) {
         settingsStore.pet.scale = next;
-        o.onScale?.(next);
       }
     })
     .then((unlisten) => unlisteners.push(unlisten));

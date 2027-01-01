@@ -57,7 +57,6 @@
           </p>
         </div>
 
-        <!-- 将原有的圆形 Anchor 换成同样风格的 Save 按钮 -->
         <button
           @click="saveSettings"
           class="flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-(--accent-color) px-4 text-[12px] font-bold text-(--accent-on) shadow-sm transition-all hover:shadow-md hover:brightness-110 active:scale-95"

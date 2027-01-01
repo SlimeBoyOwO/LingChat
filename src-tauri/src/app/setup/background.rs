@@ -71,7 +71,6 @@ pub(super) fn run(
     // 因此首次消息延迟是启动时加载的代价。
     ai_service::tts::local::setup::spawn_preload(app.handle(), local_tts);
 
-    // 启动鼠标轮询点击穿透循环
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| tauri::Error::AssetNotFound("main window not found".to_string()))?;

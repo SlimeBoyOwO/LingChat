@@ -24,9 +24,6 @@ export default {
     perfTip:
       "If this page feels laggy, you can turn off the star particles or meteor animation in General Settings.",
   },
-  petMode: {
-    settingsWindowTitle: "Settings",
-  },
   credits: {
     escExit: "ESC to exit",
     letterTitle: "A thank-you letter from Lingling ❤",
