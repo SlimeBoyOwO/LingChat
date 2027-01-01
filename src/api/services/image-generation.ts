@@ -9,6 +9,10 @@ export interface ImageGenerationSettings {
   size: string;
   quality: string;
   codex_background: "auto" | "opaque" | "transparent";
+  codex_output_format: string;
+  codex_output_compression: number | null;
+  codex_moderation: string;
+  codex_input_fidelity: string;
   timeout_secs: number;
   novelai: NovelAiSettings;
 }
@@ -40,7 +44,41 @@ export interface NovelAiSettings {
   reference_type: "character&style" | "character";
   reference_strength: number;
   reference_fidelity: number;
+  cfg_rescale: number;
+  skip_cfg_above_sigma: number | null;
+  noise_schedule: string;
+  sm: boolean;
+  sm_dyn: boolean;
 }
+/** 单次背景生成的 NovelAI 参数覆盖；省略的字段沿用供应商配置。 */
+export interface NovelAiGenerationParameters {
+  width?: number | null;
+  height?: number | null;
+  steps?: number | null;
+  scale?: number | null;
+  sampler?: string | null;
+  seed?: number | null;
+  cfg_rescale?: number | null;
+  skip_cfg_above_sigma?: number | null;
+  noise_schedule?: string | null;
+  sm?: boolean | null;
+  sm_dyn?: boolean | null;
+  strength?: number | null;
+  noise?: number | null;
+}
+/** 单次背景生成的 Codex 参数覆盖；省略的字段沿用供应商配置。 */
+export interface CodexGenerationParameters {
+  size?: string | null;
+  quality?: string | null;
+  background?: "auto" | "opaque" | "transparent" | null;
+  output_format?: string | null;
+  output_compression?: number | null;
+  moderation?: string | null;
+  input_fidelity?: string | null;
+}
+export type ImageGenerationParameters =
+  { novelai: NovelAiGenerationParameters } | { codex: CodexGenerationParameters };
+
 export interface ImageProviderInfo {
   id: string;
   label: string;
@@ -94,9 +132,11 @@ export const generateImage = (
   referenceImage: string | null = null,
   negativePrompt: string | null = null,
   expectedProfileId?: string,
+  parameters?: ImageGenerationParameters,
 ) =>
   invoke<GeneratedImage>("generate_image", {
     expectedProfileId,
+    parameters,
     request: {
       prompt,
       name,

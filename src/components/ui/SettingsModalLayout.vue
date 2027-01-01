@@ -46,7 +46,11 @@
 <script setup lang="ts">
 import { useId } from "vue";
 import { X } from "@lucide/vue";
-const props = defineProps<{ title: string; subtitle?: string; busy?: boolean }>();
+const props = defineProps<{
+  title: string;
+  subtitle?: string;
+  busy?: boolean;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const titleId = useId();
 function close() {

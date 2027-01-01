@@ -49,7 +49,7 @@ impl Tool for GenerateImage {
     ) -> Result<ToolResult, ToolError> {
         let request: GenerateImageRequest = serde_json::from_value(arguments)
             .map_err(|e| ToolError::InvalidArguments(e.to_string()))?;
-        let result = image_generation::generate(&context.require_app()?, request, None)
+        let result = image_generation::generate(&context.require_app()?, request, None, None)
             .await
             .map_err(|e| ToolError::Execution(e.to_string()))?;
         serde_json::to_value(result).map_err(|e| ToolError::Execution(e.to_string()))
