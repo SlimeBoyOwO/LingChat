@@ -131,3 +131,9 @@ async fn skipped_reply_does_not_block_final() {
         .await
     );
 }
+
+#[test]
+fn aniwaffle_translates_only_for_english() {
+    assert_eq!(tts_translation_language("aniwaffle", "en"), Some("en"));
+    assert_eq!(tts_translation_language("aniwaffle", "ja"), None);
+}

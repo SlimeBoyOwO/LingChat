@@ -14,6 +14,7 @@ use futures_util::future::join_all;
 
 use crate::ai_service::message_system::processor::EmotionSegment;
 use crate::ai_service::tts::adapters::aivis::AivisAdapter;
+use crate::ai_service::tts::adapters::aniwaffle::AniwaffleAdapter;
 use crate::ai_service::tts::adapters::bv2::Bv2Adapter;
 use crate::ai_service::tts::adapters::cosyvoice::CosyvoiceAdapter;
 use crate::ai_service::tts::adapters::fish_s2::FishS2Adapter;
@@ -510,6 +511,20 @@ impl VoiceMaker {
                     self.provider.cosyvoice = Some(Arc::new(adapter));
                 }
             },
+            "aniwaffle" => {
+                match AniwaffleAdapter::new(
+                    self.tts_config.aniwaffle_api_key.as_deref().unwrap_or(""),
+                    &self.tts_config.aniwaffle_model,
+                    cfg.aniwaffle_voice.as_deref().unwrap_or(""),
+                    &self.lang,
+                ) {
+                    Ok(adapter) => self.provider.aniwaffle = Some(Arc::new(adapter)),
+                    Err(e) => {
+                        tracing::warn!("Aniwaffle 初始化失败: {e}");
+                        self.provider.disable();
+                    },
+                }
+            },
             "indextts2" => {
                 // IndexTTS 2.5 起官方支持中/英/日/西班牙/阿拉伯语，
                 // 不再对日语等语言做中文兜底，lang 直接透传给服务端。
@@ -614,8 +629,8 @@ impl VoiceMaker {
             let Some(text) = segment_text_for_lang(&self.lang, seg).map(str::to_owned) else {
                 continue;
             };
-            // 将情绪分类器的预测标签传给 TTS 适配器（IndexTTS2 与 Fish S2
-            // 会消费 emo，其余适配器忽略该参数）。
+            // 将情绪分类器的预测标签传给 TTS 适配器（IndexTTS2、Fish S2 与
+            // Aniwaffle 会消费 emo，其余适配器忽略该参数）。
             let emo = seg.predicted.clone();
 
             // 只取 file_stem：已有 uuid 部分保留，扩展名交给 provider 按落盘格式决定。

@@ -873,7 +873,7 @@ fn parse_segments(deps: &SentenceDeps, sentence: &str) -> Vec<EmotionSegment> {
 /// 返回当前 TTS 需要的目标翻译语言。
 fn tts_translation_language(tts_type: &str, voice_lang: &str) -> Option<&'static str> {
     match (tts_type, voice_lang) {
-        ("gsv" | "opentts" | "sbv2" | "fishs2", "en") => Some("en"),
+        ("gsv" | "opentts" | "sbv2" | "fishs2" | "aniwaffle", "en") => Some("en"),
         ("indextts2", "en") => Some("en"),
         ("indextts2", "es") => Some("es"),
         ("indextts2", "ar") => Some("ar"),

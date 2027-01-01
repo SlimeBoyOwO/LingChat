@@ -48,6 +48,13 @@ pub struct TtsConfig {
     #[serde(default = "default_fish_s2_voice")]
     pub fish_s2_voice: String,
 
+    /// Aniwaffle API 密钥
+    #[serde(default)]
+    pub aniwaffle_api_key: Option<String>,
+    /// Aniwaffle 模型
+    #[serde(default = "default_aniwaffle_model")]
+    pub aniwaffle_model: String,
+
     /// OpenTTS API 地址
     #[serde(default = "default_opentts_url")]
     pub opentts_api_url: String,
@@ -117,6 +124,9 @@ pub fn default_fish_s2_url() -> String {
 pub fn default_fish_s2_voice() -> String {
     "paimeng".into()
 }
+pub fn default_aniwaffle_model() -> String {
+    "waffle:0.1-flash-preview".into()
+}
 pub fn default_opentts_url() -> String {
     "https://api.siliconflow.cn/v1".into()
 }
@@ -148,6 +158,8 @@ impl Default for TtsConfig {
             indextts_api_url: default_indextts_url(),
             fish_s2_api_url: default_fish_s2_url(),
             fish_s2_voice: default_fish_s2_voice(),
+            aniwaffle_api_key: None,
+            aniwaffle_model: default_aniwaffle_model(),
             opentts_api_url: default_opentts_url(),
             opentts_api_key: None,
             opentts_model: default_opentts_model(),
@@ -210,6 +222,11 @@ impl TtsConfig {
             indextts_api_url: get_string(keys::INDEXTTS_API_URL, &default_indextts_url()),
             fish_s2_api_url: get_string(keys::FISH_S2_API_URL, &default_fish_s2_url()),
             fish_s2_voice: get_string(keys::FISH_S2_VOICE, &default_fish_s2_voice()),
+            aniwaffle_api_key: {
+                let s = get_string(keys::ANIWAFFLE_API_KEY, "");
+                if s.is_empty() { None } else { Some(s) }
+            },
+            aniwaffle_model: get_string(keys::ANIWAFFLE_MODEL, &default_aniwaffle_model()),
             opentts_api_url: get_string(keys::OPENTTS_API_URL, &default_opentts_url()),
             opentts_api_key: {
                 let s = get_string(keys::OPENTTS_API_KEY, "");

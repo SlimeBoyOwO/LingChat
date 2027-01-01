@@ -398,6 +398,8 @@ export default {
         indextts_api_url: "IndexTTS2 API アドレス",
         fish_s2_api_url: "Fish S2 API アドレス",
         fish_s2_voice: "Fish S2 デフォルト音色 ID",
+        aniwaffle_api_key: "Aniwaffle API キー",
+        aniwaffle_model: "Aniwaffle モデル",
         opentts_api_url: "OpenTTS API アドレス（SiliconFlow）",
         opentts_api_key: "OpenTTS API キー",
         opentts_model: "OpenTTS モデル名",
@@ -607,6 +609,9 @@ export default {
       openttsVoiceLabel: "OpenTTS 音色 ID",
       fishS2: "Fish S2（ローカル API）",
       fishS2Voice: "Fish S2 音色 ID",
+      aniwaffleVoice: "Aniwaffle 音色",
+      aniwaffleVoiceHint:
+        "Kohana、Miharu、Shiho または音色 ID を入力します。空欄の場合は Kohana です。音声言語は日本語か英語を選び、API キーは詳細設定に入力してください（再起動後に有効になります）。",
       voiceCloneTts: "音声クローンTTS",
       cosyVoiceVoice: "クラウド音声",
       noCloudVoice: "クラウド音声がありません。設定ページで登録してください",

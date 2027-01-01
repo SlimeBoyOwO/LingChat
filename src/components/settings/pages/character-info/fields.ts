@@ -168,6 +168,7 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
           { label: "sbv2api", value: "sbv2api" },
           { label: "gsv", value: "gsv" },
           { label: "aivis", value: "aivis" },
+          { label: "aniwaffle", value: "aniwaffle" },
           { label: "opentts", value: "opentts" },
           { label: t("settings.characterInfo.fields.fishS2"), value: "fishs2" },
           { label: t("settings.characterInfo.fields.localSbv2Api"), value: "localsbv2api" },
@@ -182,14 +183,25 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
         type: "select",
         options: [
           // 顺序:中、英、日、德、法、俄、韩、葡(用户指定);es/ar 仅 indextts2 可见
-          { label: t("settings.characterInfo.voiceLangOptions.zh"), value: "zh" },
+          {
+            label: t("settings.characterInfo.voiceLangOptions.zh"),
+            value: "zh",
+            visibleIf: (s) => s.tts_type !== "aniwaffle",
+          },
           {
             label: t("settings.characterInfo.voiceLangOptions.en"),
             value: "en",
             visibleIf: (s) =>
-              ["gsv", "opentts", "sbv2", "sbv2api", "indextts2", "fishs2", "cosyvoice"].includes(
-                s.tts_type,
-              ),
+              [
+                "gsv",
+                "opentts",
+                "sbv2",
+                "sbv2api",
+                "indextts2",
+                "fishs2",
+                "cosyvoice",
+                "aniwaffle",
+              ].includes(s.tts_type),
           },
           { label: t("settings.characterInfo.voiceLangOptions.ja"), value: "ja" },
           {
@@ -356,6 +368,16 @@ export function buildSchemas(ctx: SchemaContext): Record<string, FieldSchema[]> 
         isVoiceModel: true,
         placeholder: t("settings.characterInfo.placeholders.fishS2Voice"),
         visibleIf: (s) => s.tts_type === "fishs2",
+      },
+
+      {
+        key: "aniwaffle_voice",
+        label: t("settings.characterInfo.fields.aniwaffleVoice"),
+        type: "text",
+        isVoiceModel: true,
+        placeholder: "Kohana",
+        hint: t("settings.characterInfo.fields.aniwaffleVoiceHint"),
+        visibleIf: (s) => s.tts_type === "aniwaffle",
       },
 
       // --- 云端语音克隆 (cosyvoice) ---
