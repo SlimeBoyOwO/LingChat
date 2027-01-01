@@ -1,0 +1,18 @@
+id = "specstream"
+name = "SpecStream 搜索"
+description = "基于 SpecStream 的联网搜索（需 API Key）"
+version = "0.1.0"
+author = "LingChat"
+
+# api_key 不走设置页表单，改用环境变量（与 tavily 插件一致）。
+# 宿主仅把这些环境变量注入 ctx.env(name)，插件读不到其他环境变量。
+[[env]]
+key = "SPECSTREAM_API_KEY"
+label = "SpecStream API Key（来自环境变量）"
+
+[[tools]]
+name = "specstream_search"
+description = "联网搜索，返回相关网页摘要与链接"
+timeout_ms = 30000
+parameters = '{ "type":"object", "properties":{ "query":{"type":"string"}, "max_results":{"type":"integer","default":5} }, "required":["query"] }'
+script = "specstream.py"
