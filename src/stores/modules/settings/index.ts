@@ -87,6 +87,8 @@ export const DEFAULT_SETTINGS = {
     scale: 1, // 桌宠缩放比例
     live2dFps: 30, // Live2D 渲染帧率上限（0 = 不限制）；桌宠窗口小，30 帧足够且显著降 CPU
     live2dClickJelly: true, // Live2D 待机点击是否播放果冻回弹（模型自带触摸动作，可与回弹叠加）
+    accentColor: "", // 桌宠主题色（#rrggbb，为空 = 跟随主界面主题色）
+    panelAlpha: 0.84, // 桌宠背景浓度（0.25-1）：面板与设置窗玻璃底的底色不透明度，通知气泡不受影响
   },
   // 剧本编辑器快捷键（默认不含 Command 键；可在编辑器快捷键面板自定义）
   shortcuts: DEFAULT_SHORTCUTS,
@@ -164,6 +166,10 @@ export interface PetSettings {
   live2dFps: number;
   /** Live2D 待机点击是否播放果冻回弹 */
   live2dClickJelly: boolean;
+  /** 桌宠主题色 #rrggbb，空串表示跟随主界面 */
+  accentColor: string;
+  /** 桌宠背景浓度（0.25-1），默认 0.84 */
+  panelAlpha: number;
 }
 
 export interface SettingsState {
@@ -465,6 +471,22 @@ export const useSettingsStore = defineStore("settings", {
         this.pet = { ...DEFAULT_SETTINGS.pet };
       }
       this.pet.live2dClickJelly = enabled;
+    },
+
+    // 设置桌宠主题色（空串 = 跟随主界面）
+    setPetAccentColor(color: string) {
+      if (!this.pet) {
+        this.pet = { ...DEFAULT_SETTINGS.pet };
+      }
+      this.pet.accentColor = color;
+    },
+
+    // 设置桌宠背景浓度（0.25-1）
+    setPetPanelAlpha(alpha: number) {
+      if (!this.pet) {
+        this.pet = { ...DEFAULT_SETTINGS.pet };
+      }
+      this.pet.panelAlpha = alpha;
     },
   },
 

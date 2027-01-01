@@ -15,10 +15,15 @@ export default {
   petTab: {
     title: "Desktop Pet Size",
     desc: "Adjust the scale of the assistant body, input box, and chat bubble",
-    modeNormal: "Companion Mode",
-    modeNormalDesc: "Just your regular desktop pet companion mode~",
-    modeGame: "Game Mode",
-    modeGameDesc: "Lets them sense more of what's on your screen",
+    accentTitle: "Pet Theme Color",
+    accentDesc:
+      "Accent for the pet panel, avatar ring and settings highlights. Follow the main window to keep them in sync.",
+    accentFollow: "Follow main",
+    accentCustom: "Custom color",
+    panelAlphaTitle: "Background Opacity",
+    panelAlphaDesc:
+      "How solid the pet panel, avatar glass base and settings window read through; notifications keep their own opacity.",
+    panelAlphaReset: "Reset opacity",
     scaleTitle: "Desktop Pet Size",
     scaleReset: "Reset to Default Size",
     particleTitle: "Background Particle Effects (smoother with none)",

@@ -1,38 +1,29 @@
 <template>
   <article class="flex h-full w-full flex-col">
-    <!-- 完美保留你原有的 Header 风格 -->
     <header
-      class="mb-6 flex shrink-0 items-end justify-between border-b-2 pb-2 transition-colors"
+      class="mb-3 shrink-0 border-b pb-2 transition-colors"
       :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
     >
-      <div>
-        <h2
-          class="mb-1 text-xl font-black tracking-wide transition-colors"
-          :class="isDarkMode ? 'text-slate-100' : 'text-slate-800'"
-        >
-          {{ $t("pet.window.title") }}
-        </h2>
-        <p
-          class="text-xs font-medium transition-colors"
-          :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
-        >
-          {{ $t("pet.window.desc") }}
-        </p>
-      </div>
-      <span
-        class="font-mono text-4xl font-bold uppercase italic transition-colors select-none"
-        :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
+      <h2
+        class="mb-0.5 text-[15px] font-bold tracking-wide transition-colors"
+        :class="isDarkMode ? 'text-slate-100' : 'text-slate-800'"
       >
-        SET
-      </span>
+        {{ $t("pet.window.title") }}
+      </h2>
+      <p
+        class="text-xs leading-snug font-medium transition-colors"
+        :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+      >
+        {{ $t("pet.window.desc") }}
+      </p>
     </header>
 
-    <div class="proactive-settings flex flex-1 flex-col gap-3 pb-4" :class="{ dark: isDarkMode }">
+    <div class="proactive-settings flex flex-1 flex-col gap-2.5 pb-1" :class="{ dark: isDarkMode }">
       <!-- 每个设置项一张玻璃卡片，浅色玻璃下覆写通用设置项的深色文字与输入框 -->
       <div
         v-for="setting in settings"
         :key="setting.key"
-        class="setting-card rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+        class="setting-card flex flex-col gap-1 rounded-xl border p-3.5 text-xs shadow-sm backdrop-blur-sm transition-colors duration-300"
         :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
       >
         <SettingItem
@@ -44,21 +35,21 @@
 
       <!-- 保存操作栏 -->
       <div
-        class="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-xs shadow-sm backdrop-blur-sm transition-colors duration-300"
         :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/60'"
       >
-        <div class="flex flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-0.5">
           <span class="font-mono text-[10px] font-bold tracking-wider text-indigo-400">
             ACTION LOGIC
           </span>
           <h3
-            class="text-[15px] font-bold transition-colors"
+            class="text-[13px] font-semibold transition-colors"
             :class="isDarkMode ? 'text-slate-200' : 'text-slate-700'"
           >
             {{ $t("pet.window.applyTitle") }}
           </h3>
           <p
-            class="text-xs transition-colors"
+            class="text-xs leading-snug transition-colors"
             :style="saveStatus.message ? { color: saveStatus.color } : {}"
             :class="!saveStatus.message ? (isDarkMode ? 'text-slate-400' : 'text-slate-500') : ''"
           >
@@ -69,9 +60,9 @@
         <!-- 将原有的圆形 Anchor 换成同样风格的 Save 按钮 -->
         <button
           @click="saveSettings"
-          class="flex h-11 cursor-pointer items-center justify-center rounded-full border border-sky-300/70 bg-sky-500/90 px-6 text-sm font-bold text-white shadow-sm transition-all hover:bg-sky-400 hover:shadow-md active:scale-95"
+          class="flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-(--accent-color) px-4 text-[12px] font-bold text-(--accent-on) shadow-sm transition-all hover:shadow-md hover:brightness-110 active:scale-95"
         >
-          <Save class="mr-2 h-5 w-5" />
+          <Save class="mr-1.5 size-4" />
           {{ $t("pet.window.save") }}
         </button>
       </div>
@@ -161,6 +152,11 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 通用设置项的开关行自带上下留白，窄窗里按卡片节奏收紧 */
+.setting-card :deep(> div.align-baseline) {
+  padding-block: 2px;
+}
+
 /* 浅色玻璃卡片下覆写通用设置项的深色文字与输入框配色 */
 .proactive-settings:not(.dark) .setting-card :deep(label) {
   color: #334155;

@@ -35,7 +35,7 @@
             <span v-if="subtitle" class="h-[0.9em] w-px shrink-0 bg-white/15"></span>
             <span
               v-if="subtitle"
-              class="truncate text-[calc(11px*var(--pet-ui-scale,1))] font-medium text-[#7cc0ff]"
+              class="truncate text-[calc(11px*var(--pet-ui-scale,1))] font-medium text-(--accent-color)"
               >{{ subtitle }}</span
             >
             <span v-if="emotion" class="h-[0.9em] w-px shrink-0 bg-white/15"></span>
@@ -336,15 +336,21 @@ defineExpose({ isTyping, finishTyping, focusInput, getBoxRect });
 </script>
 
 <style scoped>
-/* 面板底色：基色平铺，上下不再有明暗差；想更透就调低 --panel-alpha */
+/* 面板底色：基色平铺，上下不再有明暗差；浓度由桌宠设置的背景透明度驱动，
+   缺省 0.84（桌宠窗是透明置顶窗，backdrop-filter 采不到桌面，靠底色不透明度压住背景）。
+   顶部高光与内描边取主题色，深靛基色不变 */
 .pet-chat-bg {
-  --panel-alpha: 0.84;
+  --panel-alpha: var(--pet-panel-alpha, 0.84);
   background:
-    linear-gradient(180deg, rgba(133, 190, 255, 0.07), rgba(133, 190, 255, 0) 62%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent-color) 9%, transparent),
+      transparent 62%
+    ),
     rgba(15, 28, 51, var(--panel-alpha));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 0 0 1px rgba(133, 190, 255, 0.16);
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 28%, transparent);
 }
 
 /* 投影跟随面板圆角轮廓；变换锚点定在上沿，也就是头像底部 */
@@ -378,14 +384,14 @@ defineExpose({ isTyping, finishTyping, focusInput, getBoxRect });
   scrollbar-gutter: stable;
   padding-bottom: 0.4em;
   scrollbar-width: thin;
-  scrollbar-color: rgba(56, 189, 248, 0.4) transparent;
+  scrollbar-color: color-mix(in srgb, var(--accent-color) 45%, transparent) transparent;
 }
 .pet-dialog-scroll::-webkit-scrollbar {
   width: 4px;
 }
 .pet-dialog-scroll::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.4);
+  background: color-mix(in srgb, var(--accent-color) 45%, transparent);
 }
 .pet-dialog-scroll::-webkit-scrollbar-track {
   background: transparent;

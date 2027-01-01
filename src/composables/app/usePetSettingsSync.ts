@@ -52,6 +52,19 @@ export function usePetSettingsSync(o: PetSettingsSyncOptions = {}) {
     .then((unlisten) => unlisteners.push(unlisten));
 
   void appWindow
+    .listen<{ color: string }>("pet-accent-changed", (event) => {
+      settingsStore.setPetAccentColor(String(event.payload?.color ?? ""));
+    })
+    .then((unlisten) => unlisteners.push(unlisten));
+
+  void appWindow
+    .listen<{ alpha: number }>("pet-panel-alpha-changed", (event) => {
+      const next = Number(event.payload?.alpha);
+      if (Number.isFinite(next)) settingsStore.setPetPanelAlpha(next);
+    })
+    .then((unlisten) => unlisteners.push(unlisten));
+
+  void appWindow
     .listen<{ effect: string }>("background-effect-changed", (event) => {
       if (event.payload?.effect) uiStore.setBackgroundEffect(event.payload.effect);
     })

@@ -255,6 +255,8 @@ const px = (base: number) => `${Math.round(base * scale.value)}px`;
 
 const appStyleVars = computed(() => ({
   "--pet-ui-scale": scale.value.toString(),
+  // 面板与头像框玻璃底的浓度，见 PetChatBox / GameRoleAvatar
+  "--pet-panel-alpha": String(settingsStore.pet?.panelAlpha ?? 0.84),
   "--app-width": px(WINDOW_WIDTH_BASE),
   "--avatar-size": px(AVATAR_BAND_BASE),
   "--notify-h": px(NOTIFICATION_MAX_BASE),

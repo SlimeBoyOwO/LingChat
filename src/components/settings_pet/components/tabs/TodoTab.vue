@@ -1,27 +1,25 @@
 <template>
   <div class="flex h-full w-full flex-col">
-    <!-- 主容器：完美保留原有的 Article 结构 -->
     <article class="flex h-full w-full flex-col">
-      <!-- 头部区域复刻 -->
       <header
-        class="mb-6 flex shrink-0 flex-wrap items-end justify-between gap-2 border-b-2 pb-2 transition-colors"
+        class="mb-3 flex shrink-0 flex-wrap items-center gap-2 border-b pb-2 transition-colors"
         :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
       >
-        <div>
-          <div class="mb-1 flex items-center gap-3">
+        <div class="min-w-0">
+          <div class="mb-0.5 flex items-center gap-2">
             <!-- 在详情页时提供返回按钮 -->
             <button
               v-if="activePage === 'todo_detail'"
               @click="activePage = 'todo_groups'"
-              class="rounded-md p-1 transition-colors hover:bg-slate-500/20"
+              class="shrink-0 rounded-md p-1 transition-colors hover:bg-slate-500/20"
               :class="isDarkMode ? 'text-slate-300' : 'text-slate-600'"
               :title="$t('pet.todo.backToGroups')"
             >
-              <ArrowLeft class="h-5 w-5" />
+              <ArrowLeft class="size-4" />
             </button>
 
             <h2
-              class="text-xl font-black tracking-wide transition-colors"
+              class="truncate text-[15px] font-bold tracking-wide transition-colors"
               :class="isDarkMode ? 'text-slate-100' : 'text-slate-800'"
             >
               {{
@@ -30,7 +28,7 @@
             </h2>
           </div>
           <p
-            class="text-xs font-medium transition-colors"
+            class="text-xs leading-snug font-medium transition-colors"
             :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
           >
             {{
@@ -40,35 +38,28 @@
         </div>
         <button
           @click="handleCreate"
-          class="ml-auto flex cursor-pointer items-center gap-1 rounded-lg border px-4 py-2.5 text-xs font-bold transition-all active:scale-95"
+          class="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition-all active:scale-95"
           :class="
             isDarkMode
-              ? 'border-sky-400/30 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
-              : 'border-sky-300/70 bg-sky-100/70 text-sky-600 hover:bg-sky-200/70'
+              ? 'border-(--accent-color)/35 bg-(--accent-color)/15 text-(--accent-color) hover:bg-(--accent-color)/25'
+              : 'border-(--accent-color)/50 bg-(--accent-color)/12 text-(--accent-color) hover:bg-(--accent-color)/20'
           "
         >
-          <Cross class="h-3.5 w-3.5" />
+          <Cross class="size-3.5" />
           <span>{{ $t("pet.todo.create") }}</span>
         </button>
-        <span
-          class="font-mono text-4xl font-bold uppercase italic transition-colors select-none"
-          :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
-        >
-          {{ activePage === "todo_groups" ? "ALL" : "LIST" }}
-        </span>
       </header>
 
       <!-- 滚动内容区 -->
-      <div class="flex-1 space-y-8 overflow-y-auto pr-1 pb-4">
+      <div class="flex-1 space-y-5 overflow-y-auto pr-1 pb-1">
         <!-- ================= 视图 1：任务分组总览 ================= -->
-        <div v-if="activePage === 'todo_groups'" class="space-y-8">
-          <!-- 分组卡片栅格 (完美复刻原闲置状态卡片) -->
-          <div class="grid grid-cols-1 gap-4">
+        <div v-if="activePage === 'todo_groups'" class="space-y-5">
+          <div class="grid grid-cols-1 gap-2.5">
             <div
               v-for="(group, id) in todoGroups"
               :key="'group-' + id"
               @click="selectTodoGroup(id as string)"
-              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border p-5 shadow-sm transition-colors duration-300"
+              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border p-3.5 shadow-sm transition-colors duration-300"
               :class="
                 isDarkMode
                   ? 'border-sky-400/20 bg-slate-900/40 hover:border-sky-400/60'
@@ -77,7 +68,7 @@
             >
               <!-- 左侧强调线 -->
               <div
-                class="absolute top-0 left-0 h-full w-1 transition-colors duration-300"
+                class="absolute top-0 left-0 h-full w-[3px] transition-colors duration-300"
                 :class="
                   isDarkMode
                     ? 'bg-sky-700 group-hover:bg-sky-400'
@@ -88,15 +79,15 @@
               <!-- 删除按钮 (悬浮显示) -->
               <button
                 @click.stop="removeTodoGroup(id as string)"
-                class="absolute top-3 right-3 rounded-md p-1 text-slate-400 opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500"
+                class="absolute top-2.5 right-2.5 rounded-md p-1 text-slate-400 opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500"
               >
-                <Trash2 class="h-4 w-4" />
+                <Trash2 class="size-4" />
               </button>
 
-              <div class="flex h-full flex-col gap-1 pl-2">
-                <div class="mb-2 flex items-center gap-1.5">
+              <div class="flex h-full flex-col gap-0.5 pl-2">
+                <div class="flex items-center gap-1.5">
                   <Folder
-                    class="h-4 w-4 transition-colors"
+                    class="size-3.5 transition-colors"
                     :class="isDarkMode ? 'text-sky-500' : 'text-sky-600'"
                   />
                   <span
@@ -107,13 +98,13 @@
                   </span>
                 </div>
                 <h3
-                  class="truncate pr-6 text-[15px] font-bold transition-colors"
+                  class="truncate pr-6 text-[13px] font-semibold transition-colors"
                   :class="isDarkMode ? 'text-slate-200' : 'text-slate-700'"
                 >
                   {{ group.title }}
                 </h3>
                 <p
-                  class="mt-1 mt-auto font-mono text-xs leading-relaxed transition-colors"
+                  class="mt-auto text-[11px] leading-relaxed transition-colors"
                   :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
                 >
                   {{ $t("pet.todo.taskCount", { count: group.todos.length }) }}
@@ -123,14 +114,14 @@
           </div>
 
           <!-- 全局进行中任务列表 -->
-          <div class="space-y-3">
+          <div class="space-y-2">
             <div
-              class="flex items-center gap-2 border-b pb-2"
+              class="flex items-center gap-1.5 border-b pb-1.5"
               :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-200/70'"
             >
-              <Zap class="h-4 w-4 text-sky-500" />
+              <Zap class="size-3.5 text-(--accent-color)" />
               <h3
-                class="font-mono text-xs font-bold tracking-widest uppercase"
+                class="font-mono text-[10px] font-bold tracking-widest uppercase"
                 :class="isDarkMode ? 'text-slate-300' : 'text-slate-600'"
               >
                 {{ $t("pet.todo.globalPending") }}
@@ -139,7 +130,7 @@
 
             <div
               v-if="globalPendingTodos.length === 0"
-              class="py-8 text-center text-xs font-medium"
+              class="py-6 text-center text-xs font-medium"
               :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
             >
               {{ $t("pet.todo.noPending") }}
@@ -150,33 +141,35 @@
               v-for="todo in globalPendingTodos"
               :key="'global-' + todo.id"
               @click="openEdit(todo)"
-              class="relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-4 shadow-sm transition-colors duration-300"
+              class="relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-3 shadow-sm transition-colors duration-300"
               :class="
                 isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/55'
               "
             >
               <!-- 优先级左侧强调线 -->
-              <div class="absolute top-0 left-0 h-full w-1 bg-sky-400 opacity-80"></div>
+              <div
+                class="absolute top-0 left-0 h-full w-[3px] bg-(--accent-color) opacity-80"
+              ></div>
 
-              <div class="flex min-w-0 flex-1 items-center gap-4 pl-2">
+              <div class="flex min-w-0 flex-1 items-center gap-3 pl-2">
                 <button
                   @click.stop="completeTodo(todo)"
-                  class="group flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-all"
+                  class="group flex size-[18px] shrink-0 items-center justify-center rounded border-2 transition-all"
                   :class="
                     isDarkMode
-                      ? 'border-slate-500 hover:border-sky-400'
-                      : 'border-slate-300 hover:border-sky-500'
+                      ? 'border-slate-500 hover:border-(--accent-color)'
+                      : 'border-slate-300 hover:border-(--accent-color)'
                   "
                 >
                   <Check
-                    class="h-3 w-3 text-sky-500 opacity-0 transition-opacity group-hover:opacity-100"
+                    class="size-3 text-(--accent-color) opacity-0 transition-opacity group-hover:opacity-100"
                   />
                 </button>
 
-                <div class="flex min-w-0 flex-1 flex-col">
-                  <div class="mb-1 flex items-center gap-2">
+                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div class="flex items-center gap-1.5">
                     <span
-                      class="rounded px-1.5 py-0.5 font-mono text-[9px] font-bold"
+                      class="max-w-[45%] truncate rounded px-1.5 py-px font-mono text-[10px] font-bold"
                       :class="isDarkMode ? 'bg-slate-700 text-sky-400' : 'bg-sky-100 text-sky-600'"
                     >
                       {{ todo.groupTitle }}
@@ -185,10 +178,10 @@
                       <Star
                         v-for="s in 5"
                         :key="'star-global-' + todo.id + '-' + s"
-                        class="h-2.5 w-2.5"
+                        class="size-2.5"
                         :class="
                           s <= todo.priority
-                            ? 'fill-sky-400 text-sky-400'
+                            ? 'fill-(--accent-color) text-(--accent-color)'
                             : isDarkMode
                               ? 'text-slate-600'
                               : 'text-slate-300'
@@ -197,19 +190,19 @@
                     </div>
                   </div>
                   <p
-                    class="truncate text-[13px] font-bold"
+                    class="truncate text-[13px] leading-snug font-medium"
                     :class="isDarkMode ? 'text-slate-200' : 'text-slate-700'"
                   >
                     {{ todo.text }}
                   </p>
                   <div
                     v-if="todo.deadline"
-                    class="mt-1 flex items-center gap-1 font-mono text-[10px] font-bold"
-                    :class="isOverdue(todo) ? 'text-red-400' : 'text-sky-500'"
+                    class="flex items-center gap-1 font-mono text-[10px] font-bold"
+                    :class="isOverdue(todo) ? 'text-red-400' : 'text-(--accent-color)'"
                   >
-                    <CalendarClock class="h-3 w-3" />
+                    <CalendarClock class="size-3" />
                     <span>{{ formatDeadline(todo.deadline) }}</span>
-                    <BellRing v-if="todo.remindBeforeMinutes" class="h-3 w-3" />
+                    <BellRing v-if="todo.remindBeforeMinutes" class="size-3" />
                   </div>
                 </div>
               </div>
@@ -217,35 +210,35 @@
           </div>
 
           <!-- 已完成历史 -->
-          <div v-if="globalCompletedTodos.length > 0" class="space-y-3 pt-4">
+          <div v-if="globalCompletedTodos.length > 0" class="space-y-2 pt-1">
             <button
               @click="showCompleted = !showCompleted"
-              class="flex items-center gap-2 px-1 transition-colors"
+              class="flex items-center gap-1.5 px-1 transition-colors"
               :class="
                 isDarkMode
                   ? 'text-slate-400 hover:text-sky-400'
                   : 'text-slate-500 hover:text-sky-600'
               "
             >
-              <component :is="showCompleted ? ChevronDown : ChevronRight" class="h-4 w-4" />
+              <component :is="showCompleted ? ChevronDown : ChevronRight" class="size-3.5" />
               <span class="font-mono text-[10px] font-bold tracking-widest uppercase">
                 {{ $t("pet.todo.completedHistory", { count: globalCompletedTodos.length }) }}
               </span>
             </button>
 
-            <div v-if="showCompleted" class="space-y-2 pl-2">
+            <div v-if="showCompleted" class="space-y-1.5 pl-1.5">
               <div
                 v-for="todo in globalCompletedTodos"
                 :key="'done-' + todo.id"
-                class="flex items-center justify-between rounded-lg border p-3 opacity-60 transition-opacity hover:opacity-100"
+                class="flex items-center justify-between rounded-lg border p-2.5 opacity-60 transition-opacity hover:opacity-100"
                 :class="
                   isDarkMode ? 'border-sky-400/15 bg-slate-900/30' : 'border-sky-200/60 bg-white/40'
                 "
               >
-                <div class="flex min-w-0 flex-1 items-center gap-3 pl-1">
-                  <CheckCircle class="h-4 w-4 shrink-0 text-emerald-500" />
+                <div class="flex min-w-0 flex-1 items-center gap-2.5 pl-0.5">
+                  <CheckCircle class="size-3.5 shrink-0 text-emerald-500" />
                   <span
-                    class="rounded border px-1 font-mono text-[9px]"
+                    class="max-w-[28%] truncate rounded border px-1 font-mono text-[10px]"
                     :class="
                       isDarkMode
                         ? 'border-slate-600 text-slate-400'
@@ -278,21 +271,21 @@
         </div>
 
         <!-- ================= 视图 2：特定任务组详情 ================= -->
-        <div v-if="activePage === 'todo_detail'" class="space-y-3">
+        <div v-if="activePage === 'todo_detail'" class="space-y-2">
           <div
             v-if="activeTodoGroup.todos.length === 0"
-            class="flex flex-col items-center justify-center py-20 text-center"
+            class="flex flex-col items-center justify-center py-14 text-center"
             :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
           >
-            <Inbox class="mb-4 h-12 w-12 opacity-50" />
-            <p class="text-sm font-medium">{{ $t("pet.todo.emptyGroup") }}</p>
+            <Inbox class="mb-3 size-10 opacity-50" />
+            <p class="text-xs font-medium">{{ $t("pet.todo.emptyGroup") }}</p>
           </div>
 
           <div
             v-for="(todo, idx) in activeTodoGroup.todos"
             :key="'detail-todo-' + todo.id"
             @click="openEdit(todo)"
-            class="group relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-4 shadow-sm transition-colors duration-300"
+            class="group relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border p-3 shadow-sm transition-colors duration-300"
             :class="[
               isDarkMode ? 'border-sky-400/20 bg-slate-900/50' : 'border-sky-200/70 bg-white/55',
               todo.completed ? 'opacity-50' : '',
@@ -300,29 +293,29 @@
           >
             <!-- 任务状态侧边线 -->
             <div
-              class="absolute top-0 left-0 h-full w-1"
-              :class="todo.completed ? 'bg-emerald-500' : 'bg-sky-400'"
+              class="absolute top-0 left-0 h-full w-[3px]"
+              :class="todo.completed ? 'bg-emerald-500' : 'bg-(--accent-color)'"
             ></div>
 
-            <div class="flex min-w-0 flex-1 items-center gap-4 pl-2">
+            <div class="flex min-w-0 flex-1 items-center gap-3 pl-2">
               <!-- 勾选框 -->
               <button
                 @click.stop="todo.completed ? undoComplete(todo) : completeTodo(todo)"
-                class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-all"
+                class="flex size-[18px] shrink-0 items-center justify-center rounded border-2 transition-all"
                 :class="
                   todo.completed
                     ? 'border-emerald-500 bg-emerald-500'
                     : isDarkMode
-                      ? 'border-slate-500 hover:border-sky-400'
-                      : 'border-slate-300 hover:border-sky-500'
+                      ? 'border-slate-500 hover:border-(--accent-color)'
+                      : 'border-slate-300 hover:border-(--accent-color)'
                 "
               >
-                <Check v-if="todo.completed" class="h-3 w-3 text-white" />
+                <Check v-if="todo.completed" class="size-3 text-white" />
               </button>
 
-              <div class="flex min-w-0 flex-1 flex-col">
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p
-                  class="truncate text-[14px] font-bold transition-all"
+                  class="truncate text-[13px] leading-snug font-medium transition-all"
                   :class="[
                     isDarkMode ? 'text-slate-200' : 'text-slate-700',
                     todo.completed ? 'text-slate-500 line-through' : '',
@@ -330,28 +323,30 @@
                 >
                   {{ todo.text }}
                 </p>
-                <div class="mt-1 flex items-center">
-                  <Star
-                    v-for="s in 5"
-                    :key="'star-detail-' + todo.id + '-' + s"
-                    class="h-2.5 w-2.5"
-                    :class="
-                      s <= todo.priority
-                        ? 'fill-sky-400 text-sky-400'
-                        : isDarkMode
-                          ? 'text-slate-600'
-                          : 'text-slate-300'
-                    "
-                  />
-                </div>
-                <div
-                  v-if="todo.deadline"
-                  class="mt-1 flex items-center gap-1 font-mono text-[10px] font-bold"
-                  :class="isOverdue(todo) ? 'text-red-400' : 'text-sky-500'"
-                >
-                  <CalendarClock class="h-3 w-3" />
-                  <span>{{ formatDeadline(todo.deadline) }}</span>
-                  <BellRing v-if="todo.remindBeforeMinutes" class="h-3 w-3" />
+                <div class="flex items-center gap-2">
+                  <div class="flex">
+                    <Star
+                      v-for="s in 5"
+                      :key="'star-detail-' + todo.id + '-' + s"
+                      class="size-2.5"
+                      :class="
+                        s <= todo.priority
+                          ? 'fill-(--accent-color) text-(--accent-color)'
+                          : isDarkMode
+                            ? 'text-slate-600'
+                            : 'text-slate-300'
+                      "
+                    />
+                  </div>
+                  <span
+                    v-if="todo.deadline"
+                    class="flex items-center gap-1 font-mono text-[10px] font-bold"
+                    :class="isOverdue(todo) ? 'text-red-400' : 'text-(--accent-color)'"
+                  >
+                    <CalendarClock class="size-3" />
+                    <span>{{ formatDeadline(todo.deadline) }}</span>
+                    <BellRing v-if="todo.remindBeforeMinutes" class="size-3" />
+                  </span>
                 </div>
               </div>
             </div>
@@ -359,9 +354,9 @@
             <!-- 删除按钮 -->
             <button
               @click.stop="removeItem(idx)"
-              class="ml-2 rounded-md p-2 text-slate-400 opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500"
+              class="ml-1.5 shrink-0 rounded-md p-1.5 text-slate-400 opacity-0 transition-all group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500"
             >
-              <Trash2 class="h-4 w-4" />
+              <Trash2 class="size-4" />
             </button>
           </div>
         </div>
@@ -378,9 +373,9 @@
       @confirm="confirmCreate"
     >
       <template v-if="modalMode === 'group'">
-        <div class="space-y-2">
+        <div class="space-y-1.5">
           <label
-            class="font-mono text-xs font-bold tracking-wider"
+            class="font-mono text-[10px] font-bold tracking-wider"
             :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
             >GROUP NAME</label
           >
@@ -393,10 +388,10 @@
       </template>
 
       <template v-else>
-        <div class="space-y-4">
-          <div class="space-y-2">
+        <div class="space-y-3">
+          <div class="space-y-1.5">
             <label
-              class="font-mono text-xs font-bold tracking-wider"
+              class="font-mono text-[10px] font-bold tracking-wider"
               :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
               >TASK CONTENT</label
             >
@@ -407,13 +402,13 @@
             />
           </div>
 
-          <div class="stage-card flex items-center gap-3 p-3">
+          <div class="stage-card flex items-center gap-2.5 p-2.5">
             <span
               class="font-mono text-[10px] font-bold tracking-wider uppercase"
               :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
               >{{ $t("pet.todo.priority") }}</span
             >
-            <div class="ml-auto flex items-center gap-1">
+            <div class="ml-auto flex items-center gap-0.5">
               <button
                 v-for="s in 5"
                 :key="'prio-' + s"
@@ -421,10 +416,10 @@
                 class="transform transition-transform focus:outline-none active:scale-125"
               >
                 <Star
-                  class="h-5 w-5"
+                  class="size-[18px]"
                   :class="
                     s <= formData.priority
-                      ? 'fill-sky-400 text-sky-400'
+                      ? 'fill-(--accent-color) text-(--accent-color)'
                       : isDarkMode
                         ? 'text-slate-600'
                         : 'text-slate-300'
@@ -435,9 +430,9 @@
           </div>
 
           <!-- 截止时间（可选） -->
-          <div class="stage-card flex items-center gap-3 p-3">
+          <div class="stage-card flex items-center gap-2.5 p-2.5">
             <CalendarClock
-              class="h-4 w-4 shrink-0"
+              class="size-4 shrink-0"
               :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
             />
             <input
@@ -451,14 +446,14 @@
               @click="formData.deadline = ''"
               class="shrink-0 text-slate-400 hover:text-red-400"
             >
-              <Cross class="h-4 w-4" />
+              <Cross class="size-4" />
             </button>
           </div>
 
           <!-- 提前提醒（可选，依赖截止时间） -->
-          <div class="stage-card flex items-center gap-3 p-3">
+          <div class="stage-card flex items-center gap-2.5 p-2.5">
             <BellRing
-              class="h-4 w-4 shrink-0"
+              class="size-4 shrink-0"
               :class="
                 formData.deadline
                   ? isDarkMode

@@ -11,12 +11,13 @@
         class="pointer-events-none absolute top-1 -right-4 z-50 flex translate-x-4 flex-col items-start opacity-0 transition-all duration-400 ease-out group-[.is-hovered]:translate-x-0 group-[.is-hovered]:opacity-100"
       >
         <div
-          class="rounded-tl-md rounded-br-md bg-cyan-500 px-2 py-0.5 text-[10px] font-black tracking-wider text-white italic shadow-sm"
+          class="rounded-tl-md rounded-br-md bg-(--accent-color) px-2 py-0.5 text-[10px] font-black tracking-wider italic shadow-sm"
+          :style="{ color: 'var(--accent-on)' }"
         >
           {{ role.roleName }}
         </div>
         <div
-          class="pl-1 text-xs font-bold tracking-widest text-cyan-700 uppercase drop-shadow-sm dark:text-cyan-300"
+          class="pl-1 text-xs font-bold tracking-widest text-(--accent-color-end) uppercase drop-shadow-sm dark:text-(--accent-color)"
         >
           {{ role.roleSubTitle }}
         </div>
@@ -25,12 +26,12 @@
       <!-- 3. 常驻特效：现代科技感流光圆环（无框模式整组隐藏） -->
       <div
         v-if="!frameless"
-        class="animate-pulse-slow pointer-events-none absolute inset-3 rounded-full border-[1.5px] border-cyan-400/20"
+        class="animate-pulse-slow pointer-events-none absolute inset-3 rounded-full border-[1.5px] border-(--accent-color)/25"
       ></div>
       <!-- 流光扫边特效环 -->
       <div
         v-if="!frameless"
-        class="sweep-glow-ring pointer-events-none absolute -inset-1 rounded-full drop-shadow-[0_0_6px_rgba(34,211,238,0.4)]"
+        class="sweep-glow-ring pointer-events-none absolute -inset-1 rounded-full"
       ></div>
 
       <!-- 5. 核心头像框 -->
@@ -40,7 +41,7 @@
         :class="
           frameless
             ? ''
-            : 'rounded-full border-2 border-white/60 bg-white/10 shadow-[0_8px_32px_rgba(0,176,255,0.15)] backdrop-blur-md dark:border-white/20 dark:bg-black/10'
+            : 'avatar-frame-glass rounded-full border-2 border-white/60 shadow-[0_8px_32px_rgba(0,176,255,0.15)] backdrop-blur-md dark:border-white/20'
         "
         data-tauri-drag-region="false"
         @mousedown="startWindowDrag"
@@ -213,6 +214,18 @@ const handleAvatarClick = () => emit("avatar-click");
   --avatar-breath-scale: 1.005;
 }
 
+/* 头像框玻璃底：浓度跟随桌宠背景透明度（无框模式不套该类）。
+   0.12 为缺省 0.84 浓度下原本约 10% 的等效系数，深浅两套沿用同一条媒体查询 */
+.avatar-frame-glass {
+  background-color: rgb(255 255 255 / calc(var(--pet-panel-alpha, 0.84) * 0.12));
+}
+
+@media (prefers-color-scheme: dark) {
+  .avatar-frame-glass {
+    background-color: rgb(0 0 0 / calc(var(--pet-panel-alpha, 0.84) * 0.12));
+  }
+}
+
 /* 注意：这是给头像图片用的另一个呼吸动画，与共享 CSS 里的 @keyframes breathing 同名。
      Vue 的 scoped 样式会把 @keyframes 重命名，因此两者不会互相覆盖。 */
 .animate-breathing {
@@ -246,9 +259,10 @@ const handleAvatarClick = () => emit("avatar-click");
   background: conic-gradient(
     from 0deg,
     transparent 40%,
-    rgba(34, 211, 238, 0.1) 70%,
-    rgba(34, 211, 238, 0.8) 100%
+    color-mix(in srgb, var(--accent-color) 12%, transparent) 70%,
+    color-mix(in srgb, var(--accent-color) 85%, transparent) 100%
   );
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-color) 45%, transparent));
   -webkit-mask: radial-gradient(transparent 68%, #000 69%);
   mask: radial-gradient(transparent 68%, #000 69%);
   animation: spin 4s linear infinite;

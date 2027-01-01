@@ -4,8 +4,12 @@
  * 把设置里的主题色写到 <html> 的 --accent-color，同时派生渐变尾色 --accent-color-end
  * 与压在主题色上的文字色 --accent-on。留空时移除内联值，回到 variables.css 的默认青蓝。
  * 在 App.vue 中调用一次，各窗口各自应用。
+ *
+ * 桌宠窗与桌宠设置窗额外支持桌宠独立主题色（settings.pet.accentColor）：
+ * 非空时覆盖本窗口的 --accent-color，主窗口不受影响；留空即「跟随主界面」。
  */
 import { watch } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useSettingsStore } from "@/stores/modules/settings";
 
 /** 预设色板，第一项为默认色；end 为开关、滑块渐变的尾色 */
@@ -61,13 +65,20 @@ export function resolveAccent(color?: string) {
   return { color: color!, end: preset?.end ?? deriveEnd(rgb), on: deriveOn(rgb) };
 }
 
+/** 桌宠独立主题色只在这两个窗口生效：桌宠窗与桌宠设置窗（建窗处见 api::pet::open_pet_settings） */
+const PET_SCOPED_WINDOWS = new Set(["pet", "settings"]);
+
 export function useAccentColor() {
   const settingsStore = useSettingsStore();
   const style = document.documentElement.style;
+  const petScoped = PET_SCOPED_WINDOWS.has(getCurrentWindow().label);
 
-  function apply(color?: string) {
+  function apply() {
+    // 桌宠独立色优先，空串回落到主界面主题色
+    const petColor = petScoped ? (settingsStore.pet?.accentColor ?? "") : "";
+    const color = petColor || settingsStore.display.accentColor;
     const rgb = color ? parseHex(color) : null;
-    if (!rgb || color!.toLowerCase() === DEFAULT_ACCENT) {
+    if (!rgb || color.toLowerCase() === DEFAULT_ACCENT) {
       style.removeProperty("--accent-color");
       style.removeProperty("--accent-color-end");
       style.removeProperty("--accent-on");
@@ -79,5 +90,7 @@ export function useAccentColor() {
     style.setProperty("--accent-on", accent.on);
   }
 
-  watch(() => settingsStore.display.accentColor, apply, { immediate: true });
+  watch(() => [settingsStore.display.accentColor, settingsStore.pet?.accentColor], apply, {
+    immediate: true,
+  });
 }

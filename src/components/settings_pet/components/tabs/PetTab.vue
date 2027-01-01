@@ -1,134 +1,198 @@
 <template>
-  <article class="flex w-full flex-1 flex-col">
+  <article class="flex w-full flex-1 flex-col gap-2.5">
     <header
-      class="mb-6 flex items-end justify-between border-b-2 pb-2 transition-colors"
+      class="border-b pb-2 transition-colors"
       :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
     >
-      <div>
-        <h2
-          class="mb-1 flex items-center gap-2 text-xl font-black tracking-wide transition-colors"
-          :class="isDarkMode ? 'text-slate-100' : 'text-slate-800'"
-        >
-          {{ $t("pet.petTab.title") }}
-        </h2>
-        <p
-          class="text-xs font-medium transition-colors"
-          :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
-        >
-          {{ $t("pet.petTab.desc") }}
-        </p>
-      </div>
-      <span
-        class="font-mono text-4xl font-bold italic transition-colors select-none"
-        :class="isDarkMode ? 'text-slate-600' : 'text-sky-200/70'"
-        >01</span
+      <h2
+        class="mb-0.5 text-[15px] font-bold tracking-wide transition-colors"
+        :class="isDarkMode ? 'text-slate-100' : 'text-slate-800'"
       >
+        {{ $t("pet.petTab.title") }}
+      </h2>
+      <p
+        class="text-xs leading-snug font-medium transition-colors"
+        :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+      >
+        {{ $t("pet.petTab.desc") }}
+      </p>
     </header>
 
-    <div class="mt-4 grid grid-cols-1 gap-4">
-      <div
-        @click="selectMode('normal')"
-        class="relative flex min-h-28 cursor-pointer flex-col overflow-hidden rounded-xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-1"
-        :class="[
-          isDarkMode
-            ? 'border-sky-400/20 hover:border-sky-500 hover:bg-slate-800/60'
-            : 'border-sky-200/70 hover:border-sky-400 hover:bg-white/80',
-          currentMode === 'normal'
-            ? isDarkMode
-              ? 'bg-slate-900/50 ring-2 ring-sky-500'
-              : 'bg-sky-100/70 ring-2 ring-sky-400'
-            : isDarkMode
-              ? 'bg-slate-900/40'
-              : 'bg-white/55',
-        ]"
-      >
-        <div class="mb-2 flex items-center gap-3">
-          <div
-            :class="[
-              'rounded-lg p-2 transition-colors',
-              currentMode === 'normal' || !isDarkMode
-                ? 'bg-sky-100/10 text-sky-500'
-                : 'bg-slate-800 text-slate-400',
-            ]"
-          >
-            <MessageSquare class="h-5 w-5" />
-          </div>
-          <h3 class="text-lg font-bold" :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'">
-            {{ $t("pet.petTab.modeNormal") }}
-          </h3>
-        </div>
-        <p class="text-xs" :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'">
-          {{ $t("pet.petTab.modeNormalDesc") }}
+    <div
+      class="rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
+    >
+      <div>
+        <h3
+          class="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
+          :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
+        >
+          <Palette class="size-4 shrink-0 text-(--accent-color)" />
+          {{ $t("pet.petTab.accentTitle") }}
+        </h3>
+        <p
+          class="text-xs leading-snug transition-colors"
+          :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+        >
+          {{ $t("pet.petTab.accentDesc") }}
         </p>
-      </div>
 
-      <div
-        @click="selectMode('game')"
-        class="relative flex min-h-28 cursor-pointer flex-col overflow-hidden rounded-xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-1"
-        :class="[
-          isDarkMode
-            ? 'border-sky-400/20 hover:border-violet-500 hover:bg-slate-800/60'
-            : 'border-sky-200/70 hover:border-violet-400 hover:bg-white/80',
-          currentMode === 'game'
-            ? isDarkMode
-              ? 'bg-slate-900/50 ring-2 ring-violet-500'
-              : 'bg-violet-100/60 ring-2 ring-violet-400'
-            : isDarkMode
-              ? 'bg-slate-900/40'
-              : 'bg-white/55',
-        ]"
-      >
-        <div class="mb-2 flex items-center gap-3">
-          <div
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            @click="emit('updateAccentColor', '')"
+            :aria-pressed="!accentColor"
+            class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-all duration-200"
             :class="[
-              'rounded-lg p-2 transition-colors',
-              currentMode === 'game' || !isDarkMode
-                ? 'bg-violet-100/10 text-violet-500'
-                : 'bg-slate-800 text-slate-400',
+              !accentColor
+                ? 'border-(--accent-color) bg-(--accent-color) text-(--accent-on) shadow-sm'
+                : isDarkMode
+                  ? 'border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300'
+                  : 'border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80',
             ]"
           >
-            <Gamepad2 class="h-5 w-5" />
-          </div>
-          <h3 class="text-lg font-bold" :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'">
-            {{ $t("pet.petTab.modeGame") }}
-          </h3>
+            <span
+              class="size-2.5 rounded-full ring-1"
+              :class="isDarkMode ? 'ring-white/40' : 'ring-black/15'"
+              :style="{ backgroundColor: mainAccentColor }"
+            ></span>
+            {{ $t("pet.petTab.accentFollow") }}
+          </button>
+
+          <button
+            v-for="preset in ACCENT_PRESETS"
+            :key="preset.id"
+            type="button"
+            class="size-6 rounded-full outline-2 outline-offset-2 transition hover:scale-110"
+            :style="{ backgroundColor: preset.color }"
+            :class="
+              isAccentActive(preset.color)
+                ? isDarkMode
+                  ? 'outline-white/85'
+                  : 'outline-slate-700/70'
+                : 'outline-transparent'
+            "
+            :aria-label="$t(`settings.text.accent.presets.${preset.id}`)"
+            :aria-pressed="isAccentActive(preset.color)"
+            :title="$t(`settings.text.accent.presets.${preset.id}`)"
+            @click="emit('updateAccentColor', preset.color)"
+          />
+
+          <label
+            class="relative grid size-6 cursor-pointer place-items-center rounded-full outline-2 outline-offset-2 transition hover:scale-110"
+            :class="[
+              isCustomAccent
+                ? isDarkMode
+                  ? 'outline-white/85'
+                  : 'outline-slate-700/70'
+                : isDarkMode
+                  ? 'border border-dashed border-slate-500 text-slate-400 outline-transparent'
+                  : 'border border-dashed border-slate-300 text-slate-400 outline-transparent',
+            ]"
+            :style="isCustomAccent ? { backgroundColor: accentColor } : undefined"
+            :title="$t('pet.petTab.accentCustom')"
+          >
+            <Pipette v-if="!isCustomAccent" :size="13" />
+            <input
+              type="color"
+              class="absolute inset-0 cursor-pointer opacity-0"
+              :value="accentColor || mainAccentColor"
+              :aria-label="$t('pet.petTab.accentCustom')"
+              @input="emit('updateAccentColor', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
         </div>
-        <p class="text-xs" :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'">
-          {{ $t("pet.petTab.modeGameDesc") }}
-        </p>
+
+        <div
+          class="mt-3 border-t pt-3 transition-colors"
+          :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
+        >
+          <div class="flex items-baseline justify-between gap-3">
+            <div class="min-w-0">
+              <h4
+                class="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
+                :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
+              >
+                <Droplet class="size-4 shrink-0 text-(--accent-color)" />
+                {{ $t("pet.petTab.panelAlphaTitle") }}
+              </h4>
+              <p
+                class="text-xs leading-snug"
+                :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+              >
+                {{ $t("pet.petTab.panelAlphaDesc") }}
+              </p>
+            </div>
+            <div
+              class="shrink-0 text-[20px] leading-none font-bold tracking-tight text-(--accent-color) tabular-nums"
+            >
+              {{ panelAlphaPercent }}%
+            </div>
+          </div>
+
+          <div class="mt-4 mb-1.5">
+            <input
+              type="range"
+              min="25"
+              max="100"
+              step="1"
+              :value="panelAlphaPercent"
+              @input="onPanelAlphaInput"
+              class="custom-slider"
+            />
+            <div
+              class="mt-1.5 flex justify-between text-[10px] font-bold tracking-wider transition-colors"
+              :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
+            >
+              <span>MIN 25%</span>
+              <span
+                class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
+                >DEF 84%</span
+              >
+              <span>MAX 100%</span>
+            </div>
+          </div>
+
+          <div class="mt-2.5 flex justify-end">
+            <button
+              type="button"
+              @click="$emit('resetPanelAlpha')"
+              class="reset-ghost"
+              :class="
+                isDarkMode
+                  ? 'hover:border-sky-400 hover:text-sky-300'
+                  : 'hover:border-sky-300 hover:text-sky-600'
+              "
+            >
+              <RotateCcw class="size-3.5" />
+              {{ $t("pet.petTab.panelAlphaReset") }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      class="rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
       :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
-      <Ruler
-        class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-50 transition-all duration-300 group-hover:scale-110"
-        :class="isDarkMode ? 'text-slate-700' : 'text-slate-50'"
-      />
-
-      <div class="relative z-10">
-        <h3
-          class="mb-4 flex items-center gap-2 text-lg font-bold"
-          :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
-        >
-          <Volume2 class="h-5 w-5 text-sky-500" />
-          {{ $t("pet.petTab.scaleTitle") }}
-        </h3>
-        <div class="mb-6 flex items-end gap-3">
-          <div class="text-4xl font-bold tracking-tighter text-sky-500">
-            {{ percentLabel }}
-          </div>
-          <div
-            class="mb-1.5 rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition-colors"
-            :class="isDarkMode ? 'bg-slate-700/60 text-slate-300' : 'bg-sky-100/70 text-sky-700'"
+      <div>
+        <div class="flex items-baseline justify-between gap-3">
+          <h3
+            class="flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
+            :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
           >
-            CURRENT SCALE
+            <Ruler class="size-4 shrink-0 text-(--accent-color)" />
+            {{ $t("pet.petTab.scaleTitle") }}
+          </h3>
+          <div
+            class="shrink-0 text-[20px] leading-none font-bold tracking-tight text-(--accent-color) tabular-nums"
+          >
+            {{ percentLabel }}
           </div>
         </div>
 
-        <div class="relative mt-8 mb-6">
+        <div class="mt-5 mb-1.5">
           <input
             type="range"
             :min="PET_SCALE_MIN"
@@ -139,12 +203,12 @@
             class="custom-slider"
           />
           <div
-            class="mt-4 flex justify-between font-mono text-[11px] font-bold transition-colors"
+            class="mt-1.5 flex justify-between text-[10px] font-bold tracking-wider transition-colors"
             :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
           >
             <span>MIN {{ PET_SCALE_MIN * 100 }}%</span>
             <span
-              class="relative pl-2 text-sky-500 before:absolute before:top-1.5 before:left-0 before:h-1 before:w-1 before:rounded-full before:bg-sky-400 before:content-['']"
+              class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
               >DEF 100%</span
             >
             <span>MAX {{ PET_SCALE_MAX * 100 }}%</span>
@@ -152,15 +216,20 @@
         </div>
 
         <div
-          class="mt-6 flex justify-end border-t pt-4 transition-colors"
+          class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
             @click="$emit('resetScale')"
-            class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(56,189,248,0.25)] transition-all hover:bg-sky-400 hover:shadow-[0_6px_16px_rgba(56,189,248,0.35)] active:scale-95"
+            class="reset-ghost"
+            :class="
+              isDarkMode
+                ? 'hover:border-sky-400 hover:text-sky-300'
+                : 'hover:border-sky-300 hover:text-sky-600'
+            "
           >
-            <RotateCcw class="h-4 w-4" />
+            <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.scaleReset") }}
           </button>
         </div>
@@ -168,46 +237,39 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      class="rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
       :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
-      <Gauge
-        class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
-        :class="isDarkMode ? 'text-slate-700' : 'text-slate-300'"
-      />
-
-      <div class="relative z-10">
+      <div>
         <h3
-          class="mb-1 flex items-center gap-2 text-lg font-bold"
+          class="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
           :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
         >
-          <Gauge class="h-5 w-5 text-sky-500" />
+          <Gauge class="size-4 shrink-0 text-(--accent-color)" />
           {{ $t("pet.petTab.live2dFpsTitle") }}
         </h3>
-        <p class="mb-4 text-xs" :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'">
+        <p
+          class="text-xs leading-snug transition-colors"
+          :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+        >
           {{ $t("pet.petTab.live2dFpsDesc") }}
         </p>
 
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
           <button
             v-for="opt in fpsPresets"
             :key="opt.value"
             type="button"
             @click="emit('updateLive2dFps', opt.value)"
-            class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
-            :class="[
-              live2dFps === opt.value
-                ? 'border-sky-500 bg-sky-500 text-white shadow-md'
-                : isDarkMode
-                  ? 'border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300'
-                  : 'border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80',
-            ]"
+            class="chip"
+            :class="live2dFps === opt.value ? 'chip-on' : 'chip-off'"
+            :aria-pressed="live2dFps === opt.value"
           >
             {{ opt.label }}
           </button>
 
           <!-- 自定义帧率输入：0/留空 = 不限帧 -->
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5">
             <input
               type="number"
               min="10"
@@ -216,31 +278,39 @@
               :value="customFpsInput"
               :placeholder="t('pet.petTab.live2dFpsCustom')"
               @change="onCustomFpsChange"
-              class="w-24 rounded-lg border px-3 py-2 text-sm font-medium transition-colors outline-none"
+              class="w-[76px] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors outline-none"
               :class="[
                 isCustomFpsActive
-                  ? 'border-sky-500 text-sky-500'
+                  ? 'border-(--accent-color) text-(--accent-color)'
                   : isDarkMode
                     ? 'border-sky-400/25 bg-slate-900/30 text-slate-300'
                     : 'border-sky-200/80 bg-white/50 text-slate-600',
               ]"
             />
-            <span class="text-xs" :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'">
+            <span
+              class="text-[10px] font-bold tracking-wider"
+              :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
+            >
               FPS
             </span>
           </div>
         </div>
 
         <div
-          class="mt-6 flex justify-end border-t pt-4 transition-colors"
+          class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
             @click="$emit('resetLive2dFps')"
-            class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(56,189,248,0.25)] transition-all hover:bg-sky-400 hover:shadow-[0_6px_16px_rgba(56,189,248,0.35)] active:scale-95"
+            class="reset-ghost"
+            :class="
+              isDarkMode
+                ? 'hover:border-sky-400 hover:text-sky-300'
+                : 'hover:border-sky-300 hover:text-sky-600'
+            "
           >
-            <RotateCcw class="h-4 w-4" />
+            <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.live2dFpsReset") }}
           </button>
         </div>
@@ -248,83 +318,69 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      class="flex items-center justify-between gap-4 rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
       :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
-      <MousePointerClick
-        class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
-        :class="isDarkMode ? 'text-slate-700' : 'text-slate-300'"
-      />
-
-      <div class="relative z-10 flex items-center justify-between gap-4">
-        <div>
-          <h3
-            class="mb-1 flex items-center gap-2 text-lg font-bold"
-            :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
-          >
-            <MousePointerClick class="h-5 w-5 text-sky-500" />
-            {{ $t("pet.petTab.clickJellyTitle") }}
-          </h3>
-          <p class="text-xs" :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'">
-            {{ $t("pet.petTab.clickJellyDesc") }}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          role="switch"
-          :aria-checked="live2dClickJelly"
-          @click="emit('updateLive2dClickJelly', !live2dClickJelly)"
-          class="relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200"
-          :class="
-            live2dClickJelly
-              ? 'border-sky-500 bg-sky-500'
-              : isDarkMode
-                ? 'border-sky-400/25 bg-slate-700/60'
-                : 'border-sky-200 bg-sky-100/70'
-          "
+      <div class="min-w-0">
+        <h3
+          class="mb-0.5 flex items-center gap-1.5 text-[13px] font-semibold"
+          :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
         >
-          <span
-            class="absolute top-1 left-1 h-4 w-4 rounded-full bg-white shadow transition-transform duration-200"
-            :class="live2dClickJelly ? 'translate-x-5' : 'translate-x-0'"
-          />
-        </button>
+          <MousePointerClick class="size-4 shrink-0 text-(--accent-color)" />
+          {{ $t("pet.petTab.clickJellyTitle") }}
+        </h3>
+        <p
+          class="text-xs leading-snug transition-colors"
+          :class="isDarkMode ? 'text-slate-400' : 'text-slate-500'"
+        >
+          {{ $t("pet.petTab.clickJellyDesc") }}
+        </p>
       </div>
+
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="live2dClickJelly"
+        @click="emit('updateLive2dClickJelly', !live2dClickJelly)"
+        class="relative h-5 w-9 shrink-0 rounded-full border transition-colors duration-200"
+        :class="
+          live2dClickJelly
+            ? 'border-(--accent-color) bg-(--accent-color)'
+            : isDarkMode
+              ? 'border-sky-400/25 bg-slate-700/60'
+              : 'border-sky-200 bg-sky-100/70'
+        "
+      >
+        <span
+          class="absolute top-[3px] left-[3px] size-3.5 rounded-full bg-white shadow transition-transform duration-200"
+          :class="live2dClickJelly ? 'translate-x-4' : 'translate-x-0'"
+        />
+      </button>
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      class="rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
       :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
-      <Sparkles
-        class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
-        :class="isDarkMode ? 'text-slate-700' : 'text-slate-300'"
-      />
-
-      <div class="relative z-10">
+      <div>
         <h3
-          class="mb-4 flex items-center gap-2 text-lg font-bold"
+          class="mb-2 flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
           :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
         >
-          <Sparkles class="h-5 w-5 text-sky-500" />
+          <Sparkles class="size-4 shrink-0 text-(--accent-color)" />
           {{ $t("pet.petTab.particleTitle") }}
         </h3>
 
-        <div class="flex flex-wrap gap-3">
+        <div class="flex flex-wrap gap-2">
           <button
             v-for="opt in particleOptions"
             :key="opt.value"
             @click="selectParticle(opt.value)"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
-            :class="[
-              currentParticle === opt.value
-                ? 'border-sky-500 bg-sky-500 text-white shadow-md'
-                : isDarkMode
-                  ? 'border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300'
-                  : 'border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80',
-            ]"
+            class="chip flex flex-1 items-center justify-center gap-1.5"
+            :class="currentParticle === opt.value ? 'chip-on' : 'chip-off'"
+            :aria-pressed="currentParticle === opt.value"
           >
-            <component :is="opt.icon" class="h-4 w-4" v-if="opt.icon" />
+            <component :is="opt.icon" class="size-3.5" v-if="opt.icon" />
             {{ opt.label }}
           </button>
         </div>
@@ -332,35 +388,26 @@
     </div>
 
     <div
-      class="group relative mt-4 overflow-hidden rounded-xl border p-4 shadow-sm backdrop-blur-sm transition-colors duration-300"
+      class="rounded-xl border p-3.5 shadow-sm backdrop-blur-sm transition-colors duration-300"
       :class="isDarkMode ? 'border-sky-400/20 bg-slate-900/40' : 'border-sky-200/70 bg-white/55'"
     >
-      <Volume2
-        class="absolute -right-4 -bottom-4 h-32 w-32 -rotate-12 opacity-10 transition-all duration-300 group-hover:scale-110"
-        :class="isDarkMode ? 'text-slate-700' : 'text-slate-200'"
-      />
-
-      <div class="relative z-10">
-        <h3
-          class="mb-4 flex items-center gap-2 text-lg font-bold"
-          :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
-        >
-          <Volume2 class="h-5 w-5 text-sky-500" />
-          {{ $t("pet.petTab.volumeTitle") }}
-        </h3>
-        <div class="mb-6 flex items-end gap-3">
-          <div class="text-4xl font-bold tracking-tighter text-sky-500">
-            {{ volumeLabel }}
-          </div>
-          <div
-            class="mb-1.5 rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition-colors"
-            :class="isDarkMode ? 'bg-slate-700/60 text-slate-300' : 'bg-sky-100/70 text-sky-700'"
+      <div>
+        <div class="flex items-baseline justify-between gap-3">
+          <h3
+            class="flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
+            :class="isDarkMode ? 'text-slate-200' : 'text-slate-800'"
           >
-            PET VOLUME
+            <Volume2 class="size-4 shrink-0 text-(--accent-color)" />
+            {{ $t("pet.petTab.volumeTitle") }}
+          </h3>
+          <div
+            class="shrink-0 text-[20px] leading-none font-bold tracking-tight text-(--accent-color) tabular-nums"
+          >
+            {{ volumeLabel }}
           </div>
         </div>
 
-        <div class="relative mt-8 mb-6">
+        <div class="mt-5 mb-1.5">
           <input
             type="range"
             min="0"
@@ -371,12 +418,12 @@
             class="custom-slider"
           />
           <div
-            class="mt-4 flex justify-between font-mono text-[11px] font-bold transition-colors"
+            class="mt-1.5 flex justify-between text-[10px] font-bold tracking-wider transition-colors"
             :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'"
           >
             <span>MIN 0%</span>
             <span
-              class="relative pl-2 text-sky-500 before:absolute before:top-1.5 before:left-0 before:h-1 before:w-1 before:rounded-full before:bg-sky-400 before:content-['']"
+              class="relative pl-2 text-(--accent-color) before:absolute before:top-[5px] before:left-0 before:size-1 before:rounded-full before:bg-(--accent-color) before:content-['']"
               >DEF 50%</span
             >
             <span>MAX 100%</span>
@@ -384,15 +431,20 @@
         </div>
 
         <div
-          class="mt-6 flex justify-end border-t pt-4 transition-colors"
+          class="mt-2.5 flex justify-end border-t pt-2.5 transition-colors"
           :class="isDarkMode ? 'border-sky-400/20' : 'border-sky-100'"
         >
           <button
             type="button"
             @click="$emit('resetVolume')"
-            class="flex items-center gap-2 rounded-lg bg-sky-500 px-5 py-2 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(56,189,248,0.25)] transition-all hover:bg-sky-400 hover:shadow-[0_6px_16px_rgba(56,189,248,0.35)] active:scale-95"
+            class="reset-ghost"
+            :class="
+              isDarkMode
+                ? 'hover:border-sky-400 hover:text-sky-300'
+                : 'hover:border-sky-300 hover:text-sky-600'
+            "
           >
-            <RotateCcw class="h-4 w-4" />
+            <RotateCcw class="size-3.5" />
             {{ $t("pet.petTab.volumeReset") }}
           </button>
         </div>
@@ -402,13 +454,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, type Component } from "vue";
+import { computed, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   Ruler,
   RotateCcw,
-  MessageSquare,
-  Gamepad2,
   Sparkles,
   Ban,
   Stars,
@@ -416,11 +466,15 @@ import {
   Volume2,
   Gauge,
   MousePointerClick,
+  Palette,
+  Pipette,
+  Droplet,
 } from "@lucide/vue";
 import { useUIStore } from "../../../../stores/modules/ui/ui";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PARTICLE_EFFECTS } from "@/components/game/standard/particles";
 import { selectBackgroundEffect } from "@/api/services/scene";
+import { ACCENT_PRESETS } from "@/composables/app/useAccentColor";
 
 const props = defineProps<{
   isDarkMode: boolean;
@@ -432,6 +486,12 @@ const props = defineProps<{
   live2dFps: number;
   /** Live2D 待机点击是否播放果冻回弹 */
   live2dClickJelly: boolean;
+  /** 桌宠主题色，空串 = 跟随主界面 */
+  accentColor: string;
+  /** 主界面当前生效的主题色，供「跟随主界面」预览 */
+  mainAccentColor: string;
+  /** 桌宠背景浓度（0.25-1） */
+  panelAlpha: number;
 }>();
 
 const emit = defineEmits<{
@@ -442,15 +502,28 @@ const emit = defineEmits<{
   updateLive2dFps: [value: number];
   resetLive2dFps: [];
   updateLive2dClickJelly: [value: boolean];
+  updateAccentColor: [value: string];
+  updatePanelAlpha: [value: number];
+  resetPanelAlpha: [];
 }>();
 
 const uiStore = useUIStore();
 const { t } = useI18n();
 
-const currentMode = ref("normal");
-const selectMode = (mode: string) => {
-  currentMode.value = mode;
-  // 空函数，留作后续逻辑实现
+const currentAccent = computed(() => props.accentColor.toLowerCase());
+const isCustomAccent = computed(
+  () => !!currentAccent.value && !ACCENT_PRESETS.some((p) => p.color === currentAccent.value),
+);
+const isAccentActive = (color: string) => currentAccent.value === color.toLowerCase();
+
+const PANEL_ALPHA_MIN = 25;
+const panelAlphaPercent = computed(() =>
+  Math.round(Math.min(1, Math.max(PANEL_ALPHA_MIN / 100, props.panelAlpha)) * 100),
+);
+
+const onPanelAlphaInput = (event: Event) => {
+  const target = event.target as HTMLInputElement;
+  emit("updatePanelAlpha", Number(target.value) / 100);
 };
 
 const currentParticle = computed(() => uiStore.currentBackgroundEffect);
@@ -527,6 +600,33 @@ const onCustomFpsChange = (event: Event) => {
 </script>
 
 <style scoped>
+@reference "tailwindcss";
+
+/* 选项胶囊与次级操作按钮：深浅两套主题在此收敛，模板里只留状态类 */
+.chip {
+  @apply rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-all duration-200;
+}
+
+.chip-on {
+  @apply border-(--accent-color) bg-(--accent-color) text-(--accent-on) shadow-sm;
+}
+
+.chip-off {
+  @apply border-sky-200/80 bg-white/50 text-slate-600 hover:border-sky-300 hover:bg-white/80;
+}
+
+.dark .chip-off {
+  @apply border-sky-400/25 bg-slate-900/30 text-slate-300 hover:border-sky-400 hover:text-sky-300;
+}
+
+.reset-ghost {
+  @apply flex items-center gap-1.5 rounded-lg border border-sky-200/80 px-2.5 py-1 text-[12px] font-semibold text-slate-500 transition-colors active:scale-95;
+}
+
+.dark .reset-ghost {
+  @apply border-sky-400/25 text-slate-400;
+}
+
 /* 自定义滑块轨道与手柄 (BA 科技感风格) */
 .custom-slider {
   -webkit-appearance: none;
@@ -538,9 +638,9 @@ const onCustomFpsChange = (event: Event) => {
 
 .custom-slider::-webkit-slider-runnable-track {
   width: 100%;
-  height: 6px;
+  height: 5px;
   cursor: pointer;
-  background-color: rgba(186, 230, 253, 0.65);
+  background-color: color-mix(in srgb, var(--accent-color) 32%, transparent);
   border-radius: 9999px;
   transition: background-color 0.2s;
 }
@@ -550,7 +650,7 @@ const onCustomFpsChange = (event: Event) => {
 }
 
 .custom-slider:hover::-webkit-slider-runnable-track {
-  background-color: rgba(125, 211, 252, 0.75);
+  background-color: color-mix(in srgb, var(--accent-color) 45%, transparent);
 }
 
 .dark .custom-slider:hover::-webkit-slider-runnable-track {
@@ -560,14 +660,14 @@ const onCustomFpsChange = (event: Event) => {
 .custom-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 20px;
-  width: 12px;
-  border-radius: 4px;
+  height: 16px;
+  width: 10px;
+  border-radius: 3px;
   background-color: #ffffff;
-  border: 3px solid #38bdf8; /* sky-400 */
+  border: 2px solid var(--accent-color);
   cursor: pointer;
-  margin-top: -7px;
-  box-shadow: 0 2px 6px rgba(56, 189, 248, 0.4);
+  margin-top: -5.5px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--accent-color) 40%, transparent);
   transition:
     transform 0.1s ease,
     box-shadow 0.1s ease,
@@ -576,17 +676,17 @@ const onCustomFpsChange = (event: Event) => {
 
 .dark .custom-slider::-webkit-slider-thumb {
   background-color: #0f172a; /* slate-900 */
-  border: 3px solid #0ea5e9; /* sky-500 */
-  box-shadow: 0 2px 6px rgba(14, 165, 233, 0.4);
+  border: 2px solid var(--accent-color);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--accent-color) 40%, transparent);
 }
 
 .custom-slider::-webkit-slider-thumb:active {
   transform: scale(0.85);
-  box-shadow: 0 1px 3px rgba(56, 189, 248, 0.5);
-  border-color: #0ea5e9; /* sky-500 */
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent-color) 50%, transparent);
+  border-color: var(--accent-color);
 }
 
 .dark .custom-slider::-webkit-slider-thumb:active {
-  border-color: #38bdf8; /* sky-400 */
+  border-color: var(--accent-color);
 }
 </style>

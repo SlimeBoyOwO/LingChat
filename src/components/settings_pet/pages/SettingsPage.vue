@@ -2,6 +2,7 @@
   <div
     class="glass-stage pet-settings flex h-full w-full flex-col overflow-hidden rounded-2xl font-sans"
     :class="isDarkMode ? 'dark pet-settings-dark' : 'glass-stage-light'"
+    :style="{ '--pet-panel-alpha': petPanelAlpha }"
   >
     <div
       class="pet-settings-surface flex h-full w-full flex-col overflow-hidden rounded-2xl border border-sky-200/70 backdrop-blur-2xl"
@@ -12,12 +13,12 @@
         @closeWindow="closeWindow"
       />
 
-      <nav class="flex shrink-0 gap-1 border-b border-(--rule) px-2.5 pt-2 pb-2">
+      <nav class="flex shrink-0 gap-1 border-b border-(--rule) px-3 pt-1.5 pb-2">
         <button
           v-for="tab in tabs"
           :key="tab.key"
           type="button"
-          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-1 py-2 text-[13px] font-medium text-(--muted) transition-all duration-200 hover:bg-(--slip) hover:text-(--ink) active:scale-[0.97]"
+          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium text-(--muted) transition-all duration-200 hover:bg-(--slip) hover:text-(--ink) active:scale-[0.97]"
           :class="
             activeTab === tab.key
               ? 'bg-(--stage-accent)/12 font-semibold text-(--stage-accent) shadow-sm'
@@ -25,7 +26,7 @@
           "
           @click="activeTab = tab.key"
         >
-          <component :is="tab.icon" :size="14" class="shrink-0" />
+          <component :is="tab.icon" :size="13" class="shrink-0" />
           <span class="truncate">{{ tab.label }}</span>
         </button>
       </nav>
@@ -35,7 +36,7 @@
           <section
             v-if="activeTab !== 'interaction'"
             key="scroll"
-            class="pet-settings-body min-h-0 flex-1 overflow-y-auto scroll-smooth p-4"
+            class="pet-settings-body min-h-0 flex-1 overflow-y-auto scroll-smooth p-3.5"
           >
             <PetTab
               v-if="activeTab === 'pet'"
@@ -47,6 +48,9 @@
               :petVolume="petVolume"
               :live2dFps="petLive2dFps"
               :live2dClickJelly="petLive2dClickJelly"
+              :accentColor="petAccentColor"
+              :mainAccentColor="mainAccentColor"
+              :panelAlpha="petPanelAlpha"
               @updateScale="updateScale"
               @resetScale="resetScale"
               @updateVolume="updateVolume"
@@ -54,6 +58,9 @@
               @updateLive2dFps="updateLive2dFps"
               @resetLive2dFps="resetLive2dFps"
               @updateLive2dClickJelly="updateLive2dClickJelly"
+              @updateAccentColor="updateAccentColor"
+              @updatePanelAlpha="updatePanelAlpha"
+              @resetPanelAlpha="resetPanelAlpha"
             />
             <WindowTab v-else-if="activeTab === 'window'" key="window" :isDarkMode="isDarkMode" />
             <TodoTab v-else key="todo" :isDarkMode="isDarkMode" />
@@ -75,6 +82,7 @@ import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { storeToRefs } from "pinia";
 import { useAppearanceStore } from "@/stores/modules/appearance";
+import { DEFAULT_ACCENT } from "@/composables/app/useAccentColor";
 import { DEFAULT_SETTINGS, useSettingsStore } from "../../../stores/modules/settings";
 
 const PET_SCALE_DEFAULT = 1.0;
@@ -95,6 +103,8 @@ const PET_SCALE_EVENT = "pet-scale-changed";
 const PET_VOLUME_EVENT = "pet-volume-changed";
 const PET_LIVE2D_FPS_EVENT = "pet-live2d-fps-changed";
 const PET_JELLY_EVENT = "pet-jelly-changed";
+const PET_ACCENT_EVENT = "pet-accent-changed";
+const PET_PANEL_ALPHA_EVENT = "pet-panel-alpha-changed";
 const DIALOG_HISTORY_EVENT = "dialog-history-changed";
 const appWindow = getCurrentWindow();
 const settingsStore = useSettingsStore();
@@ -140,6 +150,12 @@ const petScale = computed(() => settingsStore.pet.scale);
 const petVolume = computed(() => settingsStore.characterVolume);
 const petLive2dFps = computed(() => settingsStore.pet.live2dFps ?? 30);
 const petLive2dClickJelly = computed(() => settingsStore.pet.live2dClickJelly !== false);
+const petAccentColor = computed(() => settingsStore.pet.accentColor ?? "");
+// 「跟随主界面」的预览色：主界面留空时即 variables.css 的默认青蓝
+const mainAccentColor = computed(
+  () => settingsStore.display.accentColor?.toLowerCase() || DEFAULT_ACCENT,
+);
+const petPanelAlpha = computed(() => settingsStore.pet.panelAlpha ?? 0.84);
 
 const emitScaleChanged = async (scale: number) => {
   await appWindow.emit(PET_SCALE_EVENT, { scale });
@@ -186,6 +202,23 @@ const updateLive2dClickJelly = async (enabled: boolean) => {
   await appWindow.emit(PET_JELLY_EVENT, { enabled });
 };
 
+// 空串 = 跟随主界面；本窗口的 --accent-color 由 useAccentColor 直接跟随 store 更新
+const updateAccentColor = async (color: string) => {
+  settingsStore.setPetAccentColor(color.toLowerCase());
+  await appWindow.emit(PET_ACCENT_EVENT, { color: color.toLowerCase() });
+};
+
+// 本窗口的玻璃底由根节点上的 --pet-panel-alpha 驱动，桌宠窗靠事件同步
+const updatePanelAlpha = async (alpha: number) => {
+  const normalized = Math.min(1, Math.max(0.25, alpha));
+  settingsStore.setPetPanelAlpha(normalized);
+  await appWindow.emit(PET_PANEL_ALPHA_EVENT, { alpha: normalized });
+};
+
+const resetPanelAlpha = async () => {
+  await updatePanelAlpha(DEFAULT_SETTINGS.pet.panelAlpha);
+};
+
 const closeWindow = async () => {
   await appWindow.close();
 };
@@ -229,13 +262,15 @@ onMounted(async () => {
   }
 }
 
-/* 浅蓝毛玻璃表面：半透明渐变让底层桌面透出来，深色模式换深蓝玻璃 */
+/* 浅蓝毛玻璃表面：半透明渐变让底层桌面透出来，深色模式换深蓝玻璃。
+   三档系数按缺省浓度 0.84 折算成原观感，背景透明度调低时整窗同比变透 */
 .pet-settings-surface {
+  --surface-alpha: var(--pet-panel-alpha, 0.84);
   background: linear-gradient(
     165deg,
-    rgba(240, 249, 255, 0.86) 0%,
-    rgba(224, 242, 254, 0.72) 55%,
-    rgba(219, 234, 254, 0.78) 100%
+    rgb(240 249 255 / calc(var(--surface-alpha) * 1.02)) 0%,
+    rgb(224 242 254 / calc(var(--surface-alpha) * 0.86)) 55%,
+    rgb(219 234 254 / calc(var(--surface-alpha) * 0.93)) 100%
   );
   box-shadow:
     0 18px 50px rgba(2, 62, 138, 0.22),
@@ -245,9 +280,9 @@ onMounted(async () => {
   border-color: rgba(56, 132, 255, 0.22);
   background: linear-gradient(
     165deg,
-    rgba(15, 23, 42, 0.88) 0%,
-    rgba(12, 25, 48, 0.8) 55%,
-    rgba(15, 23, 42, 0.86) 100%
+    rgb(15 23 42 / calc(var(--surface-alpha) * 1.05)) 0%,
+    rgb(12 25 48 / calc(var(--surface-alpha) * 0.95)) 55%,
+    rgb(15 23 42 / calc(var(--surface-alpha) * 1.02)) 100%
   );
   box-shadow:
     0 18px 50px rgba(0, 0, 0, 0.45),

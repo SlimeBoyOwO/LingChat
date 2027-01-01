@@ -261,9 +261,9 @@ const PET_IDLE_H: f64 = PET_TOP_PAD + AVATAR_BAND + PET_CHAT_BAND;
 
 /// 设置副窗基准尺寸（逻辑像素），随桌宠缩放整体等比缩放
 #[cfg(desktop)]
-const SETTINGS_W: f64 = 440.0;
+const SETTINGS_W: f64 = 470.0;
 #[cfg(desktop)]
-const SETTINGS_H: f64 = 580.0;
+const SETTINGS_H: f64 = 620.0;
 /// 设置副窗与桌宠窗的水平间距
 #[cfg(desktop)]
 const SETTINGS_GAP: f64 = 12.0;
