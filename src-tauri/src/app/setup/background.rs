@@ -71,7 +71,6 @@ pub(super) fn run(
     // 因此首次消息延迟是启动时加载的代价。
     ai_service::tts::local::setup::spawn_preload(app.handle(), local_tts);
 
-    // 启动鼠标轮询点击穿透循环
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| tauri::Error::AssetNotFound("main window not found".to_string()))?;
@@ -99,11 +98,6 @@ pub(super) fn run(
     tauri::async_runtime::spawn(ai_service::tools::builtin::weather::run_refresh_loop(
         app.handle().clone(),
     ));
-
-    // 桌宠点击穿透轮询与 pet:cursor 鼠标广播——具体实现在 api::pet，
-    // 入口文件不堆业务逻辑。
-    #[cfg(desktop)]
-    ling_chat_main::api::pet::spawn_hit_test_poll(window.clone());
 
     Ok(())
 }

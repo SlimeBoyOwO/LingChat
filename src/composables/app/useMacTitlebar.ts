@@ -12,18 +12,16 @@
  * 在 App.vue 中调用一次。
  */
 import { computed, watch } from "vue";
-import { useRoute } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isMacOS } from "@/utils/platform";
 
 const MAC_TITLEBAR_INSET_PX = 40;
 
 export function useMacTitlebar() {
-  const route = useRoute();
   const isMainWindow = getCurrentWindow().label === "main";
   const isMac = isMacOS();
-  // 桌宠模式复用主窗口（./pet），此时窗口为无边框小窗，顶部无需让位也无标题栏拖拽区
-  const isMacOverlayWindow = computed(() => isMac && isMainWindow && route.path !== "/pet");
+  // 只有主窗口需要给 macOS 标题栏让位，无边框副窗不需要
+  const isMacOverlayWindow = computed(() => isMac && isMainWindow);
 
   function applyMacTitlebarInset() {
     if (isMacOverlayWindow.value) {

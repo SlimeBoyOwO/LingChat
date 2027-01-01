@@ -36,6 +36,7 @@ LingChat 是一个 AI Galgame 引擎，一个桌面 AI 聊天伴侣 / 桌宠应�
 3. 队列通过 `src/core/events/processors/*.ts` 中按类型划分的处理器逐个处理事件（dialogue、narration、thinking、background/background-effect、ambient、music/sound、present-pic、chapter-change、script-choice/script-end、input、player、progress、error、status-reset 等），这些处理器由 `src/core/events/index.ts` 通过 `import.meta.glob` 自动注册
 4. 推进语义来自 `duration`：`-1` = 等待用户点击继续，`0` = 立即继续，`>0` = 等待 N 秒。`isFinal` 标记回合结束。`dialogue-merge.ts` 实现同一角色短连续回复的内联合并
    中心游戏状态是 Pinia 的 `game` store（`src/stores/modules/game/`），尤其是 `currentStatus`（`input` / `responding`）。`script-editor` store 有自己的预览事件流，并会丢弃过期回复（`tauri-events.ts` 中的 `isStalePreviewReply`）
+5. **桌宠投影窗不进这套队列**：`pet` 窗不监听 `ai:reply`（`main.ts` 只给它注册 `initializePetWindowListeners`），展示状态全部来自 `pet:mirror` 投影，推进与发送经 `pet:advance` / `pet:send` 桥回主窗口。见 `docs/pet-mode.md`
 
 ### 后端布局（Cargo workspace）
 
@@ -67,17 +68,18 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 - db：sea-orm + SQLite；`entities/`+`managers/`（仓库）。迁移位于 `migration/`。插件系统在独立 crate `ling-chat-plugins`（见 `docs/plugin-dev-guide.md`）
 - lan_sync：axum HTTP+WebSocket 服务器 + mDNS 对等发现，manifest 差异推送/拉取
 - cast：投屏（screen-cast）：第二个窗口，镜像主窗口的对话（`cast:mirror`）
+- pet（`api/pet.rs`）：桌宠投影窗。`enter_pet_mode` 创建/复用 label 为 `pet` 的窗口并隐藏主窗口，展示状态经 `pet_emit_mirror` 存储 + 广播，`pet_resize` 按前端上报的内容高度自适应；窗口几何常量与 `src/components/pet/constants.ts` 成对同步。详见 `docs/pet-mode.md`
 - `resource_sync/` + `manifest/` — 安装器种子 / 数据版本同步。
 - `achievements/`、`adventures/` — 成就触发器 + 按角色的冒险 / 羁绊系统。
 
 ### 前端布局（`src/`）
 
-- components 按功能划分：game、pet、settings、settings_pet、script-editor、schedule、pomodoro、effects、director、tools、base、ui，根级 `LanSyncDialog` / `ResourceSyncDialog`；根视图集中在 `components/views/`（`MainMenu`、`CompanionMode`、`PetMode`、`CastWindow`、`BubbleWindow`、`LogWindow`、`TodoWidgetWindow`、`ScriptEditor`、`WorkshopPage`、`MainChat`、`LoadingTransition`、`Credits`、`Second`）。
+- components 按功能划分：game、pet、settings、settings_pet、script-editor、schedule、pomodoro、effects、director、tools、base、ui，根级 `LanSyncDialog` / `ResourceSyncDialog`；根视图集中在 `components/views/`（`MainMenu`、`CompanionMode`、`PetMode`、`CastWindow`、`LogWindow`、`TodoWidgetWindow`、`ScriptEditor`、`WorkshopPage`、`MainChat`、`LoadingTransition`、`Credits`、`Second`）。
 - stores/modules：Pinia stores（game、settings、ui、user、agent、script-editor、adventure、asr），另有 `director.ts`、`llm-providers.ts`、`config/`，带自定义持久化插件（`stores/plugins/persist.ts`）。
 - core/events：事件队列 + 处理器
 - api：服务模块+tauri-events.ts；遗留的 axios `http.ts` 已无引用。
 - locales：用于 `en`、`ja`、`zh-CN`、`zh-HK` 的 vue-i18n（+ `schema-i18n.ts`）。
-- 路由（src/router/index.ts）：`/`（MainMenu）、`/chat`、`/pet`、`/second`、`/credit`、`/log-window`、`/cast`、`/bubble`、`/todo-widget`、`/script-editor`、`/workshop`。
+- 路由（src/router/index.ts）：`/`（MainMenu）、`/chat`、`/pet`、`/second`、`/credit`、`/log-window`、`/cast`、`/todo-widget`、`/script-editor`、`/workshop`。
 
 ### 数据目录模型
 
@@ -101,7 +103,7 @@ Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3
 
 - 剧情与角色：剧本编辑器（`script-editor/`）、角色编辑器（`character-editor.md`）、角色归档（`utils/role-archive.md`）、世界书（`worldbook.md`）、自动剧情（`自动剧情模式.md`）、剧本/功能/导演 Agent（`god_agent/`）、多人对话设计（`updates/多人对话设计.md`）、对话合并计划（`merge-dialogue-plan.md`）
 - AI 能力与资源：函数调用（`function_call/`）、生图（`image-generation.md`）、Codex 视觉/推理（`codex-vision.md`、`codex-reasoning.md`）、本地 TTS（`local-tts-api.md`）与 GSV 自然语音（`gsv-natural-voice.md`）、ASR 热词（`asr/`）、笔记检索（`notes-retrieval.md`）、持久记忆压缩（`persistent-memory-compression.md`）、推理设备（`inference-devices.md`）、云端嵌入计划（`cloud-embedding-plan.md`）
-- 插件与平台：插件开发（`plugin-dev-guide.md`、`plugin_host.pyi`）、技能指令（`script_skill_instruction/`）、Live2D 创作/运行（`live2d/`、`utils/live2d.md`）、Android（`android/`）、iOS（`ios-build.md`）、i18n（`i18n.md`）、LLM 预设（`llm-provider-presets.md`）、更新记录与逻辑（`updates/`、`自动更新逻辑.md`）、构建性能（`build-performance.md`）
+- 插件与平台：插件开发（`plugin-dev-guide.md`、`plugin_host.pyi`）、技能指令（`script_skill_instruction/`）、Live2D 创作/运行（`live2d/`、`utils/live2d.md`）、Android（`android/`）、iOS（`ios-build.md`）、i18n（`i18n.md`）、LLM 预设（`llm-provider-presets.md`）、更新记录与逻辑（`updates/`、`自动更新逻辑.md`）、构建性能（`build-performance.md`）、桌宠投影窗（`pet-mode.md`）
 - 其他：已知问题（`tips.md`）、静态触摸区（`static-touch-areas.md`）、粒子特效待办（`particle-effects-backlog.md`）、MC 女仆联动计划（`maid_mod/`）、工程协作说明（`agents/`）
 
 ## 关键约定（本部分务必人工维护）

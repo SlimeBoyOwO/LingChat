@@ -9,6 +9,7 @@ import { useGameStore } from "../stores/modules/game";
 import { useSettingsStore } from "../stores/modules/settings";
 import { useLetterStore } from "../stores/modules/letter";
 import { isWeatherEffect } from "@/components/game/standard/particles";
+import { showLetterHint, type LetterHintPayload } from "@/components/pet/letterHint";
 import { setWeatherAutoSync } from "./services/scene";
 import { applyWebInitData, convertInitLines } from "../stores/modules/game/actions";
 import { i18n } from "@/locales";
@@ -629,6 +630,48 @@ export function initializeTauriEventListeners() {
 
   console.log(
     "[Tauri] 事件监听已注册（ai + ai:thinking_progress + tts:cleanup + adventure + 自动存档 + affection:changed + 13 个剧本事件 + character:switch + scene:switch + character:clothes-changed + character:full-switch）",
+  );
+}
+
+/** 桌宠投影窗：不驱动事件队列（台词由 pet:mirror 镜像驱动），
+ * 只注册角色/好感度/信纸这类即时状态事件，保证换角色/换装不等下一句台词就生效。 */
+export function initializePetWindowListeners() {
+  listen("character:switch", async (event) => {
+    const payload = event.payload as { type: string; roleId: number; characterName: string };
+    const gameStore = useGameStore();
+    const uiStore = useUIStore();
+    const role = await gameStore.getOrCreateGameRole(payload.roleId);
+    gameStore.currentInteractRoleId = payload.roleId;
+    if (!gameStore.presentRoleIds.includes(payload.roleId)) {
+      gameStore.presentRoleIds = [payload.roleId];
+    }
+    uiStore.showCharacterTitle = role.roleName;
+    uiStore.showCharacterSubtitle = role.roleSubTitle;
+  });
+
+  listen("character:clothes-changed", (event) => {
+    const payload = event.payload as { roleId: number; clothesName: string };
+    const role = useGameStore().gameRoles[payload.roleId];
+    if (role) role.clothesName = payload.clothesName;
+  });
+
+  listen("affection:changed", (event) => {
+    const payload = event.payload as AffectionChangedPayload;
+    const gameStore = useGameStore();
+    const role = gameStore.gameRoles[payload.role_id];
+    if (role) {
+      role.affection = payload.values;
+      role.negative = payload.negative;
+    }
+  });
+
+  // 信纸正文不在桌宠窗展示，只弹一张未读提示卡指引回主对话
+  listen("letter:show", (event) => {
+    showLetterHint(event.payload as LetterHintPayload);
+  });
+
+  console.log(
+    "[Tauri] 桌宠投影窗事件监听已注册（character:switch + clothes-changed + affection:changed + letter:show）",
   );
 }
 

@@ -24,9 +24,6 @@ export default {
     perfTip:
       "If this page feels laggy, you can turn off the star particles or meteor animation in General Settings.",
   },
-  petMode: {
-    settingsWindowTitle: "Settings",
-  },
   credits: {
     escExit: "ESC to exit",
     letterTitle: "A thank-you letter from Lingling ❤",
@@ -87,6 +84,14 @@ export default {
     },
     notification: {
       defaultTitle: "Notification",
+    },
+    letterHint: {
+      cardNew: "A fresh letter for you",
+      cardUpdate: "They rewrote that letter",
+      pageOf: "Page {page} of {total}",
+      openHint: "Open the main chat to read it",
+      badgeTip: "Unread letter · page {page}",
+      dismiss: "Back to the main chat to read it; click to dismiss",
     },
   },
   dragDrop: "Release to feed",

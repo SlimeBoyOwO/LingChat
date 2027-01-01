@@ -21,7 +21,10 @@
           class="relative z-10 w-full max-w-md shadow-2xl"
           :class="
             isStage
-              ? 'glass-stage rounded-2xl border border-white/12 bg-(--note) p-6 text-(--ink) sm:p-7'
+              ? [
+                  'glass-stage rounded-2xl border border-white/12 bg-(--note) p-6 text-(--ink) sm:p-7',
+                  { 'glass-stage-light': stageLight },
+                ]
               : ['rounded-[2.5rem] p-8', isGlass ? 'glass-effect' : 'bg-white']
           "
         >
@@ -97,6 +100,8 @@ const props = withDefaults(
     title: string;
     /** light = 白色卡片；glass = 深色毛玻璃；stage = 全屏透明界面配色（日程等） */
     theme?: "light" | "glass" | "stage";
+    /** stage 主题下是否用浅色玻璃变量，默认深色 */
+    stageLight?: boolean;
   }>(),
   { theme: "light" },
 );

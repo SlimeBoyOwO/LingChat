@@ -1,7 +1,11 @@
 import { createApp } from "vue";
 import pinia from "./stores";
 import { initializeEventProcessors } from "./core/events";
-import { initializeTauriEventListeners, initializeCastWindowListeners } from "./api/tauri-events";
+import {
+  initializeTauriEventListeners,
+  initializeCastWindowListeners,
+  initializePetWindowListeners,
+} from "./api/tauri-events";
 
 import App from "./App.vue";
 import mainMenuCharacterUrl from "./assets/images/alona.webp";
@@ -31,10 +35,10 @@ initializeEventProcessors();
 
 // 投屏窗口是独立 webview：不注册驱动事件队列的全局监听（ai:reply 等），
 // 台词由主窗口镜像（cast:mirror）驱动，只注册投屏需要的即时状态事件。
-// 气泡窗与 TODO 小组件同样不参与事件队列，各自只挂自己需要的事件。
+// 桌宠投影窗同理（pet:mirror 驱动）；TODO 小组件不参与事件队列，只挂自己需要的事件。
 const windowKind = new URLSearchParams(window.location.search).get("window");
 const isCastWindow = windowKind === "cast";
-const isBubbleWindow = windowKind === "bubble";
+const isPetWindow = windowKind === "pet";
 const isTodoWidgetWindow = windowKind === "todo_widget";
 
 // 主菜单立绘是首屏 LCP 元素。生产构建由 vite 插件在 index.html 静态注入 preload；
@@ -50,7 +54,9 @@ if (import.meta.env.DEV && !windowKind) {
 
 if (isCastWindow) {
   initializeCastWindowListeners();
-} else if (!isBubbleWindow && !isTodoWidgetWindow) {
+} else if (isPetWindow) {
+  initializePetWindowListeners();
+} else if (!isTodoWidgetWindow) {
   initializeTauriEventListeners();
 }
 
@@ -76,9 +82,9 @@ if (isCastWindow) {
   router.replace("/cast");
 }
 
-// 气泡窗口：桌宠模式下由宠物窗创建，只画气泡，不参与事件队列
-if (isBubbleWindow) {
-  router.replace("/bubble");
+// 桌宠投影窗：进入桌宠模式时由后端创建，台词由主窗口镜像驱动，不参与事件队列
+if (isPetWindow) {
+  router.replace("/pet");
 }
 
 // TODO 小组件：由主窗口创建，只画倒计时与清单，不参与事件队列

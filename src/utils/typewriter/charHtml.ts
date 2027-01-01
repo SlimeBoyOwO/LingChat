@@ -2,7 +2,7 @@
  * 逐字符淡入+上浮的字符 HTML 生成器。
  *
  * 这段逻辑此前在三处各抄了一份、逐字相同：主界面台词区、主界面动作区
- * （GameDialog.vue 的 charReveal / motionReveal）与桌宠 DialogueBox.vue。
+ * （GameDialog.vue 的 charReveal / motionReveal）与桌宠 PetChatBox.vue。
  *
  * 引用的 `tw-char-rise` keyframes 是**全局**的，见 src/assets/styles/dialogue-text.css
  * ——span 由 JS 动态插入，scoped 选择器命中不了。

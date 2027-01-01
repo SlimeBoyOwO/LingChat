@@ -1,48 +1,43 @@
 <template>
   <div
-    :class="[
-      `relative flex h-full w-full flex-col overflow-hidden rounded-xl border font-sans transition-colors duration-300`,
-      isDarkMode
-        ? 'dark border-slate-700 bg-slate-900 text-slate-200 selection:bg-sky-800'
-        : 'border-slate-200 bg-[#FAFCFF] text-slate-800 selection:bg-sky-200',
-    ]"
+    class="glass-stage pet-settings flex h-full w-full flex-col overflow-hidden rounded-2xl font-sans"
+    :class="isDarkMode ? 'dark pet-settings-dark' : 'glass-stage-light'"
+    :style="{ '--pet-panel-alpha': petPanelAlpha }"
   >
     <div
-      class="bg-grid-pattern pointer-events-none absolute inset-0 z-0 opacity-40 transition-colors duration-300"
-      style="background-size: 24px 24px"
-    ></div>
-
-    <section
-      class="relative z-10 m-1 flex h-full w-full flex-col overflow-hidden rounded-xl border shadow-2xl backdrop-blur-md transition-colors duration-300 md:m-2"
-      :class="isDarkMode ? 'border-slate-700 bg-slate-800/70' : 'border-slate-200 bg-white/60'"
-      style="height: calc(100% - 1rem); width: calc(100% - 1rem)"
+      class="pet-settings-surface flex h-full w-full flex-col overflow-hidden rounded-2xl border border-sky-200/70 backdrop-blur-2xl"
     >
       <SettingsHeader
         :isDarkMode="isDarkMode"
-        :isMaximized="isMaximized"
         @toggleTheme="toggleTheme"
-        @minimizeWindow="minimizeWindow"
-        @toggleMaximizeWindow="toggleMaximizeWindow"
         @closeWindow="closeWindow"
       />
 
-      <main class="relative flex flex-1 overflow-hidden">
-        <SettingsSidebar
-          :isDarkMode="isDarkMode"
-          :activeTab="activeTab"
-          :tabs="tabs"
-          @update:activeTab="activeTab = $event"
-        />
-
-        <section
-          class="relative z-10 flex min-h-0 flex-1"
+      <nav class="flex shrink-0 gap-1 border-b border-(--rule) px-3 pt-1.5 pb-2">
+        <button
+          v-for="tab in tabs"
+          :key="tab.key"
+          type="button"
+          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium text-(--muted) transition-all duration-200 hover:bg-(--slip) hover:text-(--ink) active:scale-[0.97]"
           :class="
-            activeTab === 'interaction'
-              ? 'overflow-hidden'
-              : 'overflow-y-auto scroll-smooth p-6 md:p-8'
+            activeTab === tab.key
+              ? 'bg-(--stage-accent)/12 font-semibold text-(--stage-accent) shadow-sm'
+              : ''
           "
+          @click="activeTab = tab.key"
         >
-          <transition name="fade-slide" mode="out-in">
+          <component :is="tab.icon" :size="13" class="shrink-0" />
+          <span class="truncate">{{ tab.label }}</span>
+        </button>
+      </nav>
+
+      <main class="relative flex min-h-0 flex-1 flex-col">
+        <transition name="fade-slide" mode="out-in">
+          <section
+            v-if="activeTab !== 'interaction'"
+            key="scroll"
+            class="pet-settings-body min-h-0 flex-1 overflow-y-auto scroll-smooth p-3.5"
+          >
             <PetTab
               v-if="activeTab === 'pet'"
               key="pet"
@@ -53,7 +48,9 @@
               :petVolume="petVolume"
               :live2dFps="petLive2dFps"
               :live2dClickJelly="petLive2dClickJelly"
-              :petBubbleSide="petBubbleSide"
+              :accentColor="petAccentColor"
+              :mainAccentColor="mainAccentColor"
+              :panelAlpha="petPanelAlpha"
               @updateScale="updateScale"
               @resetScale="resetScale"
               @updateVolume="updateVolume"
@@ -61,19 +58,19 @@
               @updateLive2dFps="updateLive2dFps"
               @resetLive2dFps="resetLive2dFps"
               @updateLive2dClickJelly="updateLive2dClickJelly"
-              @updateBubbleSide="updateBubbleSide"
+              @updateAccentColor="updateAccentColor"
+              @updatePanelAlpha="updatePanelAlpha"
+              @resetPanelAlpha="resetPanelAlpha"
             />
-            <SettingsHistory
-              v-else-if="activeTab === 'interaction'"
-              key="interaction"
-              :light="!isDarkMode"
-            />
-            <WindowTab v-else-if="activeTab == 'window'" key="window" :isDarkMode="isDarkMode" />
+            <WindowTab v-else-if="activeTab === 'window'" key="window" :isDarkMode="isDarkMode" />
             <TodoTab v-else key="todo" :isDarkMode="isDarkMode" />
-          </transition>
-        </section>
+          </section>
+          <section v-else key="interaction" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <SettingsHistory :light="!isDarkMode" />
+          </section>
+        </transition>
       </main>
-    </section>
+    </div>
 
     <AppDialog />
   </div>
@@ -85,12 +82,8 @@ import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { storeToRefs } from "pinia";
 import { useAppearanceStore } from "@/stores/modules/appearance";
-// 替换为你项目中实际存在的 store 路径
-import {
-  DEFAULT_SETTINGS,
-  useSettingsStore,
-  type BubbleSide,
-} from "../../../stores/modules/settings";
+import { DEFAULT_ACCENT } from "@/composables/app/useAccentColor";
+import { DEFAULT_SETTINGS, useSettingsStore } from "../../../stores/modules/settings";
 
 const PET_SCALE_DEFAULT = 1.0;
 const PET_SCALE_MAX = 1.3;
@@ -102,7 +95,6 @@ import { Ruler, Book, Cat, CheckCircle2 } from "@lucide/vue";
 
 // 引入自定义组件
 import SettingsHeader from "../components/SettingsHeader.vue";
-import SettingsSidebar from "../components/SettingsSidebar.vue";
 import { PetTab, WindowTab } from "../components/tabs";
 import SettingsHistory from "@/components/settings/pages/SettingsHistory.vue";
 import AppDialog from "@/components/ui/AppDialog.vue";
@@ -111,14 +103,14 @@ const PET_SCALE_EVENT = "pet-scale-changed";
 const PET_VOLUME_EVENT = "pet-volume-changed";
 const PET_LIVE2D_FPS_EVENT = "pet-live2d-fps-changed";
 const PET_JELLY_EVENT = "pet-jelly-changed";
-const PET_BUBBLE_SIDE_EVENT = "pet-bubble-side-changed";
+const PET_ACCENT_EVENT = "pet-accent-changed";
+const PET_PANEL_ALPHA_EVENT = "pet-panel-alpha-changed";
 const DIALOG_HISTORY_EVENT = "dialog-history-changed";
 const appWindow = getCurrentWindow();
 const settingsStore = useSettingsStore();
 const gameStore = useGameStore();
 const { t } = useI18n();
 
-const isMaximized = ref(false);
 const activeTab = ref<"pet" | "interaction" | "window" | "todo">("pet");
 
 const appearance = useAppearanceStore();
@@ -129,28 +121,24 @@ type TabItem = {
   key: "pet" | "interaction" | "window" | "todo";
   label: string;
   icon: any;
-  en: string;
 };
 
 const tabs = computed(() => [
-  { key: "pet", label: t("pet.tabs.pet"), icon: Ruler, en: "PET CONFIG" } as TabItem,
+  { key: "pet", label: t("pet.tabs.pet"), icon: Ruler } as TabItem,
   {
     key: "interaction",
     label: t("pet.tabs.interaction"),
     icon: Book,
-    en: "HISTORY DIALOGUE",
   } as TabItem,
   {
     key: "todo",
     label: t("pet.tabs.todo"),
     icon: CheckCircle2,
-    en: "TODO LIST",
   } as TabItem,
   {
     key: "window",
     label: t("pet.tabs.window"),
     icon: Cat,
-    en: "PROACTIVE SYSTEM",
   } as TabItem,
 ]);
 
@@ -158,11 +146,12 @@ const petScale = computed(() => settingsStore.pet.scale);
 const petVolume = computed(() => settingsStore.characterVolume);
 const petLive2dFps = computed(() => settingsStore.pet.live2dFps ?? 30);
 const petLive2dClickJelly = computed(() => settingsStore.pet.live2dClickJelly !== false);
-const petBubbleSide = computed(() => settingsStore.pet.bubbleSide);
-
-const syncMaximizedState = async () => {
-  isMaximized.value = await appWindow.isMaximized();
-};
+const petAccentColor = computed(() => settingsStore.pet.accentColor ?? "");
+// 「跟随主界面」的预览色：主界面留空时即 variables.css 的默认青蓝
+const mainAccentColor = computed(
+  () => settingsStore.display.accentColor?.toLowerCase() || DEFAULT_ACCENT,
+);
+const petPanelAlpha = computed(() => settingsStore.pet.panelAlpha ?? 0.84);
 
 const emitScaleChanged = async (scale: number) => {
   await appWindow.emit(PET_SCALE_EVENT, { scale });
@@ -209,18 +198,21 @@ const updateLive2dClickJelly = async (enabled: boolean) => {
   await appWindow.emit(PET_JELLY_EVENT, { enabled });
 };
 
-const updateBubbleSide = async (side: BubbleSide) => {
-  settingsStore.pet.bubbleSide = side;
-  await appWindow.emit(PET_BUBBLE_SIDE_EVENT, { side });
+// 空串 = 跟随主界面；本窗口的 --accent-color 由 useAccentColor 直接跟随 store 更新
+const updateAccentColor = async (color: string) => {
+  settingsStore.setPetAccentColor(color.toLowerCase());
+  await appWindow.emit(PET_ACCENT_EVENT, { color: color.toLowerCase() });
 };
 
-const minimizeWindow = async () => {
-  await appWindow.minimize();
+// 本窗口的玻璃底由根节点上的 --pet-panel-alpha 驱动，桌宠窗靠事件同步
+const updatePanelAlpha = async (alpha: number) => {
+  const normalized = Math.min(1, Math.max(0.25, alpha));
+  settingsStore.setPetPanelAlpha(normalized);
+  await appWindow.emit(PET_PANEL_ALPHA_EVENT, { alpha: normalized });
 };
 
-const toggleMaximizeWindow = async () => {
-  await appWindow.toggleMaximize();
-  await syncMaximizedState();
+const resetPanelAlpha = async () => {
+  await updatePanelAlpha(DEFAULT_SETTINGS.pet.panelAlpha);
 };
 
 const closeWindow = async () => {
@@ -228,8 +220,6 @@ const closeWindow = async () => {
 };
 
 onMounted(async () => {
-  await syncMaximizedState();
-
   // 先注册监听，再请求数据（避免响应在监听就绪前到达而被丢弃）
   const unlisten = await appWindow.listen<{ dialogHistory: any[] }>(
     DIALOG_HISTORY_EVENT,
@@ -252,14 +242,74 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* 浅色模式网格 */
-.bg-grid-pattern {
-  background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px);
+/* 设置窗出现过渡：轻微上浮 + 缩放淡入，窗口本体由后端即时显示 */
+.pet-settings {
+  animation: pet-settings-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* 深色模式网格 */
-.dark .bg-grid-pattern {
-  background-image: radial-gradient(circle, #334155 1px, transparent 1px);
+@keyframes pet-settings-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 浅蓝毛玻璃表面：半透明渐变让底层桌面透出来，深色模式换深蓝玻璃。
+   三档系数按缺省浓度 0.84 折算成原观感，背景透明度调低时整窗同比变透 */
+.pet-settings-surface {
+  --surface-alpha: var(--pet-panel-alpha, 0.84);
+  background: linear-gradient(
+    165deg,
+    rgb(240 249 255 / calc(var(--surface-alpha) * 1.02)) 0%,
+    rgb(224 242 254 / calc(var(--surface-alpha) * 0.86)) 55%,
+    rgb(219 234 254 / calc(var(--surface-alpha) * 0.93)) 100%
+  );
+  box-shadow:
+    0 18px 50px rgba(2, 62, 138, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.pet-settings-dark .pet-settings-surface {
+  border-color: rgba(56, 132, 255, 0.22);
+  background: linear-gradient(
+    165deg,
+    rgb(15 23 42 / calc(var(--surface-alpha) * 1.05)) 0%,
+    rgb(12 25 48 / calc(var(--surface-alpha) * 0.95)) 55%,
+    rgb(15 23 42 / calc(var(--surface-alpha) * 1.02)) 100%
+  );
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(148, 197, 255, 0.12);
+}
+
+/* 深色模式下玻璃变量的覆写要压过 glass-stage 基础定义 */
+.pet-settings.pet-settings-dark {
+  color-scheme: dark;
+  --ink: #e8f2ff;
+  --muted: #9db4d0;
+  --rule: rgba(148, 197, 255, 0.18);
+  --slip: rgba(148, 197, 255, 0.1);
+  --thumb: rgba(148, 197, 255, 0.35);
+  --button-hover: rgba(148, 197, 255, 0.16);
+}
+
+/* 内容区细滚动条 */
+.pet-settings-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb) transparent;
+}
+.pet-settings-body::-webkit-scrollbar {
+  width: 6px;
+}
+.pet-settings-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--thumb);
+}
+.pet-settings-body::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* 页面切换动画 */

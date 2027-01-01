@@ -1,17 +1,11 @@
 /**
- * 对话推进状态机 —— 主界面 GameDialog 与桌宠 DialogueBox 共用。
+ * 对话推进状态机 —— 主界面 GameDialog 与桌宠 PetChatBox 共用。
  *
- * 流程：跳过打字动画 → 推进事件队列 → 回调。
+ * 流程：打字中第一次点击先补全文本、不推进；显示完整后再推进事件队列 → 回调。
+ * 队列落点缺省为本窗口 eventQueue；桌宠是投影窗（队列在主窗口），
+ * 经 continueQueue 把推进桥接回主窗口。
  *
- * 两处刻意的差异已按评审结论收敛，因此本文件对桌宠是**行为变更**：
- *   - 桌宠补上「打字中第一次点击先补全文本、不推进」的守卫（此前缺失，
- *     点一下就直接推进，正在打的字被丢掉）
- *   - 桌宠 DialogueBox 里那句游离的 `eventQueue.continue()` 必须同时删除：
- *     它绕过了 continueDialog 的判断，只补守卫不删它会更糟——同一次点击里
- *     文本刚补全、队列就被推进了
- *
- * 动作文本随台词内联显示，只有主界面持有（`inlineMotion`）；桌宠的动作文本由
- * 气泡窗自己持有，不传即完全不介入。
+ * 动作文本随台词内联显示，只有主界面持有（`inlineMotion`）；桌宠不传即完全不介入。
  */
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { eventQueue } from "@/core/events/event-queue";
@@ -25,6 +19,8 @@ export interface UseDialogAdvanceOptions {
   inlineMotion?: boolean;
   /** 队列确实向前推进时回调（组件在此 emit player-continued / dialog-proceed） */
   onProceed?: (info: { isPlayerTrigger: boolean; needWait: boolean }) => void;
+  /** 推进事件队列的落点，缺省为本窗口队列；桌宠投影窗传桥接实现，把推进发回主窗口 */
+  continueQueue?: () => boolean;
 }
 
 export interface UseDialogAdvanceApi {
@@ -47,7 +43,7 @@ export function useDialogAdvance(o: UseDialogAdvanceOptions): UseDialogAdvanceAp
       uiStore.showCharacterMotionText = "";
     }
 
-    const needWait = eventQueue.continue();
+    const needWait = (o.continueQueue ?? (() => eventQueue.continue()))();
     if (!needWait) {
       o.onProceed?.({ isPlayerTrigger, needWait });
     }

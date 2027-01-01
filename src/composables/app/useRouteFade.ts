@@ -21,7 +21,7 @@ const FADE_OUT_MS = 420;
 /** 看门狗：遮罩亮起后最多停留这么久，兜底防止异常情况下永久黑屏 */
 const WATCHDOG_MS = 4000;
 /** 跑在透明或点击穿透窗口里的路由，盖黑会变成桌面上的黑方块，与 useZoom 的 ownScalingRoutes 一致 */
-const SKIP_PATHS = new Set(["/pet", "/bubble"]);
+const SKIP_PATHS = new Set(["/pet"]);
 
 /** 遮罩是否可见，RouteFadeMask 直接读 */
 export const maskVisible = ref(false);

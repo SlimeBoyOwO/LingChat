@@ -13,7 +13,10 @@ import {
 } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "vue-i18n";
+import { i18n } from "@/locales";
+import { PET_INPUT_TEXT_EVENT } from "@/components/pet/petMirror";
 import { useGameStore } from "@/stores/modules/game";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import { useLlmProvidersStore } from "@/stores/modules/llm-providers";
@@ -206,6 +209,43 @@ export interface UseChatInputOptions {
   noModelMessageKey?: string;
   /** 输入框常驻模式（主界面 inputDock）：开启后生成期间不清空草稿，保留预输入内容 */
   keepDraft?: MaybeRefOrGetter<boolean>;
+  /** 投影模式（桌宠窗）：发送桥接回主窗口执行，分支判定与玩家占位以主窗口 store 为权威 */
+  remoteSend?: (text: string, screenshotBase64: string | null) => void;
+}
+
+/** 玩家文本提交入口：舞台输入走 script_submit_input，普通聊天先本地占位再 send_chat_message。
+ * 主界面 useChatInput.send 与桌宠投影窗的桥接发送共用，失败处理由调用方负责。 */
+export function submitPlayerText(
+  text: string,
+  screenshotBase64: string | null,
+  files: ChatAttachment[],
+): { stageInput: boolean; choicePending: boolean; promise: Promise<unknown> } {
+  const gameStore = useGameStore();
+  const dialogue = gameStore.freeDialogueInfo;
+  const choicePending = gameStore.currentChoices.length > 0;
+  const stageInput = Boolean(gameStore.runningScript || dialogue || choicePending);
+  const sendFiles = stageInput ? [] : files;
+  if (stageInput) {
+    if (dialogue) dialogue.waitingForInput = false;
+    const promise = invoke("script_submit_input", { input: text }).then(() => {
+      gameStore.currentChoices = [];
+      if (dialogue) dialogue.currentRound++;
+    });
+    return { stageInput, choicePending, promise };
+  }
+  gameStore.appendGameMessage({
+    type: "message",
+    displayName: gameStore.userName,
+    content:
+      text ||
+      i18n.global.t("game.dialog.sentFiles", { names: sendFiles.map((f) => f.name).join("、") }),
+  });
+  const promise = invoke("send_chat_message", {
+    text,
+    screenshotBase64,
+    attachments: sendFiles.map((f) => f.path),
+  });
+  return { stageInput, choicePending, promise };
 }
 
 export interface UseChatInputApi {
@@ -316,8 +356,19 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     }, DOCK_SETTLE_MS);
   }
 
-  // 输入框内容变化 → 通知 can_deliver 追踪（主动搭话的门控之一）
-  watch(text, (val) => setInputHasText(Boolean(val.trim())), { immediate: true });
+  // 输入框内容变化 → 通知 can_deliver 追踪（主动搭话的门控之一）；
+  // 投影窗的草稿状态桥接回主窗口（can_deliver 只由主窗口上报）
+  watch(
+    text,
+    (val) => {
+      const has = Boolean(val.trim());
+      setInputHasText(has);
+      if (getCurrentWindow().label === "pet") {
+        void getCurrentWindow().emitTo("main", PET_INPUT_TEXT_EVENT, has);
+      }
+    },
+    { immediate: true },
+  );
 
   // AI 回复到达 / 回到 input 态即清空输入框
   watch(
@@ -358,12 +409,14 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
 
   function send() {
     const trimmed = text.value.trim();
-    const choicePending = gameStore.currentChoices.length > 0;
     const dialogue = gameStore.freeDialogueInfo;
     if (dialogue && !dialogue.waitingForInput) return;
-    const stageInput = gameStore.runningScript || dialogue || choicePending;
-    const files = stageInput ? [] : attachments.value;
-    if (!trimmed && files.length === 0) return;
+    const files = attachments.value;
+    // 舞台输入不吃附件，空文字带附件也不发
+    const stageMode = Boolean(
+      gameStore.runningScript || dialogue || gameStore.currentChoices.length,
+    );
+    if (!trimmed && (stageMode || files.length === 0)) return;
 
     // 检查对话模型是否已选择
     if (!llmStore.roles.chat) {
@@ -376,44 +429,38 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       return;
     }
 
-    // 舞台输入的玩家台词由后端事件统一回显，普通聊天才在本地先占位。
-    if (!stageInput) {
-      gameStore.appendGameMessage({
-        type: "message",
-        displayName: gameStore.userName,
-        content:
-          trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
-      });
+    // 投影窗：发送桥接回主窗口，本地只保留回合标记供停止键使用
+    if (o?.remoteSend) {
+      lastSent.value = null;
+      hasActiveTurn.value = true;
+      o.remoteSend(trimmed, screenshotBase64.value);
+      clearScreenshot();
+      suppressClear.value = false;
+      text.value = "";
+      return;
     }
 
-    // 剧本、导演自由对话与可自由输入的选项共用舞台输入入口。
+    const { stageInput, choicePending, promise } = submitPlayerText(
+      trimmed,
+      screenshotBase64.value,
+      files,
+    );
     if (stageInput) {
       lastSent.value = null;
-      if (dialogue) dialogue.waitingForInput = false;
-      const wasChoice = choicePending;
-      invoke("script_submit_input", { input: trimmed })
-        .then(() => {
-          gameStore.currentChoices = [];
-          if (dialogue) dialogue.currentRound++;
-        })
-        .catch((error) => {
-          console.error("发送舞台输入失败:", error);
-          gameStore.currentStatus = "input";
-          uiStore.showNotification({
-            type: "warning",
-            title: t(wasChoice ? "game.dialog.choiceRequired" : "game.dialog.inputNotAllowed"),
-            message: String(error),
-            skipTipsCheck: true,
-          });
+      promise.catch((error) => {
+        console.error("发送舞台输入失败:", error);
+        gameStore.currentStatus = "input";
+        uiStore.showNotification({
+          type: "warning",
+          title: t(choicePending ? "game.dialog.choiceRequired" : "game.dialog.inputNotAllowed"),
+          message: String(error),
+          skipTipsCheck: true,
         });
+      });
     } else {
       lastSent.value = { text: trimmed, screenshot: screenshotBase64.value, attachments: files };
       hasActiveTurn.value = true;
-      invoke("send_chat_message", {
-        text: trimmed,
-        screenshotBase64: screenshotBase64.value,
-        attachments: files.map((f) => f.path),
-      }).catch((error) => {
+      promise.catch((error) => {
         uiStore.showNotification({
           type: "warning",
           title: t("game.dialog.noModelTitle"),
@@ -434,7 +481,7 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
     }
 
     clearScreenshot();
-    if (files.length) attachments.value = [];
+    if (!stageInput && files.length) attachments.value = [];
     // 发送后解除回填保护，让后续状态切换照常清空输入框
     suppressClear.value = false;
     text.value = "";

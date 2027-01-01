@@ -227,7 +227,7 @@ const frameSize = computed(() => {
 
 // --- 舞台悬停态（驱动按钮与角色铭牌的显隐）---
 // 桌面端不能用 CSS :hover：光标离开 solid 区域后窗口会自动开启点击穿透
-// （见 src-tauri/src/api/pet.rs 的 spawn_hit_test_poll），webview 从此收不到鼠标事件，
+// （见 crates/ling-chat-main/src/api/pet.rs 的 spawn_hit_test_poll），webview 从此收不到鼠标事件，
 // :hover 会冻结在最后一次状态，按钮/铭牌第一次悬停后就再也隐藏不掉。
 // 因此优先用 Rust 侧的全局鼠标广播 pet:cursor（每 50ms 上报窗口内逻辑坐标，
 // 与 getBoundingClientRect 同坐标系，Live2D 视线也用的它）自行判定；

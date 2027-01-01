@@ -21,9 +21,6 @@ export default {
     scriptListFailed: "获取剧本列表失败：请确认后端已启动",
     perfTip: "如果你觉得在这个页面很卡，可以前往 通用设置 中关闭星星粒子或流星动画。",
   },
-  petMode: {
-    settingsWindowTitle: "设置",
-  },
   credits: {
     escExit: "ESC 退出",
     letterTitle: "来自灵灵感谢の书❤",
@@ -83,6 +80,14 @@ export default {
     },
     notification: {
       defaultTitle: "通知",
+    },
+    letterHint: {
+      cardNew: "TA 写了页新信纸",
+      cardUpdate: "TA 改写了那页信纸",
+      pageOf: "第 {page} / {total} 页",
+      openHint: "回主对话就能拆开看",
+      badgeTip: "未读的信纸 · 第 {page} 页",
+      dismiss: "回主对话查看，点一下收起",
     },
   },
   dragDrop: "松开投喂",

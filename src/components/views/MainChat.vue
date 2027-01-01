@@ -13,10 +13,10 @@
     </div>
     <GameBackground></GameBackground>
     <!-- <GameAvatar ref="gameAvatarRef" @audio-ended="handleAudioFinished" />  -->
-    <!-- 轻量模式卸载整个角色舞台：Pixi Application、Live2D 模型与 WebGL 上下文随之释放 -->
+    <!-- 轻量模式/桌宠投影模式卸载整个角色舞台：Pixi Application、Live2D 模型与 WebGL 上下文随之释放 -->
     <!-- 信纸展开时人物整层左移让位 -->
     <GameRolesStage
-      v-if="!uiStore.liteMode"
+      v-if="!uiStore.liteMode && !uiStore.petMode"
       ref="gameAvatarRef"
       class="transition-transform duration-500 ease-out"
       :class="{ 'translate-x-[max(-20vw,-300px)] max-md:translate-x-0': letterStore.visible }"
@@ -92,11 +92,31 @@ import FreeModeTools from "@/components/tools/FreeModeTools.vue";
 import StatusInfoBar from "@/components/tools/StatusInfoBar.vue";
 import ToolActivityStatus from "@/components/tools/ToolActivityStatus.vue";
 import { eventQueue } from "@/core/events/event-queue";
-import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from "vue";
-import { useRouter } from "vue-router";
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  watchEffect,
+} from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useI18n } from "vue-i18n";
 import { useGameStore } from "../../stores/modules/game";
 import { useUIStore } from "../../stores/modules/ui/ui";
+import { useSettingsStore } from "../../stores/modules/settings";
 import { useLetterStore } from "../../stores/modules/letter";
+import { dialogueMerge } from "@/core/events/dialogue-merge";
+import { submitPlayerText } from "@/composables/chat/useChatInput";
+import { setInputHasText } from "@/composables/useCanDeliver";
+import {
+  PET_ADVANCE_EVENT,
+  PET_EXITED_EVENT,
+  PET_INPUT_TEXT_EVENT,
+  PET_SEND_EVENT,
+} from "@/components/pet/petMirror";
 import { Button } from "../base";
 import { GameBackground, GameDialog, GameRolesStage } from "../game/standard";
 import LoadingTransition from "./LoadingTransition.vue";
@@ -118,9 +138,10 @@ const LOADING_STORAGE_KEY = "lingchat_loading_shown";
 
 let loadingShownThisSession = false;
 
-const router = useRouter();
+const { t } = useI18n();
 const uiStore = useUIStore();
 const gameStore = useGameStore();
+const settingsStore = useSettingsStore();
 const letterStore = useLetterStore();
 const directorStore = useDirectorStore();
 
@@ -152,8 +173,17 @@ getEnvConfigByKey("display.disable_splash_animation")
     // 读取失败（键不存在等）按默认行为播放开屏动画
   });
 
-const goToPetMode = () => {
-  router.push("/pet");
+// 进入桌宠：主窗口隐藏冻结（不再变形/切路由），桌宠作为独立投影窗由后端创建
+let petEnteredAt = 0;
+const goToPetMode = async () => {
+  petEnteredAt = Date.now();
+  uiStore.setPetMode(true);
+  try {
+    await invoke("enter_pet_mode", { scale: settingsStore.pet?.scale || 1 });
+  } catch (error) {
+    uiStore.setPetMode(false);
+    console.error("进入桌宠模式失败:", error);
+  }
 };
 
 const gameDialogRef = ref<InstanceType<typeof GameDialog> | null>(null);
@@ -234,15 +264,97 @@ const gotoRelationEdit = () => {
   uiStore.setSettingsTab("character");
 };
 
+/** 把当前历史整份推给桌宠设置窗口（各窗口 store 独立，需主动同步）。 */
+const emitDialogHistory = () => {
+  getCurrentWindow().emit("dialog-history-changed", {
+    dialogHistory: JSON.parse(JSON.stringify(gameStore.dialogHistory)),
+  });
+};
+
+const petBridgeUnlisteners: (() => void)[] = [];
+
 // 初始化游戏信息
-onMounted(() => {
+onMounted(async () => {
   if (!showLoading.value) {
     eventQueue.resume();
   }
   if (!gameStore.initialized) {
     runInitialization();
   }
+
+  const appWindow = getCurrentWindow();
+  petBridgeUnlisteners.push(
+    // 桌宠投影窗的点击/自动推进最终落回主窗口队列
+    await appWindow.listen(PET_ADVANCE_EVENT, () => {
+      eventQueue.continue();
+    }),
+    await appWindow.listen(PET_EXITED_EVENT, () => {
+      uiStore.setPetMode(false);
+      setInputHasText(false);
+    }),
+    // 桌宠输入框的发送落回主窗口：分支判定与玩家占位以这里 store 为权威
+    await appWindow.listen<{ text: string; screenshotBase64: string | null }>(
+      PET_SEND_EVENT,
+      (event) => {
+        const trimmed = event.payload?.text?.trim();
+        if (!trimmed) return;
+        const dialogue = gameStore.freeDialogueInfo;
+        if (dialogue && !dialogue.waitingForInput) return;
+        const { stageInput, choicePending, promise } = submitPlayerText(
+          trimmed,
+          event.payload.screenshotBase64 ?? null,
+          [],
+        );
+        promise.catch((error) => {
+          console.error("桌宠发送失败:", error);
+          gameStore.currentStatus = "input";
+          uiStore.showNotification({
+            type: "warning",
+            title: t(
+              stageInput
+                ? choicePending
+                  ? "game.dialog.choiceRequired"
+                  : "game.dialog.inputNotAllowed"
+                : "game.dialog.noModelTitle",
+            ),
+            message: String(error),
+            skipTipsCheck: true,
+          });
+        });
+      },
+    ),
+    await appWindow.listen<boolean>(PET_INPUT_TEXT_EVENT, (event) =>
+      setInputHasText(!!event.payload),
+    ),
+    // 设置窗打开时主动请求一次当前历史，只监听长度变化会漏掉初始数据
+    await appWindow.listen("request-dialog-history", emitDialogHistory),
+    // 任务栏还原主窗口：退出桌宠投影，避免主窗与桌宠同时在场。
+    // 进入瞬间的焦点事件（点击本身、显隐窗口的焦点竞态）不算还原，留出过渡窗口
+    await appWindow.onFocusChanged(({ payload: focused }) => {
+      if (focused && uiStore.petMode && Date.now() - petEnteredAt > 1000) {
+        console.warn("[Pet] 主窗口重新获焦，退出桌宠投影");
+        void invoke("exit_pet_mode");
+      }
+    }),
+  );
 });
+
+onUnmounted(() => petBridgeUnlisteners.forEach((unlisten) => unlisten()));
+
+watch(
+  () => gameStore.dialogHistory.length,
+  () => {
+    if (uiStore.petMode) emitDialogHistory();
+  },
+);
+
+// 进出桌宠都清掉合并武装：投影期间调度器让位，残留武装会污染返回后的首条回复
+watch(
+  () => uiStore.petMode,
+  () => {
+    dialogueMerge.armed = false;
+  },
+);
 
 const {
   onAudioStarted: handleAudioStarted,
@@ -250,7 +362,8 @@ const {
   manualTriggerContinue,
   toggleAutoMode: switchAutoMode,
 } = useAutoAdvance({
-  dialog: () => gameDialogRef.value,
+  // 桌宠投影期间打字机与推进调度在桌宠窗，主窗口调度器让位（返回 null 即不调度）
+  dialog: () => (uiStore.petMode ? null : gameDialogRef.value),
   mergeEnabled: true,
 });
 </script>

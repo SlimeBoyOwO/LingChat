@@ -25,7 +25,8 @@ const LETTER_WRITE_PROMPT: &str = "在信纸上新写一页并立刻展示在你
 const LETTER_UPDATE_PROMPT: &str = "整页改写信纸某一页（页码从 1 开始，可先用 letter_list 查看），\
 改完立刻展示给对方。内容格式同 letter_write";
 
-/// 前端监听的展示事件，载荷里的 page 从 0 开始。
+/// 前端监听的展示事件，载荷里的 page 从 0 开始；
+/// total/title/kind 供桌宠侧的未读提示卡组织文案。
 const LETTER_SHOW_EVENT: &str = "letter:show";
 
 fn require_object<'a>(
@@ -76,8 +77,14 @@ fn exec_err(e: impl std::fmt::Display) -> ToolError {
     ToolError::Execution(e.to_string())
 }
 
-fn emit_show(app: &AppHandle, page: usize) {
-    if let Err(e) = app.emit(LETTER_SHOW_EVENT, json!({ "page": page })) {
+fn emit_show(app: &AppHandle, page: usize, total: usize, content: &str, kind: &str) {
+    let payload = json!({
+        "page": page,
+        "total": total,
+        "title": letter_title(content),
+        "kind": kind,
+    });
+    if let Err(e) = app.emit(LETTER_SHOW_EVENT, payload) {
         tracing::warn!("广播信纸展示事件失败: {e}");
     }
 }
@@ -207,7 +214,7 @@ impl Tool for LetterWrite {
 
         let id = new_letter_id();
         write_letter(&id, &content).map_err(exec_err)?;
-        let index = {
+        let (index, total) = {
             let gs = game_status_handle(&app).await;
             let mut gs = gs.lock().await;
             gs.letters.push(id);
@@ -218,9 +225,10 @@ impl Tool for LetterWrite {
                 gs.letters.pop();
                 return Err(exec_err(e));
             }
-            gs.letters.len() - 1
+            let total = gs.letters.len();
+            (total - 1, total)
         };
-        emit_show(&app, index);
+        emit_show(&app, index, total, &content, "write");
         crate::achievements::spawn_unlock(&app, "letter_invoked");
         Ok(json!({ "ok": true, "page": index + 1 }))
     }
@@ -263,7 +271,7 @@ impl Tool for LetterUpdate {
         let letters = session_letters(&app).await;
         let index = parse_page(obj, "letter_update", letters.len())?;
         write_letter(&letters[index], &content).map_err(exec_err)?;
-        emit_show(&app, index);
+        emit_show(&app, index, letters.len(), &content, "update");
         crate::achievements::spawn_unlock(&app, "letter_invoked");
         Ok(json!({ "ok": true, "page": index + 1 }))
     }

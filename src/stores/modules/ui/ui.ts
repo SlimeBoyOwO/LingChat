@@ -68,6 +68,8 @@ interface UIState {
   autoMode: boolean;
   /** 轻量模式：主窗口隐藏到托盘时卸载渲染侧重资源 */
   liteMode: boolean;
+  /** 桌宠投影模式：主窗口隐藏冻结，舞台卸载、推进调度让位给桌宠窗，BGM 不受影响 */
+  petMode: boolean;
 
   // 环境音轨道列表（多轨并行，最多8轨）
   ambientTracks: Array<{
@@ -147,6 +149,7 @@ export const useUIStore = defineStore("ui", {
     currentAvatarAudio: "None",
     autoMode: false,
     liteMode: false,
+    petMode: false,
 
     // 环境音轨道列表初始值
     ambientTracks: [],
@@ -237,6 +240,10 @@ export const useUIStore = defineStore("ui", {
         // 轻量模式下没有页面接收语音，顺手清掉待播放的音频地址
         this.currentAvatarAudio = "None";
       }
+    },
+    // 桌宠投影模式不清语音地址：主窗口仍是镜像源，语音由桌宠窗播放
+    setPetMode(enabled: boolean) {
+      this.petMode = enabled;
     },
     setCurrentBackground(background: string) {
       useSettingsStore().setCurrentBackground(background);

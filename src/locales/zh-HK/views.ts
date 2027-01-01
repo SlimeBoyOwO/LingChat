@@ -22,9 +22,6 @@ export default {
     scriptListFailed: "攞劇本列表失敗：請確認後端已經啟動咗",
     perfTip: "如果你覺得喺呢個頁面好卡，可以去 通用設置 度閂咗星星粒子或者流星動畫。",
   },
-  petMode: {
-    settingsWindowTitle: "設置",
-  },
   credits: {
     escExit: "ESC 閃人",
     letterTitle: "嚟自靈靈嘅感謝信❤",
@@ -84,6 +81,14 @@ export default {
     },
     notification: {
       defaultTitle: "通知",
+    },
+    letterHint: {
+      cardNew: "TA 寫咗頁新信紙",
+      cardUpdate: "TA 改寫咗嗰頁信紙",
+      pageOf: "第 {page} / {total} 頁",
+      openHint: "返主對話就拆得睇",
+      badgeTip: "未讀信紙 · 第 {page} 頁",
+      dismiss: "返主對話睇，撳一下收起",
     },
   },
   dragDrop: "放手投餵",

@@ -33,7 +33,11 @@ fn read_bool_setting(identifier: &str, key: &str, default: bool) -> bool {
 ///
 /// 通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 传入：
 /// - 未开启 HDR 模式时 `--force-color-profile=scrgb-linear`，避免 HDR 屏上的二次色彩映射；
-/// - 开启「强制独显」时 `--force-high-performance-gpu`，让 GPU 进程优先选择独立显卡。
+/// - 开启「强制独显」时 `--force-high-performance-gpu`，让 GPU 进程优先选择独立显卡；
+/// - 禁用后台节流：桌宠模式下主窗口隐藏，Chromium 的背景定时器节流会冻住事件队列推进。
+///
+/// 必须走进程级环境变量统一注入：窗口级 additionalBrowserArgs 会让主窗与后续子窗的
+/// WebView2 环境参数不一致，同用户数据目录下创建第二个环境直接报 ERROR_INVALID_STATE。
 ///
 /// 非 Windows 平台为空实现，以便 `run()` 调用点无需 `#[cfg]`。
 #[cfg(target_os = "windows")]
@@ -47,9 +51,9 @@ pub fn apply_webview2_browser_args(identifier: &str) {
     if read_bool_setting(identifier, keys::FORCE_HIGH_PERFORMANCE_GPU, true) {
         args.push("--force-high-performance-gpu");
     }
-    if args.is_empty() {
-        return;
-    }
+    args.push("--disable-background-timer-throttling");
+    args.push("--disable-backgrounding-occluded-windows");
+    args.push("--disable-renderer-backgrounding");
 
     // 调用点在 WebView2 创建之前，尚无其它线程读取环境变量。
     unsafe {
