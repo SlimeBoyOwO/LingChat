@@ -494,6 +494,7 @@ onMounted(async () => {
   await applyBubblePlacement(false);
   emitMirror();
 
+  reportSolidRegions();
   hitTestInterval = window.setInterval(reportSolidRegions, 100);
 });
 
