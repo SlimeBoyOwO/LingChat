@@ -97,6 +97,10 @@ impl ScriptEvent for ChoiceEvent {
 
         tracing::info!("[ChoiceEvent] 用户选择: {}", user_choice);
 
+        let name = ctx.game_status.lock().await.player.user_name.clone();
+        let _ =
+            stage_events::emit_player_line(ctx.app, &user_choice, Some(&name), Some(0.0), false);
+
         // 克隆出 script_status 以避免双重借用
         let mut script_status = ctx
             .game_status

@@ -131,35 +131,39 @@ impl AppState {
         }
     }
 
+    /// 取得内部数据引用的**唯一入口**。所有对外访问都收敛到这里，平台就绪差异
+    /// 只在本方法内处理一次；新增任何访问方式都应调用它，而不是各自重复时序判断。
+    ///
+    /// - Android：Tauri 在 setup 完成前就创建了 webview，前端 invoke 可能在 `fill()`
+    ///   之前抢到访问，故自旋等待填充完成。
+    /// - 桌面：setup 先于窗口创建，未填充即为逻辑错误，直接 panic。
+    fn inner_ref(&self) -> &InnerAppState {
+        #[cfg(target_os = "android")]
+        {
+            loop {
+                if let Some(inner) = self.inner.get() {
+                    return inner;
+                }
+                std::hint::spin_loop();
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.inner
+                .get()
+                .expect("AppState accessed before initialization")
+        }
+    }
+
     /// 直接返回内部数据引用，用于 IDE 补全。
     pub fn data(&self) -> &InnerAppState {
-        self.inner
-            .get()
-            .expect("AppState accessed before initialization")
+        self.inner_ref()
     }
 }
 
-/// Android 上的竞态窗口极小（manage → fill 只隔几行代码），桌面端从不触发。
-#[cfg(not(target_os = "android"))]
 impl std::ops::Deref for AppState {
     type Target = InnerAppState;
     fn deref(&self) -> &Self::Target {
-        self.inner
-            .get()
-            .expect("AppState accessed before initialization")
-    }
-}
-
-/// Android：spin-loop 等待 fill 完成。
-#[cfg(target_os = "android")]
-impl std::ops::Deref for AppState {
-    type Target = InnerAppState;
-    fn deref(&self) -> &Self::Target {
-        loop {
-            if let Some(inner) = self.inner.get() {
-                return inner;
-            }
-            std::hint::spin_loop();
-        }
+        self.inner_ref()
     }
 }

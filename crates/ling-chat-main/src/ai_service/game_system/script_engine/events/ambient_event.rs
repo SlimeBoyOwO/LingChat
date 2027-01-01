@@ -5,22 +5,19 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::ai_service::game_system::script_engine::events::{
-    ScriptContext, ScriptEvent, parse_duration, register_event,
-};
-use crate::ai_service::game_system::script_engine::responses::{
-    AmbientPayload, event_names::SCRIPT_AMBIENT,
+    FadeSpec, ScriptContext, ScriptEvent, parse_duration, parse_fade, register_event,
 };
 use crate::ai_service::game_system::script_engine::utils::media::{
     MediaType, resolve_script_media,
 };
-use crate::ai_service::message_system::events::emit;
+use crate::ai_service::game_system::stage_events::{Ambient, emit_ambient};
 
 pub struct AmbientEvent {
     ambient_path: String,
     volume: f64,
     is_loop: bool,
     stop: bool,
-    fade: bool,
+    fade: FadeSpec,
     duration: Option<f64>,
 }
 
@@ -38,8 +35,8 @@ impl AmbientEvent {
             is_loop: data.get("loop").and_then(|v| v.as_bool()).unwrap_or(true),
             // 停止字段，默认 false
             stop: data.get("stop").and_then(|v| v.as_bool()).unwrap_or(false),
-            // 淡入淡出字段，默认 true
-            fade: data.get("fade").and_then(|v| v.as_bool()).unwrap_or(true),
+            // 淡入淡出：是否启用 + 可选 fadeIn/fadeOut 毫秒，默认启用、用前端默认时长
+            fade: parse_fade(data),
             duration: parse_duration(data),
         }
     }
@@ -50,15 +47,17 @@ impl ScriptEvent for AmbientEvent {
     async fn execute(&mut self, ctx: &mut ScriptContext<'_>) -> Result<Option<String>> {
         // 如果是停止指令，不需要解析路径
         if self.stop {
-            let payload = AmbientPayload {
-                ambient_path: self.ambient_path.clone(),
-                volume: self.volume,
-                is_loop: self.is_loop,
-                stop: true,
-                fade: self.fade,
-                duration: self.duration,
-            };
-            let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+            let _ = emit_ambient(
+                ctx.app,
+                Ambient {
+                    path: self.ambient_path.clone(),
+                    volume: self.volume,
+                    is_loop: self.is_loop,
+                    stop: true,
+                    fade: self.fade,
+                    duration: self.duration,
+                },
+            );
             tracing::info!("[AmbientEvent] 停止环境音: {}", self.ambient_path);
             return Ok(None);
         }
@@ -79,15 +78,17 @@ impl ScriptEvent for AmbientEvent {
         )
         .unwrap_or_default();
 
-        let payload = AmbientPayload {
-            ambient_path: resolved,
-            volume: self.volume,
-            is_loop: self.is_loop,
-            stop: false,
-            fade: self.fade,
-            duration: self.duration,
-        };
-        let _ = emit(ctx.app, SCRIPT_AMBIENT, &payload);
+        let _ = emit_ambient(
+            ctx.app,
+            Ambient {
+                path: resolved,
+                volume: self.volume,
+                is_loop: self.is_loop,
+                stop: false,
+                fade: self.fade,
+                duration: self.duration,
+            },
+        );
 
         tracing::info!(
             "[AmbientEvent] 环境音: {} (音量: {}, 循环: {})",

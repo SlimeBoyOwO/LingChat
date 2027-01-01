@@ -376,12 +376,15 @@ export function useChatInput(o?: UseChatInputOptions): UseChatInputApi {
       return;
     }
 
-    gameStore.appendGameMessage({
-      type: "message",
-      displayName: gameStore.userName,
-      content:
-        trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
-    });
+    // 舞台输入的玩家台词由后端事件统一回显，普通聊天才在本地先占位。
+    if (!stageInput) {
+      gameStore.appendGameMessage({
+        type: "message",
+        displayName: gameStore.userName,
+        content:
+          trimmed || t("game.dialog.sentFiles", { names: files.map((f) => f.name).join("、") }),
+      });
+    }
 
     // 剧本、导演自由对话与可自由输入的选项共用舞台输入入口。
     if (stageInput) {

@@ -1284,6 +1284,11 @@ export default {
       restartConfirm: "HDR 模式设置将在重启后生效，确定立即重启应用吗？",
       restartFailed: "重启失败，请手动重启应用",
     },
+    gpuPreference: {
+      enable: "强制使用独立显卡",
+      restartHint: "让界面渲染优先使用独立显卡（仅双显卡设备有效），更改后需重启应用生效",
+      restartConfirm: "强制独显设置将在重启后生效，确定立即重启应用吗？",
+    },
     perf: {
       title: "性能检测",
       desc: "检测 CPU 与 GPU 性能等级，用于推荐动画帧率",

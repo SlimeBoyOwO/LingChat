@@ -26,10 +26,12 @@ const DIRECTOR_PERSONA: &str = "你是这场对话的导演，站在舞台之外
 
 额外工具，仅必要的时候使用：\n\
 1. 当前现场会显示背景音乐。按氛围选曲时用 search_music 查找候选，确定曲名后用 play_music 播放。\n\
-2. 需要换地点时，先用 search_scenes 查找场景，再用 set_scene 切换。\n\
-3. 想改变天气或氛围粒子时，用 set_weather 设置天气层、set_particle 设置粒子层；可用值以工具说明为准，None 清除对应层。\n\
-4. 要让在场角色发言，用角色名旁的 ID 调用 ai_dialogue，只给演绎提示，不替 AI 决定一定要说什么。\n\
-5. 你的事件结束的时候会自动进入 free_dialogue。 因此无特殊情况不需要用 free_dialogue。\n
+2. 需要环境音时，先用 search_ambient 查找候选，再用 set_ambient 播放；停止指定或全部环境音时传 stop。\n\
+3. 需要换地点时，先用 search_scenes 查找场景，再用 set_scene 切换。\n\
+4. 想改变天气或氛围粒子时，用 set_weather 设置天气层、set_particle 设置粒子层；可用值以工具说明为准，None 清除对应层。\n\
+5. 需要角色上场或退场时用 show_character / hide_character，可传 role_id 或角色名；上场按加入场景流程补齐人设与现场信息，退场会移出场景，主角不能退场。\n\
+6. 要让在场角色发言，用角色名旁的 ID 调用 ai_dialogue，只给演绎提示，不替 AI 决定一定要说什么。\n\
+7. 你的事件结束的时候会自动进入 free_dialogue。 因此无特殊情况不需要用 free_dialogue。\n
 
 事件说明：
 1. input_choice 事件最好只提供 1~3 个选项，语言类直接给出要说的话的原文。并且 input_choice 必须有 allow_free 参数允许玩家自己输入
@@ -47,6 +49,8 @@ const RECENT_BLOCK_LIMIT: usize = 6000;
 const SYSTEM_CHAR_LIMIT: usize = 10000;
 /// 会话历史进入请求的字符预算。
 const HISTORY_CHAR_LIMIT: usize = 12000;
+/// 除 system 外进入请求的最多消息条数。
+const MAX_HISTORY_MESSAGES: usize = 50;
 /// 最多列出多少位在场角色。
 const MAX_LISTED_ROLES: usize = 12;
 /// 装配好的 system：整段文本 + 分段视图 + 是否截断。
@@ -150,7 +154,9 @@ fn compose_request(
 ) -> (Vec<LlmMessage>, DirectorContext) {
     let history: Vec<LlmMessage> = messages.iter().map(DirectorMessage::to_llm).collect();
     let sanitized = sanitize_tool_pairing(&history);
-    let (kept, dropped_messages) = trim_history(&sanitized, HISTORY_CHAR_LIMIT);
+    let (windowed, dropped_by_count) = trim_history_by_count(&sanitized, MAX_HISTORY_MESSAGES);
+    let (kept, dropped_by_chars) = trim_history(&windowed, HISTORY_CHAR_LIMIT);
+    let dropped_messages = dropped_by_count + dropped_by_chars;
     let history_chars: usize = kept.iter().map(|m| m.content.chars().count()).sum();
 
     let mut request = Vec::with_capacity(kept.len() + 1);
@@ -451,8 +457,8 @@ fn sanitize_tool_pairing(messages: &[LlmMessage]) -> Vec<LlmMessage> {
     out
 }
 
-/// 历史超出预算时，从最旧的整块开始丢（一块 = 单条消息，或 assistant + 其工具结果）。
-fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
+/// 把消息切成不可拆的块：单条消息，或 assistant 的 tool_calls 加其全部 tool 结果。
+fn history_blocks(messages: &[LlmMessage]) -> Vec<(usize, usize)> {
     let mut blocks: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < messages.len() {
@@ -465,6 +471,41 @@ fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usi
         }
         blocks.push((start, i));
     }
+    blocks
+}
+
+/// 按消息条数保留最近的一段，从最旧的整块开始丢。
+fn trim_history_by_count(messages: &[LlmMessage], max_messages: usize) -> (Vec<LlmMessage>, usize) {
+    if messages.len() <= max_messages {
+        return (messages.to_vec(), 0);
+    }
+    let blocks = history_blocks(messages);
+    if blocks.is_empty() {
+        return (Vec::new(), 0);
+    }
+
+    let mut total = 0usize;
+    let mut keep_from = blocks.len();
+    for (idx, (start, end)) in blocks.iter().enumerate().rev() {
+        let len = end - start;
+        // 最新一块无条件保留，否则窗口过小时一条都发不出去
+        if total + len > max_messages && keep_from < blocks.len() {
+            break;
+        }
+        total += len;
+        keep_from = idx;
+    }
+    let dropped: usize = blocks
+        .iter()
+        .take(keep_from)
+        .map(|(start, end)| end - start)
+        .sum();
+    (messages[blocks[keep_from].0..].to_vec(), dropped)
+}
+
+/// 历史超出预算时，从最旧的整块开始丢。
+fn trim_history(messages: &[LlmMessage], budget: usize) -> (Vec<LlmMessage>, usize) {
+    let blocks = history_blocks(messages);
     if blocks.is_empty() {
         return (Vec::new(), 0);
     }

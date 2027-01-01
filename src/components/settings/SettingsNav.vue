@@ -159,7 +159,7 @@ const props = defineProps<{
 /** 剧本模式下临时隐藏的设置分区：只保留通用/历史/存档/日志/高级设置，恢复时删掉本集合与下方 filter */
 const HIDDEN_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "character",
-  "adventure",
+  "achievement",
   "background",
   "sound",
   "plugins",
@@ -173,7 +173,7 @@ const TABS = computed<{ id: string; icon: IconType; label: string }[]>(() =>
   (
     [
       { id: "character", icon: "character", label: "nav.character" },
-      { id: "adventure", icon: "camera", label: "nav.album" },
+      { id: "achievement", icon: "achievement", label: "nav.achievement" },
       { id: "text", icon: "text", label: "nav.text" },
       { id: "background", icon: "background", label: "nav.background" },
       { id: "sound", icon: "sound", label: "nav.sound" },

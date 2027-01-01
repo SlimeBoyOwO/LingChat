@@ -5,9 +5,37 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
-use crate::utils::screen_capture::capture_screen_raw_jpeg;
+use crate::utils::screen_capture::capture_screen_raw_jpeg_at;
 
-/// 启动截图流程：捕获全屏 → 存储到临时状态 → 创建全屏覆盖窗口供用户框选。
+/// 光标所在显示器在桌面坐标系里的物理像素矩形 (x, y, 宽, 高)，取不到光标或
+/// 匹配不到显示器时退回主显示器。
+#[cfg(desktop)]
+fn overlay_monitor_rect(
+    app: &AppHandle,
+    cursor: Option<(i32, i32)>,
+) -> Option<((i32, i32), (u32, u32))> {
+    let rect_of = |m: &tauri::Monitor| {
+        let pos = m.position();
+        let size = m.size();
+        ((pos.x, pos.y), (size.width, size.height))
+    };
+    let monitors = app.available_monitors().unwrap_or_default();
+    if let Some((x, y)) = cursor {
+        if let Some(m) = monitors.iter().find(|m| {
+            let pos = m.position();
+            let size = m.size();
+            x >= pos.x
+                && x < pos.x + size.width as i32
+                && y >= pos.y
+                && y < pos.y + size.height as i32
+        }) {
+            return Some(rect_of(m));
+        }
+    }
+    Some(rect_of(&app.primary_monitor().ok().flatten()?))
+}
+
+/// 启动截图流程：捕获鼠标所在显示器 → 存储到临时状态 → 在该显示器上创建覆盖窗口供用户框选。
 #[tauri::command]
 pub async fn start_screenshot(app: AppHandle) -> Result<(), String> {
     // Android: 移动端没有 GDI 截屏能力,改走"拍照 + 调取相册"流程。
@@ -30,10 +58,17 @@ pub async fn start_screenshot(app: AppHandle) -> Result<(), String> {
             let _ = overlay.close();
         }
 
-        // 捕获全分辨率桌面截图并编码为 base64
-        let Some(jpeg_bytes) = capture_screen_raw_jpeg() else {
+        let cursor = app
+            .cursor_position()
+            .ok()
+            .map(|p| (p.x.round() as i32, p.y.round() as i32));
+
+        // 捕获鼠标所在显示器的全分辨率截图并编码为 base64
+        let Some(jpeg_bytes) = capture_screen_raw_jpeg_at(cursor) else {
             tracing::error!("[Screenshot] Failed to capture full screen.");
-            return Err("屏幕捕获失败（仅支持 Windows）".to_string());
+            return Err(
+                "屏幕捕获失败（macOS 需授予屏幕录制权限，Linux 需使用 X11 会话）".to_string(),
+            );
         };
         let base64 = base64::Engine::encode(&base64::prelude::BASE64_STANDARD, &jpeg_bytes);
 
@@ -45,27 +80,40 @@ pub async fn start_screenshot(app: AppHandle) -> Result<(), String> {
             capture.overlay_label = Some("screenshot-overlay".to_string());
         }
 
-        // 创建全屏无边框覆盖窗口
+        // 无边框透明覆盖窗口，定位到截图所在的那块显示器
         let w = WebviewWindowBuilder::new(
             &app,
             "screenshot-overlay",
             WebviewUrl::App("screenshot-overlay.html".into()),
         )
         .title("截图选择")
-        .fullscreen(true)
         .decorations(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .shadow(false)
-        .focused(true);
+        .focused(true)
+        .visible(false);
 
         // transparent 仅 Windows 支持
         #[cfg(target_os = "windows")]
         let w = w.transparent(true);
 
-        w.build()
+        let overlay = w
+            .build()
             .map_err(|e| format!("创建截图覆盖窗口失败: {}", e))?;
+
+        match overlay_monitor_rect(&app, cursor) {
+            Some((pos, size)) => {
+                let _ = overlay.set_position(tauri::PhysicalPosition::new(pos.0, pos.1));
+                let _ = overlay.set_size(tauri::PhysicalSize::new(size.0, size.1));
+            },
+            None => {
+                let _ = overlay.set_fullscreen(true);
+            },
+        }
+        let _ = overlay.show();
+        let _ = overlay.set_focus();
 
         tracing::info!("[Screenshot] Overlay window created, waiting for user selection.");
         Ok(())
@@ -73,7 +121,7 @@ pub async fn start_screenshot(app: AppHandle) -> Result<(), String> {
 
     // iOS：xcap 不支持（桌面窗口/显示器截图在 iOS 无意义）。这里不能是空函数体——
     // async fn 若无任何 return 分支会返回 ()，与签名 Result<(), String> 类型不匹配，
-    // iOS 构建直接编译失败。与插件侧一致，iOS 打桩为「不支持」。
+    // iOS 构建直接编译失败，这里打桩为「不支持」。
     #[cfg(target_os = "ios")]
     {
         tracing::info!("[Screenshot] Not supported on iOS.");

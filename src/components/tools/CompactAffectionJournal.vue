@@ -97,12 +97,12 @@
               <button
                 type="button"
                 :class="progressLinkClass"
-                data-journal-section="achievements"
-                :title="t('settings.achievement.collection')"
-                @click="emit('toggleSize', 'achievements')"
+                data-journal-section="album"
+                :title="t('nav.album')"
+                @click="emit('toggleSize', 'album')"
               >
-                <Trophy class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
-                <span>{{ t("nav.achievement") }}</span>
+                <Images class="shrink-0 text-(--binding)" :size="14" aria-hidden="true" />
+                <span>{{ t("nav.album") }}</span>
               </button>
               <button
                 type="button"
@@ -130,14 +130,14 @@
 
 <script setup lang="ts">
 import { useId } from "vue";
-import { BookHeart, BookOpen, Heart, Maximize2, NotebookTabs, Trophy, X } from "@lucide/vue";
+import { BookHeart, BookOpen, Heart, Images, Maximize2, NotebookTabs, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import type { GameRole } from "@/stores/modules/game/state";
 
 defineProps<{ dark: boolean; role?: GameRole; avatarUrl: string }>();
 const emit = defineEmits<{
   close: [];
-  toggleSize: [section?: "stories" | "achievements" | "memory" | "affection"];
+  toggleSize: [section?: "stories" | "album" | "memory" | "affection"];
   imageError: [src: string];
 }>();
 const { t } = useI18n();

@@ -25,12 +25,16 @@ const props = withDefaults(
     volume: number; // 0-1 有效音量（单轨音量 * 全局环境音音量）
     loop?: boolean;
     fade?: boolean; // 入场/出场是否启用淡入淡出
+    fadeIn?: number | null; // 入场淡入时长 ms，null 用默认
+    fadeOut?: number | null; // 出场淡出时长 ms，null 用默认
     paused?: boolean;
     stopped?: boolean; // true 时淡出后通知父级移除
   }>(),
   {
     loop: true,
     fade: true,
+    fadeIn: null,
+    fadeOut: null,
     paused: false,
     stopped: false,
   },
@@ -43,10 +47,14 @@ const emit = defineEmits<{
 const audioA = ref<HTMLAudioElement | null>(null);
 const audioB = ref<HTMLAudioElement | null>(null);
 
-// 淡入淡出时长
+// 淡入淡出默认时长
 const ENTRY_FADE_MS = 1000;
 const EXIT_FADE_MS = 1000;
 const LOOP_CROSSFADE_MS = 2000; // 循环交叉淡入淡出略长于入场/出场，掩盖点击更稳
+
+// 剧本可覆盖入场/出场时长；0 表示关闭淡变（立即切换），未指定回退默认
+const entryFadeMs = () => props.fadeIn ?? ENTRY_FADE_MS;
+const exitFadeMs = () => props.fadeOut ?? EXIT_FADE_MS;
 
 let fadeRaf: number | null = null;
 let crossRaf: number | null = null;
@@ -80,9 +88,11 @@ const rampVolume = (
   onDone?: () => void,
 ) => {
   cancelFade();
+  // 时长 0（剧本写 fade:{fadeIn:0}）时避免除零得 NaN，直接瞬变到位
+  const dur = Math.max(1, ms);
   const start = performance.now();
   const step = (now: number) => {
-    const p = Math.min((now - start) / ms, 1);
+    const p = Math.min((now - start) / dur, 1);
     el.volume = Math.max(0, Math.min(1, from + (to - from) * p));
     if (p < 1) fadeRaf = requestAnimationFrame(step);
     else {
@@ -175,7 +185,7 @@ const stopWithFade = () => {
     return;
   }
   const from = active.volume;
-  rampVolume(active, from, 0, EXIT_FADE_MS, () => {
+  rampVolume(active, from, 0, exitFadeMs(), () => {
     getEl("A")?.pause();
     getEl("B")?.pause();
     emit("stopped-done");
@@ -198,7 +208,7 @@ onMounted(() => {
   }
   if (!props.paused && !props.stopped) {
     active.play().catch((e) => console.warn("环境音播放失败:", e));
-    if (props.fade) rampVolume(active, 0, props.volume, ENTRY_FADE_MS);
+    if (props.fade) rampVolume(active, 0, props.volume, entryFadeMs());
   }
   started = true;
 });
@@ -224,7 +234,7 @@ watch(
       active.volume = 0;
       if (!props.paused && !props.stopped) {
         active.play().catch(() => {});
-        rampVolume(active, 0, props.volume, ENTRY_FADE_MS);
+        rampVolume(active, 0, props.volume, entryFadeMs());
       }
     } else {
       active.volume = props.volume;

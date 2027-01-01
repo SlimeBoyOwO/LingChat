@@ -1,57 +1,62 @@
 //! 平台适配。
 //!
-//! 目前只处理 Windows 上的 WebView2 颜色配置文件：它必须在 WebView2 环境创建
+//! 目前只处理 Windows 上的 WebView2 启动参数：它们必须在 WebView2 环境创建
 //! （`Builder::build()`）**之前**设置，因此无法走 Tauri 的设置体系，只能在此处
 //! 直接读 store 文件并写进程环境变量。本模块原先位于 crate 根（`lib.rs`）。
 
-/// 读取 settings.json 中的「HDR 模式」开关（仅 Windows）。
+/// 读取 settings.json 中的布尔开关（仅 Windows）。
 ///
 /// 必须在 WebView2 环境创建（`Builder::build()`）之前调用——此时 `AppHandle` 尚不存在，
 /// 只能直接解析 store 文件。store 位于 `%APPDATA%\<identifier>\settings.json`
-/// （tauri-plugin-store 的 flat 点号键）。文件缺失/解析失败一律视为「未开启」。
+/// （tauri-plugin-store 的 flat 点号键）。文件缺失、解析失败或键缺失时返回 `default`。
 #[cfg(target_os = "windows")]
-fn read_hdr_mode_enabled(identifier: &str) -> bool {
+fn read_bool_setting(identifier: &str, key: &str, default: bool) -> bool {
     use serde_json::Value;
 
     let Some(appdata) = std::env::var("APPDATA").ok() else {
-        return false;
+        return default;
     };
     let path = std::path::Path::new(&appdata)
         .join(identifier)
         .join(ling_chat_main::config::STORE_FILE);
 
     let Ok(content) = std::fs::read_to_string(path) else {
-        return false;
+        return default;
     };
     let Ok(json) = serde_json::from_str::<Value>(&content) else {
-        return false;
+        return default;
     };
-    json.get(ling_chat_main::config::keys::HDR_MODE_ENABLED)
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    json.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
-/// Windows：设置 WebView2 颜色配置文件（强制使用线性 sRGB）。
+/// Windows：设置 WebView2 启动参数。
 ///
-/// 未开启 HDR 模式时，把 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 设为
-/// `--force-color-profile=scrgb-linear`，避免 WebView2 在 HDR 屏上做二次色彩映射。
+/// 通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 传入：
+/// - 未开启 HDR 模式时 `--force-color-profile=scrgb-linear`，避免 HDR 屏上的二次色彩映射；
+/// - 开启「强制独显」时 `--force-high-performance-gpu`，让 GPU 进程优先选择独立显卡。
+///
 /// 非 Windows 平台为空实现，以便 `run()` 调用点无需 `#[cfg]`。
 #[cfg(target_os = "windows")]
-pub fn apply_webview2_color_profile(identifier: &str) {
-    if !read_hdr_mode_enabled(identifier) {
-        // `std::env::set_var` 在 Rust 2024 起被标记为 unsafe；此处仍在 2021 edition，
-        // 但为将来迁移保留 `#[allow(deprecated)]`。调用点在 WebView2 创建之前，
-        // 尚无其它线程读取环境变量。
-        #[allow(deprecated)]
-        unsafe {
-            std::env::set_var(
-                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                "--force-color-profile=scrgb-linear",
-            );
-        }
+pub fn apply_webview2_browser_args(identifier: &str) {
+    use ling_chat_main::config::keys;
+
+    let mut args: Vec<&str> = Vec::new();
+    if !read_bool_setting(identifier, keys::HDR_MODE_ENABLED, false) {
+        args.push("--force-color-profile=scrgb-linear");
+    }
+    if read_bool_setting(identifier, keys::FORCE_HIGH_PERFORMANCE_GPU, true) {
+        args.push("--force-high-performance-gpu");
+    }
+    if args.is_empty() {
+        return;
+    }
+
+    // 调用点在 WebView2 创建之前，尚无其它线程读取环境变量。
+    unsafe {
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args.join(" "));
     }
 }
 
-/// 非 Windows 平台无颜色配置文件设置需求。
+/// 非 Windows 平台无需设置 WebView2 启动参数。
 #[cfg(not(target_os = "windows"))]
-pub fn apply_webview2_color_profile(_identifier: &str) {}
+pub fn apply_webview2_browser_args(_identifier: &str) {}

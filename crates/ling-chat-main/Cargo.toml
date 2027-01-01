@@ -18,7 +18,6 @@ tauri = { version = "2", features = ["macos-private-api", "protocol-asset"] }
 tauri-plugin-store = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-tauri-plugin-screenshots = { path = "../../src-tauri/plugins/tauri-plugin-screenshots" }
 tauri-plugin-android-fs = "28"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -83,6 +82,7 @@ hound = "3.5"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "2"
+xcap = "0.10.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # 走 pyke 预编译包（download-binaries，内置 DirectML），不再用 WinML NuGet 的
@@ -105,6 +105,9 @@ windows = { version = "0.62.2", features = [
     "Win32_Security",
     "Win32_System_Threading",
 ] }
+# wgc：Windows Graphics Capture。xcap 默认的 GDI 抓取对自身进程窗口会跳过
+# PrintWindow 而走 BitBlt，抓不到 WebView2 的 GPU 合成画面（存档缩略图、投屏会黑图）。
+xcap = { version = "0.10.1", features = ["wgc"] }
 
 [target.'cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
 # GPU 性能分级：Linux 走 Vulkan、macOS(x86_64) 走 Metal（WebGPU / wgpu）

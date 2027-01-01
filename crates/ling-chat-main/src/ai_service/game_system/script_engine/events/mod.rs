@@ -33,6 +33,7 @@ use std::sync::{Arc, RwLock};
 use anyhow::Result;
 use async_trait::async_trait;
 use sea_orm::DatabaseConnection;
+use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
 use tokio::sync::Mutex;
@@ -118,6 +119,64 @@ pub fn create_event(event_type: &str, event_data: Value) -> Option<Box<dyn Scrip
 /// 只接受数字；负数允许（由前端按「等玩家」处理），但 None 表示「没写」。
 pub fn parse_duration(data: &Value) -> Option<f64> {
     data.get("duration").and_then(|v| v.as_f64())
+}
+
+/// 淡入淡出配置 —— music / ambient 共用，序列化为 payload 顶层三个字段：
+/// `fade`（是否启用）、`fadeIn` / `fadeOut`（毫秒，缺省时前端用自己的默认时长）。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct FadeSpec {
+    #[serde(rename = "fade")]
+    pub enabled: bool,
+    #[serde(rename = "fadeIn", skip_serializing_if = "Option::is_none")]
+    pub fade_in: Option<u32>,
+    #[serde(rename = "fadeOut", skip_serializing_if = "Option::is_none")]
+    pub fade_out: Option<u32>,
+}
+
+impl Default for FadeSpec {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
+}
+
+impl From<bool> for FadeSpec {
+    fn from(enabled: bool) -> Self {
+        Self {
+            enabled,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
+}
+
+/// 解析淡入淡出配置，兼容三种写法：
+/// - 开关：`fade: true / false`（是否淡变），时长可另由顶层 `fadeIn` / `fadeOut` 指定
+/// - 标量：`fade: 800`（启用，淡入淡出共用该毫秒数）
+/// - 对象：`fade: {fadeIn: 800, fadeOut: 1200}`
+/// 时长优先级：顶层 `fadeIn` / `fadeOut` > `fade` 对象里的同名键 > `fade` 标量。
+/// 缺省或非法值按「启用 + 各播放器默认时长」处理。
+pub fn parse_fade(data: &Value) -> FadeSpec {
+    let raw = data.get("fade");
+    let enabled = match raw {
+        Some(v) if v.is_boolean() => v.as_bool().unwrap_or(true),
+        _ => true,
+    };
+    let top_ms = |key: &str| data.get(key).and_then(|v| v.as_u64()).map(|v| v as u32);
+    let obj_ms = |key: &str| {
+        raw.and_then(|v| v.get(key))
+            .and_then(|v| v.as_u64())
+            .map(|v| v as u32)
+    };
+    let shared = raw.and_then(|v| v.as_u64()).map(|v| v as u32);
+    FadeSpec {
+        enabled,
+        fade_in: top_ms("fadeIn").or_else(|| obj_ms("fadeIn")).or(shared),
+        fade_out: top_ms("fadeOut").or_else(|| obj_ms("fadeOut")).or(shared),
+    }
 }
 
 // ============================================================

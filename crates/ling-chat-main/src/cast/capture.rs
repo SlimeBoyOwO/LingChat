@@ -1,31 +1,28 @@
 //! 投屏窗口捕获与 JPEG 编码。
 //!
-//! Windows 下用 `tauri_plugin_screenshots` 的 `capture_own_window` 直接抓本进程
-//! 的投屏窗口（cast）画面（复用 `api/save.rs` 的 `capture_main_window_screenshot`
-//! 范式——xcap 会按 PID 过滤掉本进程自己的窗口，只有这条路能抓）。
-//! 其它平台 v1 返回明确错误，串流端兜底为纯黑帧。
+//! 用 `utils::screen_capture` 抓本进程投屏窗口（cast）的画面（复用
+//! `api/save.rs` 的 `capture_main_window_screenshot` 范式）。
+//! 移动端返回明确错误，串流端兜底为纯黑帧。
 
 use image::RgbaImage;
 
 /// 捕获投屏窗口（cast）的当前画面。
-#[cfg(target_os = "windows")]
+#[cfg(desktop)]
 pub fn capture_cast_window(app: &tauri::AppHandle) -> Result<RgbaImage, String> {
     use tauri::Manager;
 
     let win = app
         .get_webview_window("cast")
         .ok_or_else(|| "投屏窗口未打开".to_string())?;
-    let hwnd = win.hwnd().map_err(|e| format!("获取窗口句柄失败: {e}"))?;
-    // HWND.0 → *mut c_void → usize → u32（Windows 句柄是 32 位值）
-    let id = hwnd.0 as usize as u32;
-    tauri_plugin_screenshots::windows::capture_own_window(id)
+    let title = win.title().map_err(|e| format!("获取窗口标题失败: {e}"))?;
+    crate::utils::screen_capture::capture_own_window_by_title(&title)
         .map_err(|e| format!("捕获投屏窗口失败: {e}"))
 }
 
-/// 非 Windows 平台的占位实现（命令始终可注册，但捕获返回错误）。
-#[cfg(not(target_os = "windows"))]
+/// 非桌面平台的占位实现（命令始终可注册，但捕获返回错误）。
+#[cfg(not(desktop))]
 pub fn capture_cast_window(_app: &tauri::AppHandle) -> Result<RgbaImage, String> {
-    Err("投屏窗口捕获目前仅支持 Windows".to_string())
+    Err("当前平台不支持投屏窗口捕获".to_string())
 }
 
 /// 等比缩放 + 居中贴到 w×h 黑底画布（letterbox）。

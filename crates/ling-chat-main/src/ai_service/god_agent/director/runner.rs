@@ -1,11 +1,10 @@
-//! 导演的执行层：把导演会话接到通用工具循环上，负责事件推送与消息落库。
+//! 导演的执行层：把导演会话接到通用工具循环上，负责事件推送与内存消息记录。
 
 use std::collections::HashSet;
 
 use anyhow::Result;
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use sea_orm::DatabaseConnection;
 use tauri::AppHandle;
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
@@ -24,10 +23,9 @@ use crate::ai_service::types::{LlmMessage, ToolCall, ToolDefinition};
 use super::DirectorAgentEvent;
 use super::core::{DirectorAgent, TurnContext, to_agent_usage};
 
-/// 导演接入通用工具循环：固定舞台工具集、逐步执行并落库、通过 Channel 推送过程。
+/// 导演接入通用工具循环：固定舞台工具集、逐步执行并记入内存会话、通过 Channel 推送过程。
 struct DirectorToolLoopDriver<'a> {
     agent: &'a DirectorAgent,
-    db: &'a DatabaseConnection,
     app: AppHandle,
     channel: &'a Channel<DirectorAgentEvent>,
     turn: &'a TurnContext,
@@ -86,7 +84,6 @@ impl ToolLoopDriver for DirectorToolLoopDriver<'_> {
         let agent_usage = output.usage.map(to_agent_usage);
         self.agent
             .record_message(
-                self.db,
                 self.turn,
                 &assistant_msg,
                 (!output.reasoning.is_empty()).then_some(output.reasoning.as_str()),
@@ -137,7 +134,7 @@ impl ToolLoopDriver for DirectorToolLoopDriver<'_> {
 
             let tool_msg = LlmMessage::tool_result(call_id, tool_output);
             self.agent
-                .record_message(self.db, self.turn, &tool_msg, None, None)
+                .record_message(self.turn, &tool_msg, None, None)
                 .await;
             messages.push(tool_msg);
             if self.cancel.is_cancelled() {
@@ -154,10 +151,9 @@ impl ToolLoopDriver for DirectorToolLoopDriver<'_> {
 }
 
 impl DirectorAgent {
-    /// 跑一轮对话。正文边流边推，复用通用工具循环；结束、停止、出错都把已产出的内容落库。
+    /// 跑一轮对话。正文边流边推，复用通用工具循环；结束、停止、出错都保留已产出的内容。
     pub async fn run_chat(
         &self,
-        db: DatabaseConnection,
         app: AppHandle,
         channel: Channel<DirectorAgentEvent>,
         request: Vec<LlmMessage>,
@@ -167,7 +163,7 @@ impl DirectorAgent {
             let _ = channel.send(DirectorAgentEvent::Error {
                 message: "导演没有可用的对话模型".to_string(),
             });
-            self.finish_turn(&db, &turn, String::new(), String::new(), None)
+            self.finish_turn(&turn, String::new(), String::new(), None)
                 .await;
             return;
         };
@@ -178,7 +174,6 @@ impl DirectorAgent {
         let max_tool_rounds = turn.max_tool_rounds.max(1);
         let driver = DirectorToolLoopDriver {
             agent: self,
-            db: &db,
             app: app.clone(),
             channel: &channel,
             turn: &turn,
@@ -217,7 +212,6 @@ impl DirectorAgent {
                         ToolLoopTermination::Finished(output) => {
                             let message_id = self
                                 .finish_turn(
-                                    &db,
                                     &turn,
                                     output.content.clone(),
                                     output.reasoning,
@@ -235,7 +229,6 @@ impl DirectorAgent {
                             });
                             let message_id = self
                                 .finish_turn(
-                                    &db,
                                     &turn,
                                     output.content.clone(),
                                     output.reasoning,
@@ -258,14 +251,8 @@ impl DirectorAgent {
                             });
                         },
                         ToolLoopTermination::Failed { output, error } => {
-                            self.finish_turn(
-                                &db,
-                                &turn,
-                                output.content,
-                                output.reasoning,
-                                output.usage,
-                            )
-                            .await;
+                            self.finish_turn(&turn, output.content, output.reasoning, output.usage)
+                                .await;
                             let _ = channel.send(DirectorAgentEvent::Error { message: error });
                         },
                     }
@@ -274,7 +261,7 @@ impl DirectorAgent {
             }
         }
         let message_id = self
-            .finish_turn(&db, &turn, String::new(), String::new(), None)
+            .finish_turn(&turn, String::new(), String::new(), None)
             .await;
         let _ = channel.send(DirectorAgentEvent::Done {
             final_text: String::new(),

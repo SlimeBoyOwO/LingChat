@@ -44,8 +44,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component 
 import { useSettingsStore } from "../../stores/modules/settings";
 import { useUIStore } from "../../stores/modules/ui/ui";
 import {
+  SettingsAchievement,
   SettingsAdvance,
-  SettingsAdventure,
   SettingsBackground,
   SettingsCharacter,
   SettingsHistory,
@@ -217,7 +217,7 @@ watch(
 // 标签顺序与 SettingsNav 导航一致
 const TABS = [
   "character",
-  "adventure",
+  "achievement",
   "text",
   "background",
   "sound",
@@ -235,7 +235,7 @@ const tabComponents: Record<string, Component> = {
   text: SettingsText,
   sound: SettingsSound,
   advance: SettingsAdvance,
-  adventure: SettingsAdventure,
+  achievement: SettingsAchievement,
   history: SettingsHistory,
   character: SettingsCharacter,
   background: SettingsBackground,

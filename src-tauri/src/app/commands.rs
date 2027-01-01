@@ -34,6 +34,8 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         api::settings::delete_llm_provider,
         #[cfg(target_os = "windows")]
         api::settings::set_hdr_mode,
+        #[cfg(target_os = "windows")]
+        api::settings::set_force_high_performance_gpu,
         api::settings::set_llm_role,
         api::settings::set_god_agent_thinking,
         api::settings::switch_llm,

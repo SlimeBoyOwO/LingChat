@@ -48,6 +48,20 @@ interface UIState {
   bgMusicStoped: boolean;
   /** 背景音乐播放速度倍率（1.0 原速），由剧本 music 事件的 playbackSpeed 设置 */
   bgMusicPlaybackRate: number;
+  // ─── 剧本 music 事件对 BGM 的覆盖（与玩家全局设置协作）───
+  /**
+   * 剧本场景音量 0-100，与玩家 backgroundVolume 相乘（同 ambient 单轨音量语义）。
+   * 无剧本控制时为 100，即完全不衰减，等同沿用玩家设置。
+   */
+  bgMusicScriptVolume: number;
+  /** 剧本显式覆盖是否循环；null 表示沿用玩家 bgMusicMode */
+  bgMusicOverrideLoop: boolean | null;
+  /** 剧本是否启用淡入淡出，默认 true */
+  bgMusicOverrideFade: boolean;
+  /** 剧本淡入时长 ms；null 用播放器默认 */
+  bgMusicOverrideFadeIn: number | null;
+  /** 剧本淡出时长 ms；null 用播放器默认 */
+  bgMusicOverrideFadeOut: number | null;
 
   currentSoundEffect: string;
   currentAvatarAudio: string;
@@ -64,6 +78,8 @@ interface UIState {
     loop: boolean; // 是否循环
     paused?: boolean; // 是否暂停
     fade?: boolean; // 是否启用淡入淡出
+    fadeIn?: number; // 淡入时长 ms，缺省用播放器默认
+    fadeOut?: number; // 淡出时长 ms，缺省用播放器默认
   }>;
 
   // 视口响应式追踪（全局唯一 resize 监听，组件直接读值）
@@ -121,6 +137,11 @@ export const useUIStore = defineStore("ui", {
     bgMusicPaused: false,
     bgMusicStoped: false,
     bgMusicPlaybackRate: 1,
+    bgMusicScriptVolume: 100,
+    bgMusicOverrideLoop: null,
+    bgMusicOverrideFade: true,
+    bgMusicOverrideFadeIn: null,
+    bgMusicOverrideFadeOut: null,
 
     currentSoundEffect: "None",
     currentAvatarAudio: "None",
@@ -564,6 +585,8 @@ export const useUIStore = defineStore("ui", {
       name?: string;
       paused?: boolean;
       fade?: boolean;
+      fadeIn?: number;
+      fadeOut?: number;
     }) {
       const MAX_AMBIENT_TRACKS = 8;
       // 提取文件名用于去重（剧本 Assets 和手动导入可能路径不同但文件相同）
@@ -628,6 +651,15 @@ export const useUIStore = defineStore("ui", {
     },
 
     // ========== 会话状态持久化 ==========
+
+    /** 剧本退出：把 BGM 的剧本覆盖全部回落到玩家全局设置，避免离开剧情后音量/循环仍被压低或锁定 */
+    resetBgmScriptOverrides() {
+      this.bgMusicScriptVolume = 100;
+      this.bgMusicOverrideLoop = null;
+      this.bgMusicOverrideFade = true;
+      this.bgMusicOverrideFadeIn = null;
+      this.bgMusicOverrideFadeOut = null;
+    },
 
     /** 轻量模式只影响当前播放，保留玩家手动设置的暂停状态。 */
     persistBgmState() {

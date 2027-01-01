@@ -22,6 +22,9 @@ export default {
   guide: "チュートリアル",
   guideDesc:
     "内蔵 TTS の使い方（モデルのダウンロード、音声のインポート、デバイス切り替えなど）を確認",
+  llmGuide: "設定チュートリアル",
+  llmGuideDesc:
+    "大規模モデルの設定チュートリアル（API キーの取得、モデルの選択、プロバイダーの追加など）を確認",
   unsaved: "未保存の変更があります",
   game: {
     memory: "永続記憶",

@@ -182,11 +182,11 @@ WebGPU EP 依赖的 Dawn 无法静态链接，ort 把它作为 `libwebgpu_dawn.s
 
 分三段配合解决：
 
-| 环节       | 位置                                                       | 作用                                                                                             |
-| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 可执行文件 | `src-tauri/build.rs`                                       | 给 bin 写 RPATH：`$ORIGIN`、`$ORIGIN/../lib`、`$ORIGIN/../lib/LingChat/lib`                      |
-| 打包       | `scripts/prepare-linux-libs.mjs` + `tauri.linux.conf.json` | 打包前把库解引用复制到 `src-tauri/linux-libs/`，映射进 deb / AppImage 的 `/usr/lib/LingChat/lib` |
-| CI         | `release.yml` 的 linux-amd64 步骤                          | 额外拷进构建机系统库目录，让 linuxdeploy 能解析该依赖                                            |
+| 环节       | 位置                                                         | 作用                                                                                             |
+| ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| 可执行文件 | `src-tauri/build.rs`                                         | 给 bin 写 RPATH：`$ORIGIN`、`$ORIGIN/../lib`、`$ORIGIN/../lib/LingChat/lib`                      |
+| 打包       | `scripts/prepare-runtime-libs.mjs` + `tauri.linux.conf.json` | 打包前把库解引用复制到 `src-tauri/linux-libs/`，映射进 deb / AppImage 的 `/usr/lib/LingChat/lib` |
+| CI         | `release.yml` 的 linux-amd64 步骤                            | 额外拷进构建机系统库目录，让 linuxdeploy 能解析该依赖                                            |
 
 RPATH 覆盖三种运行形态：开发态库在 exe 同目录、AppImage 里在 `usr/lib/LingChat/lib`、
 deb 安装后在 `/usr/bin/../lib/LingChat/lib`。目录不存在时动态加载器静默跳过。
@@ -260,4 +260,4 @@ WebGPU EP 的 `deviceId` 选项是否被 ORT 采纳需真机双显卡复核—�
 | EP 组装     | `sbv2_core`（git 依赖 shadow01a/sbv2-api）的 `src/model.rs`（`webgpu` 分支，`with_device_id`） |
 | 前端选择器  | `src/components/settings/pages/SettingsTts.vue`                                                |
 | 依赖        | `crates/ling-chat-main/Cargo.toml`（Windows target `windows` DXGI / Linux target `ash`）       |
-| Dawn 分发   | `src-tauri/build.rs`、`scripts/prepare-linux-libs.mjs`、`src-tauri/tauri.linux.conf.json`      |
+| Dawn 分发   | `src-tauri/build.rs`、`scripts/prepare-runtime-libs.mjs`、`src-tauri/tauri.linux.conf.json`    |

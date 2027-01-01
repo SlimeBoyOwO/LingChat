@@ -130,11 +130,17 @@
         </JournalStories>
       </JournalSectionPane>
       <JournalSectionPane
-        class="journal-collection journal-achievements"
-        :active="section === 'achievements'"
+        class="journal-collection journal-album"
+        :active="section === 'album'"
         @click.self="emit('close')"
       >
-        <SettingsAchievement class="h-full min-h-0 w-full" />
+        <div
+          class="h-full min-h-0 scrollbar-thin [scrollbar-color:var(--thumb)_transparent] overflow-y-auto overscroll-contain"
+        >
+          <div class="mx-auto max-w-[1240px] px-3 py-4 md:px-7 md:py-5">
+            <AlbumPanel />
+          </div>
+        </div>
       </JournalSectionPane>
       <JournalSectionPane
         class="journal-collection journal-memory"
@@ -196,9 +202,7 @@ import JournalSectionPane from "./JournalSectionPane.vue";
 
 const JournalStories = defineAsyncComponent(() => import("./JournalStories.vue"));
 const MemoryJournal = defineAsyncComponent(() => import("./MemoryJournal.vue"));
-const SettingsAchievement = defineAsyncComponent(
-  () => import("@/components/settings/pages/SettingsAchievement.vue"),
-);
+const AlbumPanel = defineAsyncComponent(() => import("./AlbumPanel.vue"));
 const props = defineProps<{
   role?: GameRole;
   portraitImage?: { src: string; standing: boolean };
@@ -217,14 +221,14 @@ const accentColor = computed(() => resolveAccent(settings.display.accentColor ||
 const panelId = useId();
 const photoActionClass = "stage-btn min-h-[28px] py-1 text-[max(12px,0.875rem)] leading-5";
 const showDetails = ref(true);
-export type JournalSection = "affection" | "stories" | "achievements" | "memory";
+export type JournalSection = "affection" | "stories" | "album" | "memory";
 const section = ref<JournalSection>(
   !props.enabled && props.initialSection === "affection" ? "stories" : props.initialSection,
 );
 const sections = computed(() => [
   ...(props.enabled ? [{ key: "affection" as const, label: t("ui.affection.title") }] : []),
   { key: "stories" as const, label: t("nav.adventure") },
-  { key: "achievements" as const, label: t("nav.achievement") },
+  { key: "album" as const, label: t("nav.album") },
   { key: "memory" as const, label: t("nav.memory") },
 ]);
 watch(

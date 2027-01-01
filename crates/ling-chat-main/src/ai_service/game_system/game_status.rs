@@ -71,6 +71,10 @@ pub struct GameStatus {
     /// 试玩会话代号。
     pub preview_generation: u64,
 
+    /// 局面代号：切换角色、清空对话、开新一局、读档时递增；试玩不改动它。
+    /// 供导演会话判断当前局面是否整体换过。
+    pub session_generation: u64,
+
     /// 本会话是否已触发过入场问候（内存标记，重启/清档重置）。
     /// `notify_player_entry` 靠它去重，避免重复生成问候台词；与"玩家是否在游戏里"无关。
     pub entry_greeting_done: bool,
@@ -121,6 +125,7 @@ impl GameStatus {
             player_read_anchor: None,
             letters: Vec::new(),
             preview_generation: 0,
+            session_generation: 0,
             entry_greeting_done: false,
             affection_eval_cursor: 0,
             scene_awareness_enabled: true,

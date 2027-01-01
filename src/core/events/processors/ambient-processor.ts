@@ -30,6 +30,8 @@ export default class AmbientProcessor implements IEventProcessor {
       volume: event.volume ?? 100,
       loop: event.loop ?? true,
       fade: event.fade ?? true,
+      fadeIn: event.fadeIn,
+      fadeOut: event.fadeOut,
     });
   }
 }

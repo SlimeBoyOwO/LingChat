@@ -8,7 +8,9 @@
     >
       <div
         v-if="src"
-        class="fixed inset-0 z-[2000] flex items-center justify-center overflow-hidden bg-black/55 p-[3vh] backdrop-blur-xl"
+        ref="overlay"
+        tabindex="-1"
+        class="fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden bg-black/55 p-[3vh] backdrop-blur-xl outline-none"
         @click.self="emit('close')"
       >
         <PhotoDetailLayout :detail="detail" @close="emit('close')">
@@ -31,15 +33,29 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import PhotoDetailLayout from "@/components/ui/PhotoDetailLayout.vue";
 
-defineProps<{ src: string; detail?: boolean }>();
+const props = defineProps<{ src: string; detail?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
+
+const overlay = ref<HTMLElement | null>(null);
+// 承载焦点，避免 Esc 等按键被下层弹窗拦截
+const focusOverlay = () => overlay.value?.focus({ preventScroll: true });
 
 const onKey = (e: KeyboardEvent) => {
   if (e.key === "Escape") emit("close");
 };
-onMounted(() => window.addEventListener("keydown", onKey));
+watch(
+  () => props.src,
+  (src) => {
+    if (src) focusOverlay();
+  },
+  { flush: "post" },
+);
+onMounted(() => {
+  focusOverlay();
+  window.addEventListener("keydown", onKey);
+});
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>

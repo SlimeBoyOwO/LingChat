@@ -21,11 +21,11 @@ use crate::ai_service::god_agent::director::{
 use crate::ai_service::image_generation::album::AlbumPhoto;
 use crate::ai_service::llm::slot_snapshot;
 
-/// 当前存档 ID。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
-async fn current_save_id(state: &AppState) -> Option<i32> {
+/// 当前存档 ID 与局面代号。先锁 AI 服务取句柄，再短锁 GameStatus，两把锁都不跨 await 持有。
+async fn current_game_state(state: &AppState) -> (Option<i32>, u64) {
     let game_status = game_status_handle(state).await;
-    let save_id = game_status.lock().await.active_save_id;
-    save_id
+    let guard = game_status.lock().await;
+    (guard.active_save_id, guard.session_generation)
 }
 
 async fn game_status_handle(state: &AppState) -> Arc<tokio::sync::Mutex<GameStatus>> {
@@ -45,9 +45,13 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
         });
     };
 
-    let save_id = current_save_id(&state).await;
-    if let Err(e) = core.director.sync_save(&state.db, save_id).await {
-        tracing::warn!("导演会话同步存档失败: {e}");
+    let (save_id, generation) = current_game_state(&state).await;
+    if let Err(e) = core
+        .director
+        .sync_state(&state.db, save_id, generation)
+        .await
+    {
+        tracing::warn!("导演会话同步局面失败: {e}");
     }
     let (save_id, running, messages) = core.director.state_snapshot().await;
     Ok(DirectorState {
@@ -59,7 +63,7 @@ pub async fn director_get_state(state: State<'_, AppState>) -> Result<DirectorSt
     })
 }
 
-/// 开始一轮对话。返回本次用户消息的 DB id（0 = 自由对话未落库）。
+/// 开始一轮对话。消息先留内存，存档时统一落库。
 #[tauri::command]
 pub async fn director_start_chat(
     app: AppHandle,
@@ -81,13 +85,12 @@ pub async fn director_start_chat(
     let provider = Some(llm.config().provider.clone());
     let model = Some(llm.config().model.clone());
 
-    let save_id = current_save_id(&state).await;
+    let (save_id, generation) = current_game_state(&state).await;
     let max_tool_rounds = DirectorConfig::load(&app).tool_rounds as usize;
     let turn = core
         .director
-        .begin_turn(&state.db, save_id, message, max_tool_rounds)
+        .begin_turn(&state.db, save_id, generation, message, max_tool_rounds)
         .await?;
-    let user_id = turn.user_id;
 
     let window = core.config_snapshot().recent_window;
     let assembled = {
@@ -100,17 +103,16 @@ pub async fn director_start_chat(
         .build_request(assembled, "last_run", provider, model)
         .await;
 
-    let db = state.db.clone();
     let core_for_task = core.clone();
     let handle = tauri::async_runtime::spawn(async move {
         core_for_task
             .director
-            .run_chat(db, app, channel, request, turn)
+            .run_chat(app, channel, request, turn)
             .await;
     });
     core.director.set_task(handle).await;
 
-    Ok(user_id)
+    Ok(0)
 }
 
 /// 请求停止：取消令牌在 chunk 之间中断，等已产出的正文落库后返回。
@@ -149,8 +151,8 @@ pub async fn director_clear(state: State<'_, AppState>) -> Result<(), String> {
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用".to_string())?;
-    let save_id = current_save_id(&state).await;
-    core.director.clear(&state.db, save_id).await
+    let (save_id, generation) = current_game_state(&state).await;
+    core.director.clear(&state.db, save_id, generation).await
 }
 
 /// 导演设置快照：当前工具轮次上限与可设范围。
@@ -200,8 +202,10 @@ pub async fn director_get_context(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
+    let (save_id, generation) = current_game_state(&state).await;
+    core.director
+        .sync_state(&state.db, save_id, generation)
+        .await?;
 
     if !rebuild.unwrap_or(false) {
         if let Some(context) = core.director.last_context().await {
@@ -236,8 +240,10 @@ pub async fn director_get_tool_history(
         .god_agent
         .clone()
         .ok_or_else(|| "导演服务不可用：未配置可用的对话模型".to_string())?;
-    let save_id = current_save_id(&state).await;
-    core.director.sync_save(&state.db, save_id).await?;
+    let (save_id, generation) = current_game_state(&state).await;
+    core.director
+        .sync_state(&state.db, save_id, generation)
+        .await?;
     Ok(core.director.tool_history().await)
 }
 

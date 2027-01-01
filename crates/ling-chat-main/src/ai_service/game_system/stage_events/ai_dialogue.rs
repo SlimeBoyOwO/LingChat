@@ -101,6 +101,14 @@ impl Dialogue {
             gs.current_role_id = Some(self.role_id);
             if let Some(text) = input {
                 record_input(&mut gs, &deps.db, text).await?;
+                let name = gs.player.user_name.clone();
+                let _ = crate::ai_service::game_system::stage_events::emit_player_line(
+                    &deps.app,
+                    text,
+                    Some(&name),
+                    Some(0.0),
+                    false,
+                );
             }
             if let Some(text) = prompt {
                 if self.options.temporary_prompt {

@@ -15,7 +15,13 @@
  */
 import { reactive } from "vue";
 
+export type DisplayedKind = "reply" | "narration" | "player" | "other";
+
 export const dialogueMerge = reactive({
+  /** 当前正在展示的事件种类；只有 reply 才能作为合并续接的起点 */
+  displayedKind: "other" as DisplayedKind,
+  /** 当前展示的角色对话所属角色；非 reply 时为 -1 */
+  displayedRoleId: -1,
   /** 当前展示的台词是否仍在打字 */
   isTyping: false,
   /** 当前展示的台词是否仍在播放音频 */

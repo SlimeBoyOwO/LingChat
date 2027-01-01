@@ -119,6 +119,8 @@
     :volume="d.volume"
     :loop="d.loop"
     :fade="d.fade"
+    :fade-in="d.fadeIn"
+    :fade-out="d.fadeOut"
     :paused="d.paused"
     :stopped="d.stopped"
     @stopped-done="onStoppedDone(d.id)"
@@ -248,6 +250,8 @@ const displayTracks = ref<
     volume: number; // 0-1 有效音量
     loop: boolean;
     fade: boolean;
+    fadeIn?: number; // 淡入时长 ms，缺省用播放器默认
+    fadeOut?: number; // 淡出时长 ms，缺省用播放器默认
     paused: boolean;
     stopped: boolean;
   }>
@@ -284,6 +288,8 @@ watch(
           volume: effectiveVolume(t.volume, t.src),
           loop: t.loop,
           fade: t.fade ?? true,
+          fadeIn: t.fadeIn,
+          fadeOut: t.fadeOut,
           paused: t.paused ?? false,
           stopped: false,
         };
@@ -295,6 +301,8 @@ watch(
         d.volume = effectiveVolume(t.volume, t.src);
         d.loop = t.loop;
         d.fade = t.fade ?? true;
+        d.fadeIn = t.fadeIn;
+        d.fadeOut = t.fadeOut;
         d.paused = t.paused ?? false;
       }
     }

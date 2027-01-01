@@ -45,12 +45,6 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: 设置 rust 缓存
-        uses: swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
-
       - name: 安装 Linux 依赖 (Ubuntu)
         run: |
           sudo apt-get update

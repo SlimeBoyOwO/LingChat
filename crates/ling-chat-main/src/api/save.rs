@@ -195,9 +195,14 @@ pub async fn create_save(
     let db = &state.db;
 
     let mut service = state.ai_service.lock().await;
-    let (mut lines, has_script) = {
+    let (mut lines, has_script, director_source, generation) = {
         let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
+        (
+            gs.line_list.clone(),
+            gs.script_status.is_some(),
+            gs.active_save_id,
+            gs.session_generation,
+        )
     };
     let mut anchor = anchor_from_params(
         player_chapter,
@@ -313,6 +318,7 @@ pub async fn create_save(
     }
 
     drop(service);
+    persist_director(&state, director_source, generation, save_id).await;
     state
         .auto_save_manager
         .lock()
@@ -569,9 +575,14 @@ pub async fn update_save(
         let _ = save_screenshot_file(save_id, path).await;
     }
 
-    let (mut lines, has_script) = {
+    let (mut lines, has_script, director_source, generation) = {
         let gs = service.game_status.lock().await;
-        (gs.line_list.clone(), gs.script_status.is_some())
+        (
+            gs.line_list.clone(),
+            gs.script_status.is_some(),
+            gs.active_save_id,
+            gs.session_generation,
+        )
     };
     let baseline_hash = auto_save::hash_of_real_lines(&lines);
 
@@ -646,6 +657,7 @@ pub async fn update_save(
     }
 
     drop(service);
+    persist_director(&state, director_source, generation, save_id).await;
     state
         .auto_save_manager
         .lock()
@@ -653,6 +665,25 @@ pub async fn update_save(
         .set_baseline(baseline_hash);
 
     Ok(())
+}
+
+/// 把当前局面的导演会话写入目标存档；失败只告警，不影响存档主流程。
+async fn persist_director(
+    state: &AppState,
+    source_save_id: Option<i32>,
+    generation: u64,
+    target_save_id: i32,
+) {
+    let Some(core) = state.god_agent.clone() else {
+        return;
+    };
+    if let Err(e) = core
+        .director
+        .persist_for_game(&state.db, source_save_id, generation, target_save_id)
+        .await
+    {
+        tracing::warn!("[Director] 导演会话落档失败: {e}");
+    }
 }
 
 /// 前端推送玩家实际阅读位置（章节/事件下标/台词条数/变量/当前台词/画面）。
@@ -757,38 +788,35 @@ pub async fn save_screenshot(save_id: i32, screenshot_path: String) -> Result<()
     save_screenshot_file(save_id, &screenshot_path).await
 }
 
-#[cfg(target_os = "windows")]
 #[tauri::command]
 pub async fn capture_main_window_screenshot(app: AppHandle) -> Result<String, String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
+    #[cfg(desktop)]
+    {
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| "main window not found".to_string())?;
+        let title = window
+            .title()
+            .map_err(|e| format!("获取窗口标题失败: {}", e))?;
 
-    let hwnd = window
-        .hwnd()
-        .map_err(|e| format!("获取窗口句柄失败: {}", e))?;
+        let image = crate::utils::screen_capture::capture_own_window_by_title(&title)?;
 
-    // HWND.0 → *mut c_void → usize → u32（Windows 句柄是 32 位值）
-    let id = hwnd.0 as usize as u32;
+        let temp_dir = std::env::temp_dir();
+        let temp_path = temp_dir.join(format!("lingchat_screenshot_{}.png", std::process::id()));
+        image
+            .save(&temp_path)
+            .map_err(|e| format!("保存截图失败: {}", e))?;
 
-    let image = tauri_plugin_screenshots::windows::capture_own_window(id)?;
+        tracing::info!(
+            "[capture_main_window_screenshot] Captured → {}",
+            temp_path.display()
+        );
+        Ok(temp_path.to_string_lossy().to_string())
+    }
 
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join(format!("lingchat_screenshot_{}.png", std::process::id()));
-    image
-        .save(&temp_path)
-        .map_err(|e| format!("保存截图失败: {}", e))?;
-
-    tracing::info!(
-        "[capture_main_window_screenshot] Captured → {}",
-        temp_path.display()
-    );
-    Ok(temp_path.to_string_lossy().to_string())
-}
-
-/// 非 Windows 平台的占位实现（该命令始终可注册，但在非 Windows 上返回错误）。
-#[cfg(not(target_os = "windows"))]
-#[tauri::command]
-pub async fn capture_main_window_screenshot(_app: AppHandle) -> Result<String, String> {
-    Err("capture_main_window_screenshot is only available on Windows".to_string())
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("capture_main_window_screenshot is not supported on this platform".to_string())
+    }
 }

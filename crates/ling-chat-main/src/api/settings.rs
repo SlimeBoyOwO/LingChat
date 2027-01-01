@@ -486,7 +486,7 @@ pub async fn list_llm_models(
 /// 设置「HDR 模式」开关（仅 Windows）。
 ///
 /// 持久化到 settings.json 的 `display.hdr_mode_enabled`，下次启动时由
-/// `lib.rs::read_hdr_mode_enabled` 读取，决定是否强制 WebView2 色彩配置：
+/// `app::platform::apply_webview2_browser_args` 读取，决定是否强制 WebView2 色彩配置：
 /// - 开启 → 不强制（WebView2 自动色彩管理，正确适配 HDR）
 /// - 关闭 → 强制 `--force-color-profile=scrgb-linear`（现状）
 #[cfg(target_os = "windows")]
@@ -495,6 +495,22 @@ pub fn set_hdr_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
     let store = crate::config::settings_store(&app).map_err(|e| e.to_string())?;
     store.set(
         crate::config::keys::HDR_MODE_ENABLED.to_string(),
+        serde_json::Value::Bool(enabled),
+    );
+    store.save().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 设置「强制独显」开关（仅 Windows）。
+///
+/// 持久化到 settings.json 的 `display.force_high_performance_gpu`，下次启动时由
+/// 平台适配层读取，决定是否给 WebView2 传入 `--force-high-performance-gpu`。
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn set_force_high_performance_gpu(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let store = crate::config::settings_store(&app).map_err(|e| e.to_string())?;
+    store.set(
+        crate::config::keys::FORCE_HIGH_PERFORMANCE_GPU.to_string(),
         serde_json::Value::Bool(enabled),
     );
     store.save().map_err(|e| e.to_string())?;

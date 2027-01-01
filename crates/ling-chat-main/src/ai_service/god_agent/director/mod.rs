@@ -2,7 +2,7 @@
 //!
 //! 玩家在主聊天页右侧侧栏里直接和导演沟通剧情走向。它与上帝 Agent 共用同一个
 //! LLM 槽位，会话绑定当前存档（自由对话只在内存），每轮现装配一次现场上下文。
-//! 可调用舞台事件工具（插入旁白、给出玩家选项、播放背景音乐、安排角色发言与自由对话），工具轮次与结果随会话落库。
+//! 可调用舞台事件工具（插入旁白、给出玩家选项、播放背景音乐、安排角色发言与自由对话）；会话消息先留内存，随存档统一落库。
 
 pub mod config;
 pub mod context;
@@ -11,6 +11,7 @@ pub mod runner;
 
 use serde::Serialize;
 
+use crate::ai_service::skill_agent::events::Usage;
 use crate::ai_service::types::ToolCall;
 
 pub use context::AssembledSystem;
@@ -40,7 +41,7 @@ pub enum DirectorAgentEvent {
         output: String,
         error: Option<String>,
     },
-    /// 本轮结束。`message_id` 为 0 表示没有落库（自由对话或空回复）。
+    /// 本轮结束。`message_id` 为 0：消息只在内存，随存档统一落库。
     Done { final_text: String, message_id: i32 },
     /// 致命错误。
     Error { message: String },
@@ -57,6 +58,9 @@ pub struct DirectorMessage {
     pub tool_calls: Option<Vec<ToolCall>>,
     pub tool_call_id: Option<String>,
     pub created_at: String,
+    /// 该条消息的 LLM 用量，随存档一起落库。
+    #[serde(skip)]
+    pub usage: Option<Usage>,
 }
 
 impl DirectorMessage {
@@ -77,7 +81,7 @@ impl DirectorMessage {
 pub struct DirectorState {
     /// 是否有可用 LLM；false 时前端只显示空态。
     pub available: bool,
-    /// 是否绑定存档（false 表示消息只在内存）。
+    /// 是否已绑定存档（false 表示自由对话，消息只在内存）。
     pub save_bound: bool,
     pub save_id: Option<i32>,
     pub running: bool,

@@ -39,9 +39,9 @@ LingChat 是一个 AI Galgame 引擎，一个桌面 AI 聊天伴侣 / 桌宠应�
 
 Rust 后端已拆为 Cargo workspace（根 `Cargo.toml`），共四个成员（3 个业务 crate + 1 个 Tauri 外壳）：
 
-- `crates/ling-chat-main/`（lib 名 `ling_chat_main`）：业务主 crate。含 api、ai_service、db、config、utils、cast、lan_sync、resource_sync、manifest、migration、achievements、adventures、data_dir、state、plugin_contract。
-- `crates/ling-chat-plugins/`（lib 名 `ling_chat_plugins`）：插件系统 crate。含 PluginManager（manager/）、RustPython 后端（python_backend.rs）、插件导入与资源同步（importer.rs、content_sync.rs、resources.rs、manifest.rs）、宿主 API（host_api/）、工具注册（tool.rs）、ws、signal、commands。
-- `crates/ling-chat-notes/`（lib 名 `ling_chat_notes`）：语义检索基础 crate。提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与记忆召回共用，配套 `ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
+- `crates/ling-chat-main/`：业务主 crate。含 api、ai_service、db、config、utils、cast、lan_sync、resource_sync、manifest、migration、achievements、adventures、data_dir、state、plugin_contract。
+- `crates/ling-chat-plugins/`：插件系统 crate。含 PluginManager（manager/）、RustPython 后端（python_backend.rs）、插件导入与资源同步（importer.rs、content_sync.rs、resources.rs、manifest.rs）、宿主 API（host_api/）、工具注册（tool.rs）、ws、signal、commands。
+- `crates/ling-chat-notes/`：语义检索基础 crate。提供 ONNX 句向量引擎（`embedding::EmbeddingEngine`，Tool RAG 与记忆召回共用，配套 `ort_env.rs`），处于依赖链最底层。**依赖方向单向**：plugins → main → notes，外壳 → main + plugins。
 - `src-tauri/`：Tauri 外壳（bin + lib）。只保留 `lib.rs` / `main.rs` 与 `app/` 组合根（状态注入、命令注册、setup 编排、日志、平台适配、托盘）。
 - `src-tauri/src/app/commands.rs` 是**唯一**的 `generate_handler!` 注册表，同时注册 main 与 plugins 两边的命令。
 

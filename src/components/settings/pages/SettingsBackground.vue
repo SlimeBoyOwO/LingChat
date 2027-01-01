@@ -135,7 +135,7 @@
                 v-if="hdrChanged"
                 type="button"
                 class="stage-btn border-(--earned)/50 text-(--earned)"
-                @click="restartApp"
+                @click="restartApp(t('settings.background.hdr.restartConfirm'))"
               >
                 <RotateCw :size="15" />
                 {{ $t("settings.background.hdr.restartBtn") }}
@@ -143,6 +143,28 @@
               <Toggle
                 :checked="settingsStore.hdrModeEnabled"
                 @change="settingsStore.setHdrModeEnabled($event)"
+              />
+            </div>
+          </GlassRow>
+          <!-- 强制独显仅 Windows：让 WebView2 的 GPU 进程优先选择独立显卡 -->
+          <GlassRow
+            v-if="isWindows()"
+            :title="$t('settings.background.gpuPreference.enable')"
+            :desc="$t('settings.background.gpuPreference.restartHint')"
+          >
+            <div class="flex items-center gap-3">
+              <button
+                v-if="gpuPreferenceChanged"
+                type="button"
+                class="stage-btn border-(--earned)/50 text-(--earned)"
+                @click="restartApp(t('settings.background.gpuPreference.restartConfirm'))"
+              >
+                <RotateCw :size="15" />
+                {{ $t("settings.background.hdr.restartBtn") }}
+              </button>
+              <Toggle
+                :checked="settingsStore.forceHighPerformanceGpuEnabled"
+                @change="settingsStore.setForceHighPerformanceGpuEnabled($event)"
               />
             </div>
           </GlassRow>
@@ -295,12 +317,16 @@ const weatherOptions = computed(() => [
 const currentParticle = computed(() => settingsStore.backgroundEffect);
 const currentWeather = computed(() => settingsStore.weatherEffect);
 
-// 进入设置页时的 HDR 初始值；开关改变后才出现重启按钮，改回原值则隐藏
+// 进入设置页时的 HDR 与强制独显初始值；开关改变后才出现重启按钮，改回原值则隐藏
 const initialHdrMode = ref(settingsStore.hdrModeEnabled);
 const hdrChanged = computed(() => settingsStore.hdrModeEnabled !== initialHdrMode.value);
+const initialGpuPreference = ref(settingsStore.forceHighPerformanceGpuEnabled);
+const gpuPreferenceChanged = computed(
+  () => settingsStore.forceHighPerformanceGpuEnabled !== initialGpuPreference.value,
+);
 
-async function restartApp() {
-  const ok = await dialogStore.confirm(t("settings.background.hdr.restartConfirm"));
+async function restartApp(confirmMessage: string) {
+  const ok = await dialogStore.confirm(confirmMessage);
   if (!ok) return;
   try {
     await relaunch();

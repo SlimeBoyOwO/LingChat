@@ -81,7 +81,7 @@ src-tauri/.bundled_resources/
 src-tauri/.bundled_build/
 # 外部二进制：onnxruntime.dll / DirectML.dll 由 ort 的 copy-dylibs 放置，build.rs 复制到此供打包
 src-tauri/binaries/
-# Linux 运行期动态库：由 scripts/prepare-linux-libs.mjs 从 target/ 收集
+# 运行期动态库：由 scripts/prepare-runtime-libs.mjs 收集（Linux 取 target/，Windows 取 ort 缓存）
 src-tauri/linux-libs/
 ~/.tauri/
 frontend_vue/
@@ -196,6 +196,9 @@ data/plugins/**/*.py[cod]
 # 本地 APK build 路径
 prev-build-*/
 
+# 好像是影空更新之后的截图自动生成的文件
+src-tauri/plugins/tauri-plugin-screenshots/permissions/
+src-tauri/plugins/tauri-plugin-screenshots/dist-js/
 .dsh-ops/
 
 # 女仆寻路沙盘（本机研究工具，不入库）

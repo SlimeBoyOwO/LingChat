@@ -46,7 +46,7 @@ impl MediaType {
         match self {
             MediaType::Background | MediaType::Pic => &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
             MediaType::Music | MediaType::Sound | MediaType::Ambient => {
-                &["mp3", "wav", "ogg", "flac"]
+                &["mp3", "wav", "ogg", "opus", "flac"]
             },
         }
     }

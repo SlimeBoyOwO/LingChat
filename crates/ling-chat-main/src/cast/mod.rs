@@ -3,7 +3,7 @@
 //! 把主聊天场景通过一个独立的「投屏窗口」串流给局域网内的物联网设备：
 //! - 前端复用现有组件（GameBackground / GameRolesStage / GameDialog）渲染投屏窗口
 //!   （Live2D、背景、打字机天然支持——就是真实 webview 里的真实组件）；
-//! - 本模块用 `tauri_plugin_screenshots` 直接捕获该窗口画面，以 MJPEG 串流出去
+//! - 本模块用 xcap 直接捕获该窗口画面，以 MJPEG 串流出去
 //!   （`capture.rs` / `server.rs`）。
 //!
 //! 预留接口（v1 仅协议 + 桩，见 [mic]）：
@@ -144,8 +144,8 @@ pub fn open_cast_window(app: &AppHandle) -> Result<(), String> {
         // 留着标题栏会被一起抓进画面（用户反馈的「包含标题等窗口其他部分」）。
         // 窗口仍可拖拽（前端 data-tauri-drag-region 拖拽条）与边缘缩放。
         .decorations(false)
-        // 关掉系统阴影：无边框窗口默认会带 DWM 投影，被 capture_own_window 整窗
-        // 抓进 MJPEG 就成了画面四周的黑色边框（主窗/桌宠 tauri.conf.json 也是 shadow: false）。
+        // 关掉系统阴影：无边框窗口默认会带 DWM 投影，被整窗抓取进 MJPEG
+        // 就成了画面四周的黑色边框（主窗/桌宠 tauri.conf.json 也是 shadow: false）。
         .shadow(false)
         .build()
         .map_err(|e| format!("创建投屏窗口失败: {e}"))?;

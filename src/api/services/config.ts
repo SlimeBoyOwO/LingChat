@@ -26,6 +26,14 @@ export async function setHdrMode(enabled: boolean): Promise<void> {
   return invoke("set_hdr_mode", { enabled });
 }
 
+/**
+ * 设置强制独显开关（仅 Windows）。
+ * 持久化到后端 settings.json，启动时由 Rust 侧读取并决定是否传给 WebView2，重启后生效。
+ */
+export async function setForceHighPerformanceGpu(enabled: boolean): Promise<void> {
+  return invoke("set_force_high_performance_gpu", { enabled });
+}
+
 export const getEnvConfigByKey = async (key: string): Promise<ConfigItem> => {
   try {
     const data = await invoke("get_setting_by_key", { key });

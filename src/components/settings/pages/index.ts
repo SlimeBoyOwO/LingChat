@@ -5,7 +5,7 @@ export { default as SettingsAdvance } from "./SettingsAdvance.vue";
 export { default as SettingsHistory } from "./SettingsHistory.vue";
 export { default as SettingsCharacter } from "./SettingsCharacter.vue";
 export { default as SettingsBackground } from "./SettingsBackground.vue";
-export { default as SettingsAdventure } from "./SettingsAdventure.vue";
+export { default as SettingsAchievement } from "./SettingsAchievement.vue";
 export { default as SettingsLlmProviders } from "./SettingsLlmProviders.vue";
 export { default as SettingsAdvanceOther } from "./SettingsAdvanceOther.vue";
 export { default as SettingsLog } from "./SettingsLog.vue";

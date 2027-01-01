@@ -65,6 +65,18 @@ pub fn god_agent_registry() -> ToolRegistry {
         .register(Arc::new(super::stage::SetParticle))
         .expect("注册 set_particle 失败");
     registry
+        .register(Arc::new(super::stage::SearchAmbient))
+        .expect("注册 search_ambient 失败");
+    registry
+        .register(Arc::new(super::stage::SetAmbient))
+        .expect("注册 set_ambient 失败");
+    registry
+        .register(Arc::new(super::stage::ShowCharacter))
+        .expect("注册 show_character 失败");
+    registry
+        .register(Arc::new(super::stage::HideCharacter))
+        .expect("注册 hide_character 失败");
+    registry
         .register(Arc::new(super::stage::PlayMusic))
         .expect("注册 play_music 失败");
     registry

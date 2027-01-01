@@ -219,6 +219,7 @@ impl AIService {
         gs.pending_input = None;
         // 会话边界代号：切换角色 / 读档 / 清空对话都会清空 GameStatus 并重建，
         gs.preview_generation = gs.preview_generation.wrapping_add(1);
+        gs.session_generation = gs.session_generation.wrapping_add(1);
     }
 
     /// 载入存档台词并恢复 MemoryBank。
@@ -236,6 +237,7 @@ impl AIService {
             gs.clear_pending_tool_hint();
             gs.line_list = lines;
             gs.preview_generation = gs.preview_generation.wrapping_add(1);
+            gs.session_generation = gs.session_generation.wrapping_add(1);
             if let Some(sid) = save_id {
                 gs.active_save_id = Some(sid);
                 gs.letters = SaveLetterRepo::list_ids(&self.db, sid)

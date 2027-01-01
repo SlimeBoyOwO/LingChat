@@ -1,5 +1,6 @@
 import type { IEventProcessor } from "../event-processor";
 import type { ScriptNarrationEvent } from "../../../types";
+import { dialogueMerge } from "../dialogue-merge";
 import { useGameStore } from "../../../stores/modules/game";
 import { useUIStore } from "../../../stores/modules/ui/ui";
 
@@ -11,6 +12,11 @@ export default class NarrationProcessor implements IEventProcessor {
   async processEvent(event: ScriptNarrationEvent): Promise<void> {
     const gameStore = useGameStore();
     const uiStore = useUIStore();
+
+    // 旁白不参与台词合并：清掉武装并标记当前展示不是角色对话
+    dialogueMerge.armed = false;
+    dialogueMerge.displayedKind = "narration";
+    dialogueMerge.displayedRoleId = -1;
 
     // 更新游戏状态
     gameStore.currentStatus = "responding";

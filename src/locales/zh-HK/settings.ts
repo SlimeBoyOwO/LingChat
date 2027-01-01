@@ -1011,6 +1011,11 @@ export default {
       restartConfirm: "HDR 模式設定喺重啟後先會生效，確定即刻重啟應用？",
       restartFailed: "重啟失敗，請手動重啟應用",
     },
+    gpuPreference: {
+      enable: "強制使用獨立顯示卡",
+      restartHint: "畀介面渲染優先使用獨立顯示卡（淨係雙顯卡裝置先有效），更改後需重啟應用先會生效",
+      restartConfirm: "強制獨顯設定喺重啟後先會生效，確定即刻重啟應用？",
+    },
     perf: {
       title: "性能檢測",
       desc: "檢測 CPU 同 GPU 效能等級，用嚟建議動畫幀率",
