@@ -26,13 +26,26 @@ export function usePetMirror() {
 
   let lastMirroredLine = uiStore.showCharacterLine;
   let currentLineId = 0;
+  /** 本轮是否已有台词上屏。自由对话一轮结束只把状态打回 input，store 里的末句不会清掉 */
+  let lineShownThisRound = false;
 
   function sendMirror() {
+    const status = gameStore.currentStatus;
+    // 本轮上屏记账要先于桌宠模式守卫：桌宠关着的时候也得跟着状态机走，
+    // 否则重新打开桌宠时上一轮的残留会被当成本轮台词
+    if (status === "input") lineShownThisRound = false;
+    else if (status === "responding" && uiStore.showCharacterLine.trim()) lineShownThisRound = true;
+
     if (!isMainWindow || !uiStore.petMode) return;
     // 只镜像「主界面此刻还在显示的台词」：回到输入态时 GameDialog 已经把台词区清空，
     // 而 store 里本轮末句还留着。照原样发出去会让桌宠窗一直挂着末句不收，
-    // 退出再进桌宠时更会从存储的镜像里把末句重新播种出来
-    const line = gameStore.currentStatus === "input" ? "" : uiStore.showCharacterLine;
+    // 退出再进桌宠时更会从存储的镜像里把末句重新播种出来。
+    // thinking 态同样要拦：刚开始思考时 store 里那份残留是上一轮的，桌宠会把它当新句
+    // 发号重打；本轮已经出过词的思考间隙（工具调用）主界面仍挂着这句，继续镜像。
+    const line =
+      status === "input" || (status === "thinking" && !lineShownThisRound)
+        ? ""
+        : uiStore.showCharacterLine;
     // 惰性发号：新句才推进序号，桌宠窗据此区分「这一句」与上一句。
     // 台词清空算一轮结束，记账一起清掉：否则下一轮首句只要与上一轮末句同文就拿不到新号，
     // 桌宠窗会认为「这句已经在显示了」而整句丢弃
@@ -43,7 +56,7 @@ export function usePetMirror() {
       currentLineId = ++lineSeq;
     }
     const mirror: PetMirror = {
-      status: gameStore.currentStatus,
+      status,
       line,
       lineId: currentLineId,
       title: uiStore.showCharacterTitle,
