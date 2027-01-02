@@ -254,13 +254,14 @@ const calendarDays = computed(() => {
   const days = [];
   const firstDay = new Date(calendarYear.value, calendarMonth.value, 1);
   const lastDay = new Date(calendarYear.value, calendarMonth.value + 1, 0);
-  const prevLastDay = new Date(calendarYear.value, calendarMonth.value, 0).getDate();
+  const prevLastDay = new Date(calendarYear.value, calendarMonth.value, 0);
+  const nextFirstDay = new Date(calendarYear.value, calendarMonth.value + 1, 1);
 
   for (let i = firstDay.getDay(); i > 0; i--) {
     days.push({
-      date: prevLastDay - i + 1,
-      month: calendarMonth.value - 1,
-      year: calendarYear.value,
+      date: prevLastDay.getDate() - i + 1,
+      month: prevLastDay.getMonth(),
+      year: prevLastDay.getFullYear(),
       currentMonth: false,
     });
   }
@@ -281,8 +282,8 @@ const calendarDays = computed(() => {
   for (let i = 1; i <= remaining; i++) {
     days.push({
       date: i,
-      month: calendarMonth.value + 1,
-      year: calendarYear.value,
+      month: nextFirstDay.getMonth(),
+      year: nextFirstDay.getFullYear(),
       currentMonth: false,
     });
   }
